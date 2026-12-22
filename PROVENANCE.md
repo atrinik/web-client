@@ -1,0 +1,25 @@
+# Provenance
+
+This is an independent MIT implementation, developed primarily by agents under
+Zoey Rose's direction and review. Atrinik Classic is GPL-2.0-or-later, and its
+client is not a source for this repository.
+
+- Contributors do not read Classic's `client/` sources for this work, or copy
+  its test fixtures.
+- Wire facts come from Classic's documented contracts (`protocol/README.md`,
+  `server/doc/`), the MIT-licensed `atrinik/playtester`, and observing a running
+  server.
+- `web/src/protocol/commands.ts` holds only command names, numbers and the
+  protocol version, generated from Classic's published command schema.
+- The login sequence and packet framing follow `atrinik/playtester`
+  (`client.py`, `protocol.py`, `transport.py`).
+- **Known exposure:** during planning, agents surveyed Classic's client,
+  including its drawing code, and the planning session read parts of
+  `libatrinik/socket.h`, `libatrinik/socket_asset.c` and
+  `server/src/socket/request.c`. The asset request layout, stream kinds and
+  limits come from there. No code was copied.
+
+The general policy is
+[atrinik/getting-started `docs/PROVENANCE.md`](https://github.com/atrinik/getting-started/blob/main/docs/PROVENANCE.md).
+Atrinik's art, maps and sound keep their own licences and are not in this
+repository.

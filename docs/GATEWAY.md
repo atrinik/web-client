@@ -1,0 +1,54 @@
+# Web gateway
+
+A browser cannot open Classic's QUIC connection (ALPN `atrinik/2`, a
+self-signed certificate identified by its SHA-256). The gateway accepts a
+WebSocket and carries its streams to **one configured server**. The browser
+never chooses the target.
+
+## Mux protocol, `atrinik-web.v1`
+
+The browser connects to `/v1/connect` and must offer the subprotocol
+`atrinik-web.v1`. Every message is binary: `op` u8, `stream` u16 big-endian,
+payload.
+
+| Op | Name | Direction | Payload |
+|---|---|---|---|
+| 0 | HELLO | to browser | mux version u8, now 1. Stream 0. Sent once the server is connected |
+| 1 | OPEN | to gateway | stream kind u8: 1 game, 2 asset, 3 face batch |
+| 2 | DATA | both | stream bytes, at least one |
+| 3 | FIN | both | none; this direction is finished |
+| 4 | RESET | both | error code u32 |
+
+- The browser picks stream IDs from 1 to 65,535. An ID can be reused after the
+  gateway has sent FIN or RESET for it.
+- The gateway writes Classic's typed-stream preface itself; the bytes in DATA
+  are exactly what follows it on the wire.
+- One game stream per session, opened first, and at most three asset or
+  face-batch streams at once. An asset request is limited to 4 KiB.
+- Game data is sent before asset data. A slow browser slows the server's
+  streams through QUIC flow control; one that stalls past the write timeout is
+  disconnected.
+- When the game stream ends, the session ends.
+
+| Close code | Meaning |
+|---|---|
+| 1000 | the browser closed |
+| 1001 | the game server closed or was lost |
+| 1008 | contract violation, or no login within the time limit |
+| 1013 | the game server is unreachable, or its certificate does not match |
+
+`GET /healthz` answers `ok` while the process runs; it does not test the game
+server. `GET /v1/info` returns the server ID as JSON.
+
+## Security
+
+- Passwords and access codes pass through the gateway and whatever terminates
+  TLS in front of it. Run it beside the server it serves, under the same
+  operator. It must never be exposed without TLS outside a development host.
+- It logs no packet content, account names or client addresses.
+- Limits cover total sessions, sessions not yet in the game, sessions per
+  address (a /64 for IPv6) and new sessions per minute. To know when a login is
+  finished it reads packet types, and nothing else, until it sees PLAYER.
+- Set `-client-ip-header` only when every request passes through the proxy that
+  writes that header; otherwise clients can forge it. Without it, everyone
+  behind a proxy shares one address and one allowance.

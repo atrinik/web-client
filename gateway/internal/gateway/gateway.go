@@ -1,0 +1,427 @@
+package gateway
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/quic-go/quic-go"
+)
+
+const (
+	alpn             = "atrinik/2"
+	maxAssetStreams  = 3
+	maxAssetRequest  = 4 << 10
+	pingInterval     = 20 * time.Second
+	errCodeCancelled = 2 // Classic's "cancelled" stream reset code
+)
+
+// Config selects the one server a gateway serves and its limits.
+type Config struct {
+	Upstream       string // host:port of the Classic server
+	ServerID       string // SHA-256 of its certificate, hexadecimal
+	OriginPatterns []string
+	ClientIPHeader string
+
+	MaxSessions, MaxPending, MaxPerIP int
+	ConnectsPerMinute                 int
+	ConnectTimeout, LoginTimeout      time.Duration
+	WriteTimeout                      time.Duration
+	Logger                            *slog.Logger
+}
+
+// Gateway is an http.Handler for one Classic server.
+type Gateway struct {
+	cfg    Config
+	pin    [sha256.Size]byte
+	limits *limiter
+	mux    *http.ServeMux
+}
+
+// New validates cfg.
+func New(cfg Config) (*Gateway, error) {
+	raw, err := hex.DecodeString(cfg.ServerID)
+	if err != nil || len(raw) != sha256.Size {
+		return nil, errors.New("server ID must be 64 hexadecimal digits")
+	}
+	if cfg.Upstream == "" || len(cfg.OriginPatterns) == 0 {
+		return nil, errors.New("upstream and at least one origin are required")
+	}
+	if cfg.MaxSessions < 1 || cfg.MaxPending < 1 || cfg.MaxPerIP < 1 || cfg.ConnectsPerMinute < 1 ||
+		cfg.ConnectTimeout <= 0 || cfg.LoginTimeout <= 0 || cfg.WriteTimeout <= 0 {
+		return nil, errors.New("limits and timeouts must be positive")
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.DiscardHandler)
+	}
+	g := &Gateway{cfg: cfg, mux: http.NewServeMux(), limits: &limiter{
+		maxTotal: cfg.MaxSessions, maxPending: cfg.MaxPending, maxPerIP: cfg.MaxPerIP,
+		perMinute: float64(cfg.ConnectsPerMinute), now: time.Now, ips: map[netip.Addr]*ipState{},
+	}}
+	copy(g.pin[:], raw)
+	g.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "ok\n")
+	})
+	g.mux.HandleFunc("GET /v1/info", g.info)
+	g.mux.HandleFunc("GET /v1/connect", g.connect)
+	return g, nil
+}
+
+func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) { g.mux.ServeHTTP(w, r) }
+
+func (g *Gateway) info(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"schema": "atrinik-web-gateway-v1", "serverId": hex.EncodeToString(g.pin[:]),
+	})
+}
+
+func (g *Gateway) dial(ctx context.Context) (*quic.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, g.cfg.ConnectTimeout)
+	defer cancel()
+	return quic.DialAddr(ctx, g.cfg.Upstream, &tls.Config{
+		MinVersion: tls.VersionTLS13,
+		NextProtos: []string{alpn},
+		// Classic servers are identified by certificate fingerprint, not by a
+		// public CA. TLS still proves possession of the key.
+		InsecureSkipVerify: true, //nolint:gosec // pinned in VerifyConnection
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 || sha256.Sum256(cs.PeerCertificates[0].Raw) != g.pin {
+				return errors.New("server certificate does not match the pinned identity")
+			}
+			return nil
+		},
+	}, &quic.Config{
+		HandshakeIdleTimeout: g.cfg.ConnectTimeout,
+		MaxIdleTimeout:       5 * time.Second,
+		KeepAlivePeriod:      2 * time.Second,
+		MaxIncomingStreams:   -1, MaxIncomingUniStreams: -1,
+	})
+}
+
+func (g *Gateway) connect(w http.ResponseWriter, r *http.Request) {
+	ip, ok := clientAddr(r, g.cfg.ClientIPHeader)
+	if !ok {
+		http.Error(w, "client address unavailable", http.StatusBadRequest)
+		return
+	}
+	if refusal := g.limits.admit(ip); refusal != "" {
+		g.cfg.Logger.Warn("session refused", "limit", refusal)
+		http.Error(w, "too many connections", http.StatusTooManyRequests)
+		return
+	}
+	s := &session{g: g, streams: map[uint16]*stream{}, game: make(chan []byte), bulk: make(chan []byte)}
+	defer func() { g.limits.release(ip, !s.loggedIn.Load()) }()
+
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+		Subprotocols: []string{Subprotocol}, OriginPatterns: g.cfg.OriginPatterns,
+		CompressionMode: websocket.CompressionDisabled,
+	})
+	if err != nil {
+		return // Accept has answered.
+	}
+	defer func() { _ = ws.CloseNow() }()
+	if ws.Subprotocol() != Subprotocol {
+		_ = ws.Close(websocket.StatusPolicyViolation, "subprotocol required")
+		return
+	}
+	ws.SetReadLimit(maxClientMsg)
+
+	conn, err := g.dial(r.Context())
+	if err != nil {
+		g.cfg.Logger.Error("upstream unavailable", "error", err)
+		_ = ws.Close(websocket.StatusTryAgainLater, "game server unavailable")
+		return
+	}
+	s.ws, s.conn = ws, conn
+	start := time.Now()
+	err = s.run(r.Context())
+	_, reason := closeStatus(err)
+	// No address, account or payload is ever logged.
+	g.cfg.Logger.Info("session ended", "reason", reason, "loggedIn", s.loggedIn.Load(),
+		"seconds", int(time.Since(start).Seconds()))
+}
+
+var (
+	errClientGone   = errors.New("client closed")
+	errServerClosed = errors.New("server closed")
+	errLoginTimeout = errors.New("login timed out")
+	errProtocol     = errors.New("protocol violation")
+)
+
+func closeStatus(err error) (websocket.StatusCode, string) {
+	switch {
+	case errors.Is(err, errClientGone):
+		return websocket.StatusNormalClosure, errClientGone.Error()
+	case errors.Is(err, errProtocol):
+		return websocket.StatusPolicyViolation, errProtocol.Error()
+	case errors.Is(err, errLoginTimeout):
+		return websocket.StatusPolicyViolation, errLoginTimeout.Error()
+	default:
+		return websocket.StatusGoingAway, errServerClosed.Error()
+	}
+}
+
+type stream struct {
+	id     uint16
+	kind   byte
+	q      *quic.Stream
+	sent   int
+	closed bool // browser finished sending; used by the read loop only
+}
+
+type session struct {
+	g    *Gateway
+	ws   *websocket.Conn
+	conn *quic.Conn
+
+	mu      sync.Mutex
+	streams map[uint16]*stream
+	hadGame bool
+
+	game, bulk chan []byte // to the browser; game data goes first
+	loggedIn   atomic.Bool
+}
+
+// run copies until either side ends and returns why.
+func (s *session) run(parent context.Context) error {
+	ctx, cancel := context.WithCancelCause(parent)
+	defer cancel(nil)
+	stop := context.AfterFunc(s.conn.Context(), func() { cancel(errServerClosed) })
+	defer stop()
+	login := time.AfterFunc(s.g.cfg.LoginTimeout, func() {
+		if !s.loggedIn.Load() {
+			cancel(errLoginTimeout)
+		}
+	})
+	defer login.Stop()
+
+	var wg sync.WaitGroup
+	// WebSocket calls take the parent context: cancelling one would drop the
+	// connection before the browser learns why the session ended.
+	wg.Go(func() { cancel(s.writeLoop(ctx, parent)) })
+	wg.Go(func() { cancel(s.pingLoop(ctx, parent)) })
+	wg.Go(func() { cancel(s.readLoop(ctx, parent, &wg, cancel)) })
+	<-ctx.Done()
+	err := context.Cause(ctx)
+	_ = s.conn.CloseWithError(0, "") // unblocks stream reads and writes
+	code, reason := closeStatus(err)
+	_ = s.ws.Close(code, reason)
+	_ = s.ws.CloseNow()
+	wg.Wait()
+	return err
+}
+
+func (s *session) writeLoop(ctx, parent context.Context) error {
+	if err := s.write(parent, encode(opHello, 0, []byte{muxVersion})); err != nil {
+		return err
+	}
+	for {
+		var b []byte
+		select {
+		case b = <-s.game:
+		default:
+			select {
+			case b = <-s.game:
+			case b = <-s.bulk:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		if err := s.write(parent, b); err != nil {
+			return err
+		}
+	}
+}
+
+func (s *session) write(ctx context.Context, b []byte) error {
+	ctx, cancel := context.WithTimeout(ctx, s.g.cfg.WriteTimeout)
+	defer cancel()
+	if err := s.ws.Write(ctx, websocket.MessageBinary, b); err != nil {
+		return fmt.Errorf("%w: write: %w", errClientGone, err)
+	}
+	return nil
+}
+
+func (s *session) pingLoop(ctx, parent context.Context) error {
+	t := time.NewTicker(pingInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-t.C:
+			pctx, cancel := context.WithTimeout(parent, pingInterval)
+			err := s.ws.Ping(pctx)
+			cancel()
+			if err != nil {
+				return fmt.Errorf("%w: ping: %w", errClientGone, err)
+			}
+		}
+	}
+}
+
+func (s *session) readLoop(ctx, parent context.Context, wg *sync.WaitGroup, end context.CancelCauseFunc) error {
+	for {
+		typ, b, err := s.ws.Read(parent)
+		if err != nil {
+			return fmt.Errorf("%w: read: %w", errClientGone, err)
+		}
+		if typ != websocket.MessageBinary {
+			return errProtocol
+		}
+		m, err := decode(b)
+		if err != nil {
+			return errProtocol
+		}
+		if m.op == opOpen {
+			st, err := s.open(ctx, m.stream, m.payload[0])
+			if err != nil {
+				return err
+			}
+			wg.Go(func() {
+				s.pump(ctx, st)
+				if st.kind == kindGame {
+					end(errServerClosed) // the game stream is the session
+				}
+			})
+			continue
+		}
+		s.mu.Lock()
+		st := s.streams[m.stream]
+		s.mu.Unlock()
+		if st == nil {
+			continue // it ended on the server's side while this was in flight
+		}
+		if err := s.forward(st, m); err != nil {
+			return err
+		}
+	}
+}
+
+func (s *session) open(ctx context.Context, id uint16, kind byte) (*stream, error) {
+	s.mu.Lock()
+	assets := 0
+	for _, st := range s.streams {
+		if st.kind != kindGame {
+			assets++
+		}
+	}
+	bad := s.streams[id] != nil || (kind == kindGame && s.hadGame) ||
+		(kind != kindGame && (!s.hadGame || assets >= maxAssetStreams))
+	s.mu.Unlock()
+	if bad {
+		return nil, fmt.Errorf("%w: stream open refused", errProtocol)
+	}
+	octx, cancel := context.WithTimeout(ctx, s.g.cfg.ConnectTimeout)
+	defer cancel()
+	q, err := s.conn.OpenStreamSync(octx)
+	if err != nil {
+		return nil, errServerClosed
+	}
+	_ = q.SetWriteDeadline(time.Now().Add(s.g.cfg.WriteTimeout))
+	if _, err := q.Write(preface(kind)); err != nil {
+		return nil, errServerClosed
+	}
+	st := &stream{id: id, kind: kind, q: q}
+	s.mu.Lock()
+	s.streams[id] = st
+	s.hadGame = s.hadGame || kind == kindGame
+	s.mu.Unlock()
+	return st, nil
+}
+
+func (s *session) forward(st *stream, m message) error {
+	if st.closed {
+		if m.op == opReset {
+			st.q.CancelRead(errCodeCancelled)
+			return nil
+		}
+		return errProtocol
+	}
+	switch m.op {
+	case opData:
+		st.sent += len(m.payload)
+		if st.kind != kindGame && st.sent > maxAssetRequest {
+			return errProtocol // asset requests are tiny, so they never block the loop
+		}
+		_ = st.q.SetWriteDeadline(time.Now().Add(s.g.cfg.WriteTimeout))
+		if _, err := st.q.Write(m.payload); err != nil && st.kind == kindGame {
+			return errServerClosed
+		}
+	case opFin:
+		st.closed = true
+		_ = st.q.Close()
+	case opReset:
+		st.closed = true
+		code := quic.StreamErrorCode(binary.BigEndian.Uint32(m.payload))
+		st.q.CancelWrite(code)
+		st.q.CancelRead(code)
+	}
+	return nil
+}
+
+// pump copies one server stream to the browser. Unbuffered channels carry the
+// browser's backpressure to QUIC flow control.
+func (s *session) pump(ctx context.Context, st *stream) {
+	out := s.bulk
+	if st.kind == kindGame {
+		out = s.game
+	}
+	send := func(b []byte) bool {
+		select {
+		case out <- b:
+			return true
+		case <-ctx.Done():
+			return false
+		}
+	}
+	var scan loginScanner
+	buf := make([]byte, readChunk)
+	for {
+		n, err := st.q.Read(buf)
+		if n > 0 {
+			if st.kind == kindGame && !scan.Done {
+				scan.feed(buf[:n])
+				if scan.Done && s.loggedIn.CompareAndSwap(false, true) {
+					s.g.limits.loggedIn()
+				}
+			}
+			if !send(encode(opData, st.id, buf[:n])) {
+				return
+			}
+		}
+		if err == nil {
+			continue
+		}
+		s.mu.Lock()
+		delete(s.streams, st.id)
+		s.mu.Unlock()
+		if errors.Is(err, io.EOF) {
+			send(encode(opFin, st.id, nil))
+			return
+		}
+		code := uint32(errCodeCancelled)
+		var se *quic.StreamError
+		if errors.As(err, &se) {
+			code = uint32(se.ErrorCode) //nolint:gosec // Classic codes are small
+		}
+		st.q.CancelWrite(quic.StreamErrorCode(code))
+		send(encode(opReset, st.id, binary.BigEndian.AppendUint32(nil, code)))
+		return
+	}
+}
