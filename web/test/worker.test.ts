@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { test } from 'node:test';
+
+// Outside Cloudflare there is no such module; the class only keeps what it is given.
+registerHooks({
+  resolve: (name, context, next) => (name === 'cloudflare:workers'
+    ? { url: 'data:text/javascript,export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }', shortCircuit: true }
+    : next(name, context)),
+});
+let now = 0;
+Object.assign(globalThis, { scheduler: { wait: async (ms: number) => { now += ms; await new Promise(setImmediate); } } });
+Date.now = () => now;
+console.error = () => undefined;
+
+interface Gateway { fetch(request: Request): Promise<Response> }
+interface Worker {
+  default: { fetch(request: Request, env: object): Promise<Response> };
+  Gateway: new (ctx: object, env: object) => Gateway;
+}
+const path = '../deploy/worker.ts'; // not checked here: it has Cloudflare's types, not a browser's
+const worker = (await import(path)) as Worker;
+
+const ENV = { ORIGIN: 'https://play.example', SERVER: '192.0.2.1:1730', SERVER_ID: 'ab' };
+
+function machine() {
+  const stored = new Map<string, unknown>();
+  const container = {
+    images: { gateway: 'image-1' } as Record<string, string>,
+    running: false, healthy: true, starts: [] as { image: string; entrypoint: string[] }[], destroyed: 0, forwarded: [] as Request[],
+    start(options: { image: string; entrypoint: string[] }) {
+      if (container.running) throw new Error('already running');
+      container.running = true;
+      container.starts.push(options);
+    },
+    async destroy() { container.running = false; container.destroyed += 1; },
+    async setInactivityTimeout() {},
+    getTcpPort: () => ({
+      async fetch(request: Request | string) {
+        if (!container.running || !container.healthy) throw new Error('nothing listens');
+        if (typeof request !== 'string') container.forwarded.push(request);
+        return new Response('ok');
+      },
+    }),
+  };
+  const storage = { get: async (key: string) => stored.get(key), put: async (key: string, value: unknown) => void stored.set(key, value) };
+  /** A new object, as after a deployment, finds the same container and storage. */
+  const object = (env: object = ENV) => new worker.Gateway({ container, storage }, env);
+  return { container, object };
+}
+const visit = () => new Request('https://play.example/v1/connect', { headers: { 'CF-Connecting-IP': '192.0.2.7' } });
+
+test('only WebSockets of the own page reach the gateway', async () => {
+  const names: string[] = [];
+  const env = { ...ENV, GATEWAY: { getByName: (name: string) => { names.push(name); return { fetch: async () => new Response('passed') }; } } };
+  // A browser's Request drops these headers, so this one is made up.
+  const status = async (url: string, headers: Record<string, string>) =>
+    (await worker.default.fetch({ url, headers: new Headers(headers) } as Request, env)).status;
+  const connect = 'https://play.example/v1/connect';
+  assert.equal(await status('https://play.example/other', { Upgrade: 'websocket', Origin: ENV.ORIGIN }), 404);
+  assert.equal(await status(connect, { Origin: ENV.ORIGIN }), 426);
+  assert.equal(await status(connect, { Upgrade: 'websocket' }), 403);
+  assert.equal(await status(connect, { Upgrade: 'websocket', Origin: 'https://evil.example' }), 403);
+  assert.deepEqual(names, []);
+  assert.equal(await status(connect, { Upgrade: 'WebSocket', Origin: ENV.ORIGIN }), 200);
+  assert.deepEqual(names, ['official']);
+});
+
+test('visitors who come together share one container, which gets plain HTTP and their address', async () => {
+  const { container, object } = machine();
+  const gateway = object();
+  const answers = await Promise.all([visit(), visit(), visit()].map((request) => gateway.fetch(request)));
+  assert.deepEqual(answers.map(({ status }) => status), [200, 200, 200]);
+  assert.equal(container.starts.length, 1);
+  assert.ok(container.starts[0]!.entrypoint.join(' ').includes('-server 192.0.2.1:1730 -server-id ab -client-ip-header CF-Connecting-IP'));
+  assert.equal(container.forwarded[0]!.url, 'http://gateway/v1/connect');
+  assert.equal(container.forwarded[0]!.headers.get('CF-Connecting-IP'), '192.0.2.7');
+});
+
+test('after a stop the next visitor starts it again', async () => {
+  const { container, object } = machine();
+  const gateway = object();
+  await gateway.fetch(visit());
+  container.running = false;
+  assert.equal((await gateway.fetch(visit())).status, 200);
+  assert.equal(container.starts.length, 2);
+});
+
+test('a deployment keeps a container with the same settings and replaces another', async () => {
+  const { container, object } = machine();
+  await object().fetch(visit());
+  await object().fetch(visit());
+  assert.deepEqual([container.starts.length, container.destroyed], [1, 0]);
+  container.images['gateway'] = 'image-2';
+  assert.equal((await object().fetch(visit())).status, 200);
+  assert.deepEqual([container.starts.map(({ image }) => image), container.destroyed], [['image-1', 'image-2'], 1]);
+  await object({ ...ENV, SERVER_ID: 'cd' }).fetch(visit());
+  assert.equal(container.destroyed, 2);
+});
+
+test('a container that does not answer is replaced after the second try', async () => {
+  const { container, object } = machine();
+  const gateway = object();
+  container.healthy = false;
+  assert.equal((await gateway.fetch(visit())).status, 503);
+  assert.equal((await gateway.fetch(visit())).status, 503);
+  assert.deepEqual([container.starts.length, container.destroyed], [1, 0]);
+  const third = gateway.fetch(visit());
+  container.healthy = true;
+  assert.equal((await third).status, 200);
+  assert.deepEqual([container.starts.length, container.destroyed], [2, 1]);
+});

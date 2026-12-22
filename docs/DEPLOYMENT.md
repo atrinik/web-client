@@ -13,8 +13,10 @@ browser ──HTTPS──▶ Worker ──▶ page (static files)
   and certificate included. `web/deploy/worker.ts` starts the container and
   forwards connections to it; `gateway/Dockerfile` is its image.
 - There is one container, near the east of North America. It starts with the
-  first visitor, which takes about four seconds, and stops five minutes after
-  the last one has left.
+  first visitor, which takes about four seconds, and stops some minutes after
+  the last one has left. Cloudflare may also restart it at any time, which ends
+  the sessions; the page offers to reconnect.
+- Only `/v1/connect` is passed on, not the gateway's other addresses.
 - The game server sees all web players under Cloudflare's addresses, so an
   address ban there would hit all of them. The gateway's own limits use the
   visitor's address.
@@ -39,12 +41,12 @@ The API token of the build needs, besides what Cloudflare gives it by default,
 `web/tools/fetch-art.mjs`, checks its SHA-256, packs it and writes the credits
 beside it. Raise the version and the hash there for new art; the page asks the
 server for pictures it does not have. If a build fails, the deployment before it
-stays.
+stays; after a failed deploy step, look at what is live.
 
-The page changes at once. The gateway changes when nobody is connected, or after
-four hours, which ends the sessions then; the page offers to reconnect. Until
-then a new page talks to the old gateway, so a change that breaks that needs a
-new mux version (`docs/GATEWAY.md`). To replace the gateway at once:
+The page changes at once. The gateway changes a few minutes after nobody is
+connected any more, or after four hours at the latest, which ends the sessions
+then. Until then a new page talks to the old gateway, so a change that breaks that needs a
+new mux version (`docs/GATEWAY.md`). To put a changed gateway in place at once:
 
 ```sh
 cd web && npm run build:site && npm run deploy -- --durable-objects-code-update-mode immediate

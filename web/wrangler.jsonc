@@ -23,8 +23,8 @@
   ],
   "durable_objects": {
     "bindings": [{ "name": "GATEWAY", "class_name": "Gateway" }],
-    // A deployment changes the page at once, and the gateway when nobody plays
-    // or after four hours, whichever comes first.
+    // A deployment changes the page at once, and the gateway once nobody has
+    // played for a few minutes, or after four hours.
     "code_update_strategy": { "mode": "deferred", "max_delay": 14400 }
   },
   "exports": { "Gateway": { "type": "durable-object", "storage": "sqlite" } },

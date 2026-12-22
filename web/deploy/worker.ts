@@ -16,16 +16,21 @@ const IDLE_MS = 5 * 60_000;
 
 /** Runs the gateway's container and passes connections to it. There is one, so that the gateway's limits hold for everybody. */
 export class Gateway extends DurableObject<Env> {
+  /** Settles when the container answers; everybody who comes meanwhile shares it. */
   #ready: Promise<void> | undefined;
+  #up = false;
+  #failures = 0;
 
   override async fetch(request: Request): Promise<Response> {
+    const container = this.ctx.container!;
+    if (this.#up && !container.running) this.#ready = undefined;
     const ready = (this.#ready ??= this.#start());
     try {
       await ready;
       // Inside, the container speaks plain HTTP; an https address would fail.
-      return await this.ctx.container!.getTcpPort(PORT).fetch(new Request('http://gateway/v1/connect', request));
+      return await container.getTcpPort(PORT).fetch(new Request('http://gateway/v1/connect', request));
     } catch (error) {
-      // The next visitor starts it again, unless another one already has.
+      // The next visitor tries again, unless another one already does.
       if (this.#ready === ready) this.#ready = undefined;
       console.error('gateway unavailable', error instanceof Error ? error.message : 'unknown error');
       return new Response('the gateway is not available', { status: 503 });
@@ -34,11 +39,14 @@ export class Gateway extends DurableObject<Env> {
 
   async #start(): Promise<void> {
     const container = this.ctx.container!;
+    this.#up = false;
     const image = container.images!['gateway']!;
     const settings = JSON.stringify([image, this.env.ORIGIN, this.env.SERVER, this.env.SERVER_ID]);
-    // A deployment ends the sessions but leaves the container; it may be an older one.
-    if (container.running && (await this.ctx.storage.get('settings')) !== settings) await container.destroy();
+    // A deployment ends the sessions but leaves the container, which may be an
+    // older one. One that is slow gets a second chance, one that is stuck does not.
+    if (container.running && (this.#failures > 1 || (await this.ctx.storage.get('settings')) !== settings)) await container.destroy();
     if (!container.running) {
+      this.#failures = 0;
       await this.ctx.storage.put('settings', settings);
       container.start({
         image,
@@ -52,18 +60,22 @@ export class Gateway extends DurableObject<Env> {
         ],
       });
     }
-    void container.monitor().catch(() => undefined).then(() => (this.#ready = undefined));
     await container.setInactivityTimeout(IDLE_MS);
     for (const deadline = Date.now() + READY_MS; ; await scheduler.wait(100)) {
       try {
         const answer = await container.getTcpPort(PORT).fetch('http://gateway/healthz', { signal: AbortSignal.timeout(1000) });
         await answer.body?.cancel();
-        if (answer.ok) return;
-      } catch (error) {
-        if (Date.now() > deadline) throw error;
+        if (answer.ok) break;
+      } catch {
+        // Not listening yet.
       }
-      if (Date.now() > deadline) throw new Error('the container did not get ready');
+      if (Date.now() > deadline) {
+        this.#failures += 1;
+        throw new Error('the container did not get ready');
+      }
     }
+    this.#failures = 0;
+    this.#up = true;
   }
 }
 

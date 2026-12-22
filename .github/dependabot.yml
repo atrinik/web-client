@@ -55,3 +55,11 @@ updates:
       default-days: 7
     assignees:
       - zoeyrose
+  - package-ecosystem: docker
+    directory: /gateway
+    patterns: ["*"]
+    multi-ecosystem-group: monthly
+    cooldown:
+      default-days: 7
+    assignees:
+      - zoeyrose
