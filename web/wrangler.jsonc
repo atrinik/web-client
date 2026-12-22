@@ -1,0 +1,34 @@
+// play.atrinik.com: the page as static files, and the gateway to the official
+// server in a container beside it. See docs/DEPLOYMENT.md.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "atrinik-web-client",
+  "main": "deploy/worker.ts",
+  "compatibility_date": "2026-12-20",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "play.atrinik.com", "custom_domain": true }],
+  "assets": { "directory": "./dist", "run_worker_first": ["/v1/*"] },
+  "vars": {
+    "ORIGIN": "https://play.atrinik.com",
+    "SERVER": "52.20.50.44:1730",
+    "SERVER_ID": "1dd2b7c95abab3dd1a906bbeac502d5466f194b6a79ff6f097dbe831e236a83d"
+  },
+  "containers": [
+    {
+      "class_name": "Gateway",
+      "scheduling_policy": "durable_object",
+      "images": { "gateway": { "dockerfile": "../gateway/Dockerfile" } }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "GATEWAY", "class_name": "Gateway" }],
+    // A deployment changes the page at once, and the gateway when nobody plays
+    // or after four hours, whichever comes first.
+    "code_update_strategy": { "mode": "deferred", "max_delay": 14400 }
+  },
+  "exports": { "Gateway": { "type": "durable-object", "storage": "sqlite" } },
+  // The gateway logs when sessions end, never their content or an address.
+  // Invocation logs would hold visitors' addresses.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
+}

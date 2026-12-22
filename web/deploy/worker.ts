@@ -1,0 +1,79 @@
+import { DurableObject } from 'cloudflare:workers';
+
+interface Env {
+  readonly GATEWAY: DurableObjectNamespace<Gateway>;
+  /** The one page origin that may connect. */
+  readonly ORIGIN: string;
+  /** The Classic server, host:port, and the SHA-256 of its certificate. */
+  readonly SERVER: string;
+  readonly SERVER_ID: string;
+}
+
+const PORT = 8730;
+const READY_MS = 12_000; // less than the page waits
+/** How long the container outlives its last visitor. */
+const IDLE_MS = 5 * 60_000;
+
+/** Runs the gateway's container and passes connections to it. There is one, so that the gateway's limits hold for everybody. */
+export class Gateway extends DurableObject<Env> {
+  #ready: Promise<void> | undefined;
+
+  override async fetch(request: Request): Promise<Response> {
+    const ready = (this.#ready ??= this.#start());
+    try {
+      await ready;
+      // Inside, the container speaks plain HTTP; an https address would fail.
+      return await this.ctx.container!.getTcpPort(PORT).fetch(new Request('http://gateway/v1/connect', request));
+    } catch (error) {
+      // The next visitor starts it again, unless another one already has.
+      if (this.#ready === ready) this.#ready = undefined;
+      console.error('gateway unavailable', error instanceof Error ? error.message : 'unknown error');
+      return new Response('the gateway is not available', { status: 503 });
+    }
+  }
+
+  async #start(): Promise<void> {
+    const container = this.ctx.container!;
+    const image = container.images!['gateway']!;
+    const settings = JSON.stringify([image, this.env.ORIGIN, this.env.SERVER, this.env.SERVER_ID]);
+    // A deployment ends the sessions but leaves the container; it may be an older one.
+    if (container.running && (await this.ctx.storage.get('settings')) !== settings) await container.destroy();
+    if (!container.running) {
+      await this.ctx.storage.put('settings', settings);
+      container.start({
+        image,
+        instance: 'basic',
+        enableInternet: true,
+        entrypoint: [
+          '/gateway', '-listen', `0.0.0.0:${PORT}`, '-origins', this.env.ORIGIN,
+          '-server', this.env.SERVER, '-server-id', this.env.SERVER_ID,
+          // Every request comes through Cloudflare, which writes this header itself.
+          '-client-ip-header', 'CF-Connecting-IP',
+        ],
+      });
+    }
+    void container.monitor().catch(() => undefined).then(() => (this.#ready = undefined));
+    await container.setInactivityTimeout(IDLE_MS);
+    for (const deadline = Date.now() + READY_MS; ; await scheduler.wait(100)) {
+      try {
+        const answer = await container.getTcpPort(PORT).fetch('http://gateway/healthz', { signal: AbortSignal.timeout(1000) });
+        await answer.body?.cancel();
+        if (answer.ok) return;
+      } catch (error) {
+        if (Date.now() > deadline) throw error;
+      }
+      if (Date.now() > deadline) throw new Error('the container did not get ready');
+    }
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    if (new URL(request.url).pathname !== '/v1/connect') return new Response('not found', { status: 404 });
+    // The gateway checks this too; here it keeps strangers from starting a container.
+    if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('a WebSocket is needed', { status: 426 });
+    if (request.headers.get('Origin') !== env.ORIGIN) return new Response('origin not allowed', { status: 403 });
+    // East of North America, near the server's public address.
+    return env.GATEWAY.getByName('official', { locationHint: 'enam' }).fetch(request);
+  },
+} satisfies ExportedHandler<Env>;

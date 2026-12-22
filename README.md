@@ -10,6 +10,7 @@ day stands still.
 | `web/` | The browser client, TypeScript |
 | `gateway/` | WebSocket-to-QUIC gateway that runs beside a Classic server, Go |
 | `docs/GATEWAY.md` | The contract between them |
+| `docs/DEPLOYMENT.md` | How play.atrinik.com is built and deployed |
 | `docs/wire/` | Facts about the game's packets |
 
 ## Try it locally
@@ -64,14 +65,18 @@ goes to the chat line first, to be looked at and sent with Enter.
 `?hour=22` sets the time of day and `?backend=webgl2` avoids WebGPU.
 
 Without packed art the page asks the server for every picture, which works but
-is slow. The packed art goes to `web/public/art/`. It is not in Git and not in
-builds, because some of it has no settled licence yet.
+is slow. The packed art goes to `web/public/art/`. It is not in Git, and
+`npm run build` leaves it out, because some of it has no settled licence record
+yet; only the build for play.atrinik.com has it ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
 
 ## Checks
 
 ```sh
 cd gateway && go vet ./... && go test -race ./...
 cd web && npm ci && npm test && npm run build
+
+# As play.atrinik.com, without deploying; needs Docker
+cd web && npm run build:site && npm run deploy -- --dry-run
 ```
 
 With the server, gateway and page of the section above running, and Chrome
