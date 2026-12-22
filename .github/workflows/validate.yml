@@ -42,21 +42,41 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version-file: .nvmrc
+          node-version-file: web/.nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm test
       - run: npm run build
 
+  deployment:
+    name: Deployment
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run build:site
+      # Builds the gateway's image too, and deploys nothing.
+      - run: npm run deploy -- --dry-run
+
   validation:
     name: Web client validation
     if: always()
-    needs: [gateway, web]
+    needs: [gateway, web, deployment]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - env:
           GATEWAY: ${{ needs.gateway.result }}
           WEB: ${{ needs.web.result }}
-        run: test "${GATEWAY}" = success && test "${WEB}" = success
+          DEPLOYMENT: ${{ needs.deployment.result }}
+        run: test "${GATEWAY}" = success && test "${WEB}" = success && test "${DEPLOYMENT}" = success

@@ -6,3 +6,4 @@ dist/
 /web/public/art/
 *.game
 /web/e2e/screenshots/
+.wrangler/

@@ -92,6 +92,13 @@ func (l *limiter) refusals() int {
 	return n
 }
 
+// sessions returns how many there are, logged in or not.
+func (l *limiter) sessions() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.total
+}
+
 func (l *limiter) loggedIn(ip netip.Addr) {
 	l.mu.Lock()
 	l.pending--

@@ -51,13 +51,14 @@ security policy that lets the page talk to this origin and the server directory
 only. `-origins` must still name the page's origin.
 
 `GET /healthz` answers `ok` while the process runs; it does not test the game
-server. `GET /v1/info` returns the server ID as JSON.
+server. Its header `Atrinik-Sessions` says how many sessions there are. `GET /v1/info` returns the server ID as JSON.
 
 ## Security
 
 - Passwords and access codes pass through the gateway and whatever terminates
-  TLS in front of it. Run it beside the server it serves, under the same
-  operator. It must never be exposed without TLS outside a development host.
+  TLS in front of it. The server's operator runs it, beside the server or, as for
+  play.atrinik.com, on a host they trust ([DEPLOYMENT.md](DEPLOYMENT.md)). It
+  must never be exposed without TLS outside a development host.
 - It logs no packet content, account names or client addresses.
 - The page's `Origin` must exactly equal one of the configured origins, scheme
   and port included.

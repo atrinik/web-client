@@ -1,8 +1,9 @@
 import { defineConfig } from 'vite';
 
-export default defineConfig(({ command }) => ({
-  // Packed art is for development only: some of it has no settled licence, so a build leaves it out.
-  publicDir: command === 'serve' ? 'public' : false,
+export default defineConfig(({ command, mode }) => ({
+  // Packed art and the site's headers belong to development and to play.atrinik.com (docs/DEPLOYMENT.md).
+  // Other builds leave the art out: some of it has no settled licence record yet.
+  publicDir: command === 'serve' || mode === 'site' ? 'public' : false,
   // The renderer finds its WebAssembly beside its own files, which bundling for development would move.
   optimizeDeps: { exclude: ['@seraphinastudios/tilewright-render'] },
   build: { target: 'es2023' },
