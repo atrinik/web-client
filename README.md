@@ -43,17 +43,21 @@ holds the ones that are known; the others show as "Desktop client only".
 Walk with the arrow keys or WASD, or click where to go; the wheel zooms. Click
 an enemy to attack it. In the inventory a click tells about an item and a
 second one uses it; on the ground and in containers the second click takes it.
+A click on someone peaceful offers to talk; answers in the window can be clicked
+or, where it has a box, typed.
 
 | Key | Does |
 |---|---|
 | Enter, / | type a message or a command |
+| T | talk to the target, or to whoever is near |
 | C | fight or stop fighting |
 | X, Y | target the nearest enemy or friend; again for the next |
 | R | shoot |
 | F | use what you stand on |
 | G | take everything you stand on |
 | 1 to 8 | use what is in a quick slot |
-| I, K, V | inventory, skills and spells, character |
+| I, K, V, Q | inventory, skills and spells, character, quests |
+| H | help |
 | Esc | close the window, or drop the target |
 
 `?hour=22` sets the time of day and `?backend=webgl2` avoids WebGPU.

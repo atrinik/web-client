@@ -10,6 +10,7 @@ import { InventoryWindow, Nearby, QuickSlots, SkillsWindow } from './items.tsx';
 import { Log } from './log.tsx';
 import { Bar, keyOf } from './parts.tsx';
 import type { RichContext } from './rich.tsx';
+import { DialogueWindow, HelpWindow, Notice, PageWindow } from './talk.tsx';
 import { SettingsWindow } from './settings.tsx';
 
 /** How long large words stay. */
@@ -74,6 +75,7 @@ function Actions({ play }: { play: Play }) {
     <div class="actions panel" role="toolbar" aria-label="Actions">
       <button aria-pressed={fighting} title="Strike enemies beside you (C)" onClick={() => combat.fight(!fighting)}>{fighting ? 'Fighting' : 'Peaceful'}</button>
       <button title="Target the nearest enemy (X)" onClick={() => combat.next(false)}>Next enemy</button>
+      {target && target.kind !== 'enemy' && <button title="Walk there and talk (T)" onClick={() => play.greet()}>Talk</button>}
       {target && target.kind !== 'friend' && <button onClick={() => combat.attackTarget()}>Attack</button>}
       {ranged && <button title="Shoot at the target (R)" onClick={() => combat.shoot()}>Shoot</button>}
       <button title="Use what you stand on (F)" onClick={() => play.say('/apply')}>Use</button>
@@ -81,15 +83,22 @@ function Actions({ play }: { play: Play }) {
   );
 }
 
-const WINDOWS = [['inventory', 'Inventory', 'i'], ['skills', 'Skills', 'k'], ['character', 'Character', 'v'], ['settings', 'Settings', '']] as const;
+const WINDOWS = [['inventory', 'Inventory', 'i'], ['skills', 'Skills', 'k'], ['character', 'Character', 'v'], ['quests', 'Quests', 'q'], ['help', 'Help', 'h'], ['settings', 'Settings', '']] as const;
 type WindowName = (typeof WINDOWS)[number][0];
 
 export function GameView({ app, play }: { app: App; play: Play }) {
   const open = useSignal<WindowName | ''>('');
   const draft = useSignal('');
   const input = useRef<HTMLInputElement>(null);
-  const toggle = (name: WindowName) => (open.value = open.value === name ? '' : name);
+  const { page, dialogue } = play.talk;
+  const closePage = () => (page.value = undefined);
   const close = () => (open.value = '');
+  const toggle = (name: WindowName | '') => {
+    closePage();
+    open.value = open.value === name ? '' : name;
+    // The answer is a page to read, which takes the place of the window.
+    if (open.value === 'quests') play.talk.quests();
+  };
   const type = (text: string) => {
     draft.value = text;
     input.current?.focus();
@@ -106,13 +115,16 @@ export function GameView({ app, play }: { app: App; play: Play }) {
       else if (key === 'y') play.combat.next(true);
       else if (key === 'r') play.combat.shoot();
       else if (key === 'f') play.say('/apply');
+      else if (key === 't') play.greet();
       else if (key === 'g') play.say('/take all');
       else if (/^Digit[1-8]$/.test(event.code) && !event.shiftKey) {
         const item = play.items.inSlot(Number(event.code.slice(5)) - 1);
         if (item) play.items.use(item);
       }
       else if (event.code === 'Escape') {
-        if (open.value) close();
+        if (dialogue.value) play.talk.close();
+        else if (page.value) toggle('');
+        else if (open.value) close();
         else if (play.combat.target.value || play.combat.chasing) play.combat.clear();
       } else {
         const name = WINDOWS.find(([, , its]) => its !== '' && its === key)?.[0];
@@ -130,11 +142,13 @@ export function GameView({ app, play }: { app: App; play: Play }) {
   const context = useMemo<RichContext>(() => ({
     library,
     object: (id) => play.items.get(id)?.face,
-    follows: (link) => link.kind === 'player',
+    follows: (link) => link.kind === 'player' || link.kind === 'help',
     follow(link) {
       if (link.kind === 'player') type(tellTo(link.name));
+      else play.talk.follow(link);
     },
   }), [play, library]);
+  const spoken = useMemo<RichContext>(() => ({ ...context, follows: () => true }), [context]);
   return (
     // Clicking a button leaves the keys with the game.
     <div class="game" onMouseDown={(event) => { if ((event.target as Element).closest('button')) event.preventDefault(); }}>
@@ -147,14 +161,18 @@ export function GameView({ app, play }: { app: App; play: Play }) {
       <Log play={play} context={context} draft={draft} input={input} />
       <div class="bottom">
         <Actions play={play} />
-        <QuickSlots play={play} library={app.library.value} />
+        <QuickSlots play={play} library={library} />
       </div>
+      <DialogueWindow play={play} library={library} context={spoken} />
+      <Notice play={play} context={context} />
       <div class={open.value === 'inventory' ? 'windows with-ground' : 'windows'}>
-        {open.value === 'inventory' && <InventoryWindow key={keyOf(play)} play={play} library={app.library.value} close={close} />}
-        {open.value === 'skills' && <SkillsWindow key={keyOf(play)} play={play} library={app.library.value} close={close} />}
+        {open.value === 'inventory' && <InventoryWindow key={keyOf(play)} play={play} library={library} close={close} />}
+        {open.value === 'skills' && <SkillsWindow key={keyOf(play)} play={play} library={library} close={close} />}
         {open.value === 'character' && <CharacterWindow play={play} rules={app.rules.value} close={close} />}
         {open.value === 'settings' && <SettingsWindow app={app} close={close} />}
-        <Nearby key={keyOf(play)} play={play} library={app.library.value} />
+        {page.value ? <PageWindow page={page.value} context={context} close={() => toggle('')} />
+          : open.value === 'help' && <HelpWindow more={() => void play.talk.help()} close={close} />}
+        <Nearby key={keyOf(play)} play={play} library={library} />
       </div>
       <nav class="menu panel" aria-label="Windows">
         {WINDOWS.map(([name, label]) => <button key={name} aria-pressed={open.value === name} onClick={() => toggle(name)}>{label}</button>)}
