@@ -20,9 +20,10 @@ browser ──HTTPS──▶ Worker ──▶ page (static files)
   the gateway for its number of sessions and stays awake while there are any.
 - Only `/v1/connect` is passed on, not the gateway's other addresses.
 - Plain HTTP is sent to HTTPS, because the gateway accepts the HTTPS page only.
-- The game server sees all web players under Cloudflare's addresses, so an
-  address ban there would hit all of them. The gateway's own limits use the
-  visitor's address.
+- The game server sees all web players under Cloudflare's addresses. That does
+  not matter to it: `/ban` goes by player and account name, and the server has no
+  address bans or per-address limits. Do not block Cloudflare's addresses in a
+  firewall in front of it. The gateway's own limits use the visitor's address.
 - Passwords pass through Cloudflare and the gateway in plain text. Neither the
   Worker nor the gateway logs them, or addresses.
 
