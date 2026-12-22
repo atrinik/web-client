@@ -1,0 +1,15 @@
+# Working in this repository
+
+- Read [PROVENANCE.md](PROVENANCE.md) first. Do not open Classic's `client/`
+  sources for this work or copy its fixtures.
+- `docs/GATEWAY.md` is the contract between `gateway/` and `web/`. Change both
+  sides and the document together, and raise the mux version if old and new
+  cannot talk to each other.
+- The gateway serves one configured server, never a target from the browser. Do
+  not log packet content, account names or client addresses.
+- Treat every byte from the server or the gateway as untrusted: use
+  `PacketReader`, check bounds, and test malformed input.
+- World drawing belongs in Tilewright as game-neutral features; this repository
+  only maps Classic data into it.
+- Do not edit `web/src/protocol/commands.ts` by hand.
+- Run the checks in the README. Commits and PR titles use Conventional Commits.
