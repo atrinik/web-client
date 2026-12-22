@@ -20,6 +20,10 @@ export class FakeServer implements Transport {
   readonly closed: Promise<string>;
   /** Every game command after the handshake, with its body. */
   readonly commands: [number, PacketReader][] = [];
+  /** Files stay unanswered until the connection ends. */
+  silent = false;
+  /** The access code asked for, if any. */
+  code = '';
   answer: (command: number, body: PacketReader) => void = () => {};
   ended = false;
   #game: StreamHandlers | undefined;
@@ -29,7 +33,8 @@ export class FakeServer implements Transport {
 
   close(): void { this.lose(''); }
   lose(reason: string): void { this.ended = true; this.#close(reason); }
-  finish(): void { this.#game!.end?.(); }
+  finish(code?: number): void { this.#game!.end?.(code); }
+  raw(...bytes: number[]): void { this.#game!.data(Uint8Array.from(bytes)); }
 
   send(packet: PacketWriter): void { this.#game!.data(packet.frame()); }
 
@@ -39,6 +44,7 @@ export class FakeServer implements Transport {
       return { send: (data: Uint8Array) => this.#command(data), finish() {}, reset() {} };
     }
     let path = '';
+    const silent = () => this.silent;
     return {
       send(data: Uint8Array) { path = new PacketReader(data).string(); },
       finish() {
@@ -48,6 +54,7 @@ export class FakeServer implements Transport {
         head[0] = file === undefined ? 1 : 0;
         new DataView(head.buffer).setUint32(1, body.length);
         head.set(createHash('sha256').update(body).digest(), 5);
+        if (silent()) return;
         queueMicrotask(() => { handlers.data(head); if (body.length > 0) handlers.data(new Uint8Array(body)); handlers.end?.(); });
       },
       reset() {},
@@ -59,7 +66,11 @@ export class FakeServer implements Transport {
     queueMicrotask(() => {
       if (command === Send.VERSION) {
         this.send(new PacketWriter(Receive.VERSION).u32(1085));
-        this.send(new PacketWriter(Receive.ACCESS_POLICY).u8(1).u8(0));
+        this.send(new PacketWriter(Receive.ACCESS_POLICY).u8(1).u8(this.code ? 1 : 0));
+      } else if (command === Send.ACCESS_AUTH) {
+        body.u8();
+        const right = new TextDecoder().decode(body.bytes(16)) === this.code;
+        this.send(new PacketWriter(Receive.ACCESS_RESULT).u8(1).u8(right ? 0 : 1));
       } else if (command === Send.SETUP) this.send(new PacketWriter(Receive.SETUP).u8(0).u8(0));
       else {
         this.commands.push([command, body]);

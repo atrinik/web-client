@@ -13,6 +13,9 @@ export function parseFaces(text: string): FaceEntry[] {
   });
 }
 
+/** Whether a file is the one the list names. */
+export const isFace = (png: Uint8Array, entry: FaceEntry): boolean => png.length === entry.size && assetCrc(png) === entry.crc;
+
 /** What `npm run pack-art` writes. */
 export interface ArtIndex {
   readonly schema: string;
@@ -119,7 +122,7 @@ export class Art {
       }
     }
     const png = await this.#source.face(face);
-    if (png.length !== entry.size || assetCrc(png) !== entry.crc) throw new Error('the server sent another file');
+    if (!isFace(png, entry)) throw new Error('the server sent another file');
     const pixels = await this.#source.decode(png);
     this.fetched += 1;
     const texture = this.#source.upload(1_000 + face, pixels);

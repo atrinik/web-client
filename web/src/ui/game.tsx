@@ -35,6 +35,8 @@ function Log({ play }: { play: Play }) {
 
 function Lost({ app }: { app: App }) {
   const lost = app.lost.value;
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => button.current?.focus(), [lost === undefined]);
   if (!lost) return null;
   return (
     <div class="notice" role="alertdialog" aria-label="Connection lost">
@@ -43,7 +45,7 @@ function Lost({ app }: { app: App }) {
       {lost.retrying && <p class="quiet" role="status">{app.busy.value || 'Trying again soon…'}</p>}
       <div class="row">
         <button onClick={() => app.leave()}>Log out</button>
-        <button class="primary" disabled={app.busy.value !== ''} onClick={() => void app.comeBack()}>Reconnect now</button>
+        <button ref={button} class="primary" disabled={app.busy.value !== ''} onClick={() => void app.comeBack()}>Reconnect now</button>
       </div>
     </div>
   );

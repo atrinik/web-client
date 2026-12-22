@@ -35,9 +35,9 @@ export function parseRules(text: string): Rules {
   const races: Race[] = [];
   const texts: string[] = [];
   let levels: number[] = [];
-  const lines = text.split('\n');
+  const lines = text.split(/\r?\n/);
   for (let at = 0; at < lines.length; at += 1) {
-    const [, word, rest] = /^(\S*) ?(.*)$/.exec(lines[at]!)!;
+    const [, word, rest] = /^(\S*) ?(.*)$/s.exec(lines[at]!)!;
     if (word === 'char') {
       const forms: { gender: string; archetype: string; face: string }[] = [];
       let description = '';

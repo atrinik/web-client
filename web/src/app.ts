@@ -24,13 +24,17 @@ export interface Surroundings {
   later(run: () => void, milliseconds: number): () => void;
 }
 
-interface Login { readonly account: string; readonly password: string }
+interface Login { readonly account: string; readonly password: string; readonly code: string }
 
 /** Waits before each try to get back into the game. */
 export const RETRIES = [1000, 2000, 4000, 8000, 15_000, 30_000] as const;
 /** A game that ends sooner than this after coming back is not tried again: another device may be playing the character. */
 const STEADY_MS = 30_000;
 const REFUSED = 'ff3030';
+/** After a refusal to enter the game, how long the server has to close or let the player in after all. */
+const REFUSAL_MS = 3000;
+/** Refusals that trying again does not change. */
+const FINAL = /access code|no such account|invalid password/i;
 
 /** From the server list into the game and back. */
 export class App {
@@ -89,8 +93,8 @@ export class App {
   /** Logs in, or creates the account first. */
   async logIn(account: string, password: string, register = false, code = ''): Promise<void> {
     if (this.busy.value) return;
-    this.#login = { account, password };
-    await this.#connect(register, code);
+    this.#login = { account, password, code };
+    await this.#connect(register);
   }
 
   /** Enters the game. */
@@ -124,7 +128,7 @@ export class App {
     if (!this.#login) return this.leave();
     this.#drop();
     this.stage.value = 'characters';
-    await this.#connect(false, '');
+    await this.#connect(false);
   }
 
   /** Ends everything and forgets the password. */
@@ -148,7 +152,7 @@ export class App {
     this.#cancel?.();
     this.#cancel = undefined;
     this.lost.value = { reason: this.lost.value?.reason ?? '', retrying: true };
-    await this.#connect(false, '', character);
+    await this.#connect(false, character);
   }
 
   #library: Promise<Library> | undefined;
@@ -183,7 +187,7 @@ export class App {
   }
 
   /** Connects and logs in; with a character, straight back into the game. */
-  async #connect(register: boolean, code: string, back?: string): Promise<void> {
+  async #connect(register: boolean, back?: string): Promise<void> {
     const server = this.server.value;
     const login = this.#login;
     if (server?.gateway === undefined || !login) return;
@@ -197,9 +201,8 @@ export class App {
     /** The login did not work, although the connection does. */
     const refused = (reason: string) => {
       if (back === undefined) return this.#fail(reason);
-      this.#attempt += 1;
       this.#hangUp();
-      this.#ended(reason, 'server');
+      this.#ended(reason, FINAL.test(reason) ? 'server' : 'lost');
     };
     try {
       const transport = await this.#around.connect(gatewayUrl(server.gateway, this.#around.page));
@@ -209,12 +212,12 @@ export class App {
         phase: (phase) => {
           if (stale()) return;
           if (phase === 'access') {
-            if (code === '') {
+            if (login.code === '') {
               refused('This server needs an access code.');
               this.needsCode.value = true;
               return;
             }
-            try { current.sendAccessCode(code); } catch { refused('That is not an access code: it has 16 letters and digits.'); }
+            try { current.sendAccessCode(login.code); } catch { refused('That is not an access code: it has 16 letters and digits.'); }
           } else if (phase === 'account') {
             this.busy.value = register ? 'Creating the account…' : 'Logging in…';
             this.#authenticate(assets, current, login, register).catch((error: unknown) => {
@@ -224,6 +227,7 @@ export class App {
         },
         characters: (account, characters) => {
           if (stale()) return;
+          refusal = '';
           this.account.value = account;
           change({ account });
           this.characters.value = characters;
@@ -248,6 +252,7 @@ export class App {
         },
         playing: (self) => {
           if (stale()) return;
+          refusal = '';
           this.play.value!.self.value = self;
           this.busy.value = '';
           this.lost.value = undefined;
@@ -257,9 +262,16 @@ export class App {
         },
         message: (message) => {
           if (stale()) return;
-          if (current.phase === 'playing' || current.phase === 'entering') this.play.value?.message(message);
-          else if (message.color.toLowerCase() === REFUSED) {
+          if (current.phase === 'playing') return this.play.value?.message(message);
+          if (current.phase === 'entering') this.play.value?.message(message);
+          if (message.color.toLowerCase() === REFUSED) {
             refusal = plain(message.text);
+            if (current.phase === 'entering') {
+              this.#cancel?.();
+              this.#cancel = this.#around.later(() => {
+                if (!stale() && current.phase === 'entering') refused(refusal);
+              }, REFUSAL_MS);
+            }
             // These come without any other answer.
             if (current.phase === 'account' && register) refused(refusal);
             else if (current.phase === 'characters') {
@@ -299,6 +311,9 @@ export class App {
   }
 
   #ended(reason: string, end: End): void {
+    this.#attempt += 1; // Whatever else this connection reports is old.
+    this.#cancel?.();
+    this.#cancel = undefined;
     this.busy.value = '';
     this.#session = undefined;
     if (this.stage.value !== 'game') return this.#fail(this.play.value || this.characters.value.length > 0 ? `Disconnected: ${reason}` : `Could not connect: ${reason}`);
@@ -314,7 +329,10 @@ export class App {
     this.lost.value = { reason: end === 'server' && inGame ? 'The server ended the game. This character may be playing somewhere else.' : reason, retrying };
     if (!retrying) return;
     this.#tries += 1;
-    this.#cancel = this.#around.later(() => void this.comeBack(), wait);
+    this.#cancel = this.#around.later(() => {
+      if (settings.value.reconnect) void this.comeBack();
+      else this.lost.value = { reason, retrying: false };
+    }, wait);
   }
 }
 

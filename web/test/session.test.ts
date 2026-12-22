@@ -113,6 +113,13 @@ test('an access-protected server waits for the code', async (t) => {
   assert.equal(session.phase, 'setup');
 });
 
+test('a gateway that never answers is given up', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const silent = connectGateway('ws://test', () => Object.assign(new FakeSocket(), { close() {} }));
+  t.mock.timers.tick(15_000);
+  await assert.rejects(silent, /did not answer/);
+});
+
 test('a gateway that refuses or breaks the contract is reported', async () => {
   const refused = new FakeSocket();
   const first = connectGateway('ws://test', () => refused);

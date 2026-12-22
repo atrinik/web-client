@@ -1,6 +1,7 @@
 import { signal } from '@preact/signals';
 import { framesOf, parseAnimations, type AnimationEntry } from './animations.ts';
-import { NO_ART, packedPlace, parseFaces, type ArtIndex, type FaceEntry } from './art.ts';
+import { decode } from './pixels.ts';
+import { isFace, NO_ART, packedPlace, parseFaces, type ArtIndex, type FaceEntry } from './art.ts';
 import type { AssetClient } from './client.ts';
 
 export const ART = 'art/';
@@ -74,12 +75,14 @@ export class Library {
   }
 
   async #fetch(face: number): Promise<void> {
-    const image = await createImageBitmap(new Blob([await this.client.face(face) as Uint8Array<ArrayBuffer>], { type: 'image/png' }));
+    const png = await this.client.face(face);
+    if (!isFace(png, this.faces[face]!)) throw new Error('the server sent another file');
+    const { width, height, rgba } = await decode(new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' }));
     const canvas = document.createElement('canvas');
-    [canvas.width, canvas.height] = [image.width, image.height];
-    canvas.getContext('2d')!.drawImage(image, 0, 0);
+    [canvas.width, canvas.height] = [width, height];
+    canvas.getContext('2d')!.putImageData(new ImageData(rgba as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
     if (this.#gone) return;
-    this.#pictures.set(face, { url: canvas.toDataURL(), x: 0, y: 0, width: image.width, height: image.height });
+    this.#pictures.set(face, { url: canvas.toDataURL(), x: 0, y: 0, width, height });
     this.#arrived.value += 1;
   }
 

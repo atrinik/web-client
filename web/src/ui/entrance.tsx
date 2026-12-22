@@ -50,7 +50,7 @@ export function Login({ app }: { app: App }) {
         <button aria-pressed={register.value} onClick={() => (register.value = true)}>New account</button>
       </div>
       <form onSubmit={submit}>
-        <label>Account name <input name="account" defaultValue={app.account.value || settings.value.account} autocomplete="username" autocapitalize="none" spellcheck={false} required /></label>
+        <label>Account name <input name="account" autoFocus defaultValue={app.account.value || settings.value.account} autocomplete="username" autocapitalize="none" spellcheck={false} required /></label>
         <label>Password <input name="password" type="password" autocomplete={register.value ? 'new-password' : 'current-password'} required /></label>
         {register.value && <label>Password again <input name="again" type="password" autocomplete="new-password" required /></label>}
         {(app.needsCode.value || app.server.value?.accessRequired) && <label>Access code <input name="code" autocomplete="off" spellcheck={false} required /></label>}
@@ -97,7 +97,7 @@ function Create({ app, done }: { app: App; done?: () => void }) {
           </button>
         ))}
       </div>
-      <label>Character name <input name="name" autocomplete="off" spellcheck={false} required /></label>
+      <label>Character name <input name="name" autoFocus autocomplete="off" spellcheck={false} required /></label>
       <Problem app={app} />
       <div class="row spread">
         {done ? <button type="button" onClick={done}>Back</button> : <button type="button" onClick={() => app.leave()}>Log out</button>}
@@ -112,7 +112,7 @@ export function Characters({ app }: { app: App }) {
   const creating = useSignal(-1);
   const characters = app.characters.value;
   if (app.session?.phase !== 'characters' && characters.length === 0) {
-    return <main class="entrance"><h1>{app.server.value?.name}</h1><Problem app={app} /></main>;
+    return <main class="entrance"><h1>{app.server.value?.name}</h1><Problem app={app} /><div><button onClick={() => app.leave()}>Log out</button></div></main>;
   }
   if (characters.length === 0 || creating.value === characters.length) {
     return <main class="entrance"><h1>{app.account}</h1><Create app={app} {...(characters.length > 0 && { done: () => (creating.value = -1) })} /></main>;

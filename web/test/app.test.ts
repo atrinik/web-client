@@ -28,13 +28,14 @@ function normal(server: FakeServer, names: string[]): void {
 function start(t: TestContext, names = ['Zed']) {
   const servers: FakeServer[] = [];
   const later: { run(): void; milliseconds: number }[] = [];
-  const clock = { now: 0, refuse: false };
+  const clock = { now: 0, refuse: false, prepare: (_: FakeServer) => {} };
   const app = new App({
     servers: () => Promise.reject(new Error('offline')), extra: [SERVER], page: 'http://test/',
     connect: async () => {
       if (clock.refuse) throw new Error('could not reach the gateway');
       const server = new FakeServer();
       normal(server, names);
+      clock.prepare(server);
       servers.push(server);
       return server;
     },
@@ -153,6 +154,98 @@ test('it gives up after the last try, and does not fight the server or the setti
   assert.equal(app.lost.value!.retrying, false);
 });
 
+test('a refusal while entering leads back with its reason, and an old one is forgotten', async (t) => {
+  const { app, servers, later, play } = start(t);
+  await app.logIn('zeds', 'secret');
+  await until(() => app.stage.value === 'characters', 'the login');
+  servers[0]!.answer = () => servers[0]!.say('No such character.', 'ff3030');
+  app.enter('Zed');
+  await until(() => later.length === 1, 'the refusal');
+  later.shift()!.run();
+  assert.deepEqual([app.error.value, app.busy.value, app.stage.value], ['No such character.', '', 'login']);
+  await app.logIn('zeds', 'secret');
+  await until(() => app.stage.value === 'characters', 'the login');
+  app.create('Taken', 'human_male');
+  await until(() => app.busy.value === '', 'the answer');
+  app.leave();
+  await play();
+  servers.at(-1)!.lose('connection lost');
+  await until(() => app.lost.value !== undefined, 'the loss');
+  assert.equal(app.lost.value!.reason, 'connection lost');
+});
+
+test('coming back goes on after a passing refusal, and stops after a final one', async (t) => {
+  const { app, servers, later, clock, play } = start(t);
+  await play();
+  let refusal = 'Authentication is temporarily busy; please retry shortly.';
+  clock.prepare = (server) => { server.answer = () => { server.say(refusal, 'ff3030'); server.send(new PacketWriter(Receive.CHARACTERS)); }; };
+  servers[0]!.lose('connection lost');
+  await until(() => later.length === 1, 'the first try');
+  later.shift()!.run();
+  await until(() => later.length === 1, 'the next try');
+  assert.deepEqual(app.lost.value, { reason: refusal, retrying: true });
+  refusal = 'Invalid password.';
+  later.shift()!.run();
+  await until(() => app.lost.value?.reason === refusal, 'the end');
+  assert.equal(app.lost.value!.retrying, false);
+  assert.equal(later.length, 0);
+});
+
+test('a connection lost while logging in again keeps one try waiting', async (t) => {
+  const { app, servers, later, clock, play } = start(t);
+  await play();
+  servers[0]!.lose('connection lost');
+  await until(() => later.length === 1, 'the first try');
+  clock.prepare = (server) => { server.silent = true; };
+  later.shift()!.run();
+  await until(() => servers.length === 2 && app.busy.value === 'Logging in…', 'the login');
+  servers[1]!.lose('connection lost');
+  await until(() => later.length === 1, 'the next try');
+  await new Promise((done) => setTimeout(done, 30));
+  assert.deepEqual([app.lost.value!.retrying, later.length], [true, 1]);
+  change({ reconnect: false });
+  t.after(() => change({ reconnect: true }));
+  later.shift()!.run();
+  assert.equal(app.lost.value!.retrying, false);
+});
+
+test('an access code is asked for, and used again to come back', async (t) => {
+  const { app, servers, clock } = start(t);
+  clock.prepare = (server) => { server.code = 'ABCDEFGHJKMNPQRS'; };
+  await app.logIn('zeds', 'secret');
+  await until(() => app.needsCode.value, 'the question');
+  await app.logIn('zeds', 'secret', false, 'abcd-efgh-jkmn-pqrs');
+  await until(() => app.stage.value === 'characters', 'the login');
+  await app.changeCharacter();
+  await until(() => app.characters.value.length === 1, 'the list');
+  assert.equal(servers.length, 3);
+});
+
+test('a server that is lost or talks nonsense is told from one that ends the game', async (t) => {
+  const { app, servers, clock, play } = start(t);
+  await play();
+  servers[0]!.finish(1);
+  servers[0]!.lose('');
+  await until(() => app.lost.value !== undefined, 'the loss');
+  assert.equal(app.lost.value!.retrying, true);
+  await app.comeBack();
+  await until(() => app.lost.value === undefined, 'coming back');
+  clock.now += 60_000;
+  assert.throws(() => servers[1]!.raw(0, 0));
+  servers[1]!.lose('invalid');
+  await until(() => app.lost.value !== undefined, 'the end');
+  assert.equal(app.lost.value!.retrying, false);
+});
+
+test('leaving while connecting ends the connection that arrives late', async (t) => {
+  const { app, servers } = start(t);
+  const pending = app.logIn('zeds', 'secret');
+  app.backToServers();
+  await pending;
+  assert.ok(servers[0]!.ended);
+  assert.deepEqual([app.stage.value, app.busy.value, app.error.value], ['servers', '', '']);
+});
+
 test('changing the character goes through a new connection', async (t) => {
   const { app, servers, play } = start(t, ['Zed', 'Alfred']);
   await play();
@@ -175,6 +268,7 @@ test('reads the server’s rules', () => {
   assert.deepEqual(rules.protections, ['Impact', 'Slash']);
   assert.equal(complaint('A password', 'two words', rules.password), '');
   assert.match(complaint('A password', 'Capitals', rules.password), /“C”/);
+  assert.equal(parseRules(`${SETTINGS.replaceAll('\n', '\r\n')}\u2028`).races.length, 1);
   assert.throws(() => parseRules('level 5\n0\n'), /levels/);
   assert.throws(() => parseRules(''), /limits/);
 });

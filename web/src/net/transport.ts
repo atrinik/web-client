@@ -27,6 +27,8 @@ export interface Transport {
 export const SUBPROTOCOL = 'atrinik-web.v1';
 const Op = { HELLO: 0, OPEN: 1, DATA: 2, FIN: 3, RESET: 4 } as const;
 const MUX_VERSION = 1;
+/** Longer than the gateway itself waits for the server. */
+const HELLO_MS = 15_000;
 
 function message(op: number, stream: number, payload: Uint8Array = new Uint8Array()) {
   const out = new Uint8Array(3 + payload.length);
@@ -59,9 +61,12 @@ export function connectGateway(
   return new Promise((resolve, reject) => {
     let settleClosed: (reason: string) => void;
     const closed = new Promise<string>((done) => (settleClosed = done));
+    const deadline = setTimeout(() => fail('the gateway did not answer'), HELLO_MS);
     const fail = (reason: string) => {
       failure ||= reason;
       socket.close(4000, 'protocol error');
+      // A socket that does not even close would keep everyone waiting.
+      if (!ready) reject(new Error(reason));
     };
     const transport: Transport = {
       closed,
@@ -93,6 +98,7 @@ export function connectGateway(
     };
 
     socket.onclose = (event) => {
+      clearTimeout(deadline);
       const reason = failure || event.reason || (ready ? 'connection lost' : 'could not reach the gateway');
       streams.clear();
       settleClosed(reason);
@@ -108,6 +114,7 @@ export function connectGateway(
       if (!ready) {
         if (op !== Op.HELLO || payload[0] !== MUX_VERSION) return fail('unsupported gateway version');
         ready = true;
+        clearTimeout(deadline);
         resolve(transport);
         return;
       }

@@ -66,11 +66,17 @@ export class Session {
     this.#events = events;
     this.#game = transport.open(StreamKind.GAME, {
       data: (chunk) => {
-        for (const packet of this.#framer.push(chunk)) this.#enqueue(packet);
+        try {
+          for (const packet of this.#framer.push(chunk)) this.#enqueue(packet);
+        } catch (error) {
+          this.#end = 'broken';
+          throw error;
+        }
       },
-      end: () => {
+      end: (code) => {
         this.#failure ||= 'the server ended the connection';
-        if (this.#end === 'lost') this.#end = 'server';
+        // A takeover ends in order; a reset means that the gateway lost the server.
+        if (this.#end === 'lost' && code === undefined) this.#end = 'server';
         transport.close();
       },
     });
