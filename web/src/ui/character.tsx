@@ -18,7 +18,7 @@ export function Me({ play, rules }: { play: Play; rules: Rules | undefined }) {
       <small>Level {level} · <span id="place">{play.place}</span></small>
       <Bar label="Health" value={stat(Stat.HEALTH)} maximum={stat(Stat.MAX_HEALTH)} fill="health" />
       <Bar label="Mana" value={stat(Stat.MANA)} maximum={stat(Stat.MAX_MANA)} fill="mana" />
-      <Bar label="Experience" value={gained} maximum={needed} fill="food" text={needed ? `${Math.floor((gained / needed) * 100)} %` : 'Highest level'} />
+      <Bar label="Experience" value={gained} maximum={needed} fill="food" text={!level ? '' : needed ? `${Math.floor((gained / needed) * 100)} %` : 'Highest level'} />
     </section>
   );
 }

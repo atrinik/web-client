@@ -16,5 +16,5 @@ export function commandOf(typed: string): { readonly send: string } | { readonly
 export const tellTo = (name: string): string => `/tell ${/\s/.test(name) ? `"${name}"` : name} `;
 
 export type Tab = 'all' | 'chat' | 'game';
-/** Whether a kind of message belongs to a tab. */
-export const shows = (tab: Tab, kind: number): boolean => tab === 'all' || (tab === 'chat') === (kind >= 3);
+/** Whether a kind of message belongs to a tab. This client's own notes, 0, and those for everyone, 1, belong to all. */
+export const shows = (tab: Tab, kind: number): boolean => tab === 'all' || kind < 2 || (tab === 'chat') === (kind >= 3);

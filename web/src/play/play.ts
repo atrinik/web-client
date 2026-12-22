@@ -3,7 +3,7 @@ import type { Packet } from '../protocol/framer.ts';
 import { Receive, Send } from '../protocol/commands.ts';
 import { PacketReader, PacketWriter } from '../protocol/packet.ts';
 import type { Message, Self, Session } from '../session.ts';
-import type { MapState } from '../world/map.ts';
+import type { MapInfo, MapState } from '../world/map.ts';
 import type { Placed } from '../world/scene.ts';
 import { commandOf } from './chat.ts';
 import { Combat } from './combat.ts';
@@ -12,6 +12,9 @@ import { readStats, type Stats } from './stats.ts';
 
 /** Messages kept. */
 const MESSAGES = 300;
+/** Characters kept of one. */
+const LONGEST = 8000;
+const PARTY = 7;
 
 /** What the world view tells and is told. `Game` is the real one; tests have their own. */
 export interface WorldView {
@@ -41,6 +44,7 @@ export class Play {
   readonly combat: Combat;
   world: WorldView | undefined;
   #next = 1;
+  #map: MapInfo | undefined;
 
   constructor(session: Session, character: string) {
     this.session = session;
@@ -50,7 +54,10 @@ export class Play {
 
   message(message: Message): void {
     if (message.text.trim() === '') return;
-    this.lines.value = [...this.lines.value.slice(1 - MESSAGES), { ...message, id: this.#next++ }];
+    let text = message.text.slice(0, LONGEST);
+    // The party's name in brackets is no markup.
+    if (message.kind === PARTY) text = text.replace(/\[\/a\]: \[([^[\]]*)\]/, '[/a]: []$1&rsqb;');
+    this.lines.value = [...this.lines.value.slice(1 - MESSAGES), { ...message, text, id: this.#next++ }];
   }
 
   /** Continues the messages of the game before the connection was lost. */
@@ -68,6 +75,13 @@ export class Play {
         this.world?.receive(packet);
         if (packet.command === Receive.MAP) this.combat.moved();
     }
+  }
+
+  /** The map the player is on; the name of a place within it may have come since. */
+  entered(info: MapInfo): void {
+    if (info === this.#map) return;
+    this.#map = info;
+    this.place.value = plain(info.name);
   }
 
   /** A line of this client's own. */

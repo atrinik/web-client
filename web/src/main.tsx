@@ -5,7 +5,6 @@ import { App, type Surroundings } from './app.ts';
 import { Game, type GameOptions } from './game.ts';
 import { loadDirectory, type ServerEntry } from './net/directory.ts';
 import { connectGateway } from './net/transport.ts';
-import { plain } from './play/markup.ts';
 import { Stat } from './play/stats.ts';
 import { Send } from './protocol/commands.ts';
 import { PacketWriter } from './protocol/packet.ts';
@@ -45,12 +44,12 @@ const surroundings: Surroundings = {
     const game = new Game(play.session, options(), {
       hover: (text) => (play.hover.value = text),
       creature: (placed) => play.creature(placed),
-      walk: () => play.combat.stop(),
+      walk: () => play.combat.stop(false),
       target: () => {
         const target = play.combat.target.value;
         return target && { ...target, health: play.stats.value.get(Stat.TARGET_HEALTH) };
       },
-      place: ({ info }) => (play.place.value = plain(info.name)),
+      place: ({ info }) => play.entered(info),
       zoomed: (zoom) => change({ zoom: zoom as Settings['zoom'] }),
       failed,
     });

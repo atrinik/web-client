@@ -20,7 +20,7 @@ export function Window({ title, close, children }: { title: string; close?: () =
         <h2>{title}</h2>
         {close && <button class="close" aria-label={`Close ${title}`} onClick={close}>×</button>}
       </header>
-      <div class="body">{children}</div>
+      <div class="body" tabIndex={0}>{children}</div>
     </section>
   );
 }

@@ -49,7 +49,7 @@ export class Combat {
   readonly #offered = new Set<number>();
   #kind: boolean | undefined;
   /** The one being walked after, and where it was when the way was last asked for. */
-  #chased: { id: number; x: number; y: number; asked: number; seen: number; chosen: number; again: number } | undefined;
+  #chased: { id: number; x: number; y: number; asked: number; seen: number; chosen: number; again: number; answered: boolean } | undefined;
 
   constructor(session: Session, state: () => MapState | undefined) {
     this.#session = session;
@@ -65,9 +65,12 @@ export class Combat {
     reader.u8(); // whether friends count as enemies too
     const target = kind === undefined || kind === 'self' ? undefined : { id, kind, name, level, color: /^[0-9a-f]{6}$/i.test(color) ? color : 'ffffff' };
     this.target.value = target;
-    if (!this.#chased || !target) return; // Without a target, `moved` chooses it again.
-    if (target.id !== this.#chased.id || target.kind === 'friend') this.stop();
-    else this.#chased.again = 0;
+    if (!target) this.#offered.clear();
+    const chased = this.#chased;
+    if (!chased || !target) return; // Without a target, `moved` chooses it again.
+    if (target.id === chased.id && target.kind !== 'friend') Object.assign(chased, { again: 0, answered: true });
+    // Until the first answer, this may be about an earlier choice.
+    else if (target.id === chased.id || chased.answered) this.stop();
   }
 
   /** Makes someone the target. */
@@ -82,7 +85,7 @@ export class Combat {
   attack(someone: Someone, now = performance.now()): void {
     this.select(someone);
     if (!this.fighting.value) this.fight(true);
-    this.#chased = { id: someone.id, x: NaN, y: NaN, asked: 0, seen: now, chosen: now, again: 0 };
+    this.#chased = { id: someone.id, x: NaN, y: NaN, asked: 0, seen: now, chosen: now, again: 0, answered: false };
     this.moved(now);
   }
 
@@ -93,8 +96,10 @@ export class Combat {
     if (someone && target.kind !== 'friend') this.attack(someone);
   }
 
+  /** Forgets the target, and whom the choice has offered. */
   clear(): void {
     this.stop();
+    this.#offered.clear();
     if (this.#session.phase === 'playing') this.#session.command(new PacketWriter(Send.TARGET).u8(2));
   }
 
@@ -118,7 +123,7 @@ export class Combat {
     let found = all.find(({ id }) => !this.#offered.has(id) && id !== this.target.value?.id);
     if (!found) {
       this.#offered.clear();
-      found = all[0];
+      found = all.find(({ id }) => id !== this.target.value?.id) ?? all[0];
     }
     if (!found) return;
     this.#offered.add(found.id);
@@ -126,8 +131,14 @@ export class Combat {
     this.select(found);
   }
 
-  /** Stops walking after the target. */
-  stop(): void { this.#chased = undefined; }
+  /** Whether the player is being walked after an enemy. */
+  get chasing(): boolean { return this.#chased !== undefined; }
+
+  /** Stops walking after the target; the character stands still unless it goes elsewhere already. */
+  stop(halt = true): void {
+    if (this.#chased && halt && this.#session.phase === 'playing') this.#session.command(new PacketWriter(Send.MOVE).u8(0).u8(0).u32(0));
+    this.#chased = undefined;
+  }
 
   /** Walks on after the target when it or the player has moved. */
   moved(now = performance.now()): void {
@@ -139,7 +150,7 @@ export class Combat {
       return;
     }
     chased.seen = now;
-    if (!this.target.value && now - chased.chosen >= AGAIN_MS) {
+    if (this.target.value?.id !== chased.id && now - chased.chosen >= AGAIN_MS) {
       if (++chased.again > AGAIN) return this.stop();
       chased.chosen = now;
       this.select(someone);

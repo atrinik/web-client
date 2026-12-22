@@ -10,6 +10,8 @@ const COLORS: Readonly<Record<string, string>> = {
 const FONTS: Readonly<Record<string, string>> = { serif: 'Georgia, "Noto Serif", serif', mono: 'ui-monospace, "Noto Sans Mono", monospace', pecita: '"Segoe Script", "Comic Sans MS", cursive' };
 
 export interface RichContext {
+  /** Whether this place can do what a link asks. */
+  follows(link: Link): boolean;
   follow(link: Link): void;
   readonly library?: Library | undefined;
   /** The picture of an item that a text shows by its number. */
@@ -52,6 +54,7 @@ function render(tag: Tag, context: RichContext): ComponentChildren {
       const link = parseLink(tag);
       if (link === undefined) return inside;
       if (link.kind === 'web') return <a href={link.url} target="_blank" rel="noopener noreferrer">{inside}</a>;
+      if (!context.follows(link)) return inside;
       return <button type="button" class="link" onClick={() => context.follow(link)}>{inside}</button>;
     }
     default: return inside;

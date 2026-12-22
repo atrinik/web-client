@@ -10,7 +10,7 @@ const PAIRED: ReadonlySet<string> = new Set([
 ]);
 /** Deeper tags are left out, though not their text. */
 const DEEPEST = 32;
-const NEXT = /\[\]|&lsqb;|&rsqb;|\[(\/?)([a-z_]+)(?:=([^\]]*))?\]/g;
+const NEXT = /\[\]|&lsqb;|&rsqb;|\[(\/?)([a-z_]+)(?:=([^[\]]*))?\]/g;
 
 /** Reads markup. Wrong, unknown and unclosed tags are forgiven; text is never lost. */
 export function parseMarkup(text: string): readonly Node[] {

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { commandOf, shows, tellTo } from '../src/play/chat.ts';
 import { around, Combat } from '../src/play/combat.ts';
 import { parseLink, parseMarkup, plain, type Tag } from '../src/play/markup.ts';
+import { Play } from '../src/play/play.ts';
 import { progress, readStats } from '../src/play/stats.ts';
 import { Receive, Send } from '../src/protocol/commands.ts';
 import { PacketWriter } from '../src/protocol/packet.ts';
@@ -43,7 +44,7 @@ test('typed text becomes commands the server knows', () => {
   assert.ok('refuse' in commandOf('é'.repeat(130))!);
   assert.equal(tellTo('Zed'), '/tell Zed ');
   assert.equal(tellTo('Two Words'), '/tell "Two Words" ');
-  assert.deepEqual([0, 2, 3, 7].map((kind) => [shows('chat', kind), shows('game', kind)]), [[false, true], [false, true], [true, false], [true, false]]);
+  assert.deepEqual([0, 2, 3, 7].map((kind) => [shows('chat', kind), shows('game', kind)]), [[true, true], [false, true], [true, false], [true, false]]);
 });
 
 test('stats add up, and an unknown one ends the reading', () => {
@@ -109,6 +110,8 @@ test('an attack walks after the enemy until it is beside the player', () => {
   combat.moved();
   assert.equal(take().length, 1);
   combat.stop();
+  assert.deepEqual(take(), [[Send.MOVE, 0, 0, 0, 0, 0, 0]], 'the way already asked for ends too');
+  combat.stop();
   now.state = world([[1, 108, 50]], 104);
   combat.moved();
   assert.deepEqual(take(), []);
@@ -133,18 +136,77 @@ test('an enemy lost from sight for a moment is chosen again, a refusing one not 
   combat.moved(5000);
   now.state = world([[1, 101, 51]]);
   combat.moved(9000);
-  assert.deepEqual(take(), [], 'gone too long');
+  assert.deepEqual(take(), [[Send.MOVE, 0, 0, 0, 0, 0, 0]], 'gone too long');
   combat.attack(enemy, 10_000);
   take();
   answer(0, 0, 1);
   for (let time = 10_000; time < 30_000; time += 100) combat.moved(time);
-  assert.equal(take().length, 6);
+  assert.equal(take().filter(([command]) => command === Send.TARGET).length, 6);
+});
+
+test('a late answer about an earlier choice does not end the attack', () => {
+  const { combat, now, take, answer } = fight(world([[1, 104, 50], [2, 96, 50]]));
+  const [one, two] = around(now.state);
+  combat.attack(one!, 0);
+  combat.attack(two!, 10);
+  take();
+  answer(1, 1, 1);
+  assert.equal(combat.chasing, true);
+  combat.moved(600);
+  assert.deepEqual(take(), [[Send.TARGET, 1, 4, 8, 0, 0, 0, 0, 2]], 'chosen again if the first choice stays');
+  answer(1, 2, 1);
+  combat.moved(1200);
+  assert.deepEqual(take().filter(([command]) => command === Send.TARGET), []);
+});
+
+test('the choice begins with the nearest once the target is let go, and passes over the present one', () => {
+  const { combat, take, answer } = fight(world([[1, 101, 50], [2, 107, 50]]));
+  const asked = () => take().filter(([command, kind]) => command === Send.TARGET && kind === 1).map((packet) => packet.at(-1));
+  combat.next(false);
+  answer(1, 1);
+  combat.clear();
+  answer(0, 0);
+  combat.next(false);
+  answer(1, 1);
+  assert.deepEqual(asked(), [1, 1]);
+  for (const id of [2, 1, 2]) {
+    combat.next(false);
+    answer(1, id);
+  }
+  assert.deepEqual(asked(), [2, 1, 2]);
+});
+
+test('messages are kept short and few, and a party name is shown as it is', () => {
+  const play = new Play({ phase: 'playing' } as Session, 'Zed');
+  for (let i = 0; i < 400; i += 1) play.message({ kind: 2, color: 'ffffff', text: 'x'.repeat(20_000) });
+  assert.deepEqual([play.lines.value.length, play.lines.value[0]!.text.length], [300, 8000]);
+  play.message({ kind: 7, color: 'ffff33', text: '[a=#charname]Bob[/a]: [b] Bob says: hi' });
+  assert.equal(plain(play.lines.value.at(-1)!.text), 'Bob: [b] Bob says: hi');
+});
+
+test('the name of a place within a map stays until the map changes', () => {
+  const play = new Play({ phase: 'playing' } as Session, 'Zed');
+  const map = (name: string) => ({ name, music: '', weather: '', region: '', path: '' });
+  const town = map('Town');
+  play.entered(town);
+  play.receive({ command: Receive.MAPSTATS, body: body(new PacketWriter(Receive.MAPSTATS).u8(1).string('Market')) });
+  play.entered(town);
+  assert.equal(play.place.value, 'Market');
+  play.entered(map('Cave'));
+  assert.equal(play.place.value, 'Cave');
+});
+
+test('a long text full of open brackets is read quickly', () => {
+  const start = performance.now();
+  parseMarkup('[a='.repeat(100_000));
+  assert.ok(performance.now() - start < 1000);
 });
 
 test('a friend, or another target, is not walked after', () => {
   const { combat, now, take, answer } = fight(world([[1, 104, 50]]));
   for (const [type, id] of [[1, 2], [3, 1]] as const) {
     combat.attack(around(now.state)[0]!);
+    answer(1, 1);
     answer(type, id);
     take();
     now.state = world([[1, 107, 50]]);

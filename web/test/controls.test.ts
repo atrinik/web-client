@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { Controls, direction, type Target } from '../src/controls.ts';
+import { Controls, direction, letter, type Target } from '../src/controls.ts';
 import { Send } from '../src/protocol/commands.ts';
 import type { PacketWriter } from '../src/protocol/packet.ts';
 import type { Session } from '../src/session.ts';
@@ -30,6 +30,14 @@ function start(context: TestContext) {
   };
 }
 const placed = (x: number, y: number, object: Partial<MapObject>, level = 0): Target => ({ placed: { id: 1, level, x, y, object: { layer: 4, face: 1, flags: 0, ...object } } });
+
+test('letters follow the labels of the keyboard, except those that walk', () => {
+  assert.equal(letter({ key: 'y', code: 'KeyZ' }), 'y');
+  assert.equal(letter({ key: 'C', code: 'KeyC' }), 'c');
+  assert.equal(letter({ key: 'с', code: 'KeyC' }), 'c');
+  assert.equal(letter({ key: 'q', code: 'KeyA' }), '');
+  assert.equal(letter({ key: 'Enter', code: 'Enter' }), '');
+});
 
 test('keys point where they do on the screen', () => {
   assert.deepEqual([[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, 0]].map(([x, y]) => direction(x!, y!)), [8, 1, 2, 3, 4, 5, 6, 7, 0]);

@@ -1,7 +1,7 @@
 import { useSignal } from '@preact/signals';
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useMemo, useRef } from 'preact/hooks';
 import type { App } from '../app.ts';
-import { takesKeys } from '../controls.ts';
+import { letter, takesKeys } from '../controls.ts';
 import { tellTo } from '../play/chat.ts';
 import type { Play } from '../play/play.ts';
 import { Stat } from '../play/stats.ts';
@@ -80,7 +80,7 @@ function Actions({ play }: { play: Play }) {
   );
 }
 
-const WINDOWS = [['character', 'Character', 'KeyV'], ['settings', 'Settings', '']] as const;
+const WINDOWS = [['character', 'Character', 'v'], ['settings', 'Settings', '']] as const;
 type WindowName = (typeof WINDOWS)[number][0];
 
 export function GameView({ app, play }: { app: App; play: Play }) {
@@ -96,19 +96,20 @@ export function GameView({ app, play }: { app: App; play: Play }) {
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || takesKeys(event.target)) return;
-      // A button in focus is pressed by these.
-      if (event.code === 'Enter' && !(event.target instanceof HTMLButtonElement)) type(draft.value);
+      const key = letter(event);
+      // Enter presses a button or a link in focus.
+      if (event.code === 'Enter' && !(event.target as Element).closest?.('a, button')) type(draft.value);
       else if (event.key === '/') type('/');
-      else if (event.code === 'KeyC') play.combat.fight(!play.combat.fighting.value);
-      else if (event.code === 'KeyX') play.combat.next(false);
-      else if (event.code === 'KeyY') play.combat.next(true);
-      else if (event.code === 'KeyR') play.combat.shoot();
-      else if (event.code === 'KeyF') play.say('/apply');
+      else if (key === 'c') play.combat.fight(!play.combat.fighting.value);
+      else if (key === 'x') play.combat.next(false);
+      else if (key === 'y') play.combat.next(true);
+      else if (key === 'r') play.combat.shoot();
+      else if (key === 'f') play.say('/apply');
       else if (event.code === 'Escape') {
         if (open.value) close();
-        else if (play.combat.target.value) play.combat.clear();
+        else if (play.combat.target.value || play.combat.chasing) play.combat.clear();
       } else {
-        const name = WINDOWS.find(([, , code]) => code === event.code)?.[0];
+        const name = WINDOWS.find(([, , its]) => its !== '' && its === key)?.[0];
         if (name === undefined) return;
         toggle(name);
       }
@@ -118,12 +119,15 @@ export function GameView({ app, play }: { app: App; play: Play }) {
     return () => removeEventListener('keydown', keys);
   }, [play]);
 
-  const context: RichContext = {
-    library: app.library.value,
+  const library = app.library.value;
+  // One object while nothing changes, so that messages are not drawn again.
+  const context = useMemo<RichContext>(() => ({
+    library,
+    follows: (link) => link.kind === 'player',
     follow(link) {
       if (link.kind === 'player') type(tellTo(link.name));
     },
-  };
+  }), [play, library]);
   return (
     // Clicking a button leaves the keys with the game.
     <div class="game" onMouseDown={(event) => { if ((event.target as Element).closest('button')) event.preventDefault(); }}>

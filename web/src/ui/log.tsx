@@ -1,4 +1,5 @@
 import { useSignal, type Signal } from '@preact/signals';
+import { Component } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 import { shows, type Tab } from '../play/chat.ts';
 import type { Play } from '../play/play.ts';
@@ -7,6 +8,14 @@ import { Rich, type RichContext } from './rich.tsx';
 const TABS = [['all', 'All'], ['chat', 'Chat'], ['game', 'Game']] as const;
 /** Typed lines that the up key brings back. */
 const REMEMBERED = 30;
+
+/** One message. It never changes, so it is read once and not whenever something is typed. */
+class Entry extends Component<{ text: string; color: string; context: RichContext }> {
+  override shouldComponentUpdate(next: { context: RichContext }): boolean { return next.context !== this.props.context; }
+  override render({ text, color, context }: { text: string; color: string; context: RichContext }) {
+    return <li style={`color:#${color}`}><Rich text={text.trim()} context={context} /></li>;
+  }
+}
 
 /** The messages, and where the player types. `draft` holds what is being typed. */
 export function Log({ play, context, draft, input }: {
@@ -46,9 +55,9 @@ export function Log({ play, context, draft, input }: {
         {TABS.map(([name, label]) => <button key={name} aria-pressed={tab.value === name} onClick={() => { atEnd.current = true; tab.value = name; }}>{label}</button>)}
       </div>
       <div role="log">
-        <ol ref={list} onScroll={({ currentTarget: at }) => (atEnd.current = at.scrollHeight - at.scrollTop - at.clientHeight < 24)}>
+        <ol ref={list} tabIndex={0} aria-label="Messages" onScroll={({ currentTarget: at }) => (atEnd.current = at.scrollHeight - at.scrollTop - at.clientHeight < 24)}>
           {lines.filter(({ kind }) => shows(tab.value, kind)).map(({ id, color, text }) => (
-            <li key={id} style={`color:#${color}`}><Rich text={text.trim()} context={context} /></li>
+            <Entry key={id} text={text} color={color} context={context} />
           ))}
         </ol>
       </div>

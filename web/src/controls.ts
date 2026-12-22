@@ -35,6 +35,15 @@ export interface Actions {
 export const takesKeys = (element: EventTarget | null): boolean =>
   typeof Element !== 'undefined' && element instanceof Element && element.closest('input, select, textarea, dialog') !== null;
 
+/** Whether the arrow keys scroll what has the focus. */
+const scrolls = (element: EventTarget | null): boolean => typeof Element !== 'undefined' && element instanceof Element && element.matches('[tabindex="0"]');
+
+/** The letter on a key as the player's keyboard is labelled, or where a Latin one would be. Keys that walk are none. */
+export function letter({ key, code }: Pick<KeyboardEvent, 'key' | 'code'>): string {
+  if (Object.hasOwn(KEYS, code)) return '';
+  return /^[a-z]$/i.test(key) ? key.toLowerCase() : /^Key[A-Z]$/.test(code) ? code[3]!.toLowerCase() : '';
+}
+
 /** Turns keys and clicks into the game's commands. */
 export class Controls {
   readonly #session: Session;
@@ -57,7 +66,7 @@ export class Controls {
     const typed = (type: 'keydown' | 'keyup', run: (event: KeyboardEvent) => void) => keys.addEventListener(type, (event) => run(event as KeyboardEvent), { signal });
     // The whole page moves the player, whatever was clicked last, except where text is typed.
     typed('keydown', (event) => {
-      if (!Object.hasOwn(KEYS, event.code) || event.ctrlKey || event.metaKey || event.altKey || takesKeys(event.target)) return;
+      if (!Object.hasOwn(KEYS, event.code) || event.ctrlKey || event.metaKey || event.altKey || takesKeys(event.target) || (event.code.startsWith('Arrow') && scrolls(event.target))) return;
       event.preventDefault();
       if (event.repeat) return;
       this.#held.add(event.code);
