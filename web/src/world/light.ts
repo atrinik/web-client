@@ -2,6 +2,7 @@ import type { LightInput, World } from '@seraphinastudios/tilewright-render';
 import type { Cover } from './cover.ts';
 import { Sent, STOREY, type Grid } from './grid.ts';
 import { AMBIENT, blend, BLOOM, CAVE, clamp, daylight, FOG_STYLE, gradeOf, INDOORS, lamp, LIGHTING, LOOK, OWN_LIGHT, serverLight, type Daylight, type Mood } from './look.ts';
+import { fixed, type SkyTime } from './sky.ts';
 import { LayerKind, tileKey, tileX, tileY, type Emitter, type MapState } from './map.ts';
 
 const DAYLIGHT = 2048;
@@ -15,6 +16,9 @@ const FOG_FLOOR = 64;
 const MAXIMUM_LIGHTS = 200;
 const OWN = 1;
 const MOOD_MS = 700;
+/** Parts of an hour after which sun and moon move on, and after which the light on every tile follows: about 0.7 and 6 seconds. */
+const FINE = 256;
+const ROUGH = 32;
 
 interface Lamp { readonly level: number; x: number; y: number; radius: number; height: number; color: [number, number, number]; flicker: boolean; count: number }
 
@@ -22,7 +26,10 @@ interface Lamp { readonly level: number; x: number; y: number; radius: number; h
 export class Lighting {
   readonly #world: World;
   readonly #cover: Cover;
-  #daylight: Daylight;
+  #daylight: Daylight = daylight(fixed(12));
+  #time = '';
+  #rough = '';
+  #grid: Grid | undefined;
   #lamps = new Map<string, { id: number; text: string }>();
   #next = OWN + 1;
   #sky: boolean | undefined;
@@ -39,10 +46,9 @@ export class Lighting {
   #moodTo: Mood;
   #moodStart = 0;
 
-  constructor(world: World, cover: Cover, hour: number) {
+  constructor(world: World, cover: Cover) {
     this.#world = world;
     this.#cover = cover;
-    this.#daylight = daylight(hour);
     this.#mood = this.#moodFrom = this.#moodTo = this.#daylight.grade;
     world.setLighting(LIGHTING).setBloom(BLOOM).setFogStyle(FOG_STYLE).setGrade(gradeOf(this.#mood));
     world.setSlopeLight({ strength: this.#daylight.slope });
@@ -50,10 +56,19 @@ export class Lighting {
 
   get count(): number { return this.#lamps.size + 1; }
 
-  setHour(hour: number): void {
-    this.#daylight = daylight(hour);
-    this.#sky = undefined;
+  /** Lets the time of day go on; may be called every frame. */
+  setTime(time: SkyTime): void {
+    const at = (parts: number) => [time.hour, time.moon].map((hour) => Math.floor(hour * parts)).join(' ');
+    const fine = `${at(FINE)} ${time.height}`;
+    if (fine === this.#time) return;
+    this.#time = fine;
+    this.#daylight = daylight(time);
+    if (this.#sky) this.#world.setSky(this.#daylight.sky);
+    const rough = at(ROUGH);
+    if (rough === this.#rough) return;
+    this.#rough = rough;
     this.#world.setSlopeLight({ strength: this.#daylight.slope });
+    if (this.#state && this.#grid) this.apply(this.#state, this.#grid, this.#own);
   }
 
   /** Forgets a map, before its levels go. */
@@ -77,6 +92,7 @@ export class Lighting {
   /** Works out the light of every level; only what changed is sent. */
   apply(state: MapState, grid: Grid, own: Emitter | undefined): void {
     this.#state = state;
+    this.#grid = grid;
     this.#own = own;
     const { player } = state;
     // Without a structure the map has no sky at all.

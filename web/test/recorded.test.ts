@@ -6,7 +6,7 @@ import { Receive } from '../src/protocol/commands.ts';
 import { Scene, type Sprites } from '../src/world/scene.ts';
 import type { World } from '@seraphinastudios/tilewright-render';
 import { FakeWorld } from './fake-world.ts';
-import { Cover, readCover, type CoverLevel } from '../src/world/cover.ts';
+import { Cover, readCover, type Structure } from '../src/world/cover.ts';
 import { MapDecoder, tileKey, tileX, tileY } from '../src/world/map.ts';
 
 /** What the renderer was told, in an order and with numbers that do not depend on how it came about. */
@@ -52,7 +52,7 @@ test('follows a recorded walk through towns, caves and floors', () => {
   const map = new MapDecoder(17, 17);
   const cover = new Cover();
   const places: string[] = [];
-  let structure: readonly CoverLevel[] | undefined;
+  let structure: Structure | undefined;
   let crossed = 0;
   const met = new Set<string>();
   for (const { command, body } of recorded()) {
@@ -140,8 +140,8 @@ test('following the walk step by step shows the same as drawing each step afresh
   const map = new MapDecoder(17, 17);
   const cover = new Cover();
   const world = new FakeWorld();
-  const scene = new Scene(world as unknown as World, art, animations, cover, 12);
-  let structure: readonly CoverLevel[] | undefined;
+  const scene = new Scene(world as unknown as World, art, animations, cover);
+  let structure: Structure | undefined;
   let now = 0;
   for (const { command, body } of recorded()) {
     if (command === Receive.CELESTIAL_STRUCTURE) structure = readCover(body);
@@ -153,7 +153,7 @@ test('following the walk step by step shows the same as drawing each step afresh
     scene.apply(update, covered, (now += 10_000));
     scene.frame((now += 10_000));
     const afresh = new FakeWorld();
-    const other = new Scene(afresh as unknown as World, art, animations, cover, 12);
+    const other = new Scene(afresh as unknown as World, art, animations, cover);
     other.apply({ ...update, reset: true }, new Set(), now);
     other.frame(now + 10_000);
     const [ours, theirs] = [told(world), told(afresh)];

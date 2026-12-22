@@ -2,8 +2,8 @@
 
 Play Atrinik Classic in a browser. **Early development:** you can choose a
 server, make an account and a character, walk around in the world, talk to other
-players and to its inhabitants, carry and use things, read and fight. There is no sound yet, and the time of
-day stands still.
+players and to its inhabitants, carry and use things, read and fight. Day and night follow the server.
+There is no sound yet.
 
 | Path | What it is |
 |---|---|
@@ -62,7 +62,8 @@ goes to the chat line first, to be looked at and sent with Enter.
 | H | help |
 | Esc | close the window, or drop the target |
 
-`?hour=22` sets the time of day and `?backend=webgl2` avoids WebGPU.
+`?hour=22` stops the time of day there and `?backend=webgl2` avoids WebGPU. On a
+local server `/settime 22` and `/celestial phase full` change the server's own.
 
 Without packed art the page asks the server for every picture, which works but
 is slow. The packed art goes to `web/public/art/`. It is not in Git, and

@@ -14,12 +14,12 @@ import { GameView } from './ui/game.tsx';
 
 const query = new URLSearchParams(location.search);
 
-/** `?hour=22` sets the time of day and `?backend=webgl2` how to draw, for development. */
+/** `?hour=22` stops the time of day there and `?backend=webgl2` sets how to draw, for development. */
 function options(): GameOptions {
-  const hour = Number(query.get('hour') ?? 12);
+  const hour = Number(query.get('hour') ?? NaN);
   const backend = query.get('backend') ?? settings.value.drawing;
   return {
-    hour: Number.isFinite(hour) ? ((hour % 24) + 24) % 24 : 12,
+    ...(Number.isFinite(hour) && { hour: ((hour % 24) + 24) % 24 }),
     ...((backend === 'webgpu' || backend === 'webgl2') && { backend }),
   };
 }
@@ -50,6 +50,7 @@ const surroundings: Surroundings = {
         return target && { ...target, health: play.stats.value.get(Stat.TARGET_HEALTH) };
       },
       place: ({ info }) => play.entered(info),
+      time: () => play.clock.read(performance.now()),
       zoomed: (zoom) => change({ zoom: zoom as Settings['zoom'] }),
       failed,
     });

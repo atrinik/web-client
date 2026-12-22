@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import type { WebSocketRoute } from 'playwright-core';
 import { tileKey } from '../src/world/map.ts';
-import { atMost, BROWSERS, command, go, local, PAGE, point, screenshots } from './local.ts';
+import { atMost, BROWSERS, command, go, local, pageWith, point, screenshots } from './local.ts';
 
 const name = (process.argv[2] ?? 'chromium') as keyof typeof BROWSERS;
 assert.ok(Object.hasOwn(BROWSERS, name), `no such browser: ${name}`);
@@ -39,7 +39,7 @@ const shot = (what: string) => page.screenshot({ path: `${out}/${name}-${what}.p
 const log = page.getByRole('log');
 
 try {
-  await page.goto(`${PAGE}?backend=webgl2&hour=12`);
+  await page.goto(pageWith({ backend: 'webgl2' }));
   await page.getByRole('button', { name: 'Local test server' }).click();
   await page.getByRole('button', { name: 'New account' }).click();
   await page.fill('[name=account]', account);
@@ -54,6 +54,12 @@ try {
   await page.waitForTimeout(1500);
   await shot('start');
   ok('a new account and a new character enter the world');
+
+  const time = () => page.evaluate(() => ({ sky: window.atrinik.game.time.hour, clock: (window.atrinik.app.play.value!.clock.read(performance.now())! / 3600) % 24 }));
+  const { sky, clock } = await time();
+  assert.ok(Math.abs(sky - clock) < 0.1, `the sky is at ${sky} and the server's clock at ${clock}`);
+  await page.waitForFunction((before) => window.atrinik.game.time.hour !== before, sky);
+  ok('the sky follows the time of the server');
 
   await command(page, '/tgm');
   await log.getByText('Toggled god mode on.').waitFor();

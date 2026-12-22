@@ -1,4 +1,5 @@
-import type { GradeInput, LightingInput, SkyInput } from '@seraphinastudios/tilewright-render';
+import type { GradeInput, LightingInput, SkyInput, SkyLightInput } from '@seraphinastudios/tilewright-render';
+import type { SkyTime } from './sky.ts';
 
 type Three = readonly [number, number, number];
 
@@ -28,10 +29,22 @@ const mix = (a: Three, b: Three, part: number): [number, number, number] =>
   [a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part, a[2] + (b[2] - a[2]) * part];
 const scale = (a: Three, by: number): [number, number, number] => [a[0] * by, a[1] * by, a[2] * by];
 
-/** Where the sun stands: along tile x, tile y and up. The moon is opposite. */
-function rise(hour: number): [number, number, number] {
+/** Where the sun or the moon stands at its hour: along tile x, tile y and up. */
+function rise(hour: number, height = 1): [number, number, number] {
   const angle = ((hour - 6) / 12) * Math.PI;
-  return [Math.cos(angle), 0.45 - 0.75 * Math.cos(angle), Math.max(-1, Math.sin(angle) * 1.3)];
+  return [Math.cos(angle), 0.45 - 0.75 * Math.cos(angle), Math.max(-1, Math.sin(angle) * 1.3 * height)];
+}
+
+/** Hours from one place of the sun to the next. Its shadows fade from one to the other. */
+const STEP = 0.25;
+/** The share of a step in which the shadows rest, so that the next ones can be worked out ahead. */
+const REST = 0.2;
+
+function light(hour: number, height: number, color: Three, softness: number): SkyLightInput {
+  const step = Math.floor(hour / STEP);
+  return {
+    toward: rise(step * STEP, height), next: rise((step + 1) * STEP, height), blend: clamp((hour / STEP - step - REST) / (1 - REST)), color, softness,
+  };
 }
 
 export interface Daylight {
@@ -57,21 +70,22 @@ export const blend = (a: Mood, b: Mood, part: number): Mood => {
 };
 export const gradeOf = ([red, green, blue, contrast, saturation]: Mood): GradeInput => ({ tint: [red, green, blue], contrast, saturation });
 
-/** The light of a fixed time of day. The server's own cycle comes later. */
-export function daylight(hour: number): Daylight {
+/** The light of a time of day. By a new moon only the stars are left at night. */
+export function daylight({ hour, height: season, moon: moonHour, lit }: SkyTime): Daylight {
   const n = LOOK.night;
-  const height = rise(hour)[2];
+  const height = rise(hour, season)[2];
   const [day, high] = [clamp(height / 0.35), clamp(height / 0.8)];
   const sun = scale(mix([0.95, 0.5, 0.25], [0.86, 0.83, 0.76], high), clamp(height / 0.15));
-  const moon = scale([0.75, 0.95, 1.5], (0.12 + n * 0.9) * clamp(-height / 0.15));
+  // As bright as it looks and not as it measures: half a moon seems much more than half as bright.
+  const moon = scale([0.75, 0.95, 1.5], (0.12 + n * 0.9) * clamp(-height / 0.15) * clamp(rise(moonHour)[2] / 0.15) * Math.sqrt(lit));
   return {
     ambient: mix([n * 0.35, n * 0.4, n * 0.6], [0.24, 0.24, 0.26], day),
     sky: {
       open: mix([n * 0.75, n * 0.8, n * 1.15], [0.44, 0.48, 0.56], day),
       wallHeight: 56,
-      lights: [{ toward: rise(hour), color: sun, softness: 0.06 }, { toward: rise(hour + 12), color: moon, softness: 0.08 }],
+      lights: [light(hour, season, sun, 0.06), light(moonHour, 1, moon, 0.08)],
     },
-    slope: LOOK.slope * (height > 0.2 ? 1 : 0.6),
+    slope: LOOK.slope * (0.6 + 0.4 * clamp((height - 0.1) / 0.2)),
     lamps: 1 - 0.45 * day,
     grade: height < 0.15 ? blend(MOODS.night, MOODS.low, clamp((height + 0.25) / 0.4)) : blend(MOODS.low, MOODS.day, clamp((height - 0.15) / 0.45)),
   };
