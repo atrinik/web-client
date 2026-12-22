@@ -32,6 +32,9 @@ export class PacketReader {
   u16(): number { return this.#view.getUint16(this.#advance(2)); }
   i16(): number { return this.#view.getInt16(this.#advance(2)); }
   u32(): number { return this.#view.getUint32(this.#advance(4)); }
+  i32(): number { return this.#view.getInt32(this.#advance(4)); }
+  f32(): number { return this.#view.getFloat32(this.#advance(4)); }
+  f64(): number { return this.#view.getFloat64(this.#advance(8)); }
   u64(): bigint { return this.#view.getBigUint64(this.#advance(8)); }
 
   bytes(size: number): Uint8Array {

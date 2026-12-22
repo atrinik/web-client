@@ -1,10 +1,11 @@
 import './style.css';
 import { effect } from '@preact/signals';
 import { render } from 'preact';
-import { App, plain, type Surroundings } from './app.ts';
+import { App, type Surroundings } from './app.ts';
 import { Game, type GameOptions } from './game.ts';
 import { loadDirectory, type ServerEntry } from './net/directory.ts';
 import { connectGateway } from './net/transport.ts';
+import { Stat } from './play/stats.ts';
 import { Send } from './protocol/commands.ts';
 import { PacketWriter } from './protocol/packet.ts';
 import { change, settings, type Settings } from './settings.ts';
@@ -40,13 +41,15 @@ const surroundings: Surroundings = {
     return () => clearTimeout(timer);
   },
   world(play, library, failed) {
-    const canvas = document.createElement('canvas');
-    canvas.id = 'world';
-    canvas.tabIndex = 0;
-    canvas.setAttribute('aria-label', 'The game world. Move with the arrow keys or W, A, S and D.');
-    const game = new Game(canvas, play.session, options(), {
+    const game = new Game(play.session, options(), {
       hover: (text) => (play.hover.value = text),
-      place: ({ info }) => (play.place.value = plain(info.name)),
+      creature: (placed) => play.creature(placed),
+      walk: () => play.combat.stop(false),
+      target: () => {
+        const target = play.combat.target.value;
+        return target && { ...target, health: play.stats.value.get(Stat.TARGET_HEALTH) };
+      },
+      place: ({ info }) => play.entered(info),
       zoomed: (zoom) => change({ zoom: zoom as Settings['zoom'] }),
       failed,
     });

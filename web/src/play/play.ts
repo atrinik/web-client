@@ -1,13 +1,26 @@
 import { signal } from '@preact/signals';
 import type { Packet } from '../protocol/framer.ts';
+import { Receive, Send } from '../protocol/commands.ts';
+import { PacketReader, PacketWriter } from '../protocol/packet.ts';
 import type { Message, Self, Session } from '../session.ts';
+import type { MapInfo, MapState } from '../world/map.ts';
+import type { Placed } from '../world/scene.ts';
+import { commandOf } from './chat.ts';
+import { Combat } from './combat.ts';
+import { plain } from './markup.ts';
+import { readStats, type Stats } from './stats.ts';
 
 /** Messages kept. */
 const MESSAGES = 300;
+/** Characters kept of one. */
+const LONGEST = 8000;
+const PARTY = 7;
 
 /** What the world view tells and is told. `Game` is the real one; tests have their own. */
 export interface WorldView {
-  readonly canvas: HTMLCanvasElement;
+  /** What to put on the page. */
+  readonly view: HTMLElement;
+  readonly state: MapState | undefined;
   zoom: number;
   receive(packet: Packet): boolean;
   stop(): void;
@@ -25,17 +38,26 @@ export class Play {
   /** Why the world cannot be seen yet. */
   readonly loading = signal('Loading the art…');
   readonly lines = signal<readonly Line[]>([]);
+  readonly stats = signal<Stats>(new Map());
+  /** Large words the server shows for a moment, such as the name of a place. */
+  readonly announcement = signal<{ readonly text: string; readonly color: string } | undefined>(undefined);
+  readonly combat: Combat;
   world: WorldView | undefined;
   #next = 1;
+  #map: MapInfo | undefined;
 
   constructor(session: Session, character: string) {
     this.session = session;
     this.character = character;
+    this.combat = new Combat(session, () => this.world?.state);
   }
 
   message(message: Message): void {
     if (message.text.trim() === '') return;
-    this.lines.value = [...this.lines.value.slice(1 - MESSAGES), { ...message, id: this.#next++ }];
+    let text = message.text.slice(0, LONGEST);
+    // The party's name in brackets is no markup.
+    if (message.kind === PARTY) text = text.replace(/\[\/a\]: \[([^[\]]*)\]/, '[/a]: []$1&rsqb;');
+    this.lines.value = [...this.lines.value.slice(1 - MESSAGES), { ...message, text, id: this.#next++ }];
   }
 
   /** Continues the messages of the game before the connection was lost. */
@@ -45,7 +67,61 @@ export class Play {
   }
 
   receive(packet: Packet): void {
-    this.world?.receive(packet);
+    switch (packet.command) {
+      case Receive.STATS: this.stats.value = readStats(packet.body, this.stats.value); return;
+      case Receive.TARGET: this.combat.receive(packet.body); return;
+      case Receive.MAPSTATS: this.#mapStats(packet.body); return;
+      default:
+        this.world?.receive(packet);
+        if (packet.command === Receive.MAP) this.combat.moved();
+    }
+  }
+
+  /** The map the player is on; the name of a place within it may have come since. */
+  entered(info: MapInfo): void {
+    if (info === this.#map) return;
+    this.#map = info;
+    this.place.value = plain(info.name);
+  }
+
+  /** A line of this client's own. */
+  note(text: string): void {
+    this.message({ kind: 0, color: 'a9b0b8', text });
+  }
+
+  /** Sends typed text or a command; returns whether it was accepted. */
+  say(typed: string): boolean {
+    const command = commandOf(typed);
+    if (command === undefined || this.session.phase !== 'playing') return false;
+    if ('refuse' in command) {
+      this.note(command.refuse);
+      return false;
+    }
+    this.session.command(new PacketWriter(Send.PLAYER_CMD).string(command.send));
+    return true;
+  }
+
+  /** Someone in the world was clicked. */
+  creature({ object, x, y, level }: Placed): void {
+    if (!object.target) return;
+    const someone = { ...object.target, x, y, level };
+    if (someone.friend) {
+      this.combat.stop();
+      this.combat.select(someone);
+    } else this.combat.attack(someone);
+  }
+
+  #mapStats(body: Uint8Array): void {
+    const reader = new PacketReader(body);
+    while (reader.remaining > 0) {
+      const kind = reader.u8();
+      if (kind === 1) this.place.value = plain(reader.string());
+      else if (kind === 2 || kind === 3) reader.string(); // music and weather
+      else if (kind === 4) {
+        const [color, text] = [reader.string(), reader.string()];
+        this.announcement.value = { text: plain(text), color: /^[0-9a-f]{6}$/i.test(color) ? color : 'ffffff' };
+      } else return; // The time, and whatever this client does not know.
+    }
   }
 
   stop(): void {

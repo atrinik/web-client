@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { Controls, direction, type Target } from '../src/controls.ts';
+import { Controls, direction, letter, type Target } from '../src/controls.ts';
 import { Send } from '../src/protocol/commands.ts';
 import type { PacketWriter } from '../src/protocol/packet.ts';
 import type { Session } from '../src/session.ts';
@@ -18,16 +18,26 @@ function start(context: TestContext) {
   const session = { phase: 'playing', command: (packet: PacketWriter) => sent.push([...packet.frame().subarray(2)]) };
   let now = state();
   const stop = new AbortController();
-  const controls = new Controls(canvas as HTMLElement, session as unknown as Session, () => now, () => ({}), stop.signal);
+  const calls: unknown[] = [];
+  const actions = { creature: ({ x, y }: { x: number; y: number }) => calls.push([x, y]), walk: () => calls.push('walk') };
+  const controls = new Controls(canvas as HTMLElement, session as unknown as Session, () => now, () => ({}), actions, stop.signal, canvas);
   const key = (type: string, code: string, more = {}) => canvas.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { code, ...more }));
   return {
-    sent, controls, key, canvas, stop, session,
+    sent, calls, controls, key, canvas, stop, session,
     move: (next: MapState) => { now = next; controls.moved(next); },
     tick: (ms: number) => context.mock.timers.tick(ms),
     take: () => sent.splice(0),
   };
 }
 const placed = (x: number, y: number, object: Partial<MapObject>, level = 0): Target => ({ placed: { id: 1, level, x, y, object: { layer: 4, face: 1, flags: 0, ...object } } });
+
+test('letters follow the labels of the keyboard, except those that walk', () => {
+  assert.equal(letter({ key: 'y', code: 'KeyZ' }), 'y');
+  assert.equal(letter({ key: 'C', code: 'KeyC' }), 'c');
+  assert.equal(letter({ key: 'с', code: 'KeyC' }), 'c');
+  assert.equal(letter({ key: 'q', code: 'KeyA' }), '');
+  assert.equal(letter({ key: 'Enter', code: 'Enter' }), '');
+});
 
 test('keys point where they do on the screen', () => {
   assert.deepEqual([[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, 0]].map(([x, y]) => direction(x!, y!)), [8, 1, 2, 3, 4, 5, 6, 7, 0]);
@@ -71,13 +81,14 @@ test('leaves other keys and shortcuts to the browser', (context) => {
   assert.equal(sent.length, 1);
 });
 
-test('clicks: creatures are targeted, things and ground walked to', (context) => {
-  const { controls, take, session } = start(context);
+test('clicks: creatures are left to the game, things and ground walked to', (context) => {
+  const { controls, take, session, calls } = start(context);
   controls.click(placed(102, 49, { layer: 5, target: { id: 0x01020304, friend: false } }, 1));
   controls.click({ ...placed(103, 50, { layer: 2 }), tile: [104, 51, 0] });
   controls.click({ ...placed(103, 50, { layer: 4 }), tile: [104, 51, 0] });
   controls.click({ tile: [100, 50, 0] });
-  assert.deepEqual(take().slice(0, 3), [[Send.TARGET, 1, 10, 7, 1, 1, 2, 3, 4], [Send.MOVE_PATH, 11, 8], [Send.MOVE_PATH, 12, 9]]);
+  assert.deepEqual(take().slice(0, 2), [[Send.MOVE_PATH, 11, 8], [Send.MOVE_PATH, 12, 9]]);
+  assert.deepEqual(calls, [[102, 49], 'walk', 'walk', 'walk']);
   controls.click({ tile: [109, 50, 0] });
   controls.click({ tile: [101, 50, 1] });
   controls.click({});

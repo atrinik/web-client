@@ -1,7 +1,7 @@
 import { Send } from './protocol/commands.ts';
 import { PacketWriter } from './protocol/packet.ts';
 import type { Session } from './session.ts';
-import type { MapState } from './world/map.ts';
+import { cellOf, type MapState } from './world/map.ts';
 import type { Placed } from './world/scene.ts';
 
 /** The server's directions, 1 to 8 clockwise from lower y, by where a key points on the screen. */
@@ -23,11 +23,33 @@ export function direction(right: number, down: number): number {
   return DIRECTIONS[(Math.sign(down) + 1) as 0 | 1 | 2][(Math.sign(right) + 1) as 0 | 1 | 2];
 }
 
+/** What the controls leave to the rest of the game. */
+export interface Actions {
+  /** A creature was clicked. */
+  creature(placed: Placed): void;
+  /** The player goes somewhere by their own choice. */
+  walk(): void;
+}
+
+/** Whether keys typed here mean text and not the game. */
+export const takesKeys = (element: EventTarget | null): boolean =>
+  typeof Element !== 'undefined' && element instanceof Element && element.closest('input, select, textarea, dialog') !== null;
+
+/** Whether the arrow keys scroll what has the focus; a click there leaves them to the game. */
+const scrolls = (element: EventTarget | null): boolean => typeof Element !== 'undefined' && element instanceof Element && element.matches('[tabindex="0"]:focus-visible');
+
+/** The letter on a key as the player's keyboard is labelled, or where a Latin one would be. Keys that walk are none. */
+export function letter({ key, code }: Pick<KeyboardEvent, 'key' | 'code'>): string {
+  if (Object.hasOwn(KEYS, code)) return '';
+  return /^[a-z]$/i.test(key) ? key.toLowerCase() : /^Key[A-Z]$/.test(code) ? code[3]!.toLowerCase() : '';
+}
+
 /** Turns keys and clicks into the game's commands. */
 export class Controls {
   readonly #session: Session;
   readonly #state: () => MapState | undefined;
   readonly #pick: (x: number, y: number) => Target;
+  readonly #actions: Actions;
   readonly #held = new Set<string>();
   #walking = 0;
   #epoch = 0;
@@ -36,24 +58,27 @@ export class Controls {
   #exit: { readonly x: number; readonly y: number; readonly generation: number; readonly level: number } | undefined;
   #use: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(canvas: HTMLElement, session: Session, state: () => MapState | undefined, pick: (x: number, y: number) => Target, signal: AbortSignal) {
+  constructor(canvas: HTMLElement, session: Session, state: () => MapState | undefined, pick: (x: number, y: number) => Target, actions: Actions, signal: AbortSignal, keys: EventTarget = window) {
     this.#session = session;
     this.#state = state;
     this.#pick = pick;
-    canvas.addEventListener('keydown', (event) => {
-      if (!Object.hasOwn(KEYS, event.code) || event.ctrlKey || event.metaKey || event.altKey) return;
+    this.#actions = actions;
+    const typed = (type: 'keydown' | 'keyup', run: (event: KeyboardEvent) => void) => keys.addEventListener(type, (event) => run(event as KeyboardEvent), { signal });
+    // The whole page moves the player, whatever was clicked last, except where text is typed.
+    typed('keydown', (event) => {
+      if (!Object.hasOwn(KEYS, event.code) || event.ctrlKey || event.metaKey || event.altKey || takesKeys(event.target) || (event.code.startsWith('Arrow') && scrolls(event.target))) return;
       event.preventDefault();
       if (event.repeat) return;
       this.#held.add(event.code);
       this.#turn();
-    }, { signal });
+    });
     const release = (code?: string) => {
       if (code === undefined) this.#held.clear();
       else if (!this.#held.delete(code)) return;
       this.#turn();
     };
-    canvas.addEventListener('keyup', (event) => release(event.code), { signal });
-    canvas.addEventListener('blur', () => release(), { signal });
+    typed('keyup', (event) => release(event.code));
+    keys.addEventListener('blur', () => release(), { signal });
     canvas.addEventListener('pointerdown', (event) => {
       if (event.button === 0) this.click(this.#pick(event.clientX, event.clientY));
     }, { signal });
@@ -68,21 +93,15 @@ export class Controls {
     const state = this.#state();
     if (!state || this.#session.phase !== 'playing') return;
     this.#forget();
-    const { player, width, height } = state;
-    const cell = (x: number, y: number) => [x - player.x + (width >> 1), y - player.y + (height >> 1)] as const;
-    const inView = ([x, y]: readonly [number, number]) => x >= 0 && y >= 0 && x < width && y < height;
-    if (placed?.object.target) {
-      const at = cell(placed.x, placed.y);
-      if (!inView(at)) return;
-      this.#session.command(new PacketWriter(Send.TARGET).u8(1).u8(at[0]).u8(at[1]).u8(placed.level - player.level).u32(placed.object.target.id));
-      return;
-    }
+    const { player } = state;
+    if (placed?.object.target) return this.#actions.creature(placed);
     // A wall in front is not what was meant; the ground behind it is.
     const thing = placed && (placed.object.exit || placed.object.door || [2, 3].includes(placed.object.layer % 7)) ? placed : undefined;
     const [x, y, level] = thing ? [thing.x, thing.y, thing.level] : (tile ?? [NaN, NaN, NaN]);
-    const at = cell(x, y);
+    const at = cellOf(state, x, y);
     // The server finds ways on the player's own level only.
-    if (level !== player.level || !inView(at)) return;
+    if (level !== player.level || !at) return;
+    this.#actions.walk();
     if (x === player.x && y === player.y) return this.apply();
     this.#session.command(new PacketWriter(Send.MOVE_PATH).u8(at[0]).u8(at[1]));
     if (thing?.object.exit) this.#exit = { x, y, generation: state.generation, level };
@@ -130,6 +149,7 @@ export class Controls {
     this.#walking = towards;
     if (towards === 0) return;
     this.#forget();
+    this.#actions.walk();
     const run = () => {
       this.#epoch = 1 + Math.floor(Math.random() * 0xfffffffe);
       this.#session.command(new PacketWriter(Send.MOVE).u8(towards).u8(1).u32(this.#epoch));

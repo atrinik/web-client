@@ -2,13 +2,14 @@ import { TilewrightRenderer, type World } from '@seraphinastudios/tilewright-ren
 import { Art } from './assets/art.ts';
 import { decode } from './assets/pixels.ts';
 import { ART, type Library } from './assets/library.ts';
-import { Controls } from './controls.ts';
+import { Controls, type Actions } from './controls.ts';
 import type { WorldView } from './play/play.ts';
 import { Receive } from './protocol/commands.ts';
 import type { Packet } from './protocol/framer.ts';
 import { VIEW_SIZE, type Session } from './session.ts';
 import { Cover, readCover, type CoverLevel } from './world/cover.ts';
 import { LayerKind, MapDecoder, type MapState, type MapUpdate } from './world/map.ts';
+import { Overlay, type Spot } from './world/overlay.ts';
 import { Scene, TILE_HEIGHT, TILE_WIDTH, type Placed } from './world/scene.ts';
 
 const CLIFF = 26;
@@ -20,7 +21,9 @@ export interface GameOptions {
   readonly backend?: 'webgpu' | 'webgl2';
 }
 
-export interface GameEvents {
+export interface GameEvents extends Actions {
+  /** Whom to mark. */
+  target(): { readonly id: number; readonly name: string; readonly color: string; readonly health: number | undefined } | undefined;
   /** What is under the pointer, or nothing. */
   hover(text: string): void;
   place(state: MapState): void;
@@ -40,7 +43,10 @@ export function describe({ object }: Placed): string {
 
 /** Shows the world of one game session on a canvas and lets the player act in it. */
 export class Game implements WorldView {
-  readonly canvas: HTMLCanvasElement;
+  /** What to put on the page: the canvas and the marks over it. */
+  readonly view = document.createElement('div');
+  readonly canvas = document.createElement('canvas');
+  readonly overlay = new Overlay();
   readonly controls: Controls;
   readonly #events: GameEvents;
   readonly #options: GameOptions;
@@ -58,11 +64,16 @@ export class Game implements WorldView {
   #zoom = 2;
   readonly #abort = new AbortController();
 
-  constructor(canvas: HTMLCanvasElement, session: Session, options: GameOptions, events: GameEvents) {
-    this.canvas = canvas;
+  constructor(session: Session, options: GameOptions, events: GameEvents) {
+    const { canvas } = this;
+    canvas.id = 'world';
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', 'The game world. Walk with the arrow keys or W, A, S and D.');
+    this.view.className = 'world';
+    this.view.append(canvas, this.overlay.element);
     this.#events = events;
     this.#options = options;
-    this.controls = new Controls(canvas, session, () => this.#decoder.state, (x, y) => this.#pick(x, y), this.#abort.signal);
+    this.controls = new Controls(canvas, session, () => this.#decoder.state, (x, y) => this.#pick(x, y), events, this.#abort.signal);
     canvas.addEventListener('pointermove', (event) => events.hover(this.#hover(event)), { signal: this.#abort.signal });
     canvas.addEventListener('pointerleave', () => events.hover(''), { signal: this.#abort.signal });
     canvas.addEventListener('wheel', (event) => {
@@ -137,7 +148,12 @@ export class Game implements WorldView {
   }
 
   #show(update: MapUpdate, covered: ReadonlySet<number>): void {
-    this.#scene?.apply(update, covered, performance.now());
+    const [scene, now] = [this.#scene, performance.now()];
+    if (!scene) return;
+    if (update.reset) this.overlay.clear();
+    scene.apply(update, covered, now);
+    const { player } = update.state;
+    for (const hit of update.hits) this.overlay.hit(hit, scene.spot(hit.x, hit.y, hit.level), hit.x === player.x && hit.y === player.y && hit.level === player.level, now);
   }
 
   readonly #frame = (now: number): void => {
@@ -158,15 +174,29 @@ export class Game implements WorldView {
         this.#artReady = false;
         scene.refresh(performance.now());
       }
-      world.setCamera({ center: scene.frame(performance.now()), zoom: this.#zoom, sampling: 'nearest' });
+      const center = scene.frame(performance.now());
+      world.setCamera({ center, zoom: this.#zoom, sampling: 'nearest' });
       renderer.submitWorld(world, { clockMillis: Math.floor(now) });
       renderer.render();
       this.#drawn = true;
+      const target = this.#events.target();
+      const spot = target && scene.actor(target.id);
+      this.overlay.draw(performance.now(), (at) => this.#place(at, center), spot && { ...target, spot });
     } catch (error) {
       this.stop();
       this.#events.failed(error instanceof Error ? error.message : 'drawing failed');
       console.error(error);
     }
+  }
+
+  /** Where a spot is on the page, seen from the canvas's corner. */
+  #place({ x, y, height }: Spot, center: readonly [number, number]): readonly [number, number] {
+    const scale = this.#zoom / devicePixelRatio;
+    const [dx, dy] = [x + 0.5 - center[0], y + 0.5 - center[1]];
+    return [
+      this.canvas.clientWidth / 2 + (dx - dy) * (TILE_WIDTH / 2) * scale,
+      this.canvas.clientHeight / 2 + ((dx + dy) * (TILE_HEIGHT / 2) - height) * scale,
+    ];
   }
 
   #pick(clientX: number, clientY: number): { placed?: Placed; tile?: readonly [number, number, number] } {

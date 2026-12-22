@@ -133,6 +133,11 @@ const HALF = 1 << 20;
 const SPAN = 1 << 21;
 /** One number for a tile; `tileX` and `tileY` take it apart. */
 export const tileKey = (x: number, y: number): number => (y + HALF) * SPAN + x + HALF;
+/** The cell of the view that shows a tile, as commands name it; undefined outside the view. */
+export function cellOf({ player, width, height }: Pick<MapState, 'player' | 'width' | 'height'>, x: number, y: number): readonly [number, number] | undefined {
+  const [column, row] = [x - player.x + (width >> 1), y - player.y + (height >> 1)];
+  return column >= 0 && row >= 0 && column < width && row < height ? [column, row] : undefined;
+}
 export const tileX = (key: number): number => (key % SPAN) - HALF;
 export const tileY = (key: number): number => Math.floor(key / SPAN) - HALF;
 

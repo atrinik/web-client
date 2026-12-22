@@ -1,36 +1,26 @@
 import { useSignal } from '@preact/signals';
-import { useEffect, useRef } from 'preact/hooks';
-import { plain, type App } from '../app.ts';
+import { useEffect, useMemo, useRef } from 'preact/hooks';
+import type { App } from '../app.ts';
+import { letter, takesKeys } from '../controls.ts';
+import { tellTo } from '../play/chat.ts';
 import type { Play } from '../play/play.ts';
+import { Stat } from '../play/stats.ts';
+import { CharacterWindow, Me } from './character.tsx';
+import { Log } from './log.tsx';
+import { Bar } from './parts.tsx';
+import type { RichContext } from './rich.tsx';
 import { SettingsWindow } from './settings.tsx';
+
+/** How long large words stay. */
+const ANNOUNCE_MS = 4000;
 
 /** Holds the canvas, which belongs to the game and not to the page. */
 function World({ play }: { play: Play }) {
   const place = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const canvas = play.world?.canvas;
-    if (!canvas) return;
-    place.current!.replaceChildren(canvas);
-    canvas.focus();
+    if (play.world) place.current!.replaceChildren(play.world.view);
   }, [play]);
-  return <div class="world" ref={place} />;
-}
-
-function Log({ play }: { play: Play }) {
-  const list = useRef<HTMLOListElement>(null);
-  const lines = play.lines.value;
-  // Follows the newest message, unless the player scrolled up to read.
-  const atEnd = useRef(true);
-  useEffect(() => {
-    if (atEnd.current) list.current!.scrollTop = list.current!.scrollHeight;
-  }, [lines]);
-  return (
-    <section class="log" role="log" aria-label="Messages">
-      <ol ref={list} tabIndex={0} onScroll={({ currentTarget: at }) => (atEnd.current = at.scrollHeight - at.scrollTop - at.clientHeight < 24)}>
-        {lines.map(({ id, color, text }) => <li key={id} style={`color:#${color}`}>{plain(text)}</li>)}
-      </ol>
-    </section>
-  );
+  return <div ref={place} />;
 }
 
 function Lost({ app }: { app: App }) {
@@ -51,24 +41,110 @@ function Lost({ app }: { app: App }) {
   );
 }
 
-export function GameView({ app, play }: { app: App; play: Play }) {
-  const open = useSignal('');
-  const toggle = (name: string) => (open.value = open.value === name ? '' : name);
+const KINDS = { enemy: 'enemy', neutral: 'neutral', friend: 'friendly' } as const;
+
+function TargetPanel({ play }: { play: Play }) {
+  const target = play.combat.target.value;
+  if (!target) return null;
   return (
-    <div class="game">
+    <section class="centre panel" aria-label="Target">
+      <strong style={`color:#${target.color}`}>{target.name}</strong>
+      <small>Level {target.level} · {KINDS[target.kind]}</small>
+      <Bar label="Target health" value={play.stats.value.get(Stat.TARGET_HEALTH) ?? 100} maximum={100} fill="health" thin />
+    </section>
+  );
+}
+
+function Announcement({ play }: { play: Play }) {
+  const announcement = play.announcement.value;
+  useEffect(() => {
+    if (!announcement) return;
+    const timer = setTimeout(() => (play.announcement.value = undefined), ANNOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [announcement]);
+  return announcement ? <p class="announcement" role="status" style={`color:#${announcement.color}`}>{announcement.text}</p> : null;
+}
+
+function Actions({ play }: { play: Play }) {
+  const { combat } = play;
+  const [fighting, target, stats] = [combat.fighting.value, combat.target.value, play.stats.value];
+  const ranged = (stats.get(Stat.RANGED_WEAPON) ?? 0) !== 0 || (stats.get(Stat.AMMUNITION) ?? 0) !== 0;
+  return (
+    <div class="actions panel" role="toolbar" aria-label="Actions">
+      <button aria-pressed={fighting} title="Strike enemies beside you (C)" onClick={() => combat.fight(!fighting)}>{fighting ? 'Fighting' : 'Peaceful'}</button>
+      <button title="Target the nearest enemy (X)" onClick={() => combat.next(false)}>Next enemy</button>
+      {target && target.kind !== 'friend' && <button onClick={() => combat.attackTarget()}>Attack</button>}
+      {ranged && <button title="Shoot at the target (R)" onClick={() => combat.shoot()}>Shoot</button>}
+      <button title="Use what you stand on (F)" onClick={() => play.say('/apply')}>Use</button>
+    </div>
+  );
+}
+
+const WINDOWS = [['character', 'Character', 'v'], ['settings', 'Settings', '']] as const;
+type WindowName = (typeof WINDOWS)[number][0];
+
+export function GameView({ app, play }: { app: App; play: Play }) {
+  const open = useSignal<WindowName | ''>('');
+  const draft = useSignal('');
+  const input = useRef<HTMLInputElement>(null);
+  const toggle = (name: WindowName) => (open.value = open.value === name ? '' : name);
+  const close = () => (open.value = '');
+  const type = (text: string) => {
+    draft.value = text;
+    input.current?.focus();
+  };
+  useEffect(() => {
+    const keys = (event: KeyboardEvent) => {
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || takesKeys(event.target)) return;
+      const key = letter(event);
+      // Enter presses a button or a link in focus.
+      if (event.code === 'Enter' && !(event.target as Element).closest?.('a, button')) type(draft.value);
+      else if (event.key === '/') type('/');
+      else if (key === 'c') play.combat.fight(!play.combat.fighting.value);
+      else if (key === 'x') play.combat.next(false);
+      else if (key === 'y') play.combat.next(true);
+      else if (key === 'r') play.combat.shoot();
+      else if (key === 'f') play.say('/apply');
+      else if (event.code === 'Escape') {
+        if (open.value) close();
+        else if (play.combat.target.value || play.combat.chasing) play.combat.clear();
+      } else {
+        const name = WINDOWS.find(([, , its]) => its !== '' && its === key)?.[0];
+        if (name === undefined) return;
+        toggle(name);
+      }
+      event.preventDefault();
+    };
+    addEventListener('keydown', keys);
+    return () => removeEventListener('keydown', keys);
+  }, [play]);
+
+  const library = app.library.value;
+  // One object while nothing changes, so that messages are not drawn again.
+  const context = useMemo<RichContext>(() => ({
+    library,
+    follows: (link) => link.kind === 'player',
+    follow(link) {
+      if (link.kind === 'player') type(tellTo(link.name));
+    },
+  }), [play, library]);
+  return (
+    // Clicking a button leaves the keys with the game.
+    <div class="game" onMouseDown={(event) => { if ((event.target as Element).closest('button')) event.preventDefault(); }}>
       <World play={play} />
-      <section class="me panel" aria-label="Character">
-        <strong>{play.self.value?.name ?? play.character}</strong>
-        <small id="place">{play.place}</small>
-      </section>
+      <Me play={play} rules={app.rules.value} />
+      <TargetPanel play={play} />
       <p class="tip" id="hover">{play.hover}</p>
+      <Announcement play={play} />
       {play.loading.value && <p class="loading" role="status">{play.loading}</p>}
-      <Log play={play} />
+      <Log play={play} context={context} draft={draft} input={input} />
+      <Actions play={play} />
       <div class="windows">
-        {open.value === 'settings' && <SettingsWindow app={app} close={() => (open.value = '')} />}
+        {open.value === 'character' && <CharacterWindow play={play} rules={app.rules.value} close={close} />}
+        {open.value === 'settings' && <SettingsWindow app={app} close={close} />}
       </div>
       <nav class="menu panel" aria-label="Windows">
-        <button aria-pressed={open.value === 'settings'} onClick={() => toggle('settings')}>Settings</button>
+        {WINDOWS.map(([name, label]) => <button key={name} aria-pressed={open.value === name} onClick={() => toggle(name)}>{label}</button>)}
       </nav>
       <Lost app={app} />
     </div>

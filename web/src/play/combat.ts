@@ -1,0 +1,171 @@
+import { signal } from '@preact/signals';
+import { Send } from '../protocol/commands.ts';
+import { PacketReader, PacketWriter } from '../protocol/packet.ts';
+import type { Session } from '../session.ts';
+import { cellOf, tileX, tileY, type MapState } from '../world/map.ts';
+
+export interface Target {
+  readonly id: number;
+  readonly kind: 'enemy' | 'neutral' | 'friend';
+  /** How dangerous it is, as a colour. */
+  readonly color: string;
+  readonly name: string;
+  readonly level: number;
+}
+
+/** How long an attack waits for an enemy that went out of sight. */
+const PATIENCE_MS = 3000;
+/** The server drops a target that is out of sight for a moment; how often to choose it again, and how many times in a row. */
+const AGAIN_MS = 500;
+const AGAIN = 6;
+/** After this long the choice of a target begins with the nearest again. */
+const AFRESH_MS = 5000;
+
+const KINDS = ['self', 'enemy', 'neutral', 'friend'] as const;
+
+/** A living thing in view that can be a target. */
+export interface Someone { readonly id: number; readonly friend: boolean; readonly x: number; readonly y: number; readonly level: number }
+
+/** Everyone in view on the player's level, the nearest first. */
+export function around(state: MapState): Someone[] {
+  const { player } = state;
+  const found: Someone[] = [];
+  for (const [key, tile] of state.levels.get(player.level) ?? []) {
+    if (!cellOf(state, tileX(key), tileY(key))) continue;
+    for (const { target } of tile.objects.values()) {
+      if (target) found.push({ ...target, x: tileX(key), y: tileY(key), level: player.level });
+    }
+  }
+  const far = ({ x, y }: Someone) => Math.hypot(x - player.x, y - player.y);
+  return found.sort((a, b) => far(a) - far(b) || a.id - b.id);
+}
+
+/** Choosing whom to fight, and fighting. */
+export class Combat {
+  readonly target = signal<Target | undefined>(undefined);
+  /** Whether the character strikes enemies beside it by itself. */
+  readonly fighting = signal(false);
+  readonly #session: Session;
+  readonly #state: () => MapState | undefined;
+  /** Who was offered since the choice began afresh, so that asking again goes on to the next. */
+  readonly #offered = new Set<number>();
+  #kind: boolean | undefined;
+  #asked = -Infinity;
+  /** The one being walked after, and where it was when the way was last asked for. */
+  #chased: { id: number; x: number; y: number; asked: number; seen: number; chosen: number; again: number; answered: boolean } | undefined;
+
+  constructor(session: Session, state: () => MapState | undefined) {
+    this.#session = session;
+    this.#state = state;
+  }
+
+  receive(body: Uint8Array): void {
+    const reader = new PacketReader(body);
+    const kind = KINDS[reader.u8()];
+    const [color, name, level, id] = [reader.string(64), reader.string(), reader.u8(), reader.u32()];
+    reader.i8(); // level of the map, relative to the player's
+    this.fighting.value = reader.u8() !== 0;
+    reader.u8(); // whether friends count as enemies too
+    const target = kind === undefined || kind === 'self' ? undefined : { id, kind, name, level, color: /^[0-9a-f]{6}$/i.test(color) ? color : 'ffffff' };
+    this.target.value = target;
+    const chased = this.#chased;
+    if (!chased || !target) return; // Without a target, `moved` chooses it again.
+    if (target.id === chased.id && target.kind !== 'friend') Object.assign(chased, { again: 0, answered: true });
+    // Until the first answer, this may be about an earlier choice.
+    else if (target.id === chased.id || chased.answered) this.stop();
+  }
+
+  /** Makes someone the target. */
+  select(someone: Someone): void {
+    const state = this.#state();
+    const cell = state && cellOf(state, someone.x, someone.y);
+    if (!cell || this.#session.phase !== 'playing') return;
+    this.#session.command(new PacketWriter(Send.TARGET).u8(1).u8(cell[0]).u8(cell[1]).u8(someone.level - state.player.level).u32(someone.id));
+  }
+
+  /** Makes someone the target, fights and walks after them. */
+  attack(someone: Someone, now = performance.now()): void {
+    this.select(someone);
+    if (!this.fighting.value) this.fight(true);
+    this.#chased = { id: someone.id, x: NaN, y: NaN, asked: 0, seen: now, chosen: now, again: 0, answered: false };
+    this.moved(now);
+  }
+
+  /** Attacks the present target. */
+  attackTarget(): void {
+    const [state, target] = [this.#state(), this.target.value];
+    const someone = state && target && around(state).find(({ id }) => id === target.id);
+    if (someone && target.kind !== 'friend') this.attack(someone);
+  }
+
+  /** Forgets the target, and whom the choice has offered. */
+  clear(): void {
+    this.stop();
+    this.#offered.clear();
+    if (this.#session.phase === 'playing') this.#session.command(new PacketWriter(Send.TARGET).u8(2));
+  }
+
+  fight(on: boolean): void {
+    if (!on) this.stop();
+    if (this.#session.phase === 'playing') this.#session.command(new PacketWriter(Send.COMBAT).u8(on ? 1 : 0).u8(0));
+  }
+
+  /** Shoots with the readied weapon: at the target, or ahead without one. */
+  shoot(): void {
+    if (this.#session.phase === 'playing') this.#session.command(new PacketWriter(Send.FIRE).u8(0).u32(0).u32(0));
+  }
+
+  /** Targets the nearest friend or anyone else; asked again, the next. */
+  next(friend: boolean, now = performance.now()): void {
+    const state = this.#state();
+    if (!state) return;
+    if (this.#kind !== friend || now - this.#asked > AFRESH_MS) this.#offered.clear();
+    [this.#kind, this.#asked] = [friend, now];
+    const all = around(state).filter((someone) => someone.friend === friend);
+    let found = all.find(({ id }) => !this.#offered.has(id) && id !== this.target.value?.id);
+    if (!found) {
+      this.#offered.clear();
+      found = all.find(({ id }) => id !== this.target.value?.id) ?? all[0];
+    }
+    if (!found) return;
+    this.#offered.add(found.id);
+    this.stop();
+    this.select(found);
+  }
+
+  /** Whether the player is being walked after an enemy. */
+  get chasing(): boolean { return this.#chased !== undefined; }
+
+  /** Stops walking after the target; the character stands still unless it goes elsewhere already. */
+  stop(halt = true): void {
+    if (this.#chased && halt && this.#session.phase === 'playing') this.#session.command(new PacketWriter(Send.MOVE).u8(0).u8(0).u32(0));
+    this.#chased = undefined;
+  }
+
+  /** Walks on after the target when it or the player has moved. */
+  moved(now = performance.now()): void {
+    const [state, chased] = [this.#state(), this.#chased];
+    if (!state || !chased || this.#session.phase !== 'playing') return;
+    const someone = around(state).find(({ id }) => id === chased.id);
+    if (!someone) {
+      if (now - chased.seen > PATIENCE_MS) this.stop();
+      return;
+    }
+    chased.seen = now;
+    if (this.target.value?.id !== chased.id && now - chased.chosen >= AGAIN_MS) {
+      if (++chased.again > AGAIN) return this.stop();
+      chased.chosen = now;
+      this.select(someone);
+    }
+    const { x, y } = someone;
+    if (Math.max(Math.abs(x - state.player.x), Math.abs(y - state.player.y)) <= 1) {
+      chased.x = NaN; // Ask again as soon as it moves away.
+      return;
+    }
+    if (chased.x === x && chased.y === y && now - chased.asked < 1000) return;
+    const cell = cellOf(state, x, y);
+    if (!cell) return;
+    Object.assign(chased, { x, y, asked: now });
+    this.#session.command(new PacketWriter(Send.MOVE_PATH).u8(cell[0]).u8(cell[1]));
+  }
+}

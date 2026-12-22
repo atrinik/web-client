@@ -1,8 +1,8 @@
 # Atrinik web client
 
 Play Atrinik Classic in a browser. **Early development:** you can choose a
-server, make an account and a character, see the world and walk around in it.
-There is no inventory, chat box, combat or sound yet, and the time of day
+server, make an account and a character, walk around in the world, talk to other
+players and fight. There is no inventory or sound yet, and the time of day
 stands still.
 
 | Path | What it is |
@@ -40,7 +40,19 @@ The server list comes from <https://classic.meta.atrinik.org/index.json>. Until
 servers can publish the address of their web gateway, `web/src/net/directory.ts`
 holds the ones that are known; the others show as "Desktop client only".
 
-Walk with the arrow keys or WASD, or click where to go; the wheel zooms.
+Walk with the arrow keys or WASD, or click where to go; the wheel zooms. Click
+an enemy to attack it.
+
+| Key | Does |
+|---|---|
+| Enter, / | type a message or a command |
+| C | fight or stop fighting |
+| X, Y | target the nearest enemy or friend; again for the next |
+| R | shoot |
+| F | use what you stand on |
+| V | character window |
+| Esc | close the window, or drop the target |
+
 `?hour=22` sets the time of day and `?backend=webgl2` avoids WebGPU.
 
 Without packed art the page asks the server for every picture, which works but
