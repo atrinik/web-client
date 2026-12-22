@@ -84,8 +84,8 @@ test('a link gives back a text command instead of running it', () => {
 test('a dialogue does not grow without end', () => {
   let read = readDialogue(body(packet().u8(0).string('a'.repeat(30_000))));
   assert.equal(read!.text.length, 20_000);
-  for (let i = 0; i < 300; i += 1) read = readDialogue(body(packet().u8(11).u8(1).string(`${i}`).u8(14).u16(0).u32(i)), read);
-  assert.deepEqual([read!.answers.length, read!.answers.at(-1), read!.objects.size], [100, '299', 300]);
+  for (let i = 0; i < 600; i += 1) read = readDialogue(body(packet().u8(11).u8(1).string(`${i}`).u8(14).u16(0).u32(i)), read);
+  assert.deepEqual([read!.answers.length, read!.answers.at(-1), read!.objects.size], [500, '499', 500]);
 });
 
 test('walking to someone behind a wall ends', () => {
@@ -146,12 +146,16 @@ test('books, quests and help pages are read the same way', async () => {
   assert.equal(forged.signed, 'Mallory, day 3', 'no markup of the writer reaches it');
   const { play } = game(world(100));
   play.talk.quests();
-  const book = { command: Receive.BOOK, body: body(new PacketWriter(Receive.BOOK).string('None.')) };
+  const book = { command: Receive.BOOK, body: body(new PacketWriter(Receive.BOOK).string('[title]No quests to speak of.[/title]')) };
+  const other = { command: Receive.BOOK, body: body(new PacketWriter(Receive.BOOK).string('[book]Real[/book]x')) };
   play.receive(book);
   assert.equal(play.talk.page.value?.title, 'Quests');
   play.receive(book);
   assert.equal(play.talk.page.value?.title, 'Book');
   play.talk.quests();
+  play.talk.closePage();
+  play.receive(other);
+  assert.equal((play.talk.page.value as { title: string } | undefined)?.title, 'Real', 'a book is never taken for them');
   play.talk.closePage();
   play.receive(book);
   assert.equal(play.talk.page.value as unknown, undefined, 'closed before they came');

@@ -129,7 +129,7 @@ export function GameView({ app, play }: { app: App; play: Play }) {
       }
       else if (event.code === 'Escape') {
         if (dialogue.value) play.talk.close();
-        else if (page.value) closePage();
+        else if (page.value || open.value === 'quests') closePage();
         else if (open.value) close();
         else if (play.combat.target.value || play.combat.chasing) play.combat.clear();
       } else {

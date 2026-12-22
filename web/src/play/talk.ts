@@ -12,7 +12,7 @@ const APART = 2 * HEARING;
 /** The most bytes of a message; a frame holds little more. */
 const LONGEST = 3000;
 const SHOWN = 20_000;
-const ANSWERS = 100;
+const ANSWERS = 500;
 const OBJECTS = 500;
 
 /** What someone, or something, says and what can be answered. */
@@ -79,7 +79,7 @@ export function readDialogue(body: Uint8Array, before?: Dialogue): Dialogue | un
     } else if (kind !== Kind.TAB && kind !== Kind.BOTTOM) break; // Nothing behind an unknown kind can be read.
   }
   return {
-    title: plain(title), text, answers: answers.slice(-ANSWERS), objects: new Map([...objects].slice(-OBJECTS)),
+    title: plain(title), text, answers: answers.slice(0, ANSWERS), objects: new Map([...objects].slice(-OBJECTS)),
     ...(icon !== undefined && { icon }), ...(animation && { animation }),
     ...(start !== undefined && { input: { text: start, prefix, raw, empty } }),
   };
@@ -94,6 +94,9 @@ export function readBook(body: Uint8Array, untitled = 'Book'): Page {
   while (reader.remaining > 0 && signed.length < 2) signed.push(reader.string());
   return { title: title && typeof title !== 'string' ? plainText(title.children).trim() : untitled, text, ...(signed.length > 0 && { signed: signed.join(', ') }) };
 }
+
+/** How the list of quests begins, which comes as a book. */
+const QUESTS = /^\s*\[(book\]Quest List\[\/book|title\]No quests to speak of)/;
 
 /** Text whose brackets are no markup. */
 const literal = (text: string): string => text.replace(/[[\]]/g, (bracket) => (bracket === '[' ? '&lsqb;' : '&rsqb;'));
@@ -146,7 +149,7 @@ export class Talk {
   readonly #session: Session;
   readonly #state: () => MapState | undefined;
   readonly #events: TalkEvents;
-  /** The next so many books are the list of quests, which may come without a title. */
+  /** How many lists of quests are still to come. */
   #asked = 0;
   #wanted = false;
   #help: Promise<Map<string, Page>> | undefined;
@@ -241,9 +244,10 @@ export class Talk {
   }
 
   book(body: Uint8Array): void {
-    const quests = this.#asked > 0;
+    const page = readBook(body, 'Quests');
+    const quests = this.#asked > 0 && QUESTS.test(page.text);
     if (quests) this.#asked -= 1;
-    if (!quests || this.#wanted) this.page.value = readBook(body, quests ? 'Quests' : undefined);
+    if (!quests || this.#wanted) this.page.value = quests ? page : readBook(body);
   }
 
   /** Asks for the quests, which come as a book. */
