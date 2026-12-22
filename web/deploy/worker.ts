@@ -126,6 +126,7 @@ export default {
       if (url.protocol !== 'http:') return env.ASSETS.fetch(request);
       // Over plain HTTP the page would load, but the gateway refuse it.
       url.protocol = 'https:';
+      url.port = '';
       return Response.redirect(url.href, 301);
     }
     if (url.pathname !== '/v1/connect') return new Response('not found', { status: 404 });

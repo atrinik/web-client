@@ -68,6 +68,11 @@ A preview plays on the real game server, through the live gateway: Cloudflare
 gives previews no container of the kind that we use. So a preview shows changes
 to the page and the Worker, but not to the gateway.
 
+Preview code is not reviewed yet, but it runs with a build token and handles the
+passwords that people type into the preview. Only those who may push to this
+repository can start one. Give the previews' build token no more than they need,
+and log in to a preview with a test account.
+
 ## Roll back or switch off
 
 - **Earlier version:** in the Cloudflare dashboard, Workers > `atrinik-web-client`
