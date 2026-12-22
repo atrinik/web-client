@@ -78,7 +78,7 @@ test('only WebSockets of the own page reach the gateway', async () => {
   assert.deepEqual(names, ['official']);
 });
 
-test('a preview takes its own page only, and passes the visitor's address on', async () => {
+test('a preview takes its own page only, and passes on who it is', async () => {
   const passed: Request[] = [];
   const env = { ...ENV, PREVIEW: 'yes', GATEWAY: { getByName: () => ({ fetch: async (request: Request) => { passed.push(request); return new Response('passed'); } }) } };
   const ask = (origin: string) => worker.default.fetch(
