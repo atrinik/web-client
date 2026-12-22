@@ -7,6 +7,7 @@ import type { MapInfo, MapState } from '../world/map.ts';
 import type { Placed } from '../world/scene.ts';
 import { commandOf } from './chat.ts';
 import { Combat } from './combat.ts';
+import { Items, Type } from './items.ts';
 import { plain } from './markup.ts';
 import { readStats, type Stats } from './stats.ts';
 
@@ -14,6 +15,7 @@ import { readStats, type Stats } from './stats.ts';
 const MESSAGES = 300;
 /** Characters kept of one. */
 const LONGEST = 8000;
+const GAME = 2;
 const PARTY = 7;
 
 /** What the world view tells and is told. `Game` is the real one; tests have their own. */
@@ -42,6 +44,7 @@ export class Play {
   /** Large words the server shows for a moment, such as the name of a place. */
   readonly announcement = signal<{ readonly text: string; readonly color: string } | undefined>(undefined);
   readonly combat: Combat;
+  readonly items: Items;
   world: WorldView | undefined;
   #next = 1;
   #map: MapInfo | undefined;
@@ -50,10 +53,12 @@ export class Play {
     this.session = session;
     this.character = character;
     this.combat = new Combat(session, () => this.world?.state);
+    this.items = new Items(session, () => this.self.value?.id, (text) => this.note(text));
   }
 
   message(message: Message): void {
     if (message.text.trim() === '') return;
+    if (message.kind === GAME) this.items.told(message.text);
     let text = message.text.slice(0, LONGEST);
     // The party's name in brackets is no markup.
     if (message.kind === PARTY) text = text.replace(/\[\/a\]: \[([^[\]]*)\]/, '[/a]: []$1&rsqb;');
@@ -70,6 +75,10 @@ export class Play {
     switch (packet.command) {
       case Receive.STATS: this.stats.value = readStats(packet.body, this.stats.value); return;
       case Receive.TARGET: this.combat.receive(packet.body); return;
+      case Receive.ITEM: this.items.receive(packet.body); return;
+      case Receive.ITEM_UPDATE: this.items.update(packet.body); return;
+      case Receive.ITEM_DELETE: this.items.delete(packet.body); return;
+      case Receive.QUICKSLOT: this.items.receiveQuick(packet.body); return;
       case Receive.MAPSTATS: this.#mapStats(packet.body); return;
       default:
         this.world?.receive(packet);
@@ -97,8 +106,19 @@ export class Play {
       this.note(command.refuse);
       return false;
     }
+    // The server has no command for these.
+    const [, skill, name] = /^\/(cast|use_skill) (.+)$/.exec(command.send) ?? [];
+    if (name !== undefined) return this.#cast(skill === 'cast' ? Type.SPELL : Type.SKILL, name.toLowerCase());
     this.session.command(new PacketWriter(Send.PLAYER_CMD).string(command.send));
     return true;
+  }
+
+  #cast(type: number, name: string): boolean {
+    const known = this.items.own.filter((item) => item.type === type);
+    const item = known.find((one) => one.name.toLowerCase() === name) ?? known.find((one) => one.name.toLowerCase().startsWith(name));
+    if (item) this.items.use(item);
+    else this.note(`You do not know ${name}.`);
+    return item !== undefined;
   }
 
   /** Someone in the world was clicked. */
