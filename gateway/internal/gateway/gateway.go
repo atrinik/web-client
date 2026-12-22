@@ -47,6 +47,10 @@ type Config struct {
 	ConnectTimeout, LoginTimeout time.Duration
 	WriteTimeout                 time.Duration
 	Logger                       *slog.Logger
+
+	// RecordDir, for development only, keeps what a local server sends on each
+	// game stream in a file there. See recorder.go.
+	RecordDir string
 }
 
 // Gateway is an http.Handler for one Classic server.
@@ -74,6 +78,11 @@ func New(cfg Config) (*Gateway, error) {
 	if cfg.MaxSessions < 1 || cfg.MaxPending < 1 || cfg.MaxPerIP < 1 || cfg.MaxPendingPerIP < 1 || cfg.ConnectsPerMinute < 1 ||
 		cfg.ConnectTimeout <= 0 || cfg.LoginTimeout <= 0 || cfg.WriteTimeout <= 0 {
 		return nil, errors.New("limits and timeouts must be positive")
+	}
+	if cfg.RecordDir != "" {
+		if err := checkRecording(cfg); err != nil {
+			return nil, err
+		}
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
@@ -105,6 +114,9 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) { g.mux.Serv
 // Serve accepts connections until ctx ends, then tells every browser and server
 // that their session is over.
 func (g *Gateway) Serve(ctx context.Context, l net.Listener) error {
+	if g.cfg.RecordDir != "" && !loopback(l.Addr().String()) {
+		return errRecordAddress
+	}
 	srv := &http.Server{
 		Handler: g, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10,
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
@@ -515,11 +527,17 @@ func (s *session) pump(ctx context.Context, st *stream) {
 			return false
 		}
 	}
+	var rec *recording
+	if st.kind == kindGame {
+		rec = s.g.startRecording()
+		defer rec.close()
+	}
 	var scan loginScanner
 	buf := make([]byte, readChunk)
 	for {
 		n, err := st.q.Read(buf)
 		if n > 0 {
+			rec.write(buf[:n])
 			if st.kind == kindGame && !scan.Done {
 				scan.feed(buf[:n])
 				if scan.Done && s.loggedIn.CompareAndSwap(false, true) {
