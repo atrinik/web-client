@@ -115,7 +115,7 @@ export class Play {
       return false;
     }
     // The server has no command for these.
-    if (/^\/(help|talk)\b/.test(command.send)) {
+    if (/^\/(help|talk)(?=\s|$)/.test(command.send)) {
       this.talk.answer(command.send);
       return true;
     }

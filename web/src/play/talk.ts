@@ -12,6 +12,8 @@ const APART = 2 * HEARING;
 /** The most bytes of a message; a frame holds little more. */
 const LONGEST = 3000;
 const SHOWN = 20_000;
+const ANSWERS = 100;
+const OBJECTS = 500;
 
 /** What someone, or something, says and what can be answered. */
 export interface Dialogue {
@@ -28,7 +30,12 @@ export interface Dialogue {
 }
 
 /** Text to read: a book, the list of quests or a help page. */
-export interface Page { readonly title: string; readonly text: string }
+export interface Page {
+  readonly title: string;
+  readonly text: string;
+  /** Who signed it and when, without markup; what the writer wrote must not touch it. */
+  readonly signed?: string;
+}
 
 export interface Notice { readonly text: string; readonly action: string; readonly milliseconds: number }
 
@@ -44,8 +51,8 @@ export function readDialogue(body: Uint8Array, before?: Dialogue): Dialogue | un
   let objects = new Map<number, Item>();
   while (reader.remaining > 0) {
     const kind = reader.u8();
-    if (kind === Kind.TEXT) text = reader.string();
-    else if (kind === Kind.APPEND) text += reader.string();
+    if (kind === Kind.TEXT) text = reader.string().slice(0, SHOWN);
+    else if (kind === Kind.APPEND) text = (text + reader.string()).slice(-SHOWN);
     else if (kind === Kind.LINK) answers.push(reader.string());
     else if (kind === Kind.ICON) icon = reader.string();
     else if (kind === Kind.TITLE) title = reader.string();
@@ -72,7 +79,7 @@ export function readDialogue(body: Uint8Array, before?: Dialogue): Dialogue | un
     } else if (kind !== Kind.TAB && kind !== Kind.BOTTOM) break; // Nothing behind an unknown kind can be read.
   }
   return {
-    title: plain(title), text: text.slice(-SHOWN), answers, objects,
+    title: plain(title), text, answers: answers.slice(-ANSWERS), objects: new Map([...objects].slice(-OBJECTS)),
     ...(icon !== undefined && { icon }), ...(animation && { animation }),
     ...(start !== undefined && { input: { text: start, prefix, raw, empty } }),
   };
@@ -81,11 +88,11 @@ export function readDialogue(body: Uint8Array, before?: Dialogue): Dialogue | un
 /** Reads the text of a BOOK packet; `[book]` holds its title. */
 export function readBook(body: Uint8Array, untitled = 'Book'): Page {
   const reader = new PacketReader(body);
-  let text = reader.string();
+  const text = reader.string();
   const title = parseMarkup(text).find((node) => typeof node !== 'string' && node.name === 'book');
-  if (reader.remaining > 0) text += `\n\n[i]${literal(reader.string())}`;
-  if (reader.remaining > 0) text += `, ${literal(reader.string())}`;
-  return { title: title && typeof title !== 'string' ? plainText(title.children).trim() : untitled, text };
+  const signed: string[] = [];
+  while (reader.remaining > 0 && signed.length < 2) signed.push(reader.string());
+  return { title: title && typeof title !== 'string' ? plainText(title.children).trim() : untitled, text, ...(signed.length > 0 && { signed: signed.join(', ') }) };
 }
 
 /** Text whose brackets are no markup. */
@@ -139,8 +146,9 @@ export class Talk {
   readonly #session: Session;
   readonly #state: () => MapState | undefined;
   readonly #events: TalkEvents;
-  /** The next book is the list of quests, which may come without a title. */
-  #asked = false;
+  /** The next so many books are the list of quests, which may come without a title. */
+  #asked = 0;
+  #wanted = false;
   #help: Promise<Map<string, Page>> | undefined;
   /** Where the player stood when the present talk began. */
   #began: { readonly x: number; readonly y: number; readonly level: number; readonly generation: number } | undefined;
@@ -187,23 +195,22 @@ export class Talk {
   answer(text: string): void {
     if (new TextEncoder().encode(text).length > LONGEST) return this.#events.note('That is too long to send.');
     // What does not fit must not go round between here and the text commands.
-    if (/^\/talk\b/.test(text) && !/^\/talk [1-5] ./s.test(text)) return this.#events.note('Nobody understands that.');
-    const [, mode = '', rest = ''] = /^\/talk ([1-5]) (.*)$/s.exec(text) ?? [];
-    if (mode === '1') return this.#say(rest);
-    if (mode === '5') {
-      const [, name, message] = /^"([^"]*)" (.+)$/s.exec(rest) ?? [];
-      if (message) this.#talk(5, (packet) => packet.string(name!).string(message));
-      return;
-    }
-    if (mode !== '') {
-      const [, id, message] = /^(\d+) (.+)$/s.exec(rest) ?? [];
-      if (message && Number(id) <= 0xffff_ffff) this.#talk(Number(mode), (packet) => packet.u32(Number(id)).string(message));
-      return;
-    }
-    const help = /^\/help(?:\s+(.*))?$/.exec(text);
+    if (/^\/talk(?=\s|$)/.test(text)) return this.#direct(text);
+    const help = /^\/help(?:\s+(.*))?$/s.exec(text);
     if (help) return void this.help(help[1]);
     if (text.startsWith('/')) this.#events.say(text);
     else this.#say(text);
+  }
+
+  /** `/talk MODE [WHOM] TEXT`, as links write it. */
+  #direct(text: string): void {
+    const [, mode = '', rest = ''] = /^\/talk ([1-5]) (.+)$/s.exec(text) ?? [];
+    const [, name, spoken] = /^"([^"]*)" (.+)$/s.exec(rest) ?? [];
+    const [, id, message] = /^(\d+) (.+)$/s.exec(rest) ?? [];
+    if (mode === '1') this.#say(rest);
+    else if (mode === '5' && spoken) this.#talk(5, (packet) => packet.string(name!).string(spoken));
+    else if (/[234]/.test(mode) && message && Number(id) <= 0xffff_ffff) this.#talk(Number(mode), (packet) => packet.u32(Number(id)).string(message));
+    else this.#events.note('Nobody understands that.');
   }
 
   #say(message: string): void {
@@ -220,25 +227,37 @@ export class Talk {
     return true;
   }
 
-  follow(link: Link): void {
-    if (link.kind === 'say') this.answer(link.text);
-    else if (link.kind === 'help') void this.help(link.topic);
-    else if (link.kind === 'close') {
-      if (link.text !== '') this.answer(link.text);
-      this.close();
-    }
+  /**
+   * Does what a link asks for. Text commands are returned instead, for the player to look at and send: a label can hide
+   * them, and what others wrote, such as the name of an item, may show in a window of the server.
+   */
+  follow(link: Link): string | undefined {
+    if (link.kind === 'help') void this.help(link.topic);
+    if (link.kind !== 'say' && link.kind !== 'close') return undefined;
+    const command = /^\/(?!(help|talk)(\s|$))/.test(link.text);
+    if (!command && link.text !== '') this.answer(link.text);
+    if (link.kind === 'close') this.close();
+    return command ? link.text : undefined;
   }
 
   book(body: Uint8Array): void {
-    this.page.value = readBook(body, this.#asked ? 'Quests' : undefined);
-    this.#asked = false;
+    const quests = this.#asked > 0;
+    if (quests) this.#asked -= 1;
+    if (!quests || this.#wanted) this.page.value = readBook(body, quests ? 'Quests' : undefined);
   }
 
   /** Asks for the quests, which come as a book. */
   quests(): void {
     if (this.#session.phase !== 'playing') return;
-    this.#asked = true;
+    this.#asked += 1;
+    this.#wanted = true;
     this.#session.command(new PacketWriter(Send.QUESTLIST));
+  }
+
+  /** Closes whatever there is to read, and what was asked for but has not come. */
+  closePage(): void {
+    this.page.value = undefined;
+    this.#wanted = false;
   }
 
   async help(topic = 'main'): Promise<void> {
@@ -246,7 +265,7 @@ export class Talk {
       const pages = await (this.#help ??= this.#events.help().then(readHelp));
       const page = pages.get(topic.trim().toLowerCase() || 'main');
       if (page) this.page.value = page;
-      else this.#events.note(`There is no help about ${topic}.`);
+      else this.#events.note(`There is no help about ${literal(topic)}.`);
     } catch {
       this.#help = undefined;
       this.#events.note('The help pages could not be loaded.');

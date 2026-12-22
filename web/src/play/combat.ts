@@ -20,6 +20,8 @@ const AGAIN_MS = 500;
 const AGAIN = 6;
 /** After this long the choice of a target begins with the nearest again. */
 const AFRESH_MS = 5000;
+/** How long to walk to a friend without coming closer. */
+const STUCK_MS = 5000;
 
 /** How close to come to a friend, to be heard. */
 export const HEARING = 2;
@@ -55,7 +57,7 @@ export class Combat {
   #kind: boolean | undefined;
   #asked = -Infinity;
   /** The one being walked after, and where it was when the way was last asked for. */
-  #chased: { id: number; x: number; y: number; asked: number; seen: number; chosen: number; again: number; answered: boolean; arrive: ((someone: Someone) => void) | undefined } | undefined;
+  #chased: { id: number; x: number; y: number; asked: number; seen: number; chosen: number; again: number; answered: boolean; arrive: ((someone: Someone) => void) | undefined; near: number; since: number } | undefined;
 
   constructor(session: Session, state: () => MapState | undefined) {
     this.#session = session;
@@ -90,7 +92,7 @@ export class Combat {
   attack(someone: Someone, now = performance.now()): void {
     this.select(someone);
     if (!this.fighting.value) this.fight(true);
-    this.#chased = { id: someone.id, x: NaN, y: NaN, asked: 0, seen: now, chosen: now, again: 0, answered: false, arrive: undefined };
+    this.#chased = { id: someone.id, x: NaN, y: NaN, asked: 0, seen: now, chosen: now, again: 0, answered: false, arrive: undefined, near: Infinity, since: now };
     this.moved(now);
   }
 
@@ -98,7 +100,7 @@ export class Combat {
   approach(someone: Someone, arrive: (someone: Someone) => void, now = performance.now()): void {
     this.stop();
     this.select(someone);
-    this.#chased = { id: someone.id, x: NaN, y: NaN, asked: 0, seen: now, chosen: now, again: 0, answered: false, arrive };
+    this.#chased = { id: someone.id, x: NaN, y: NaN, asked: 0, seen: now, chosen: now, again: 0, answered: false, arrive, near: Infinity, since: now };
     this.moved(now);
   }
 
@@ -175,6 +177,8 @@ export class Combat {
       this.stop(!Number.isNaN(chased.x));
       return arrive(someone);
     }
+    if (far < chased.near) Object.assign(chased, { near: far, since: now });
+    else if (arrive && now - chased.since > STUCK_MS) return this.stop();
     if (far <= 1) {
       chased.x = NaN; // Ask again as soon as it moves away.
       return;

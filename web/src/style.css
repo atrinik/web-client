@@ -99,6 +99,8 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 .nearby { display: flex; flex: none; flex-direction: column; gap: 12px; max-height: 60%; margin-top: auto; overflow: auto; }
 .nearby .window { flex: none; }
 .nearby .details { margin: 0 0 0.7rem; padding: 0 0 0.7rem; border-width: 0 0 1px; }
+/* Always there, so that what appears inside is read out. */
+.spoken { display: contents; }
 .dialogue { position: absolute; bottom: 9.5rem; left: 50%; width: 29rem; max-width: calc(100vw - 2 * var(--gap)); max-height: 60dvh; transform: translateX(-50%); }
 .dialogue > header { justify-content: start; gap: 0.7rem; }
 .dialogue .close { margin-left: auto; }

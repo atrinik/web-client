@@ -91,14 +91,20 @@ export function GameView({ app, play }: { app: App; play: Play }) {
   const draft = useSignal('');
   const input = useRef<HTMLInputElement>(null);
   const { page, dialogue } = play.talk;
-  const closePage = () => (page.value = undefined);
   const close = () => (open.value = '');
-  const toggle = (name: WindowName | '') => {
-    closePage();
+  /** A book read from the inventory leaves that open. */
+  const closePage = () => {
+    play.talk.closePage();
+    if (open.value === 'quests' || open.value === 'help') close();
+  };
+  const toggle = (name: WindowName) => {
+    play.talk.closePage();
     open.value = open.value === name ? '' : name;
     // The answer is a page to read, which takes the place of the window.
     if (open.value === 'quests') play.talk.quests();
   };
+  // The list went with the game that it came from.
+  useEffect(() => { if (open.value === 'quests') close(); }, [play]);
   const type = (text: string) => {
     draft.value = text;
     input.current?.focus();
@@ -123,7 +129,7 @@ export function GameView({ app, play }: { app: App; play: Play }) {
       }
       else if (event.code === 'Escape') {
         if (dialogue.value) play.talk.close();
-        else if (page.value) toggle('');
+        else if (page.value) closePage();
         else if (open.value) close();
         else if (play.combat.target.value || play.combat.chasing) play.combat.clear();
       } else {
@@ -145,7 +151,10 @@ export function GameView({ app, play }: { app: App; play: Play }) {
     follows: (link) => link.kind === 'player' || link.kind === 'help',
     follow(link) {
       if (link.kind === 'player') type(tellTo(link.name));
-      else play.talk.follow(link);
+      else {
+        const command = play.talk.follow(link);
+        if (command !== undefined) type(command);
+      }
     },
   }), [play, library]);
   const spoken = useMemo<RichContext>(() => ({ ...context, follows: () => true }), [context]);
@@ -170,7 +179,7 @@ export function GameView({ app, play }: { app: App; play: Play }) {
         {open.value === 'skills' && <SkillsWindow key={keyOf(play)} play={play} library={library} close={close} />}
         {open.value === 'character' && <CharacterWindow play={play} rules={app.rules.value} close={close} />}
         {open.value === 'settings' && <SettingsWindow app={app} close={close} />}
-        {page.value ? <PageWindow page={page.value} context={context} close={() => toggle('')} />
+        {page.value ? <PageWindow key={keyOf(page.value)} page={page.value} context={context} close={closePage} />
           : open.value === 'help' && <HelpWindow more={() => void play.talk.help()} close={close} />}
         <Nearby key={keyOf(play)} play={play} library={library} />
       </div>

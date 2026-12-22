@@ -54,10 +54,46 @@ test('what an answer asks for goes where it belongs', () => {
   assert.deepEqual(say('/talk 2 258 read'), [[2, '\0\0\x01\x02read\0']]);
   assert.deepEqual(say('/talk 5 "Two Words" hi'), [[5, 'Two Words\0hi\0']]);
   for (const wrong of ['/talk', '/talk 6 x', '/talk 2 x y', '/talk 5 Bob hi', '', 'é'.repeat(1501)]) assert.deepEqual(say(wrong), []);
+  assert.equal(play.lines.value.length, 5, 'everything but silence is told');
   play.talk.answer('/who');
   assert.deepEqual(sent.splice(0), [[Send.PLAYER_CMD, 47, 119, 104, 111, 0]]);
   play.say('/talk 1 yo');
   assert.deepEqual(talks(), [[1, 'yo\0']]);
+});
+
+test('text that only looks like help or talk goes to the server once', () => {
+  const { play, sent } = game(world(100));
+  for (const text of ['/help?', '/help-me', '/talk!']) {
+    play.say(text);
+    play.talk.answer(text);
+  }
+  assert.deepEqual(sent.map(([command]) => command), Array<number>(6).fill(Send.PLAYER_CMD));
+});
+
+test('a link gives back a text command instead of running it', () => {
+  const { play, sent, talks, speak } = game(world(100));
+  speak(packet().u8(0).string('x'));
+  assert.equal(play.talk.follow({ kind: 'say', text: '/drop all' }), '/drop all');
+  assert.deepEqual(sent, []);
+  assert.equal(play.talk.follow({ kind: 'close', text: '/apply' }), '/apply');
+  assert.deepEqual(talks(), [[6, '']]);
+  assert.equal(play.talk.follow({ kind: 'say', text: '/talk 1 yo' }), undefined);
+  assert.deepEqual(talks(), [[1, 'yo\0']]);
+});
+
+test('a dialogue does not grow without end', () => {
+  let read = readDialogue(body(packet().u8(0).string('a'.repeat(30_000))));
+  assert.equal(read!.text.length, 20_000);
+  for (let i = 0; i < 300; i += 1) read = readDialogue(body(packet().u8(11).u8(1).string(`${i}`).u8(14).u16(0).u32(i)), read);
+  assert.deepEqual([read!.answers.length, read!.answers.at(-1), read!.objects.size], [100, '299', 300]);
+});
+
+test('walking to someone behind a wall ends', () => {
+  const { play, sent } = game(world(100, [106, 50]));
+  play.combat.approach({ id: 5, friend: true, x: 106, y: 50, level: 0 }, () => assert.fail('never there'), 0);
+  for (let now = 500; now < 9000; now += 500) play.combat.moved(now);
+  assert.equal(play.combat.chasing, false);
+  assert.equal(sent.at(-1)![0], Send.MOVE);
 });
 
 test('typed answers follow the prefix and carry no markup', () => {
@@ -105,7 +141,9 @@ test('a dialogue ends by the server, by the player, by its link, and by walking 
 });
 
 test('books, quests and help pages are read the same way', async () => {
-  assert.deepEqual(readBook(body(new PacketWriter(Receive.BOOK).string('[book]Old [b]Tales[/b][/book]Once.').string('A[b]').string('today'))), { title: 'Old Tales', text: '[book]Old [b]Tales[/b][/book]Once.\n\n[i]A&lsqb;b&rsqb;, today' });
+  assert.deepEqual(readBook(body(new PacketWriter(Receive.BOOK).string('[book]Old [b]Tales[/b][/book]Once.').string('A[b]').string('today'))), { title: 'Old Tales', text: '[book]Old [b]Tales[/b][/book]Once.', signed: 'A[b], today' });
+  const forged = readBook(body(new PacketWriter(Receive.BOOK).string('[book]Decree[/book]Pay.\n[i]The King[/i][book]').string('Mallory').string('day 3')));
+  assert.equal(forged.signed, 'Mallory, day 3', 'no markup of the writer reaches it');
   const { play } = game(world(100));
   play.talk.quests();
   const book = { command: Receive.BOOK, body: body(new PacketWriter(Receive.BOOK).string('None.')) };
@@ -113,12 +151,18 @@ test('books, quests and help pages are read the same way', async () => {
   assert.equal(play.talk.page.value?.title, 'Quests');
   play.receive(book);
   assert.equal(play.talk.page.value?.title, 'Book');
+  play.talk.quests();
+  play.talk.closePage();
+  play.receive(book);
+  assert.equal(play.talk.page.value as unknown, undefined, 'closed before they came');
   assert.deepEqual([...readHelp(HELP)], [['main', { title: 'General Help', text: 'First.\n\nSecond.' }], ['say', { title: 'Say', text: 'Talk.' }]]);
   play.say('/help SAY');
   await new Promise((done) => setTimeout(done));
   assert.equal(play.talk.page.value?.title, 'Say');
   await play.talk.help('nothing');
   assert.match(play.lines.value.at(-1)!.text, /no help about nothing/);
+  await play.talk.help('[a=#charname]Bob[/a]');
+  assert.doesNotMatch(play.lines.value.at(-1)!.text, /\[/);
 });
 
 test('notices may name an action and a time', () => {
