@@ -19,6 +19,7 @@ browser ──HTTPS──▶ Worker ──▶ page (static files)
 - Cloudflare does not count an open connection as activity, so the Worker asks
   the gateway for its number of sessions and stays awake while there are any.
 - Only `/v1/connect` is passed on, not the gateway's other addresses.
+- Plain HTTP is sent to HTTPS, because the gateway accepts the HTTPS page only.
 - The game server sees all web players under Cloudflare's addresses, so an
   address ban there would hit all of them. The gateway's own limits use the
   visitor's address.
@@ -31,10 +32,12 @@ Cloudflare's GitHub integration (Workers Builds) builds each push to `main`:
 
 | Setting | Value |
 |---|---|
-| Production branch | `main`; builds for other branches off |
-| Root directory | `web` |
-| Build command | `npm run build:site` |
+| Production branch | `main` |
+| Root directory | `web`, for previews too |
+| Build command | `npm run build:site`, for previews too |
 | Deploy command | `npm run deploy` |
+| Preview builds | on |
+| Preview command | `npx wrangler preview` |
 
 The API token of the build needs, besides what Cloudflare gives it by default,
 **Containers: Edit**.
@@ -54,6 +57,22 @@ place at once:
 ```sh
 cd web && npm run build:site && npm run deploy -- --durable-objects-code-update-mode immediate
 ```
+
+## Previews
+
+Each push to another branch builds that branch's page, at an address of its own
+under workers.dev, which Cloudflare adds to the pull request. Anybody who has
+the address can open it.
+
+A preview plays on the real game server, through the live gateway: Cloudflare
+gives previews no container of the kind that we use. So a preview shows changes
+to the page and the Worker, but not to the gateway.
+
+Preview code is not reviewed yet, but it runs with a build token and handles the
+passwords that people type into the preview. Pushes to this repository start
+one; Cloudflare does not say whether a pull request from a fork does. Give the
+previews' build token no more than they need, and log in to a preview with a
+test account.
 
 ## Roll back or switch off
 

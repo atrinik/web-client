@@ -60,17 +60,36 @@ const visit = () => new Request('https://play.example/v1/connect', { headers: { 
 test('only WebSockets of the own page reach the gateway', async () => {
   const names: string[] = [];
   const env = { ...ENV, GATEWAY: { getByName: (name: string) => { names.push(name); return { fetch: async () => new Response('passed') }; } } };
-  // A browser's Request drops these headers, so this one is made up.
-  const status = async (url: string, headers: Record<string, string>) =>
-    (await worker.default.fetch({ url, headers: new Headers(headers) } as Request, env)).status;
+  const status = async (url: string, headers: Record<string, string>) => (await worker.default.fetch(new Request(url, { headers }), env)).status;
   const connect = 'https://play.example/v1/connect';
   assert.equal(await status('https://play.example/other', { Upgrade: 'websocket', Origin: ENV.ORIGIN }), 404);
   assert.equal(await status(connect, { Origin: ENV.ORIGIN }), 426);
   assert.equal(await status(connect, { Upgrade: 'websocket' }), 403);
   assert.equal(await status(connect, { Upgrade: 'websocket', Origin: 'https://evil.example' }), 403);
+  // Its own address does not make a page the right one, as it does in a preview.
+  assert.equal(await status('https://other.example/v1/connect', { Upgrade: 'websocket', Origin: 'https://other.example' }), 403);
   assert.deepEqual(names, []);
   assert.equal(await status(connect, { Upgrade: 'WebSocket', Origin: ENV.ORIGIN }), 200);
   assert.deepEqual(names, ['official']);
+});
+
+test('a preview takes its own page only, and passes on who it is', async () => {
+  const passed: Request[] = [];
+  const env = { ...ENV, PREVIEW: 'yes', GATEWAY: { getByName: () => ({ fetch: async (request: Request) => { passed.push(request); return new Response('passed'); } }) } };
+  const ask = (origin: string) => worker.default.fetch(
+    new Request('https://branch-web.example/v1/connect', { headers: { Upgrade: 'websocket', Origin: origin, 'CF-Connecting-IP': '192.0.2.7' } }), env);
+  for (const origin of [ENV.ORIGIN, 'http://branch-web.example', '']) assert.equal((await ask(origin)).status, 403);
+  assert.equal((await ask('https://branch-web.example')).status, 200);
+  assert.equal(passed.length, 1);
+  assert.equal(passed[0]!.headers.get('CF-Connecting-IP'), '192.0.2.7');
+  assert.equal(passed[0]!.headers.get('Origin'), ENV.ORIGIN);
+});
+
+test('the page comes over HTTPS only', async () => {
+  const env = { ...ENV, ASSETS: { fetch: async () => new Response('page') } };
+  const plain = await worker.default.fetch(new Request('http://play.example:8080/?hour=22'), env);
+  assert.deepEqual([plain.status, plain.headers.get('Location')], [301, 'https://play.example/?hour=22']);
+  assert.equal(await (await worker.default.fetch(new Request('https://play.example/'), env)).text(), 'page');
 });
 
 test('visitors who come together share one container, which gets plain HTTP and their address', async () => {
