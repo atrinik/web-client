@@ -193,3 +193,20 @@ test('refuses a packet cut short anywhere', () => {
     assert.equal(map.state, undefined);
   }
 });
+
+test('height or light alone leave a remembered tile as it was, until it is sent whole', () => {
+  const { map } = start({ 0: tile(8, 8).add(tile(0, 8, { 0: 3 })) });
+  map.read(same(11, 10, { 0: bytes() })); // one step: the tile at the edge leaves the view
+  const back = map.read(same(10, 10, { 0: bytes().u16(word(0, 8, 1), 25).u8(0, 0) }));
+  const kept = at(back, 0, 8);
+  assert.deepEqual([faces(kept), kept!.height, kept!.fog], [{ 0: 3 }, 25, true]);
+  const whole = map.read(same(10, 10, { 0: bytes().u16(word(0, 8, 32)).u8(0, 1, 1).u16(9).u8(0, 0, 0) }));
+  assert.deepEqual([faces(at(whole, 0, 8)), at(whole, 0, 8)!.fog], [{ 1: 9 }, false]);
+});
+
+test('refuses endless hits', () => {
+  const { map } = start();
+  const body = bytes();
+  for (let i = 0; i < 10_001; i += 1) body.u16(word(8, 8)).u8(0, 1, 1, 0, 1).u16(5);
+  assert.throws(() => map.read(same(10, 10, { 0: body })), { name: 'ProtocolError' });
+});

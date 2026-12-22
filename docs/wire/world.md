@@ -177,7 +177,7 @@ Any other flag is malformed.
 | lunar period | u16 |
 | current phases, then next-hour phases | each u8 hour 0..23, u16 season, u16 lunar age |
 
-CELESTIAL_STRUCTURE describes roofs and openings per cell. Layout: `doc/CLIENT_CELESTIAL.md`.
+CELESTIAL_STRUCTURE describes roofs and openings per cell. The client's reader follows the layout published in `doc/CLIENT_CELESTIAL.md` (Structure inputs and the celestial closure).
 
 ## 3. Layers
 

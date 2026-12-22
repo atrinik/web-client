@@ -58,13 +58,14 @@ function start(missing = new Set<number>()) {
   };
   const scene = new Scene(world as unknown as World, art, [], cover, 12);
   let last: MapState | undefined;
-  const show = (next: MapState, now = 0) => {
+  const show = (next: MapState, now = 0, reset = last === undefined) => {
+    if (reset) last = undefined;
     const changed = new Map<number, Set<number>>();
     for (const [depth, tiles] of next.levels) {
       const before = last?.levels.get(depth);
       changed.set(depth, new Set([...tiles.keys(), ...(before?.keys() ?? [])].filter((key) => before?.get(key) !== tiles.get(key))));
     }
-    const update: MapUpdate = { state: next, reset: last === undefined, changed, hits: [] };
+    const update: MapUpdate = { state: next, reset, changed, hits: [] };
     last = next;
     scene.apply(update, new Set(), now);
   };
@@ -163,6 +164,41 @@ test('art that arrives late is drawn then; an actor keeps its old picture until 
   missing.clear();
   scene.refresh(5100);
   assert.deepEqual([drawn(2).length, drawn(7).length, drawn(8).length], [1, 0, 1]);
+});
+
+test('nothing of a map is left on the next one, not even its top roof', () => {
+  const { world, show } = start();
+  const roofed = tile([object(WALL, 2)], { occluder: { bits: 4, sides: 0, down: 15 } });
+  show(state(0, 0, { 0: { '0,0': roofed }, 1: { '0,0': roofed }, 2: { '0,0': roofed } }));
+  assert.equal(world.set['setLevel']!.has(3), true);
+  show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1)]) } }), 0, true);
+  assert.deepEqual([...world.set['setLevel']!.keys()], [1]);
+  for (const kind of ['setWalls', 'setAmbient', 'setFog']) assert.ok([...world.set[kind]!.keys()].every((level) => Number(level) <= 1), kind);
+});
+
+test('a larger object settles when its first tile appears later', () => {
+  const { show, drawn } = start();
+  const big = tile([object(FLOOR, 1, { height: 50 }), object(WALL, 2, { part: 0x33 })], { height: 50 });
+  show(state(0, 0, { 0: { '5,5': big } }));
+  assert.equal(drawn(2)[0]!['z'], 50);
+  show(state(0, 0, { 0: { '5,5': big, '4,4': tile([object(FLOOR, 1, { height: 50 })], { height: 50 }) } }));
+  assert.deepEqual([drawn(2).length, drawn(2)[0]!['z']], [1, 0]);
+});
+
+test('a level that gives way to an empty one is gone', () => {
+  const { show, drawn } = start();
+  const ground = tile([object(FLOOR, 1)]);
+  show(state(0, 0, { 0: { '0,0': ground }, 1: { '0,0': tile([object(WALL, 2)]) } }));
+  const next = state(0, 0, { 0: { '0,0': ground }, 2: {} });
+  show(next);
+  assert.equal(drawn(2).length, 0);
+});
+
+test('keeps what the server sends within the renderer\'s limits', () => {
+  const { world, show, drawn } = start();
+  show(state(0, 0, { 0: { '3,0': tile([object(WALL, 2, { zoom: [65535, 50], height: 32767, emitter: { radius: 5, flicker: false, color: [255, 0, 0] } })]) } }));
+  assert.deepEqual(drawn(2)[0]!['scale'], [16, 0.5]);
+  assert.ok([...world.set['setLight']!.values()].every(({ height }) => height <= 4096));
 });
 
 test('sight: unseen, remembered and visible tiles', () => {

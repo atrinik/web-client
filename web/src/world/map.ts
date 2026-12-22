@@ -127,6 +127,8 @@ export interface MapUpdate {
   readonly hits: readonly Hit[];
 }
 
+/** Far more than one update can show; what a server repeats beyond that is refused. */
+const MAXIMUM_HITS = 10_000;
 const HALF = 1 << 20;
 const SPAN = 1 << 21;
 /** One number for a tile; `tileX` and `tileY` take it apart. */
@@ -371,17 +373,16 @@ export class MapDecoder {
       if (value > 1) throw new ProtocolError('invalid map fog');
       fog = value === 1;
     }
+    const first = mask & Mask.LIGHT ? reader.i16() : undefined;
+    const others = mask & Mask.LIGHT_MORE ? Array.from({ length: SUB_LAYERS - 1 }, () => reader.i16()) : undefined;
+    const count = reader.u8();
+    // Height or light alone tell nothing of what stands there, so a tile remembered from before stays as it was.
+    const aside = before?.stale === true && !(mask & Mask.FOG) && count === 0;
+    if (aside) fog = true;
     const { stale: _, ...from } = before === undefined || (before.stale && !fog) ? EMPTY : before;
-    let light = from.light;
-    if (mask & (Mask.LIGHT | Mask.LIGHT_MORE)) {
-      const words = [...light];
-      if (mask & Mask.LIGHT) words[0] = reader.i16();
-      if (mask & Mask.LIGHT_MORE) for (let sub = 1; sub < SUB_LAYERS; sub += 1) words[sub] = reader.i16();
-      light = words;
-    }
+    const light = first === undefined && others === undefined ? from.light : [first ?? from.light[0]!, ...(others ?? from.light.slice(1))];
     const fresh = from.cleared === true && (mask & Mask.FOG) !== 0;
     const objects = new Map(fresh ? [] : from.objects);
-    const count = reader.u8();
     if (count > LAYERS) throw new ProtocolError('too many map layers');
     let seen = 0n;
     for (let i = 0; i < count; i += 1) {
@@ -398,7 +399,7 @@ export class MapDecoder {
     const tile: Tile = {
       height: height ?? from.height, fog, light, objects,
       local: extra.local ?? from.local, occluder: extra.occluder ?? from.occluder,
-      ...(from.cleared && !fresh && { cleared: true }),
+      ...(from.cleared && !fresh && { cleared: true }), ...(aside && { stale: true }),
     };
     draft.set(level, key, fog ? remember(tile) : tile);
   }
@@ -471,6 +472,7 @@ export class MapDecoder {
         const [sub, kind, value] = [reader.u8(), reader.u8(), reader.i16()];
         if (sub >= SUB_LAYERS || seen & (1 << sub) || kind < 1 || kind > 2) throw new ProtocolError('invalid map hit');
         seen |= 1 << sub;
+        if (draft.hits.length >= MAXIMUM_HITS) throw new ProtocolError('too many map hits');
         draft.hits.push({ x: tileX(key), y: tileY(key), level, kind: kind === 1 ? 'damage' : 'kill', value });
       }
     }

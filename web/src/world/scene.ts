@@ -19,6 +19,10 @@ const FLAT = 25;
 const SHAPES: Readonly<Record<number, readonly [number, number]>> = {
   1: [1, 2], 2: [2, 1], 3: [2, 2], 4: [2, 3], 5: [3, 2], 6: [3, 3], 15: [4, 4],
 };
+/** The most tiles along a side. */
+const LARGEST = 4;
+/** The renderer's limit. */
+const MAXIMUM_SCALE = 16;
 const State = { INVISIBLE: 32, ETHEREAL: 64 } as const;
 /** An actor that moved further than this did not walk. */
 const STRIDE = 3;
@@ -103,7 +107,7 @@ export class Scene {
     this.#state = state;
     const moved = before?.player.level !== state.player.level;
     const still = !update.reset && before && before.player.x === state.player.x && before.player.y === state.player.y;
-    if (still && !moved && covered.size === 0 && before.levels.size === state.levels.size && [...update.changed.values()].every((keys) => keys.size === 0)) return;
+    if (still && !moved && covered.size === 0 && before.levels.size === state.levels.size && [...before.levels.keys()].every((level) => state.levels.has(level)) && [...update.changed.values()].every((keys) => keys.size === 0)) return;
     // Upper levels rest on the ground of the player's level, so another level moves them all.
     const everything = update.reset || moved || before === undefined;
     const dirty = new Map<number, Set<number>>();
@@ -150,14 +154,14 @@ export class Scene {
 
   #clear(): void {
     this.#world.clear();
+    this.#lighting.clear();
     for (const level of this.#levels) {
-      this.#world.setWalls(level, null).setFog(level, null).setAmbient(level, null);
+      this.#world.setFog(level, null);
       if (level !== 0) this.#world.setLevel(level, null);
     }
     for (const map of [this.#tiles, this.#placed, this.#upper, this.#actors, this.#waiting, this.#ground]) map.clear();
     this.#levels.clear();
     this.#sent.forget();
-    this.#lighting.clear();
   }
 
   /** The height of a tile's lowest floor on its level, in art pixels. */
@@ -172,8 +176,28 @@ export class Scene {
     return level > state.player.level ? state.levels.get(state.player.level)?.get(key)?.height ?? 0 : 0;
   }
 
-  #draw(dirty: ReadonlyMap<number, ReadonlySet<number>>, now: number, again = false): void {
+  /** Larger objects near tiles whose ground moved: they stand on their first tile, not on the one that names them. */
+  #lifted(dirty: ReadonlyMap<number, ReadonlySet<number>>): Map<number, Set<number>> {
+    const all = new Map<number, Set<number>>();
+    for (const [level, keys] of dirty) {
+      const [tiles, drawn, found] = [this.#state!.levels.get(level), this.#tiles.get(level), new Set<number>()];
+      all.set(level, found);
+      if (!tiles || !drawn) continue;
+      for (const key of keys) {
+        if (this.#ground.get(level)?.get(key) === (tiles.has(key) ? this.#height(level, key) : undefined)) continue;
+        for (let dy = 0; dy < LARGEST; dy += 1) for (let dx = 0; dx < LARGEST; dx += 1) {
+          const near = tileKey(tileX(key) + dx, tileY(key) + dy);
+          for (const id of drawn.get(near)?.values() ?? []) if (this.#placed.get(id)!.object.part !== undefined) found.add(near);
+        }
+      }
+    }
+    return all;
+  }
+
+  #draw(changed: ReadonlyMap<number, ReadonlySet<number>>, now: number, again = false): void {
     const state = this.#state!;
+    const lifted = this.#lifted(changed);
+    const dirty = new Map([...changed].map(([level, keys]) => [level, new Set([...keys, ...lifted.get(level)!])]));
     const loose: Loose = new Map();
     const redraw: [number, number, Tile | undefined][] = [];
     for (const [level, keys] of dirty) {
@@ -188,7 +212,7 @@ export class Scene {
         for (const [layer, id] of drawn?.get(key) ?? []) {
           const object = tile?.objects.get(layer);
           const placed = this.#placed.get(id)!;
-          if (object === placed.object && !moved && !again) continue;
+          if (object === placed.object && !moved && !again && !(object.part !== undefined && lifted.get(level)!.has(key))) continue;
           drawn!.get(key)!.delete(layer);
           this.#placed.delete(id);
           const who = this.#identify(placed.object, placed.level, placed.x, placed.y);
@@ -295,7 +319,7 @@ export class Scene {
     const first = shown[0]!;
     const flat = (kind === LayerKind.FLOOR || kind === LayerKind.FLOOR_MASK) && z === 0 && !footprint && !object.align
       && !object.rotate && !object.zoom && first.frame.width <= TILE_WIDTH + 4 && first.frame.height <= FLAT;
-    const zoom = object.zoom?.map((percent) => (percent === 0 ? 1 : percent / 100));
+    const zoom = object.zoom?.map((percent) => (percent === 0 ? 1 : Math.min(MAXIMUM_SCALE, percent / 100)));
     let alpha = (object.alpha ?? 255) / 255;
     if (object.flags & (State.INVISIBLE | State.ETHEREAL)) alpha *= 0.5;
     const least = Math.min(...shown.map(({ frame }) => Math.min(frame.width, frame.height)));

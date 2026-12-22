@@ -5,6 +5,10 @@ import { PacketReader, ProtocolError } from '../protocol/packet.ts';
 /** The gateway and the server allow this many at once. */
 const STREAMS = 3;
 const HEAD = 1 + 4 + 32;
+/** The server ends connections that ask more than 256 times a second. */
+const PACE_MS = 5;
+/** Requests that may go out ahead of that pace, in milliseconds. */
+const AHEAD_MS = 100;
 const MAXIMUM_FACE = 50_000;
 const MAXIMUM_DATA = 16 * 1024 * 1024;
 const encoder = new TextEncoder();
@@ -39,11 +43,15 @@ export class AssetClient {
   readonly #waiting: (() => void)[] = [];
   #active = 0;
   #closed = false;
+  /** When the next request is due. */
+  #due = 0;
+  readonly #open = new Set<() => void>();
 
   constructor(transport: Transport) {
     this.#transport = transport;
     void transport.closed.then(() => {
       this.#closed = true;
+      for (const lost of [...this.#open]) lost();
       for (const start of this.#waiting.splice(0)) start();
     });
   }
@@ -62,18 +70,24 @@ export class AssetClient {
   async get(path: string, maximum: number): Promise<Uint8Array<ArrayBuffer>> {
     if (this.#active >= STREAMS) await new Promise<void>((start) => this.#waiting.push(start));
     else this.#active += 1;
-    try {
-      return await this.#fetch(path, maximum);
-    } finally {
-      // The next in line takes over this one's place.
-      const next = this.#waiting.shift();
-      if (next) next();
-      else this.#active -= 1;
+    this.#due = Math.max(this.#due, performance.now()) + PACE_MS;
+    const early = this.#due - performance.now() - AHEAD_MS;
+    if (early > 0) await new Promise((done) => setTimeout(done, early));
+    if (this.#closed) {
+      this.#release();
+      throw new Error('disconnected');
     }
+    return this.#fetch(path, maximum);
+  }
+
+  /** The next in line takes over a place. */
+  #release(): void {
+    const next = this.#waiting.shift();
+    if (next) next();
+    else this.#active -= 1;
   }
 
   async #fetch(path: string, maximum: number): Promise<Uint8Array<ArrayBuffer>> {
-    if (this.#closed) throw new Error('disconnected');
     const answer = await new Promise<Uint8Array>((resolve, reject) => {
       const head = new Uint8Array(HEAD);
       let out: Uint8Array = head;
@@ -85,7 +99,15 @@ export class AssetClient {
         stream.reset(0);
         reject(new Error(`${path}: ${reason}`));
       };
-      void this.#transport.closed.then(() => reject(new Error('disconnected')));
+      // A stream that was given up counts until the gateway has ended it too.
+      const done = () => {
+        if (this.#open.delete(lost)) this.#release();
+      };
+      const lost = () => {
+        reject(new Error('disconnected'));
+        done();
+      };
+      this.#open.add(lost);
       const stream = this.#transport.open(StreamKind.ASSET, {
         data(chunk) {
           if (failed) return;
@@ -106,6 +128,7 @@ export class AssetClient {
           filled += chunk.length;
         },
         end(code) {
+          done();
           if (failed) return;
           if (code !== undefined || out === head || filled !== out.length) return fail('ended early');
           resolve(out);

@@ -56,7 +56,11 @@ export class Lighting {
     this.#world.setSlopeLight({ strength: this.#daylight.slope });
   }
 
+  /** Forgets a map, before its levels go. */
   clear(): void {
+    for (const level of this.#walled) this.#world.setWalls(level, null).setAmbient(level, null);
+    // Nobody else knows of these.
+    for (const level of this.#bare) this.#world.setLevel(level, null);
     for (const { id } of this.#lamps.values()) this.#world.setLight(id, null);
     this.#lamps.clear();
     this.#walled.clear();
@@ -189,7 +193,7 @@ export class Lighting {
       const id = known?.id ?? this.#next++;
       this.#lamps.set(name, { id, text });
       this.#world.setLight(id, {
-        position: [found.x, found.y], level: found.level, height: Math.max(0, found.height), radius, color, softness: LOOK.softness,
+        position: [found.x, found.y], level: found.level, height: clamp(found.height, 0, 4096), radius, color, softness: LOOK.softness,
         ...(found.flicker && { flicker: { depth: LOOK.flicker, millis: 110 + (id % 5) * 17 } }),
       });
     }

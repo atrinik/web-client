@@ -13,10 +13,14 @@ import { Scene, TILE_HEIGHT, TILE_WIDTH, type Placed } from './world/scene.ts';
 
 const ART = 'art/';
 const CLIFF = 26;
+const MAXIMUM_SIDE = 2048;
 const ZOOMS = [1, 2, 3, 4];
 
 /** Reads a PNG's exact pixels. */
 async function decode(png: Blob): Promise<Pixels> {
+  // The size stands in the first chunk; a small file can claim a huge picture.
+  const head = new DataView(await png.slice(0, 24).arrayBuffer());
+  if (head.byteLength < 24 || head.getUint32(16) > MAXIMUM_SIDE || head.getUint32(20) > MAXIMUM_SIDE) throw new Error('not a picture of a sensible size');
   const image = await createImageBitmap(png, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   const context = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true })!;
   context.drawImage(image, 0, 0);
@@ -68,6 +72,8 @@ export class Game {
   #scene: Scene | undefined;
   #running = true;
   #artReady = false;
+  /** Something was drawn, so there is something to point at. */
+  #drawn = false;
   #zoom = 2;
   readonly #abort = new AbortController();
 
@@ -95,10 +101,14 @@ export class Game {
   async start(transport: Transport): Promise<void> {
     const assets = new AssetClient(transport);
     const { backend } = this.#options;
+    const creating = TilewrightRenderer.create(this.canvas, backend ? { backend } : {});
     const [renderer, faces, animations, index] = await Promise.all([
-      TilewrightRenderer.create(this.canvas, backend ? { backend } : {}),
+      creating,
       assets.text('bmaps').then(parseFaces), assets.text('anims').then(parseAnimations), artIndex(),
-    ]);
+    ]).catch((error: unknown) => {
+      void creating.then((unused) => unused.destroy(), () => {});
+      throw error;
+    });
     if (!this.#running) return renderer.destroy();
     this.#renderer = renderer;
     this.#world = renderer.world({
@@ -171,6 +181,7 @@ export class Game {
       world.setCamera({ center: scene.frame(performance.now()), zoom: this.#zoom, sampling: 'nearest' });
       renderer.submitWorld(world, { clockMillis: Math.floor(now) });
       renderer.render();
+      this.#drawn = true;
     } catch (error) {
       this.stop();
       this.#events.failed(error instanceof Error ? error.message : 'drawing failed');
@@ -180,7 +191,7 @@ export class Game {
 
   #pick(clientX: number, clientY: number): { placed?: Placed; tile?: readonly [number, number, number] } {
     const { left, top, width } = this.canvas.getBoundingClientRect();
-    if (!this.#renderer || !this.#scene?.state || width === 0) return {};
+    if (!this.#renderer || !this.#scene?.state || !this.#drawn || width === 0) return {};
     const scale = this.canvas.width / width;
     const { object, ground } = this.#renderer.pick((clientX - left) * scale, (clientY - top) * scale);
     const placed = object === undefined ? undefined : this.#scene.find(object);

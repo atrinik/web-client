@@ -39,8 +39,8 @@ Walk with the arrow keys or WASD, or click where to go; the wheel zooms.
 `?hour=22` sets the time of day and `?backend=webgl2` avoids WebGPU.
 
 Without packed art the page asks the server for every picture, which works but
-is slow. The packed art goes to `web/public/art/`, is not in Git and must not
-be published with a build: some of it has no settled licence yet.
+is slow. The packed art goes to `web/public/art/`. It is not in Git and not in
+builds, because some of it has no settled licence yet.
 
 ## Checks
 

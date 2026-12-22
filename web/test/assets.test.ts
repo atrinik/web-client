@@ -93,21 +93,30 @@ function server(answer: (path: string) => Uint8Array[] | number) {
   let open = 0;
   let most = 0;
   const requests: Uint8Array[] = [];
+  const times: number[] = [];
+  let lose = (_reason: string) => {};
   const transport: Transport = {
-    closed: new Promise(() => {}),
+    closed: new Promise((done) => (lose = done)),
     close: () => {},
     open(_kind, handlers: StreamHandlers) {
       most = Math.max(most, (open += 1));
       let request = new Uint8Array();
+      let given = false;
+      times.push(performance.now());
       return {
         send: (data) => (request = data as Uint8Array<ArrayBuffer>),
-        reset: () => void (open -= 1),
+        // As the gateway does, it stops counting a stream only once it has ended it.
+        reset: () => {
+          given = true;
+          setTimeout(() => { open -= 1; handlers.end?.(0); }, 10);
+        },
         finish() {
           requests.push(request);
           setTimeout(() => {
             const chunks = answer(Buffer.from(request.subarray(0, request.indexOf(0))).toString());
             if (typeof chunks === 'number') { open -= 1; return handlers.end?.(chunks); }
             for (const chunk of chunks) handlers.data(chunk);
+            if (given) return;
             open -= 1;
             handlers.end?.();
           }, 1);
@@ -115,7 +124,7 @@ function server(answer: (path: string) => Uint8Array[] | number) {
       };
     },
   };
-  return { client: new AssetClient(transport), requests, most: () => most };
+  return { client: new AssetClient(transport), requests, times, most: () => most, lose: () => lose('gone') };
 }
 function file(body: Uint8Array, { status = 0, size = body.length, digest = createHash('sha256').update(body).digest() } = {}) {
   const head = Buffer.alloc(5);
@@ -154,4 +163,27 @@ test('refuses bad answers and goes on with the next request', async () => {
     at += 1;
   }
   assert.equal(Buffer.from(await client.face(1)).toString(), 'abc');
+});
+
+test('holds the place of a refused file until the gateway has ended its stream', async () => {
+  const { client, most } = server(() => [file(Buffer.from('abc'), { size: 60_000 })]);
+  const all = await Promise.allSettled([1, 2, 3, 4, 5, 6, 7, 8].map((face) => client.face(face)));
+  assert.ok(all.every(({ status }) => status === 'rejected'));
+  assert.equal(most(), 3);
+});
+
+test('asks no faster than the server allows', async () => {
+  const { client, times } = server((path) => [file(Buffer.from(path))]);
+  await Promise.all(Array.from({ length: 120 }, (_, face) => client.face(face)));
+  // 200 a second, and a few ahead of that.
+  const [first, last] = [times[0]!, times.at(-1)!];
+  assert.ok(last - first >= 480, `${last - first} ms`);
+});
+
+test('a lost connection ends every request', async () => {
+  const { client, lose } = server(() => []);
+  const all = [1, 2, 3, 4, 5].map((face) => client.face(face));
+  lose();
+  for (const each of await Promise.allSettled(all)) assert.equal(each.status, 'rejected');
+  await assert.rejects(client.face(6), /disconnected/);
 });

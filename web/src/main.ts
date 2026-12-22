@@ -98,7 +98,8 @@ login.addEventListener('submit', async (event) => {
             const button = document.createElement('button');
             button.textContent = `Play ${character.name} (level ${character.level})`;
             button.addEventListener('click', () => {
-              // The map comes before the server says that the game has begun.
+              // Refuses a second click. The map comes before the server says that the game has begun.
+              current.play(character.name);
               // Each game has its own canvas: one that lost its context stays lost.
               const old = find<HTMLCanvasElement>('#world');
               const canvas = old.cloneNode() as HTMLCanvasElement;
@@ -108,11 +109,14 @@ login.addEventListener('submit', async (event) => {
                 hover: (text) => (hover.textContent = text),
                 place: ({ info }) => (place.textContent = plain(info.name)),
                 failed: (reason) => {
-                  loading.hidden = false;
-                  loading.textContent = `Cannot draw the world: ${reason}`;
+                  if (stale()) return;
+                  // Leaves the game, so that the character does not stand there unseen.
+                  attempt += 1;
+                  current.close();
+                  leave();
+                  status.textContent = `Cannot draw the world: ${reason}`;
                 },
               });
-              current.play(character.name);
             });
             item.append(button);
             return item;
@@ -133,7 +137,9 @@ login.addEventListener('submit', async (event) => {
         const mine = game;
         mine?.canvas.focus();
         mine?.start(transport).then(
-          () => (loading.hidden = true),
+          () => {
+            if (mine === game) loading.hidden = true;
+          },
           (error: unknown) => {
             if (mine !== game) return;
             loading.textContent = `Cannot show the world: ${error instanceof Error ? error.message : 'unknown error'}`;

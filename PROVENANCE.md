@@ -17,9 +17,11 @@ client is not a source for this repository.
   made it from Classic's server, shared library, content and documents; it did
   not open `client/`. The agent that wrote the client worked from the note.
 - `web/test/recorded/` holds map packets that a local server sent to a throwaway
-  character, recorded with the gateway's `-record`.
+  character, recorded with the gateway's `-record`. They describe parts of nine
+  Atrinik maps (names, paths, face numbers and heights), which keep the licence
+  of Atrinik's content; there are no pictures or whole maps.
 - How art sits on tiles, and how far levels are apart, was measured on the art
-  and in pictures of a running server.
+  and in this client's own pictures of a local server's maps.
 - **Known exposure:** during planning, agents surveyed Classic's client,
   including its drawing code, and the planning session read parts of
   `libatrinik/socket.h`, `libatrinik/socket_asset.c` and
@@ -29,4 +31,4 @@ client is not a source for this repository.
 The general policy is
 [atrinik/getting-started `docs/PROVENANCE.md`](https://github.com/atrinik/getting-started/blob/main/docs/PROVENANCE.md).
 Atrinik's art, maps and sound keep their own licences and are not in this
-repository.
+repository, apart from the recorded packets above.
