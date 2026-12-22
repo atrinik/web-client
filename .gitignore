@@ -5,3 +5,4 @@ dist/
 .playwright-cli/
 /web/public/art/
 *.game
+/web/e2e/screenshots/

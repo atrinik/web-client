@@ -1,6 +1,8 @@
 import './style.css';
+import { Game, type GameOptions } from './game.ts';
 import { connectGateway } from './net/transport.ts';
-import { Receive } from './protocol/commands.ts';
+import { Send } from './protocol/commands.ts';
+import { PacketWriter } from './protocol/packet.ts';
 import { Session } from './session.ts';
 
 function find<T extends Element>(selector: string): T {
@@ -14,10 +16,16 @@ const login = find<HTMLFormElement>('#login');
 const characters = find<HTMLElement>('#characters');
 const list = find<HTMLUListElement>('#characters ul');
 const create = find<HTMLFormElement>('#create');
-const counts = find<HTMLElement>('#counts');
+const entrance = find<HTMLElement>('#entrance');
+const place = find<HTMLElement>('#place');
+const hover = find<HTMLElement>('#hover');
+const loading = find<HTMLElement>('#loading');
+const view = find<HTMLElement>('#game');
 const log = find<HTMLOListElement>('#log');
-const names = new Map<number, string>(Object.entries(Receive).map(([name, id]) => [id, name]));
+/** Messages kept on the screen. */
+const MESSAGES = 6;
 let session: Session | undefined;
+let game: Game | undefined;
 let attempt = 0;
 
 const field = (form: HTMLFormElement, name: string) => form.elements.namedItem(name) as HTMLInputElement;
@@ -27,7 +35,28 @@ function note(text: string): void {
   const item = document.createElement('li');
   item.textContent = text;
   log.append(item);
-  while (log.children.length > 100) log.firstElementChild?.remove();
+  while (log.children.length > MESSAGES) log.firstElementChild?.remove();
+}
+
+/** `?hour=22` sets the time of day and `?backend=webgl2` how to draw, for development. */
+function options(): GameOptions {
+  const query = new URLSearchParams(location.search);
+  const hour = Number(query.get('hour') ?? 12);
+  const backend = query.get('backend');
+  return {
+    hour: Number.isFinite(hour) ? ((hour % 24) + 24) % 24 : 12,
+    ...((backend === 'webgpu' || backend === 'webgl2') && { backend }),
+  };
+}
+
+/** The names of maps carry the game's own markup. */
+const plain = (text: string) => text.replace(/\[[^\]]*\]/g, '');
+
+function leave(): void {
+  game?.stop();
+  game = undefined;
+  view.hidden = true;
+  entrance.hidden = false;
 }
 
 login.addEventListener('submit', async (event) => {
@@ -37,11 +66,11 @@ login.addEventListener('submit', async (event) => {
   const stale = () => mine !== attempt;
   session?.close();
   session = undefined;
+  leave();
   const account = field(login, 'account').value;
   const password = field(login, 'password').value;
   const register = field(login, 'register').checked;
   field(login, 'password').value = '';
-  const seen = new Map<string, number>();
   log.replaceChildren();
   characters.hidden = true;
   status.textContent = 'Connecting…';
@@ -68,7 +97,23 @@ login.addEventListener('submit', async (event) => {
             const item = document.createElement('li');
             const button = document.createElement('button');
             button.textContent = `Play ${character.name} (level ${character.level})`;
-            button.addEventListener('click', () => current.play(character.name));
+            button.addEventListener('click', () => {
+              // The map comes before the server says that the game has begun.
+              // Each game has its own canvas: one that lost its context stays lost.
+              const old = find<HTMLCanvasElement>('#world');
+              const canvas = old.cloneNode() as HTMLCanvasElement;
+              old.replaceWith(canvas);
+              game?.stop();
+              game = new Game(canvas, current, options(), {
+                hover: (text) => (hover.textContent = text),
+                place: ({ info }) => (place.textContent = plain(info.name)),
+                failed: (reason) => {
+                  loading.hidden = false;
+                  loading.textContent = `Cannot draw the world: ${reason}`;
+                },
+              });
+              current.play(character.name);
+            });
             item.append(button);
             return item;
           }),
@@ -81,18 +126,30 @@ login.addEventListener('submit', async (event) => {
         if (stale()) return;
         characters.hidden = true;
         status.textContent = `In the game as ${name}`;
+        entrance.hidden = true;
+        view.hidden = false;
+        loading.hidden = false;
+        loading.textContent = 'Loading the art…';
+        const mine = game;
+        mine?.canvas.focus();
+        mine?.start(transport).then(
+          () => (loading.hidden = true),
+          (error: unknown) => {
+            if (mine !== game) return;
+            loading.textContent = `Cannot show the world: ${error instanceof Error ? error.message : 'unknown error'}`;
+            console.error(error);
+          },
+        );
       },
       message(text) {
         if (!stale() && text.trim() !== '') note(text);
       },
       packet(packet) {
-        if (stale()) return;
-        const name = names.get(packet.command) ?? `unknown ${packet.command}`;
-        seen.set(name, (seen.get(name) ?? 0) + 1);
-        counts.textContent = [...seen].map(([key, count]) => `${key} ×${count}`).join(', ');
+        if (!stale()) game?.receive(packet);
       },
       closed(reason) {
         if (stale()) return;
+        leave();
         characters.hidden = true;
         status.textContent = `Disconnected: ${reason}`;
       },
@@ -107,4 +164,12 @@ login.addEventListener('submit', async (event) => {
 create.addEventListener('submit', (event) => {
   event.preventDefault();
   session?.createCharacter(field(create, 'name').value, 'half_elf_male');
+});
+
+// Lets a development page and its tests look inside.
+if (import.meta.env.DEV) Object.defineProperty(window, 'atrinik', {
+  get: () => ({
+    game, session,
+    command: (text: string) => session?.command(new PacketWriter(Send.PLAYER_CMD).string(text)),
+  }),
 });

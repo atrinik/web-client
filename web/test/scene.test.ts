@@ -1,0 +1,245 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { World } from '@seraphinastudios/tilewright-render';
+import { PacketWriter } from '../src/protocol/packet.ts';
+import { Cover, readCover } from '../src/world/cover.ts';
+import { lamp, serverLight } from '../src/world/look.ts';
+import { tileKey, type MapObject, type MapState, type MapUpdate, type Tile } from '../src/world/map.ts';
+import { Scene, type Sprites } from '../src/world/scene.ts';
+
+type Any = Record<string, any>;
+
+/** Keeps what a scene sent. */
+class FakeWorld {
+  readonly objects = new Map<number, Any>();
+  readonly set: Record<string, Map<unknown, any>> = {};
+  put(object: Any) { this.objects.set(object['id'], object); return this; }
+  update(id: number, changes: Any) {
+    assert.ok(this.objects.has(id), 'an update of an object that is not there');
+    this.objects.set(id, { ...this.objects.get(id)!, ...changes });
+    return this;
+  }
+  remove(id: number) { return this.objects.delete(id); }
+  clear() { this.objects.clear(); return this; }
+}
+for (const name of ['setLevel', 'setFog', 'setWalls', 'setAmbient', 'setLight']) {
+  (FakeWorld.prototype as Any)[name] = function (this: FakeWorld, key: unknown, value: unknown) {
+    const map = (this.set[name] ??= new Map());
+    if (value === null) map.delete(key);
+    else map.set(key, value);
+    return this;
+  };
+}
+for (const name of ['setHeights', 'setLighting', 'setBloom', 'setFogStyle', 'setGrade', 'setSlopeLight', 'setSky', 'setCutaway']) {
+  (FakeWorld.prototype as Any)[name] = function (this: FakeWorld, value: unknown) {
+    (this.set[name] ??= new Map()).set('', value);
+    return this;
+  };
+}
+
+const object = (layer: number, face: number, more: Partial<MapObject> = {}): MapObject => ({ layer, face, flags: 0, ...more });
+const tile = (objects: MapObject[], more: Partial<Tile> = {}): Tile => ({
+  height: 0, fog: false, light: [0, 0, 0, 0, 0, 0, 0], local: [0], occluder: { bits: 0, sides: 0, down: 0 },
+  objects: new Map(objects.map((each) => [each.layer, each])), ...more,
+});
+type Tiles = Record<string, Tile>;
+const level = (tiles: Tiles) => new Map(Object.entries(tiles).map(([at, each]) => [tileKey(...at.split(',').map(Number) as [number, number]), each]));
+const state = (x: number, y: number, levels: Record<number, Tiles>, at = 0): MapState => ({
+  generation: 1, info: { name: '', music: '', weather: '', region: '', path: '' }, width: 17, height: 17,
+  player: { x, y, level: at, subLayer: 0 }, position: [x, y], levels: new Map(Object.entries(levels).map(([depth, tiles]) => [Number(depth), level(tiles)])),
+});
+
+function start(missing = new Set<number>()) {
+  const world = new FakeWorld();
+  const cover = new Cover();
+  const art: Sprites = {
+    get: (face) => missing.has(face) ? undefined : { texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: face === 1 ? 23 : 60 } },
+    loading: (face) => missing.has(face), name: () => 'x',
+  };
+  const scene = new Scene(world as unknown as World, art, [], cover, 12);
+  let last: MapState | undefined;
+  const show = (next: MapState, now = 0) => {
+    const changed = new Map<number, Set<number>>();
+    for (const [depth, tiles] of next.levels) {
+      const before = last?.levels.get(depth);
+      changed.set(depth, new Set([...tiles.keys(), ...(before?.keys() ?? [])].filter((key) => before?.get(key) !== tiles.get(key))));
+    }
+    const update: MapUpdate = { state: next, reset: last === undefined, changed, hits: [] };
+    last = next;
+    scene.apply(update, new Set(), now);
+  };
+  const drawn = (face: number) => [...world.objects.values()].filter((each) => each['texture'].id === face);
+  return { world, scene, show, drawn, missing, cover };
+}
+const FLOOR = 0, WALL = 4, LIVING = 5;
+const me = object(LIVING, 9);
+
+test('floors lie on the ground, and what is on a raised floor stands on it', () => {
+  const { world, show, drawn } = start();
+  show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1, { height: 30 }), object(WALL, 2, { height: 5 })]) } }));
+  assert.equal(drawn(1)[0]!['anchor'], 'ground');
+  assert.equal(drawn(2)[0]!['anchor'], 'standing');
+  // Tilewright adds the floor's 30 itself.
+  assert.equal(drawn(2)[0]!['z'], 5 + 30 - 30);
+  const heights = world.set['setHeights']!.get('');
+  assert.deepEqual(heights.values.filter((value: number | null) => value !== null), [30]);
+});
+
+test('things on a bridge stand on the bridge', () => {
+  const { show, drawn } = start();
+  show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), object(FLOOR + 7, 3, { height: 40 }), object(WALL, 2), object(WALL + 7, 4)]) } }));
+  assert.deepEqual([drawn(3)[0]!['z'], drawn(2)[0]!['z'], drawn(4)[0]!['z']], [40, 0, 40]);
+});
+
+test('levels above the player rest on the ground below them', () => {
+  const { world, show } = start();
+  show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1, { height: 20 })], { height: 20 }) }, 1: { '0,0': tile([object(FLOOR, 1)]) } }));
+  const above = world.set['setLevel']!.get(1);
+  assert.equal(above.elevation, 50);
+  assert.deepEqual(above.heights.values.filter((value: number | null) => value !== null), [20]);
+});
+
+test('a half wall gets its upper half, and loses it with the wall', () => {
+  const { show, drawn, world, scene } = start();
+  show(state(0, 0, { 0: { '0,0': tile([object(WALL, 2, { double: true })]) } }));
+  assert.deepEqual(drawn(2).map((each) => each['z']), [0, 24]);
+  for (const each of drawn(2)) assert.equal(scene.find(each['id'])?.object.face, 2);
+  show(state(0, 0, { 0: { '0,0': tile([]) } }));
+  assert.equal(world.objects.size, 0);
+});
+
+test('a larger object is drawn once, over all of its tiles', () => {
+  const { show, drawn, world } = start();
+  // Part 3 of a two by two shape carries the picture.
+  show(state(0, 0, { 0: { '4,4': tile([object(WALL, 0, { part: 0x30 })]), '5,5': tile([object(WALL, 2, { part: 0x33 })]) } }));
+  assert.equal(world.objects.size, 1);
+  assert.deepEqual(drawn(2)[0]!['tile'], [4, 4]);
+  assert.deepEqual(drawn(2)[0]!['footprint'], [2, 2]);
+});
+
+test('creatures glide from tile to tile and keep their identity', () => {
+  const { show, drawn, scene } = start();
+  const wolf = object(LIVING, 7, { target: { id: 42, friend: false } });
+  show(state(0, 0, { 0: { '3,3': tile([wolf]), '0,0': tile([me]) } }), 1000);
+  const { id } = drawn(7)[0]!;
+  show(state(0, 0, { 0: { '4,3': tile([{ ...wolf }]), '0,0': tile([me]) } }), 5000);
+  assert.equal(drawn(7).length, 1);
+  assert.equal(drawn(7)[0]!['id'], id);
+  assert.deepEqual(drawn(7)[0]!['tile'], [4, 3]);
+  assert.deepEqual(drawn(7)[0]!['offset'], [-24, -12], 'still where it was');
+  scene.frame(6000);
+  assert.deepEqual(drawn(7)[0]!['offset'].map(Math.abs), [0, 0]);
+  show(state(0, 0, { 0: { '0,0': tile([me]) } }), 7000);
+  assert.equal(drawn(7).length, 0);
+});
+
+test('one that walks away from the viewer stays before the ground it leaves', () => {
+  const { show, drawn, scene } = start();
+  const wolf = object(LIVING, 7, { target: { id: 42, friend: false } });
+  show(state(0, 0, { 0: { '3,3': tile([wolf]) } }), 1000);
+  show(state(0, 0, { 0: { '2,3': tile([{ ...wolf }]) } }), 5000);
+  assert.deepEqual(drawn(7)[0]!['tile'], [3, 3]);
+  scene.frame(9000);
+  assert.deepEqual(drawn(7)[0]!['tile'], [2, 3]);
+});
+
+test('the camera follows the player\'s own figure, which has no target', () => {
+  const { show, scene } = start();
+  show(state(0, 0, { 0: { '0,0': tile([me]) } }), 1000);
+  assert.deepEqual(scene.frame(1000), [0.5, 0.5]);
+  show(state(1, 0, { 0: { '1,0': tile([{ ...me }]) } }), 5000);
+  const [x] = scene.frame(5100);
+  assert.ok(x > 0.5 && x < 1.5, `${x}`);
+  assert.deepEqual(scene.frame(9000), [1.5, 0.5]);
+});
+
+test('art that arrives late is drawn then; an actor keeps its old picture until it does', () => {
+  const { show, drawn, scene, missing } = start(new Set([2, 8]));
+  const wolf = object(LIVING, 7, { target: { id: 42, friend: false } });
+  show(state(0, 0, { 0: { '0,0': tile([object(WALL, 2)]), '3,3': tile([wolf]) } }), 0);
+  assert.equal(drawn(2).length, 0);
+  show(state(0, 0, { 0: { '0,0': tile([object(WALL, 2)]), '4,3': tile([{ ...wolf, face: 8 }]) } }), 5000);
+  assert.deepEqual(drawn(7)[0]!['tile'], [4, 3]);
+  missing.clear();
+  scene.refresh(5100);
+  assert.deepEqual([drawn(2).length, drawn(7).length, drawn(8).length], [1, 0, 1]);
+});
+
+test('sight: unseen, remembered and visible tiles', () => {
+  const { world, show } = start();
+  show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1)]), '1,0': tile([object(FLOOR, 1)], { fog: true }) } }));
+  const { tiles, origin, width } = world.set['setFog']!.get(0);
+  const at = (x: number, y: number) => tiles[(y - origin[1]) * width + x - origin[0]];
+  assert.deepEqual([at(0, 0), at(1, 0), at(2, 0)], [2, 1, 0]);
+});
+
+test('light: walls, lamps and darkness come from the server', () => {
+  const { world, show } = start();
+  const flame = { radius: 5, flicker: false, color: [255, 96, 48] as const };
+  show(state(0, 0, { 0: {
+    '0,0': tile([object(FLOOR, 1)], { light: [2048, 0, 0, 0, 0, 0, 0] }),
+    '1,0': tile([object(WALL, 2)], { occluder: { bits: 1, sides: 0xffff, down: 15 } }),
+    '2,0': tile([object(WALL, 3)], { occluder: { bits: 0, sides: 0x0f00, down: 0 } }),
+    '3,0': tile([object(WALL, 4, { emitter: flame })]),
+    '4,0': tile([object(WALL, 4, { emitter: flame })], { fog: true }),
+    '5,0': tile([object(FLOOR, 1)], { light: [-500, 0, 0, 0, 0, 0, 0] }),
+  } }));
+  const walls = world.set['setWalls']!.get(0);
+  const index = (x: number) => -walls.origin[1] * walls.width + x - walls.origin[0];
+  assert.deepEqual([walls.bodies[index(0)], walls.bodies[index(1)], walls.bodies[index(2)]], [0, 255, 0]);
+  assert.deepEqual([...walls.sides.slice(index(2) * 4, index(2) * 4 + 4)], [0, 0, 255, 0]);
+  assert.equal(walls.floors[index(1)], 255);
+  const lights = [...world.set['setLight']!.values()].filter((each) => each.position[0] > 1);
+  assert.equal(lights.length, 1);
+  assert.deepEqual(lights[0].position, [3.5, 0.5]);
+  assert.ok(lights[0].color[0] > lights[0].color[1] && lights[0].color[1] > lights[0].color[2]);
+  const { tiles } = world.set['setAmbient']!.get(0);
+  assert.equal(tiles[index(0) * 3], 204, 'daylight is one, of 1.25 at most');
+  assert.equal(tiles[index(5) * 3], 1, 'darkness stays dark beside light');
+  assert.equal(world.set['setSky']!.get(''), null, 'no sky without a structure');
+});
+
+test('lamps get stronger and reach further with the server\'s radius', () => {
+  let last = { radius: 0, strength: 0 };
+  for (const radius of [1, 2, 3, 4, 5, 10, 13]) {
+    const next = lamp(radius);
+    assert.ok(next.radius > last.radius && next.strength >= last.strength);
+    last = next;
+  }
+  assert.deepEqual([serverLight(5, 0), serverLight(5, 1), serverLight(1, 1), serverLight(13, 4)], [320, 180, 20, 0]);
+});
+
+const KNOWN = 0x8000, OPEN = 0x10000, OUTSIDE = 0x8000000;
+/** A structure of one fragment of a single row. */
+const structure = (cells: readonly (readonly [number, number])[], { depth = 0, left = 0, top = 8, width = cells.reduce((sum, [run]) => sum + run, 0) } = {}) => {
+  const packet = new PacketWriter(0).u32(1).u16(1).u8(depth).u8(left).u8(top).u8(width).u8(1).u8(0);
+  for (const [run, value] of cells) packet.u8(run).u32(value);
+  return packet.frame().subarray(3);
+};
+
+test('reads which cells have a roof', () => {
+  const [found] = readCover(structure([[2, KNOWN], [1, 0], [1, KNOWN | OPEN | (3 << 24)], [1, KNOWN | OPEN | (1 << 24)], [1, KNOWN | OUTSIDE]]));
+  assert.deepEqual(found!.cells.map(({ x, stops }) => [x, stops]), [[0, 255], [1, 255], [3, 0], [4, 70], [5, 0]]);
+});
+
+test('refuses malformed structures', () => {
+  const good = structure([[3, KNOWN]]);
+  for (let size = 0; size < good.length; size += 1) assert.throws(() => readCover(good.subarray(0, size)), { name: 'ProtocolError' });
+  for (const bad of [
+    Uint8Array.from([...good, 0]), structure([[0, KNOWN]], { width: 1 }), structure([[3, KNOWN]], { width: 2 }), structure([[1, 1]]),
+    structure([[1, KNOWN | 0x10000000]]), structure([[1, KNOWN]], { depth: 7 }), structure([[2, KNOWN]], { left: 31 }),
+    structure([[1, KNOWN | OPEN | OUTSIDE]]),
+  ]) assert.throws(() => readCover(bad), { name: 'ProtocolError' });
+});
+
+test('roofs stay in place while the player walks', () => {
+  const cover = new Cover();
+  const cells = readCover(structure([[1, KNOWN]], { left: 8 }));
+  assert.deepEqual([...cover.apply(cells, state(0, 0, { 0: {} }))], [0]);
+  assert.equal(cover.get(0, tileKey(0, 0)), 255);
+  assert.deepEqual([...cover.apply(undefined, state(1, 0, { 0: {} }))], []);
+  assert.equal(cover.get(0, tileKey(0, 0)), 255);
+  assert.equal(cover.open(0), false);
+  cover.apply(undefined, { ...state(1, 0, { 0: {} }), generation: 2 });
+  assert.equal(cover.get(0, tileKey(0, 0)), undefined);
+});

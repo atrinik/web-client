@@ -3,13 +3,13 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Atrinik connection test</title>
+    <title>Atrinik</title>
     <link rel="stylesheet" href="/src/style.css" />
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
-    <main>
-      <h1>Atrinik connection test</h1>
+    <main id="entrance">
+      <h1>Atrinik</h1>
       <p id="status" role="status">Not connected</p>
       <form id="login">
         <label>Gateway <input name="gateway" type="url" required /></label>
@@ -26,11 +26,13 @@
           <button>Create</button>
         </form>
       </section>
-      <section>
-        <h2>From the server</h2>
-        <p id="counts">No packets yet</p>
-        <ol id="log"></ol>
-      </section>
     </main>
+    <section id="game" hidden>
+      <canvas id="world" tabindex="0" aria-label="The game world. Move with the arrow keys or W, A, S and D."></canvas>
+      <p id="place"></p>
+      <p id="hover" aria-live="polite"></p>
+      <p id="loading">Loading the art…</p>
+      <ol id="log" aria-label="Messages"></ol>
+    </section>
   </body>
 </html>
