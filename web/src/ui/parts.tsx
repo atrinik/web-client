@@ -1,5 +1,8 @@
 import type { ComponentChildren } from 'preact';
 
+/** Leaves the arrow keys with the game after a click, but not when the focus came by the keyboard. */
+export const letGo = ({ currentTarget }: { currentTarget: HTMLElement }): void => currentTarget.blur();
+
 /** A filled bar with a label. */
 export function Bar({ label, value, maximum, fill, text, thin = false }: {
   label: string; value: number; maximum: number; fill: string; text?: string; thin?: boolean;
@@ -20,7 +23,7 @@ export function Window({ title, close, children }: { title: string; close?: () =
         <h2>{title}</h2>
         {close && <button class="close" aria-label={`Close ${title}`} onClick={close}>×</button>}
       </header>
-      <div class="body" tabIndex={0}>{children}</div>
+      <div class="body" tabIndex={0} onClick={letGo}>{children}</div>
     </section>
   );
 }

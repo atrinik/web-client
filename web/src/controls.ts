@@ -35,8 +35,8 @@ export interface Actions {
 export const takesKeys = (element: EventTarget | null): boolean =>
   typeof Element !== 'undefined' && element instanceof Element && element.closest('input, select, textarea, dialog') !== null;
 
-/** Whether the arrow keys scroll what has the focus; a click there leaves them to the game. */
-const scrolls = (element: EventTarget | null): boolean => typeof Element !== 'undefined' && element instanceof Element && element.matches('[tabindex="0"]:focus-visible');
+/** Whether the arrow keys scroll what has the focus; a click there does not give it the focus. */
+const scrolls = (element: EventTarget | null): boolean => typeof Element !== 'undefined' && element instanceof Element && element.matches('[tabindex="0"]');
 
 /** The letter on a key as the player's keyboard is labelled, or where a Latin one would be. Keys that walk are none. */
 export function letter({ key, code }: Pick<KeyboardEvent, 'key' | 'code'>): string {
