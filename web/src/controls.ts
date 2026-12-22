@@ -35,8 +35,8 @@ export interface Actions {
 export const takesKeys = (element: EventTarget | null): boolean =>
   typeof Element !== 'undefined' && element instanceof Element && element.closest('input, select, textarea, dialog') !== null;
 
-/** Whether the arrow keys scroll what has the focus. */
-const scrolls = (element: EventTarget | null): boolean => typeof Element !== 'undefined' && element instanceof Element && element.matches('[tabindex="0"]');
+/** Whether the arrow keys scroll what has the focus; a click there leaves them to the game. */
+const scrolls = (element: EventTarget | null): boolean => typeof Element !== 'undefined' && element instanceof Element && element.matches('[tabindex="0"]:focus-visible');
 
 /** The letter on a key as the player's keyboard is labelled, or where a Latin one would be. Keys that walk are none. */
 export function letter({ key, code }: Pick<KeyboardEvent, 'key' | 'code'>): string {
@@ -95,13 +95,13 @@ export class Controls {
     this.#forget();
     const { player } = state;
     if (placed?.object.target) return this.#actions.creature(placed);
-    this.#actions.walk();
     // A wall in front is not what was meant; the ground behind it is.
     const thing = placed && (placed.object.exit || placed.object.door || [2, 3].includes(placed.object.layer % 7)) ? placed : undefined;
     const [x, y, level] = thing ? [thing.x, thing.y, thing.level] : (tile ?? [NaN, NaN, NaN]);
     const at = cellOf(state, x, y);
     // The server finds ways on the player's own level only.
     if (level !== player.level || !at) return;
+    this.#actions.walk();
     if (x === player.x && y === player.y) return this.apply();
     this.#session.command(new PacketWriter(Send.MOVE_PATH).u8(at[0]).u8(at[1]));
     if (thing?.object.exit) this.#exit = { x, y, generation: state.generation, level };

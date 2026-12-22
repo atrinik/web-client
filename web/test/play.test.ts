@@ -176,6 +176,19 @@ test('the choice begins with the nearest once the target is let go, and passes o
   assert.deepEqual(asked(), [2, 1, 2]);
 });
 
+test('an enemy that cannot be chosen does not hide the others', () => {
+  const { combat, take, answer } = fight(world([[1, 101, 50], [2, 102, 50], [3, 103, 50]]));
+  const asked = [1000, 1500, 2000, 9000].map((time) => {
+    combat.next(false, time);
+    const id = take()[0]!.at(-1)!;
+    if (id === 2) answer(0, 0);
+    else answer(1, id);
+    if (time === 2000) answer(0, 0); // It died.
+    return id;
+  });
+  assert.deepEqual(asked, [1, 2, 3, 1]);
+});
+
 test('messages are kept short and few, and a party name is shown as it is', () => {
   const play = new Play({ phase: 'playing' } as Session, 'Zed');
   for (let i = 0; i < 400; i += 1) play.message({ kind: 2, color: 'ffffff', text: 'x'.repeat(20_000) });

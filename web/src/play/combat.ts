@@ -18,6 +18,8 @@ const PATIENCE_MS = 3000;
 /** The server drops a target that is out of sight for a moment; how often to choose it again, and how many times in a row. */
 const AGAIN_MS = 500;
 const AGAIN = 6;
+/** After this long the choice of a target begins with the nearest again. */
+const AFRESH_MS = 5000;
 
 const KINDS = ['self', 'enemy', 'neutral', 'friend'] as const;
 
@@ -48,6 +50,7 @@ export class Combat {
   /** Who was offered since the choice began afresh, so that asking again goes on to the next. */
   readonly #offered = new Set<number>();
   #kind: boolean | undefined;
+  #asked = -Infinity;
   /** The one being walked after, and where it was when the way was last asked for. */
   #chased: { id: number; x: number; y: number; asked: number; seen: number; chosen: number; again: number; answered: boolean } | undefined;
 
@@ -65,7 +68,6 @@ export class Combat {
     reader.u8(); // whether friends count as enemies too
     const target = kind === undefined || kind === 'self' ? undefined : { id, kind, name, level, color: /^[0-9a-f]{6}$/i.test(color) ? color : 'ffffff' };
     this.target.value = target;
-    if (!target) this.#offered.clear();
     const chased = this.#chased;
     if (!chased || !target) return; // Without a target, `moved` chooses it again.
     if (target.id === chased.id && target.kind !== 'friend') Object.assign(chased, { again: 0, answered: true });
@@ -114,11 +116,11 @@ export class Combat {
   }
 
   /** Targets the nearest friend or anyone else; asked again, the next. */
-  next(friend: boolean): void {
+  next(friend: boolean, now = performance.now()): void {
     const state = this.#state();
     if (!state) return;
-    if (this.#kind !== friend) this.#offered.clear();
-    this.#kind = friend;
+    if (this.#kind !== friend || now - this.#asked > AFRESH_MS) this.#offered.clear();
+    [this.#kind, this.#asked] = [friend, now];
     const all = around(state).filter((someone) => someone.friend === friend);
     let found = all.find(({ id }) => !this.#offered.has(id) && id !== this.target.value?.id);
     if (!found) {
