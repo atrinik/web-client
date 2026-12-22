@@ -15,6 +15,7 @@ import { readStats, type Stats } from './stats.ts';
 const MESSAGES = 300;
 /** Characters kept of one. */
 const LONGEST = 8000;
+const GAME = 2;
 const PARTY = 7;
 
 /** What the world view tells and is told. `Game` is the real one; tests have their own. */
@@ -57,6 +58,7 @@ export class Play {
 
   message(message: Message): void {
     if (message.text.trim() === '') return;
+    if (message.kind === GAME) this.items.told(message.text);
     let text = message.text.slice(0, LONGEST);
     // The party's name in brackets is no markup.
     if (message.kind === PARTY) text = text.replace(/\[\/a\]: \[([^[\]]*)\]/, '[/a]: []$1&rsqb;');

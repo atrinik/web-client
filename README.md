@@ -2,8 +2,8 @@
 
 Play Atrinik Classic in a browser. **Early development:** you can choose a
 server, make an account and a character, walk around in the world, talk to other
-players and fight. There is no inventory or sound yet, and the time of day
-stands still.
+players, carry and use things and fight. There is no sound yet, and the time of
+day stands still.
 
 | Path | What it is |
 |---|---|

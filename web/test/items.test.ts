@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { facts, Flag, GROUND, Items, onShelf, Type, verb, weigh, type Item } from '../src/play/items.ts';
+import { Play } from '../src/play/play.ts';
 import { Receive, Send } from '../src/protocol/commands.ts';
 import { PacketWriter } from '../src/protocol/packet.ts';
 import type { Session } from '../src/session.ts';
+import { onSecond } from '../src/ui/twice.ts';
 
 const ME = 77;
 const body = (packet: PacketWriter) => packet.frame().subarray(3);
@@ -36,7 +38,7 @@ function belongings() {
   const [sent, notes]: [number[][], string[]] = [[], []];
   const session = { phase: 'playing', command: (packet: PacketWriter) => sent.push([...packet.frame().subarray(2)]) } as unknown as Session;
   const items = new Items(session, () => ME, (text) => notes.push(text));
-  return { items, notes, take: () => sent.splice(0), ids: (place: number) => items.in(place).map(({ id }) => id) };
+  return { session, items, notes, take: () => sent.splice(0), ids: (place: number) => items.in(place).map(({ id }) => id) };
 }
 
 test('lists come whole or one item at a time, and an item is in one place only', () => {
@@ -49,7 +51,12 @@ test('lists come whole or one item at a time, and an item is in one place only',
   assert.deepEqual([ids(ME), ids(GROUND)], [[3, 1, 2], [4]]);
   items.receive(list(GROUND, []));
   assert.deepEqual([ids(GROUND), items.get(4)], [[], undefined]);
-  assert.throws(() => items.receive(Uint8Array.of(1, 0, 0)), /ends early/);
+  const whole = list(ME, [[8], [9]]);
+  for (let size = 1; size < whole.length; size += 1) {
+    try { items.receive(whole.subarray(0, size)); } catch { continue; }
+    assert.ok([5, 10, 10 + (whole.length - 10) / 2].includes(size), `${size} bytes are no packet`);
+    items.receive(list(ME, [[3], [1], [2]]));
+  }
   assert.deepEqual(ids(ME), [3, 1, 2], 'a broken packet changes nothing');
 });
 
@@ -77,6 +84,51 @@ test('the ground has pages, and other rows without a number are left out', () =>
   assert.deepEqual([ids(GROUND), items.now.value.next, items.now.value.previous], [[6], false, true]);
 });
 
+test('a chest stays open while the player looks at another page of the ground', () => {
+  const { items, ids } = belongings();
+  items.receive(list(GROUND, [[10], [0, { flags: 2 }]]));
+  items.receive(list(10, [[20]]));
+  items.receive(list(GROUND, [[0, { flags: 3 }], [11]]));
+  assert.deepEqual([items.open?.id, ids(10), ids(GROUND)], [10, [20], [11]]);
+  items.receive(body(new PacketWriter(Receive.ITEM).u8(1).u32(10)));
+  assert.equal(items.open, undefined);
+});
+
+test('spells and skills are used by name, and the quick slots only with what is carried', () => {
+  const { items, take, session } = belongings();
+  const play = new Play(session, 'Zed');
+  play.self.value = { id: ME, weight: 0, name: 'Zed' };
+  play.receive({ command: Receive.ITEM, body: list(ME, [[1, { type: Type.SPELL, name: 'fire storm' }], [2, { type: Type.SPELL, name: 'Fire' }]]) });
+  for (const typed of ['/cast fire', '/cast FIRE  st', '/cast ice', '/use_skill fire']) play.say(typed);
+  assert.deepEqual(take().map((sent) => [sent[0], sent[5]]), [[Send.FIRE, 2], [Send.FIRE, 1]]);
+  assert.equal(play.lines.value.length, 2);
+  items.receive(list(ME, [[1]]));
+  items.receiveQuick(body(new PacketWriter(Receive.QUICKSLOT).u8(0).u32(1)));
+  assert.equal(items.inSlot(0)?.id, 1);
+  items.receive(list(GROUND, [[1]]));
+  assert.equal(items.inSlot(0), undefined);
+});
+
+test('the second click counts where the first was, whatever lies there', () => {
+  const page = new EventTarget();
+  let runs = 0;
+  const click = (timeStamp: number, clientX = 5, detail = 1) => ({ clientX, clientY: 5, detail, timeStamp }) as MouseEvent;
+  const again = (time: number, x = 5) => {
+    const event = new Event('click', { cancelable: true });
+    Object.defineProperties(event, { timeStamp: { value: time }, clientX: { value: x }, clientY: { value: 5 } });
+    page.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  onSecond(click(0), () => (runs += 1), page);
+  assert.deepEqual([again(300), again(400), runs], [true, false, 1]);
+  onSecond(click(1000), () => (runs += 1), page);
+  assert.deepEqual([again(1600), again(1700), runs], [false, false, 1], 'too late');
+  onSecond(click(2000), () => (runs += 1), page);
+  assert.deepEqual([again(2100, 30), runs], [false, 1], 'elsewhere');
+  onSecond(click(3000, 5, 0), () => (runs += 1), page);
+  assert.deepEqual([again(3100), runs], [false, 1], 'by the keyboard');
+});
+
 test('changes reach known items only', () => {
   const { items, ids } = belongings();
   items.receive(list(ME, [[1], [2, { type: Type.SPELL }]]));
@@ -96,6 +148,10 @@ test('a locked item is not dropped, and moving says how many', () => {
   items.receive(list(ME, [[1, { flags: Flag.LOCKED, name: 'sword' }], [2, { count: 9 }]]));
   items.move(items.get(1)!, GROUND);
   assert.deepEqual([take(), notes.length], [[], 1]);
+  items.receive(list(GROUND, [[500]]));
+  items.move(items.get(1)!, 500);
+  assert.deepEqual([take(), notes.length], [[], 2], 'nor put into a chest on the ground');
+  items.receive(list(GROUND, []));
   items.move(items.get(1)!, 500);
   items.move(items.get(2)!, GROUND, 4);
   items.take(items.get(2)!);
@@ -113,7 +169,14 @@ test('spells are cast and other things applied; the mark ends when the item leav
   items.use(items.get(2)!);
   assert.deepEqual(take(), [[Send.ITEM_APPLY, 0, 0, 0, 1], [Send.FIRE, 0, 0, 0, 0, 2, 0, 0, 0, 0]]);
   items.mark(items.get(1)!);
+  assert.equal(items.marked.value, undefined, 'not yet told');
+  items.told('Marked item thing 1.');
   assert.equal(items.marked.value, 1);
+  items.mark(items.get(1)!);
+  items.told('Unmarked item thing 1.');
+  assert.equal(items.marked.value, undefined);
+  items.mark(items.get(1)!);
+  items.told('Marked item thing 1.');
   items.delete(body(new PacketWriter(Receive.ITEM_DELETE).u32(1)));
   assert.equal(items.marked.value, undefined);
 });

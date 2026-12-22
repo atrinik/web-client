@@ -8,7 +8,7 @@ import { Stat } from '../play/stats.ts';
 import { CharacterWindow, Me } from './character.tsx';
 import { InventoryWindow, Nearby, QuickSlots, SkillsWindow } from './items.tsx';
 import { Log } from './log.tsx';
-import { Bar } from './parts.tsx';
+import { Bar, keyOf } from './parts.tsx';
 import type { RichContext } from './rich.tsx';
 import { SettingsWindow } from './settings.tsx';
 
@@ -108,7 +108,7 @@ export function GameView({ app, play }: { app: App; play: Play }) {
       else if (key === 'f') play.say('/apply');
       else if (key === 'g') play.say('/take all');
       else if (/^Digit[1-8]$/.test(event.code) && !event.shiftKey) {
-        const item = play.items.get(play.items.quick.value.get(Number(event.code.slice(5)) - 1) ?? 0);
+        const item = play.items.inSlot(Number(event.code.slice(5)) - 1);
         if (item) play.items.use(item);
       }
       else if (event.code === 'Escape') {
@@ -150,11 +150,11 @@ export function GameView({ app, play }: { app: App; play: Play }) {
         <QuickSlots play={play} library={app.library.value} />
       </div>
       <div class={open.value === 'inventory' ? 'windows with-ground' : 'windows'}>
-        {open.value === 'inventory' && <InventoryWindow play={play} library={app.library.value} close={close} />}
-        {open.value === 'skills' && <SkillsWindow play={play} library={app.library.value} close={close} />}
+        {open.value === 'inventory' && <InventoryWindow key={keyOf(play)} play={play} library={app.library.value} close={close} />}
+        {open.value === 'skills' && <SkillsWindow key={keyOf(play)} play={play} library={app.library.value} close={close} />}
         {open.value === 'character' && <CharacterWindow play={play} rules={app.rules.value} close={close} />}
         {open.value === 'settings' && <SettingsWindow app={app} close={close} />}
-        <Nearby play={play} library={app.library.value} />
+        <Nearby key={keyOf(play)} play={play} library={app.library.value} />
       </div>
       <nav class="menu panel" aria-label="Windows">
         {WINDOWS.map(([name, label]) => <button key={name} aria-pressed={open.value === name} onClick={() => toggle(name)}>{label}</button>)}

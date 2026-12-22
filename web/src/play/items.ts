@@ -95,6 +95,7 @@ export class Items {
   readonly quick = signal<ReadonlyMap<number, number>>(new Map());
   /** The item that some scrolls and tools work on. */
   readonly marked = signal<number | undefined>(undefined);
+  #marking: number | undefined;
   readonly #session: Session;
   readonly #player: () => number | undefined;
   readonly #note: (text: string) => void;
@@ -122,10 +123,17 @@ export class Items {
     return undefined;
   }
 
+  /** What a quick slot uses: only things the player carries. */
+  inSlot(slot: number): Item | undefined {
+    const item = this.get(this.quick.value.get(slot) ?? 0);
+    return item && item.place === this.#player() ? item : undefined;
+  }
+
   /** An ITEM packet: a new list, additions to one, or the end of one. */
   receive(body: Uint8Array): void {
     const reader = new PacketReader(body);
     this.#change((items, lists, pages) => {
+      const chest = this.open;
       if (reader.u8() !== 0) {
         const emptied = reader.u32();
         for (const id of lists.get(emptied) ?? []) items.delete(id);
@@ -152,6 +160,8 @@ export class Items {
       // One packet may name an item twice.
       const list = lists.get(place) ?? [];
       lists.set(place, [...new Set(append ? [...list, ...added] : [...added, ...list])]);
+      // An open chest may be on another page of the ground; walking away closes it with a packet of its own.
+      if (place === GROUND && chest?.place === GROUND && (pages.next || pages.previous) && !items.has(chest.id)) items.set(chest.id, chest);
     });
   }
 
@@ -218,16 +228,22 @@ export class Items {
 
   lock(item: Item): void { this.#send(new PacketWriter(Send.ITEM_LOCK).u32(item.id)); }
 
-  /** The server answers with a message only. */
+  /** Marks an item, or takes the mark away. */
   mark(item: Item): void {
+    this.#marking = item.id;
     this.#send(new PacketWriter(Send.ITEM_MARK).u32(item.id));
-    this.marked.value = this.marked.value === item.id ? undefined : item.id;
+  }
+
+  /** The server tells about marks in words only. */
+  told(text: string): void {
+    if (/^Marked item /.test(text)) this.marked.value = this.#marking;
+    else if (/^Unmarked item /.test(text)) this.marked.value = undefined;
   }
 
   /** Moves some of an item, or all of it with 0. */
   move(item: Item, place: number, count = 0): void {
     // The server would drop it: only its text command heeds the lock.
-    if (place === GROUND && item.flags & Flag.LOCKED) return this.#note(`The ${item.name} is locked. Unlock it before you drop it.`);
+    if ((place === GROUND || this.get(place)?.place === GROUND) && item.flags & Flag.LOCKED) return this.#note(`The ${item.name} is locked. Unlock it before you drop it.`);
     this.#send(new PacketWriter(Send.ITEM_MOVE).u32(place).u32(item.id).u32(count));
   }
 

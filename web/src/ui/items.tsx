@@ -1,11 +1,13 @@
 import { useSignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
+import { useRef } from 'preact/hooks';
 import type { Library } from '../assets/library.ts';
 import { called, facts, Flag, GROUND, kilograms, onShelf, QUICK_SLOTS, Type, verb, weigh, type Item, type Shelf } from '../play/items.ts';
 import type { Play } from '../play/play.ts';
 import { Stat } from '../play/stats.ts';
 import { Icon } from './icon.tsx';
 import { Window } from './parts.tsx';
+import { onSecond } from './twice.ts';
 
 interface Around { readonly play: Play; readonly library: Library | undefined }
 
@@ -26,7 +28,7 @@ function Slots({ items, library, chosen, choose, act, label }: {
         const { id, count, face, flags } = item;
         return (
           <button key={id} class={look(item)} title={called(item)} aria-pressed={chosen === id}
-            aria-label={`${called(item)}${flags & Flag.WORN ? ', in use' : ''}`} onClick={() => choose(id)} onDblClick={() => act(item)}>
+            aria-label={`${called(item)}${flags & Flag.WORN ? ', in use' : ''}`} onClick={(event) => { choose(id); onSecond(event, () => act(item)); }}>
             <Icon library={library} face={face} size={40} />
             {count > 1 && <b aria-hidden="true">{amount(count)}</b>}
           </button>
@@ -37,15 +39,19 @@ function Slots({ items, library, chosen, choose, act, label }: {
 }
 
 /** How many of a pile to move; all of them unless the player says otherwise. */
-function Amount({ item, children }: { item: Item; children: (count: number) => ComponentChildren }) {
-  const count = useSignal(0);
+function Amount({ item, children }: { item: Item; children: (count: number, wrong: boolean) => ComponentChildren }) {
+  const typed = useSignal('');
+  const field = useRef<HTMLInputElement>(null);
+  const count = typed.value === '' ? 0 : Number(typed.value);
+  const wrong = typed.value !== '' && !(Number.isInteger(count) && count > 0);
   return (
-    <div class="row">
-      {children(count.value >= item.count ? 0 : count.value)}
+    // Afterwards the keys belong to the game again.
+    <div class="row" onClick={(event) => { if ((event.target as Element).closest('button')) field.current?.blur(); }}>
+      {children(count >= item.count ? 0 : count, wrong)}
       {item.count > 1 && (
         <label>of {item.count}, only
-          <input type="number" min={1} max={item.count} placeholder="all" value={count.value || ''} inputMode="numeric"
-            onInput={(event) => (count.value = Math.max(0, Math.floor(event.currentTarget.valueAsNumber || 0)))} />
+          <input ref={field} inputMode="numeric" autocomplete="off" placeholder="all" aria-invalid={wrong} value={typed.value}
+            onInput={(event) => (typed.value = event.currentTarget.value.trim())} />
         </label>
       )}
     </div>
@@ -54,17 +60,14 @@ function Amount({ item, children }: { item: Item; children: (count: number) => C
 
 function QuickChoice({ play, item }: { play: Play; item: Item }) {
   const { quick } = play.items;
-  const slot = [...quick.value].find(([, id]) => id === item.id)?.[0];
   return (
-    <label>Quick slot
-      <select value={slot ?? ''} onChange={({ currentTarget: { value } }) => {
-        if (value !== '') play.items.assign(Number(value), item.id);
-        else if (slot !== undefined) play.items.assign(slot);
-      }}>
-        <option value="">none</option>
-        {Array.from({ length: QUICK_SLOTS }, (_, at) => <option key={at} value={at}>{at + 1}</option>)}
-      </select>
-    </label>
+    <div class="row choice" role="group" aria-label="Quick slot">
+      <small>Quick slot</small>
+      {Array.from({ length: QUICK_SLOTS }, (_, at) => {
+        const chosen = quick.value.get(at) === item.id;
+        return <button key={at} aria-pressed={chosen} aria-label={`Quick slot ${at + 1}`} onClick={() => play.items.assign(at, chosen ? 0 : item.id)}>{at + 1}</button>;
+      })}
+    </div>
   );
 }
 
@@ -107,13 +110,13 @@ export function InventoryWindow({ play, library, close }: Around & { close: () =
             <button aria-pressed={(item.flags & Flag.LOCKED) !== 0} title="A locked item cannot be dropped by mistake" onClick={() => items.lock(item)}>{item.flags & Flag.LOCKED ? 'Unlock' : 'Lock'}</button>
             <button aria-pressed={items.marked.value === item.id} title="Some scrolls and tools work on the marked item" onClick={() => items.mark(item)}>{items.marked.value === item.id ? 'Unmark' : 'Mark'}</button>
           </div>
-          <Amount item={item}>{(count) => (
+          <Amount item={item}>{(count, wrong) => (
             <>
-              <button onClick={() => items.move(item, GROUND, count)}>Drop</button>
-              {open && open.id !== item.id && <button onClick={() => items.move(item, open.id, count)}>Put into {open.name}</button>}
+              <button disabled={wrong} onClick={() => items.move(item, GROUND, count)}>Drop</button>
+              {open && open.id !== item.id && <button disabled={wrong} onClick={() => items.move(item, open.id, count)}>Put into {open.name}</button>}
             </>
           )}</Amount>
-          <div class="row"><QuickChoice play={play} item={item} /></div>
+          <QuickChoice play={play} item={item} />
         </Details>
       )}
       <p class="foot quiet"><span>Carrying {kilograms(weigh(own))}{limit ? ` of ${kilograms(limit)}` : ''}</span></p>
@@ -144,11 +147,34 @@ export function SkillsWindow({ play, library, close }: Around & { close: () => v
         <Details key={item.id} item={item}>
           <div class="row">
             <button class="primary" title="At the target, or ahead without one" onClick={() => items.use(item)}>{verb(item)}</button>
-            <QuickChoice play={play} item={item} />
           </div>
+          <QuickChoice play={play} item={item} />
         </Details>
       )}
     </Window>
+  );
+}
+
+/** Things to take from one place. */
+function Pickings({ play, library, list, label }: Around & { list: readonly Item[]; label: string }) {
+  const chosen = useSignal<number | undefined>(undefined);
+  const { items } = play;
+  const item = list.find(({ id }) => id === chosen.value);
+  return (
+    <>
+      {item && (
+        <Details key={item.id} item={item}>
+          <Amount item={item}>{(count, wrong) => (
+            <>
+              <button class="primary" disabled={wrong} onClick={() => items.take(item, count)}>Take</button>
+              {item.place === GROUND && <button onClick={() => items.use(item)}>{items.open?.id === item.id ? 'Close' : 'Use'}</button>}
+              <button onClick={() => items.examine(item)}>Examine</button>
+            </>
+          )}</Amount>
+        </Details>
+      )}
+      <Slots label={label} items={list} library={library} chosen={chosen.value} choose={(id) => (chosen.value = id)} act={(one) => items.take(one)} />
+    </>
   );
 }
 
@@ -157,42 +183,22 @@ export function SkillsWindow({ play, library, close }: Around & { close: () => v
  * above the others, so that no item moves from under the pointer between two clicks.
  */
 export function Nearby({ play, library }: Around) {
-  const chosen = useSignal<number | undefined>(undefined);
   const { items } = play;
   const [open, ground, { next, previous }] = [items.open, items.in(GROUND), items.now.value];
   const inside = open ? items.in(open.id) : [];
-  const part = (list: readonly Item[], label: string) => {
-    const item = list.find(({ id }) => id === chosen.value);
-    return (
-      <>
-        {item && (
-          <Details key={item.id} item={item}>
-            <Amount item={item}>{(count) => (
-              <>
-                <button class="primary" onClick={() => items.take(item, count)}>Take</button>
-                {item.place === GROUND && <button onClick={() => items.use(item)}>{open?.id === item.id ? 'Close' : 'Use'}</button>}
-                <button onClick={() => items.examine(item)}>Examine</button>
-              </>
-            )}</Amount>
-          </Details>
-        )}
-        <Slots label={label} items={list} library={library} chosen={chosen.value} choose={(id) => (chosen.value = id)} act={(one) => items.take(one)} />
-      </>
-    );
-  };
   if (!open && ground.length === 0) return null;
   return (
     <div class="nearby">
       {open && (
         <Window title={open.name} close={() => items.use(open)}>
-          {inside.length === 0 ? <p class="quiet">It is empty.</p> : part(inside, open.name)}
+          {inside.length === 0 ? <p class="quiet">It is empty.</p> : <Pickings key={open.id} play={play} library={library} list={inside} label={open.name} />}
           {inside.length > 1 && <div class="foot"><button onClick={() => inside.forEach((item) => items.take(item))}>Take all</button></div>}
         </Window>
       )}
       {ground.length > 0 && (
         <div class="ground">
           <Window title="On the ground">
-            {part(ground, 'On the ground')}
+            <Pickings play={play} library={library} list={ground} label="On the ground" />
             {(ground.length > 1 || previous || next) && <div class="foot">
               {ground.length > 1 && <button title="Take everything here (G)" onClick={() => play.say('/take all')}>Take all</button>}
               {previous && <button onClick={() => items.page(false)}>Earlier</button>}
@@ -210,7 +216,7 @@ export function QuickSlots({ play, library }: Around) {
   return (
     <div class="quick panel" role="group" aria-label="Quick slots">
       {Array.from({ length: QUICK_SLOTS }, (_, at) => {
-        const item = items.get(items.quick.value.get(at) ?? 0);
+        const item = items.inSlot(at);
         return (
           <button key={at} class={item ? look(item) : 'slot'} disabled={!item} title={item ? `${called(item)} (${at + 1})` : `Quick slot ${at + 1}: choose an item in the inventory to fill it`}
             aria-label={item ? `${called(item)}, quick slot ${at + 1}` : `Empty quick slot ${at + 1}`} onClick={() => item && items.use(item)}>

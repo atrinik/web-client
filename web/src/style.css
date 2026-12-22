@@ -93,7 +93,9 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 .details .row button { padding: 0.3rem 0.6rem; }
 .details .row label { display: flex; gap: 0.4rem; align-items: center; color: var(--quiet); font-size: 0.86em; }
 .details input { width: 5rem; padding: 0.25rem 0.5rem; }
-.details select { width: auto; padding: 0.25rem 0.4rem; }
+.details .choice { gap: 2px; }
+.details .choice small { margin-right: 0.4rem; }
+.details .choice button { padding: 0.15rem 0.5rem; }
 .nearby { display: flex; flex: none; flex-direction: column; gap: 12px; max-height: 60%; margin-top: auto; overflow: auto; }
 .nearby .window { flex: none; }
 .nearby .details { margin: 0 0 0.7rem; padding: 0 0 0.7rem; border-width: 0 0 1px; }

@@ -1,5 +1,14 @@
 import type { ComponentChildren } from 'preact';
 
+const keys = new WeakMap<object, number>();
+let last = 0;
+/** A key for a component that belongs to one object and starts afresh with another. */
+export function keyOf(object: object): number {
+  const key = keys.get(object) ?? ++last;
+  keys.set(object, key);
+  return key;
+}
+
 /** Leaves the arrow keys with the game after a click, but not when the focus came by the keyboard. */
 export const letGo = ({ currentTarget }: { currentTarget: HTMLElement }): void => currentTarget.blur();
 
