@@ -3,6 +3,7 @@ import { Component } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 import { shows, type Tab } from '../play/chat.ts';
 import type { Play } from '../play/play.ts';
+import { letGo } from './parts.tsx';
 import { Rich, type RichContext } from './rich.tsx';
 
 const TABS = [['all', 'All'], ['chat', 'Chat'], ['game', 'Game']] as const;
@@ -55,7 +56,7 @@ export function Log({ play, context, draft, input }: {
         {TABS.map(([name, label]) => <button key={name} aria-pressed={tab.value === name} onClick={() => { atEnd.current = true; tab.value = name; }}>{label}</button>)}
       </div>
       <div role="log">
-        <ol ref={list} tabIndex={0} aria-label="Messages" onScroll={({ currentTarget: at }) => (atEnd.current = at.scrollHeight - at.scrollTop - at.clientHeight < 24)}>
+        <ol ref={list} tabIndex={0} onClick={letGo} aria-label="Messages" onScroll={({ currentTarget: at }) => (atEnd.current = at.scrollHeight - at.scrollTop - at.clientHeight < 24)}>
           {lines.filter(({ kind }) => shows(tab.value, kind)).map(({ id, color, text }) => (
             <Entry key={id} text={text} color={color} context={context} />
           ))}

@@ -251,7 +251,7 @@ ITEM_UPDATE only follows for known items; ignore unknown ids. ITEM_DELETE: u32 i
 | ITEM_APPLY | u32 id | use, wear, take off, read, open | depends; text if refused |
 | ITEM_MOVE | u32 destination, u32 id, u32 count | see below | ITEM, ITEM_UPDATE, ITEM_DELETE; text if refused |
 | ITEM_LOCK | u32 id | toggle the lock flag (64); own inventory only | ITEM_UPDATE flags |
-| ITEM_MARK | u32 id | toggle "marked" (for scrolls, smith, `/rename`, writing pen) | **text only**: "Marked item X." / "Unmarked item X." The client must remember it |
+| ITEM_MARK | u32 id | toggle "marked" (for scrolls, smith, `/rename`, writing pen) | **text only**: "Marked item X." / "Unmarked item X." (DRAWINFO type 2). The client must remember it |
 
 Items are found only in the own inventory, on the player's tile and in the open container. Anything else: silently ignored.
 
@@ -280,6 +280,7 @@ Refusals are DRAWINFO type 2, white. Match nothing on them; show them:
 | on the ground | opens: ITEM with its contents, flag 32, "You open X." Again = closes |
 | in the inventory | 1st: readied (flag 1). 2nd: opens. 3rd: closes and is no longer readied |
 
+- Observed for a container in the inventory: ready sends flags 1; opening sends flags 1 and then the contents; closing sends flags **32** and then the 5-byte ITEM, although it is closed and not readied. Tell an open container by its contents, not by flag 32.
 - Opening another container closes the first. Moving off the tile closes a ground container. Moving or losing it closes it. Closing = the 5-byte ITEM.
 - Refusals: "You don't have the key to unlock X.", "It's not your bounty." (corpse), "You can't open X." (inside another container). A trap: "You stop before opening X. Apply it again to try to disarm the trap."
 

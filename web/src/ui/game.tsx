@@ -6,8 +6,9 @@ import { tellTo } from '../play/chat.ts';
 import type { Play } from '../play/play.ts';
 import { Stat } from '../play/stats.ts';
 import { CharacterWindow, Me } from './character.tsx';
+import { InventoryWindow, Nearby, QuickSlots, SkillsWindow } from './items.tsx';
 import { Log } from './log.tsx';
-import { Bar } from './parts.tsx';
+import { Bar, keyOf } from './parts.tsx';
 import type { RichContext } from './rich.tsx';
 import { SettingsWindow } from './settings.tsx';
 
@@ -80,7 +81,7 @@ function Actions({ play }: { play: Play }) {
   );
 }
 
-const WINDOWS = [['character', 'Character', 'v'], ['settings', 'Settings', '']] as const;
+const WINDOWS = [['inventory', 'Inventory', 'i'], ['skills', 'Skills', 'k'], ['character', 'Character', 'v'], ['settings', 'Settings', '']] as const;
 type WindowName = (typeof WINDOWS)[number][0];
 
 export function GameView({ app, play }: { app: App; play: Play }) {
@@ -105,6 +106,11 @@ export function GameView({ app, play }: { app: App; play: Play }) {
       else if (key === 'y') play.combat.next(true);
       else if (key === 'r') play.combat.shoot();
       else if (key === 'f') play.say('/apply');
+      else if (key === 'g') play.say('/take all');
+      else if (/^Digit[1-8]$/.test(event.code) && !event.shiftKey) {
+        const item = play.items.inSlot(Number(event.code.slice(5)) - 1);
+        if (item) play.items.use(item);
+      }
       else if (event.code === 'Escape') {
         if (open.value) close();
         else if (play.combat.target.value || play.combat.chasing) play.combat.clear();
@@ -123,6 +129,7 @@ export function GameView({ app, play }: { app: App; play: Play }) {
   // One object while nothing changes, so that messages are not drawn again.
   const context = useMemo<RichContext>(() => ({
     library,
+    object: (id) => play.items.get(id)?.face,
     follows: (link) => link.kind === 'player',
     follow(link) {
       if (link.kind === 'player') type(tellTo(link.name));
@@ -138,10 +145,16 @@ export function GameView({ app, play }: { app: App; play: Play }) {
       <Announcement play={play} />
       {play.loading.value && <p class="loading" role="status">{play.loading}</p>}
       <Log play={play} context={context} draft={draft} input={input} />
-      <Actions play={play} />
-      <div class="windows">
+      <div class="bottom">
+        <Actions play={play} />
+        <QuickSlots play={play} library={app.library.value} />
+      </div>
+      <div class={open.value === 'inventory' ? 'windows with-ground' : 'windows'}>
+        {open.value === 'inventory' && <InventoryWindow key={keyOf(play)} play={play} library={app.library.value} close={close} />}
+        {open.value === 'skills' && <SkillsWindow key={keyOf(play)} play={play} library={app.library.value} close={close} />}
         {open.value === 'character' && <CharacterWindow play={play} rules={app.rules.value} close={close} />}
         {open.value === 'settings' && <SettingsWindow app={app} close={close} />}
+        <Nearby key={keyOf(play)} play={play} library={app.library.value} />
       </div>
       <nav class="menu panel" aria-label="Windows">
         {WINDOWS.map(([name, label]) => <button key={name} aria-pressed={open.value === name} onClick={() => toggle(name)}>{label}</button>)}

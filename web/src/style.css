@@ -69,13 +69,37 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 .menu { position: absolute; right: var(--gap); bottom: var(--gap); display: flex; gap: 2px; padding: 6px; }
 .menu button { background: none; }
 .menu button:hover, .menu button[aria-pressed=true] { background: var(--hover); }
-.actions { position: absolute; bottom: var(--gap); left: 50%; display: flex; gap: 6px; padding: 6px; transform: translateX(-50%); }
+.bottom { position: absolute; bottom: var(--gap); left: 50%; display: grid; gap: 8px; justify-items: center; transform: translateX(-50%); pointer-events: none; }
+.bottom > * { display: flex; gap: 6px; padding: 6px; pointer-events: auto; }
+.quick .slot { width: 44px; height: 44px; }
+.quick .slot kbd { position: absolute; top: 1px; left: 4px; font: inherit; font-size: 0.72rem; color: var(--quiet); }
 .windows { position: absolute; top: var(--gap); right: var(--gap); bottom: 5.5rem; width: 21.5rem; display: flex; flex-direction: column; gap: 12px; pointer-events: none; }
 .window { display: flex; flex-direction: column; min-height: 0; padding: 0.85rem 1rem; pointer-events: auto; background: var(--panel); border-radius: 10px; }
 .window > header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem; }
 .window h2 { font-size: 1.05rem; font-weight: 600; }
 .window .close { margin: -0.3rem -0.4rem -0.3rem 0; padding: 0.2rem 0.6rem; background: none; font-size: 1.15rem; line-height: 1; }
 .window .body { overflow: auto; scrollbar-width: thin; }
+.slots { display: grid; grid-template-columns: repeat(auto-fill, var(--slot)); gap: 6px; padding: 2px; }
+.slot { position: relative; display: grid; place-items: center; width: var(--slot); height: var(--slot); padding: 0; }
+.slot[aria-pressed=true] { outline: 2px solid #dfe5ea; outline-offset: -2px; }
+.slot.worn { box-shadow: inset 0 -3px 0 var(--good); }
+.slot.bad { box-shadow: inset 0 -3px 0 var(--bad); }
+.slot b { position: absolute; right: 4px; bottom: 1px; font-size: 0.76rem; font-variant-numeric: tabular-nums; text-shadow: 0 0 2px #000, 0 0 3px #000, 0 1px 1px #000; }
+.window .tabs { margin-bottom: 0.5rem; }
+.details { display: grid; gap: 0.5rem; margin-top: 0.7rem; padding-top: 0.7rem; border-top: 1px solid var(--line); }
+.details .row { gap: 0.35rem; }
+/* A long list scrolls behind what is told about the chosen item. */
+.windows > .window .details { position: sticky; bottom: 0; padding-bottom: 0.3rem; background: #0d1013; }
+.details .row button { padding: 0.3rem 0.6rem; }
+.details .row label { display: flex; gap: 0.4rem; align-items: center; color: var(--quiet); font-size: 0.86em; }
+.details input { width: 5rem; padding: 0.25rem 0.5rem; }
+.details .choice { gap: 2px; }
+.details .choice small { margin-right: 0.4rem; }
+.details .choice button { padding: 0.15rem 0.5rem; }
+.nearby { display: flex; flex: none; flex-direction: column; gap: 12px; max-height: 60%; margin-top: auto; overflow: auto; }
+.nearby .window { flex: none; }
+.nearby .details { margin: 0 0 0.7rem; padding: 0 0 0.7rem; border-width: 0 0 1px; }
+.foot { display: flex; justify-content: space-between; margin-top: 0.7rem; }
 .overlay { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .overlay > * { position: absolute; top: 0; left: 0; will-change: transform; }
 .overlay b { margin: -0.6em 0 0 -0.6em; font-size: 1.15rem; color: #ffe066; text-shadow: 0 0 3px #000, 0 1px 3px #000; }
@@ -107,8 +131,8 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 .tip:empty { display: none; }
 
 @media (max-width: 1100px) {
-  .actions { left: auto; right: var(--gap); bottom: calc(var(--gap) + 3.9rem); transform: none; }
-  .windows { bottom: 9.5rem; }
+  .bottom { left: auto; right: var(--gap); bottom: calc(var(--gap) + 3.9rem); justify-items: end; transform: none; }
+  .windows { bottom: 13.5rem; }
 }
 /* A phone: the windows become sheets over the lower part of the screen. */
 @media (max-width: 700px) {
@@ -121,7 +145,12 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
   .log ol { max-height: 5.5rem; }
   .menu { left: var(--gap); justify-content: space-between; }
   .menu button { flex: 1; padding: 0.5rem 0.2rem; }
-  .actions { bottom: auto; top: 8.2rem; flex-direction: column; }
+  .bottom { inset: auto var(--gap) 15.5rem auto; }
+  .bottom .actions { flex-direction: column; }
+  .quick { display: none !important; }
+  /* What lies on the ground is part of the inventory's sheet. */
+  .windows:not(.with-ground) .ground { display: none; }
+  .windows > .window, .nearby { flex: 0 1 auto; }
   .windows { top: auto; left: var(--gap); bottom: 4.2rem; width: auto; max-height: 62dvh; }
   .window { background: var(--solid); }
 }
