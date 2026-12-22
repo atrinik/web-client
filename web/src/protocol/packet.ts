@@ -28,7 +28,9 @@ export class PacketReader {
   }
 
   u8(): number { return this.#view.getUint8(this.#advance(1)); }
+  i8(): number { return this.#view.getInt8(this.#advance(1)); }
   u16(): number { return this.#view.getUint16(this.#advance(2)); }
+  i16(): number { return this.#view.getInt16(this.#advance(2)); }
   u32(): number { return this.#view.getUint32(this.#advance(4)); }
   u64(): bigint { return this.#view.getBigUint64(this.#advance(8)); }
 
@@ -37,10 +39,11 @@ export class PacketReader {
     return this.#data.subarray(at, at + size);
   }
 
-  /** A NUL-terminated UTF-8 string. */
-  string(): string {
+  /** A NUL-terminated UTF-8 string of at most `maximum` bytes. */
+  string(maximum = Infinity): string {
     const end = this.#data.indexOf(0, this.#pos);
     if (end < 0) throw new ProtocolError('unterminated string');
+    if (end - this.#pos > maximum) throw new ProtocolError('string is too long');
     const text = decoder.decode(this.#data.subarray(this.#pos, end));
     this.#pos = end + 1;
     return text;
