@@ -163,8 +163,11 @@ func (g *Gateway) dial(ctx context.Context) (*quic.Conn, error) {
 		HandshakeIdleTimeout: g.cfg.ConnectTimeout,
 		MaxIdleTimeout:       5 * time.Second,
 		KeepAlivePeriod:      2 * time.Second,
-		// Bounds what a slow browser can make the gateway hold.
-		MaxStreamReceiveWindow: 1 << 20, MaxConnectionReceiveWindow: 2 << 20,
+		// Bounds what a slow browser can make the gateway hold. The connection
+		// window exceeds what every asset stream can fill together, from the
+		// start, so unread assets never stop the server from sending game data.
+		InitialStreamReceiveWindow: 256 << 10, MaxStreamReceiveWindow: 512 << 10,
+		InitialConnectionReceiveWindow: 2 << 20, MaxConnectionReceiveWindow: 2 << 20,
 		MaxIncomingStreams: -1, MaxIncomingUniStreams: -1,
 	})
 }
@@ -188,7 +191,7 @@ func (g *Gateway) connect(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "too many connections", http.StatusTooManyRequests)
 		return
 	}
-	s := &session{g: g, ip: ip, streams: map[uint16]*stream{}, game: make(chan []byte), bulk: make(chan []byte)}
+	s := &session{g: g, ip: ip, pumps: make(chan struct{}, maxAssetStreams+2), streams: map[uint16]*stream{}, game: make(chan []byte), bulk: make(chan []byte)}
 	defer func() { g.limits.release(ip, !s.loggedIn.Load()) }()
 
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{
@@ -207,6 +210,10 @@ func (g *Gateway) connect(w http.ResponseWriter, r *http.Request) {
 
 	conn, err := g.dial(r.Context())
 	if err != nil {
+		if g.stopping.Err() != nil {
+			_ = ws.Close(closeStatus(errStopping))
+			return
+		}
 		// Raw network errors can hold addresses.
 		reason := "unreachable"
 		if errors.Is(err, errWrongServer) {
@@ -266,6 +273,11 @@ type session struct {
 	mu      sync.Mutex
 	streams map[uint16]*stream
 	hadGame bool
+
+	// A slot per running pump. An ended stream keeps its slot until the browser
+	// has been told, so opening streams faster than that waits. One slot more
+	// than allowed streams lets open refuse the extra one.
+	pumps chan struct{}
 
 	game, bulk chan []byte // to the browser; game data goes first
 	loggedIn   atomic.Bool
@@ -396,11 +408,17 @@ func (s *session) readLoop(ctx, parent context.Context, wg *sync.WaitGroup, end 
 			return errProtocol
 		}
 		if m.op == opOpen {
+			select {
+			case s.pumps <- struct{}{}:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
 			st, err := s.open(ctx, m.stream, m.payload[0])
 			if err != nil {
 				return err
 			}
 			wg.Go(func() {
+				defer func() { <-s.pumps }()
 				s.pump(ctx, st)
 				if st.kind == kindGame {
 					end(errServerClosed) // the game stream is the session

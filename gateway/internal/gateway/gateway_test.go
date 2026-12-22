@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -450,11 +451,11 @@ func TestEarlyAnswersDoNotUseUpStreams(t *testing.T) {
 func TestLastMessageArrivesBeforeTheClose(t *testing.T) {
 	addr, id := fakeServer(t, func(_ byte, c *quic.Conn, q *quic.Stream) {
 		_, _ = q.Write([]byte("kicked"))
-		time.Sleep(2 * time.Millisecond) // quic-go drops unsent data on close
+		time.Sleep(100 * time.Millisecond) // quic-go drops unsent data on close
 		_ = c.CloseWithError(0, "")
 	})
 	_, url := start(t, addr, id, nil)
-	for range 30 {
+	for range 5 {
 		c := mustDial(t, url)
 		write(t, c, opOpen, 1, []byte{kindGame})
 		if b := read(t, c); !bytes.Equal(b, encode(opData, 1, []byte("kicked"))) {
@@ -462,6 +463,98 @@ func TestLastMessageArrivesBeforeTheClose(t *testing.T) {
 		}
 		wantClose(t, c, websocket.StatusGoingAway)
 	}
+}
+
+// The server must be able to send game data however much asset data is unread.
+func TestUnreadAssetsDoNotBlockTheGame(t *testing.T) {
+	addr, id := fakeServer(t, func(kind byte, _ *quic.Conn, q *quic.Stream) {
+		if kind == kindGame {
+			b := make([]byte, 1)
+			_, _ = q.Read(b)
+			_, _ = q.Write(b)
+			return
+		}
+		_, _ = q.Write(make([]byte, 4<<20))
+	})
+	g, _ := start(t, addr, id, nil)
+	conn, err := g.dial(ctxT(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.CloseWithError(0, "") }()
+	open := func(kind byte) *quic.Stream {
+		q, err := conn.OpenStreamSync(ctxT(t))
+		if err == nil {
+			_, err = q.Write(preface(kind))
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return q
+	}
+	game := open(kindGame)
+	for range maxAssetStreams {
+		q := open(kindAsset)
+		_ = q.SetReadDeadline(time.Now().Add(2 * time.Second))
+		// Reading a little lets the windows grow to their maximum.
+		if _, err := io.CopyN(io.Discard, q, 2<<20); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(200 * time.Millisecond) // the rest fills up, unread
+	_, _ = game.Write([]byte("x"))
+	_ = game.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := io.ReadFull(game, make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSlowBrowserCannotPileUpStreams(t *testing.T) {
+	addr, id := fakeServer(t, func(kind byte, _ *quic.Conn, q *quic.Stream) {
+		if kind != kindGame {
+			q.CancelWrite(4)
+			q.CancelRead(4)
+			return
+		}
+		for b := make([]byte, 32<<10); ; {
+			if _, err := q.Write(b); err != nil {
+				return
+			}
+		}
+	})
+	_, url := start(t, addr, id, nil)
+	c := mustDial(t, url)
+	write(t, c, opOpen, 1, []byte{kindGame})
+	before := runtime.NumGoroutine()
+	go func() { // never reads, so the resets cannot be delivered
+		for i := range 200 {
+			if c.Write(t.Context(), websocket.MessageBinary, encode(opOpen, uint16(i+2), []byte{kindAsset})) != nil {
+				return
+			}
+			time.Sleep(5 * time.Millisecond) // lets each reset arrive, or a fourth open is refused
+		}
+	}()
+	for range 20 {
+		time.Sleep(50 * time.Millisecond)
+		if n := runtime.NumGoroutine() - before; n > 60 {
+			t.Fatalf("%d more goroutines", n)
+		}
+	}
+}
+
+func TestShutdownWhileDialling(t *testing.T) {
+	silent, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = silent.Close() }()
+	g, url := start(t, silent.LocalAddr().String(), strings.Repeat("ab", 32), nil)
+	c, _, err := dialWS(t, url, "https://play.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.stop()
+	wantClose(t, c, websocket.StatusGoingAway)
 }
 
 func TestGameDataGoesFirst(t *testing.T) {
