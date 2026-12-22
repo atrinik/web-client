@@ -20,6 +20,12 @@ const AGAIN_MS = 500;
 const AGAIN = 6;
 /** After this long the choice of a target begins with the nearest again. */
 const AFRESH_MS = 5000;
+/** How long to wait on the way to a friend without moving, and how long the way may take. */
+const STUCK_MS = 5000;
+const WAY_MS = 60_000;
+
+/** How close to come to a friend, to be heard. */
+export const HEARING = 2;
 
 const KINDS = ['self', 'enemy', 'neutral', 'friend'] as const;
 
@@ -52,7 +58,7 @@ export class Combat {
   #kind: boolean | undefined;
   #asked = -Infinity;
   /** The one being walked after, and where it was when the way was last asked for. */
-  #chased: { id: number; x: number; y: number; asked: number; seen: number; chosen: number; again: number; answered: boolean } | undefined;
+  #chased: { id: number; x: number; y: number; asked: number; seen: number; chosen: number; again: number; answered: boolean; arrive: ((someone: Someone) => void) | undefined; stood: string; since: number } | undefined;
 
   constructor(session: Session, state: () => MapState | undefined) {
     this.#session = session;
@@ -69,7 +75,7 @@ export class Combat {
     const target = kind === undefined || kind === 'self' ? undefined : { id, kind, name, level, color: /^[0-9a-f]{6}$/i.test(color) ? color : 'ffffff' };
     this.target.value = target;
     const chased = this.#chased;
-    if (!chased || !target) return; // Without a target, `moved` chooses it again.
+    if (!chased || !target || chased.arrive) return; // Without a target, `moved` chooses it again.
     if (target.id === chased.id && target.kind !== 'friend') Object.assign(chased, { again: 0, answered: true });
     // Until the first answer, this may be about an earlier choice.
     else if (target.id === chased.id || chased.answered) this.stop();
@@ -87,7 +93,15 @@ export class Combat {
   attack(someone: Someone, now = performance.now()): void {
     this.select(someone);
     if (!this.fighting.value) this.fight(true);
-    this.#chased = { id: someone.id, x: NaN, y: NaN, asked: 0, seen: now, chosen: now, again: 0, answered: false };
+    this.#chased = { id: someone.id, x: NaN, y: NaN, asked: 0, seen: now, chosen: now, again: 0, answered: false, arrive: undefined, stood: '', since: now };
+    this.moved(now);
+  }
+
+  /** Makes a friend the target and walks to them. */
+  approach(someone: Someone, arrive: (someone: Someone) => void, now = performance.now()): void {
+    this.stop();
+    this.select(someone);
+    this.#chased = { id: someone.id, x: NaN, y: NaN, asked: 0, seen: now, chosen: now, again: 0, answered: false, arrive, stood: '', since: now };
     this.moved(now);
   }
 
@@ -152,13 +166,22 @@ export class Combat {
       return;
     }
     chased.seen = now;
-    if (this.target.value?.id !== chased.id && now - chased.chosen >= AGAIN_MS) {
+    const { arrive } = chased;
+    if (!arrive && this.target.value?.id !== chased.id && now - chased.chosen >= AGAIN_MS) {
       if (++chased.again > AGAIN) return this.stop();
       chased.chosen = now;
       this.select(someone);
     }
     const { x, y } = someone;
-    if (Math.max(Math.abs(x - state.player.x), Math.abs(y - state.player.y)) <= 1) {
+    const far = Math.max(Math.abs(x - state.player.x), Math.abs(y - state.player.y));
+    if (arrive && far <= HEARING) {
+      this.stop(!Number.isNaN(chased.x));
+      return arrive(someone);
+    }
+    const stood = `${state.player.x},${state.player.y}`;
+    if (stood !== chased.stood) Object.assign(chased, { stood, since: now });
+    if (arrive && (now - chased.since > STUCK_MS || now - chased.chosen > WAY_MS)) return this.stop();
+    if (far <= 1) {
       chased.x = NaN; // Ask again as soon as it moves away.
       return;
     }

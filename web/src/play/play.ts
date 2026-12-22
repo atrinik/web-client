@@ -6,9 +6,10 @@ import type { Message, Self, Session } from '../session.ts';
 import type { MapInfo, MapState } from '../world/map.ts';
 import type { Placed } from '../world/scene.ts';
 import { commandOf } from './chat.ts';
-import { Combat } from './combat.ts';
+import { around, Combat } from './combat.ts';
 import { Items, Type } from './items.ts';
 import { plain } from './markup.ts';
+import { Talk } from './talk.ts';
 import { readStats, type Stats } from './stats.ts';
 
 /** Messages kept. */
@@ -45,15 +46,17 @@ export class Play {
   readonly announcement = signal<{ readonly text: string; readonly color: string } | undefined>(undefined);
   readonly combat: Combat;
   readonly items: Items;
+  readonly talk: Talk;
   world: WorldView | undefined;
   #next = 1;
   #map: MapInfo | undefined;
 
-  constructor(session: Session, character: string) {
+  constructor(session: Session, character: string, help: () => Promise<string> = () => Promise.reject(new Error('no help'))) {
     this.session = session;
     this.character = character;
     this.combat = new Combat(session, () => this.world?.state);
     this.items = new Items(session, () => this.self.value?.id, (text) => this.note(text));
+    this.talk = new Talk(session, () => this.world?.state, { say: (text) => this.say(text), note: (text) => this.note(text), help });
   }
 
   message(message: Message): void {
@@ -79,10 +82,15 @@ export class Play {
       case Receive.ITEM_UPDATE: this.items.update(packet.body); return;
       case Receive.ITEM_DELETE: this.items.delete(packet.body); return;
       case Receive.QUICKSLOT: this.items.receiveQuick(packet.body); return;
+      case Receive.INTERFACE: this.talk.receive(packet.body); return;
+      case Receive.BOOK: this.talk.book(packet.body); return;
+      case Receive.NOTIFICATION: this.talk.notify(packet.body); return;
       case Receive.MAPSTATS: this.#mapStats(packet.body); return;
       default:
         this.world?.receive(packet);
-        if (packet.command === Receive.MAP) this.combat.moved();
+        if (packet.command !== Receive.MAP) return;
+        this.combat.moved();
+        this.talk.moved();
     }
   }
 
@@ -107,6 +115,10 @@ export class Play {
       return false;
     }
     // The server has no command for these.
+    if (/^\/(help|talk)(?=\s|$)/.test(command.send)) {
+      this.talk.answer(command.send);
+      return true;
+    }
     const [, skill, name] = /^\/(cast|use_skill) (.+)$/.exec(command.send) ?? [];
     if (name !== undefined) return this.#cast(skill === 'cast' ? Type.SPELL : Type.SKILL, name.toLowerCase());
     this.session.command(new PacketWriter(Send.PLAYER_CMD).string(command.send));
@@ -125,10 +137,16 @@ export class Play {
   creature({ object, x, y, level }: Placed): void {
     if (!object.target) return;
     const someone = { ...object.target, x, y, level };
-    if (someone.friend) {
-      this.combat.stop();
-      this.combat.select(someone);
-    } else this.combat.attack(someone);
+    if (someone.friend) this.combat.approach(someone, (one) => this.talk.greet(one));
+    else this.combat.attack(someone);
+  }
+
+  /** Greets the present target, or whoever is near. */
+  greet(): void {
+    const [state, target] = [this.world?.state, this.combat.target.value];
+    const someone = state && target && target.kind !== 'enemy' ? around(state).find(({ id }) => id === target.id) : undefined;
+    if (someone) this.combat.approach(someone, (one) => this.talk.greet(one));
+    else this.talk.answer('hello');
   }
 
   #mapStats(body: Uint8Array): void {

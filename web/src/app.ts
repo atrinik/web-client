@@ -105,7 +105,7 @@ export class App {
     if (session?.phase !== 'characters' || library === undefined) return;
     this.error.value = '';
     this.busy.value = 'Entering the game…';
-    const play = new Play(session, name);
+    const play = new Play(session, name, () => library.then(({ client }) => client.text('hfiles')));
     session.play(name);
     // The map comes before the server says that the game has begun.
     play.world = this.#around.world(play, library, (reason) => {
