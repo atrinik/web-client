@@ -119,10 +119,10 @@ export class Gateway extends DurableObject<Env> {
 
 export default {
   async fetch(request, env) {
-    const { protocol, pathname } = new URL(request.url);
+    const { protocol, pathname, search } = new URL(request.url);
     if (pathname === '/') {
       // Over plain HTTP the page would load, but the gateway refuse it.
-      return protocol === 'http:' ? Response.redirect(`${env.ORIGIN}/`, 301) : env.ASSETS.fetch(request);
+      return protocol === 'http:' ? Response.redirect(`${env.ORIGIN}/${search}`, 301) : env.ASSETS.fetch(request);
     }
     if (pathname !== '/v1/connect') return new Response('not found', { status: 404 });
     // The gateway checks this too; here it keeps strangers from starting a container.

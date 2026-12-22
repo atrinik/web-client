@@ -75,8 +75,8 @@ test('only WebSockets of the own page reach the gateway', async () => {
 
 test('the page comes over HTTPS only', async () => {
   const env = { ...ENV, ASSETS: { fetch: async () => new Response('page') } };
-  const plain = await worker.default.fetch(new Request('http://play.example/'), env);
-  assert.deepEqual([plain.status, plain.headers.get('Location')], [301, 'https://play.example/']);
+  const plain = await worker.default.fetch(new Request('http://play.example/?hour=22'), env);
+  assert.deepEqual([plain.status, plain.headers.get('Location')], [301, 'https://play.example/?hour=22']);
   assert.equal(await (await worker.default.fetch(new Request('https://play.example/'), env)).text(), 'page');
 });
 
