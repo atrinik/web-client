@@ -6,7 +6,7 @@
   "main": "deploy/worker.ts",
   "compatibility_date": "2026-12-20",
   "workers_dev": false,
-  "preview_urls": true,
+  "preview_urls": false,
   "routes": [{ "pattern": "play.atrinik.com", "custom_domain": true }],
   "assets": { "directory": "./dist", "binding": "ASSETS", "run_worker_first": ["/", "/v1/*"] },
   "vars": {
@@ -30,13 +30,5 @@
   "exports": { "Gateway": { "type": "durable-object", "storage": "sqlite" } },
   // The gateway logs when sessions end, never their content or an address.
   // Invocation logs would hold visitors' addresses.
-  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
-  // Each branch gets its own page, at an address of its own under workers.dev.
-  // It uses the live gateway: Cloudflare gives previews no container like ours.
-  "previews": {
-    "vars": { "ORIGIN": "https://play.atrinik.com", "PREVIEW": "yes" },
-    "durable_objects": {
-      "bindings": [{ "name": "GATEWAY", "class_name": "Gateway", "script_name": "atrinik-web-client" }]
-    }
-  }
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
 }

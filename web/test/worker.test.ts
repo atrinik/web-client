@@ -66,23 +66,11 @@ test('only WebSockets of the own page reach the gateway', async () => {
   assert.equal(await status(connect, { Origin: ENV.ORIGIN }), 426);
   assert.equal(await status(connect, { Upgrade: 'websocket' }), 403);
   assert.equal(await status(connect, { Upgrade: 'websocket', Origin: 'https://evil.example' }), 403);
-  // Its own address does not make a page the right one, as it does in a preview.
+  // Its own address does not make a page the right one.
   assert.equal(await status('https://other.example/v1/connect', { Upgrade: 'websocket', Origin: 'https://other.example' }), 403);
   assert.deepEqual(names, []);
   assert.equal(await status(connect, { Upgrade: 'WebSocket', Origin: ENV.ORIGIN }), 200);
   assert.deepEqual(names, ['official']);
-});
-
-test('a preview takes its own page only, and passes on who it is', async () => {
-  const passed: Request[] = [];
-  const env = { ...ENV, PREVIEW: 'yes', GATEWAY: { getByName: () => ({ fetch: async (request: Request) => { passed.push(request); return new Response('passed'); } }) } };
-  const ask = (origin: string) => worker.default.fetch(
-    new Request('https://branch-web.example/v1/connect', { headers: { Upgrade: 'websocket', Origin: origin, 'CF-Connecting-IP': '192.0.2.7' } }), env);
-  for (const origin of [ENV.ORIGIN, 'http://branch-web.example', '']) assert.equal((await ask(origin)).status, 403);
-  assert.equal((await ask('https://branch-web.example')).status, 200);
-  assert.equal(passed.length, 1);
-  assert.equal(passed[0]!.headers.get('CF-Connecting-IP'), '192.0.2.7');
-  assert.equal(passed[0]!.headers.get('Origin'), ENV.ORIGIN);
 });
 
 test('the page comes over HTTPS only', async () => {
