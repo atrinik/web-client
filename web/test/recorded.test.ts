@@ -3,8 +3,39 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { Receive } from '../src/protocol/commands.ts';
+import { Scene, type Sprites } from '../src/world/scene.ts';
+import type { World } from '@seraphinastudios/tilewright-render';
+import { FakeWorld } from './fake-world.ts';
 import { Cover, readCover, type CoverLevel } from '../src/world/cover.ts';
 import { MapDecoder, tileKey, tileX, tileY } from '../src/world/map.ts';
+
+/** What the renderer was told, in an order and with numbers that do not depend on how it came about. */
+function told(world: FakeWorld): Record<string, unknown> {
+  const settings = Object.entries(world.set).filter(([name]) => name !== 'setLight' && name !== 'setGrade')
+    .map(([name, values]) => [name, [...values].filter(([key]) => name !== 'setLevel' || key !== 0).sort(([a], [b]) => Number(a) - Number(b))]);
+  const plain = (all: Iterable<Record<string, unknown>>) => [...all].map(({ id: _, flicker: __, ...rest }) => JSON.stringify(rest)).sort();
+  return { ...Object.fromEntries(settings), objects: plain(world.objects.values()), lights: plain(world.set['setLight']!.values()) };
+}
+
+/** Grids as text by tile, for the tiles around the player that every window has. */
+function sparse(settings: unknown, player: { readonly x: number; readonly y: number }): unknown {
+  return (settings as [unknown, Record<string, any> | null][]).map(([key, value]) => {
+    const grid = value?.['heights'] ?? value;
+    if (!grid?.origin) return [key, value];
+    const { origin: [left, top], width, height, ...rest } = grid;
+    const cells = new Map<string, string>();
+    for (const [name, values] of Object.entries(rest as Record<string, ArrayLike<number | null>>)) {
+      const channels = values.length / (width * height);
+      for (let at = 0; at < values.length; at += 1) {
+        if (values[at] === null || values[at] === 0) continue;
+        const cell = Math.floor(at / channels);
+        const [x, y] = [left + (cell % width), top + Math.floor(cell / width)];
+        if (Math.max(Math.abs(x - player.x), Math.abs(y - player.y)) <= 30) cells.set(`${name} ${x} ${y} ${at % channels}`, String(values[at]));
+      }
+    }
+    return [key, value?.['elevation'], cells];
+  });
+}
 
 /** What a local server sent on one walk: per packet a command, a length of four bytes and the body. */
 function* recorded(): Generator<{ command: number; body: Uint8Array }> {
@@ -98,4 +129,36 @@ test('survives damaged packets', () => {
     }
   }
   assert.ok(refused > 100, `${refused}`);
+});
+
+test('following the walk step by step shows the same as drawing each step afresh', () => {
+  const art: Sprites = {
+    get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 23 } }), loading: () => false, name: () => 'x',
+  };
+  const map = new MapDecoder(17, 17);
+  const cover = new Cover();
+  const world = new FakeWorld();
+  const scene = new Scene(world as unknown as World, art, [], cover, 12);
+  let structure: readonly CoverLevel[] | undefined;
+  let now = 0;
+  for (const { command, body } of recorded()) {
+    if (command === Receive.CELESTIAL_STRUCTURE) structure = readCover(body);
+    if (command !== Receive.MAP) continue;
+    const update = map.read(body);
+    if (!update) continue;
+    const covered = cover.apply(structure, update.state);
+    structure = undefined;
+    scene.apply(update, covered, (now += 10_000));
+    scene.frame((now += 10_000));
+    const afresh = new FakeWorld();
+    const other = new Scene(afresh as unknown as World, art, [], cover, 12);
+    other.apply({ ...update, reset: true }, new Set(), now);
+    other.frame(now + 10_000);
+    const [ours, theirs] = [told(world), told(afresh)];
+    // The windows of sent tiles lie differently, so they are compared tile by tile.
+    for (const name of ['objects', 'lights']) assert.deepEqual(ours[name], theirs[name], `${name} at packet ${now}`);
+    for (const name of ['setLevel', 'setWalls', 'setAmbient', 'setFog', 'setSky', 'setCutaway']) {
+      assert.deepEqual(sparse(ours[name], update.state.player), sparse(theirs[name], update.state.player), `${name} at ${update.state.info.path}`);
+    }
+  }
 });

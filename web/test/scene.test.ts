@@ -1,41 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { World } from '@seraphinastudios/tilewright-render';
+import { FakeWorld } from './fake-world.ts';
 import { PacketWriter } from '../src/protocol/packet.ts';
 import { Cover, readCover } from '../src/world/cover.ts';
 import { lamp, serverLight } from '../src/world/look.ts';
 import { tileKey, type MapObject, type MapState, type MapUpdate, type Tile } from '../src/world/map.ts';
 import { Scene, type Sprites } from '../src/world/scene.ts';
-
-type Any = Record<string, any>;
-
-/** Keeps what a scene sent. */
-class FakeWorld {
-  readonly objects = new Map<number, Any>();
-  readonly set: Record<string, Map<unknown, any>> = {};
-  put(object: Any) { this.objects.set(object['id'], object); return this; }
-  update(id: number, changes: Any) {
-    assert.ok(this.objects.has(id), 'an update of an object that is not there');
-    this.objects.set(id, { ...this.objects.get(id)!, ...changes });
-    return this;
-  }
-  remove(id: number) { return this.objects.delete(id); }
-  clear() { this.objects.clear(); return this; }
-}
-for (const name of ['setLevel', 'setFog', 'setWalls', 'setAmbient', 'setLight']) {
-  (FakeWorld.prototype as Any)[name] = function (this: FakeWorld, key: unknown, value: unknown) {
-    const map = (this.set[name] ??= new Map());
-    if (value === null) map.delete(key);
-    else map.set(key, value);
-    return this;
-  };
-}
-for (const name of ['setHeights', 'setLighting', 'setBloom', 'setFogStyle', 'setGrade', 'setSlopeLight', 'setSky', 'setCutaway']) {
-  (FakeWorld.prototype as Any)[name] = function (this: FakeWorld, value: unknown) {
-    (this.set[name] ??= new Map()).set('', value);
-    return this;
-  };
-}
 
 const object = (layer: number, face: number, more: Partial<MapObject> = {}): MapObject => ({ layer, face, flags: 0, ...more });
 const tile = (objects: MapObject[], more: Partial<Tile> = {}): Tile => ({
@@ -183,6 +154,17 @@ test('a larger object settles when its first tile appears later', () => {
   assert.equal(drawn(2)[0]!['z'], 50);
   show(state(0, 0, { 0: { '5,5': big, '4,4': tile([object(FLOOR, 1, { height: 50 })], { height: 50 }) } }));
   assert.deepEqual([drawn(2).length, drawn(2)[0]!['z']], [1, 0]);
+});
+
+test('an upper wall stands on the ground below, with or without a floor of its own', () => {
+  const { show, drawn } = start();
+  const ground = tile([object(FLOOR, 1, { height: 50 })], { height: 50 });
+  const above = (own: boolean) => tile([...(own ? [object(FLOOR, 1)] : []), object(WALL, own ? 2 : 3)]);
+  show(state(0, 0, { 0: { '0,0': ground, '1,0': ground }, 1: { '0,0': above(true), '1,0': above(false) } }));
+  // Tilewright adds the 50 where there is a floor.
+  assert.deepEqual([drawn(2)[0]!['z'], drawn(3)[0]!['z']], [0, 50]);
+  show(state(0, 0, { 0: { '0,0': ground, '1,0': ground }, 1: { '0,0': above(true), '1,0': tile([object(FLOOR, 1), object(WALL, 3)]) } }));
+  assert.equal(drawn(3)[0]!['z'], 0);
 });
 
 test('a level that gives way to an empty one is gone', () => {

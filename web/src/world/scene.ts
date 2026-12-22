@@ -77,8 +77,8 @@ export class Scene {
   readonly #actors = new Map<string, Actor>();
   /** Tiles with art still on its way. */
   readonly #waiting = new Map<number, Set<number>>();
-  /** The ground height each tile was drawn with. */
-  readonly #ground = new Map<number, Map<number, number>>();
+  /** What each tile was drawn on. */
+  readonly #ground = new Map<number, Map<number, string>>();
   readonly #levels = new Set<number>();
   readonly #sent = new Sent();
   #state: MapState | undefined;
@@ -123,11 +123,9 @@ export class Scene {
       if (!everything && level > state.player.level) mark(level, update.changed.get(state.player.level) ?? []);
     }
     this.#draw(dirty, now);
-    const window = this.#grid.follow(state);
-    this.#settings(window || everything ? undefined : new Set([...update.changed.keys(), ...covered]));
-    const changed = new Set(dirty.keys());
-    for (const level of covered) changed.add(level).add(level + 1);
-    this.#lighting.apply(state, this.#grid, window || everything ? undefined : changed, this.#ownEmitter());
+    this.#grid.follow(state);
+    this.#settings();
+    this.#lighting.apply(state, this.#grid, this.#ownEmitter());
     this.#world.setCutaway({ tile: [state.player.x, state.player.y], level: state.player.level });
   }
 
@@ -170,6 +168,17 @@ export class Scene {
     return this.#rest(level, key) + (tile ? floorOf(tile, 0, true) ?? 0 : 0);
   }
 
+  /** The part of it that the renderer knows and adds by itself: nothing where a cell has no floor. */
+  #terrain(level: number, key: number): number {
+    const tile = this.#state?.levels.get(level)?.get(key);
+    return tile && floorOf(tile, 0, true) !== undefined ? this.#height(level, key) : 0;
+  }
+
+  /** Whatever the height of a tile's objects depends on besides themselves. */
+  #footing(level: number, key: number): string | undefined {
+    return this.#state!.levels.get(level)?.has(key) ? `${this.#rest(level, key)} ${this.#terrain(level, key)}` : undefined;
+  }
+
   /** Levels above the player's rest on the ground there. */
   #rest(level: number, key: number): number {
     const state = this.#state!;
@@ -184,7 +193,7 @@ export class Scene {
       all.set(level, found);
       if (!tiles || !drawn) continue;
       for (const key of keys) {
-        if (this.#ground.get(level)?.get(key) === (tiles.has(key) ? this.#height(level, key) : undefined)) continue;
+        if (this.#ground.get(level)?.get(key) === this.#footing(level, key)) continue;
         for (let dy = 0; dy < LARGEST; dy += 1) for (let dx = 0; dx < LARGEST; dx += 1) {
           const near = tileKey(tileX(key) + dx, tileY(key) + dy);
           for (const id of drawn.get(near)?.values() ?? []) if (this.#placed.get(id)!.object.part !== undefined) found.add(near);
@@ -207,7 +216,7 @@ export class Scene {
       const drawn = this.#tiles.get(level);
       for (const key of keys) {
         const tile = tiles?.get(key);
-        const ground = tile && this.#height(level, key);
+        const ground = this.#footing(level, key);
         const moved = this.#ground.get(level)?.get(key) !== ground;
         for (const [layer, id] of drawn?.get(key) ?? []) {
           const object = tile?.objects.get(layer);
@@ -221,7 +230,7 @@ export class Scene {
           else this.#remove(id);
         }
         if (drawn?.get(key)?.size === 0) drawn.delete(key);
-        const heights = this.#ground.get(level) ?? new Map<number, number>();
+        const heights = this.#ground.get(level) ?? new Map<number, string>();
         this.#ground.set(level, heights);
         if (ground === undefined) heights.delete(key);
         else heights.set(key, ground);
@@ -281,9 +290,8 @@ export class Scene {
     const x = tileX(key) - (footprint ? part % footprint[0] : 0);
     const y = tileY(key) - (footprint ? Math.floor(part / footprint[0]) : 0);
     // Tilewright adds the height of the tile the art stands on, its first one.
-    const ground = this.#height(level, key);
     const wanted = this.#rest(level, key) + (kind === LayerKind.FLOOR ? 0 : floorOf(tile, subLayer, false) ?? 0) + (object.height ?? 0);
-    const z = wanted - (footprint ? this.#height(level, tileKey(x, y)) : ground);
+    const z = wanted - this.#terrain(level, tileKey(x, y));
     const living = kind === LayerKind.LIVING;
     const who = living ? this.#identify(object, level, tileX(key), tileY(key)) : undefined;
     const known = who === undefined ? undefined : loose.get(who)?.actor;
@@ -397,7 +405,7 @@ export class Scene {
     const near = !actor.settled && from[0] + from[1] > to.x + to.y;
     const tile: readonly [number, number] = near ? from : [to.x, to.y];
     const placed = this.#placed.get(actor.id)!;
-    const change = near ? this.#height(placed.level, tileKey(to.x, to.y)) - this.#height(placed.level, tileKey(...from)) : 0;
+    const change = near ? this.#terrain(placed.level, tileKey(to.x, to.y)) - this.#terrain(placed.level, tileKey(...from)) : 0;
     const [dx, dy] = [x - tile[0], y - tile[1]];
     this.#world.update(actor.id, {
       tile, level: placed.level, z: actor.base + change,
@@ -405,13 +413,12 @@ export class Scene {
     });
   }
 
-  /** Sends the heights and fog of these levels, or of all. */
-  #settings(levels: ReadonlySet<number> | undefined): void {
+  /** Sends the heights and fog that changed. */
+  #settings(): void {
     const state = this.#state!;
     const grid = this.#grid;
     for (const [level, tiles] of state.levels) {
       // Levels above follow the ground of the player's.
-      if (levels && !levels.has(level) && !(level > state.player.level && levels.has(state.player.level))) continue;
       const heights = new Array<number | null>(grid.size).fill(null);
       const fog = new Uint8Array(grid.size);
       const tall = new Uint8Array(grid.size);

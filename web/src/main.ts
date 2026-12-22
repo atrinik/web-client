@@ -64,6 +64,14 @@ login.addEventListener('submit', async (event) => {
   // A newer attempt owns the page; whatever an older one still reports is ignored.
   const mine = ++attempt;
   const stale = () => mine !== attempt;
+  /** Ends the session, so that the character does not stand in the game unseen. */
+  const abandon = (reason: string) => {
+    if (stale()) return;
+    attempt += 1;
+    session?.close();
+    leave();
+    status.textContent = reason;
+  };
   session?.close();
   session = undefined;
   leave();
@@ -108,14 +116,7 @@ login.addEventListener('submit', async (event) => {
               game = new Game(canvas, current, options(), {
                 hover: (text) => (hover.textContent = text),
                 place: ({ info }) => (place.textContent = plain(info.name)),
-                failed: (reason) => {
-                  if (stale()) return;
-                  // Leaves the game, so that the character does not stand there unseen.
-                  attempt += 1;
-                  current.close();
-                  leave();
-                  status.textContent = `Cannot draw the world: ${reason}`;
-                },
+                failed: (reason) => abandon(`Cannot draw the world: ${reason}`),
               });
             });
             item.append(button);
@@ -142,7 +143,7 @@ login.addEventListener('submit', async (event) => {
           },
           (error: unknown) => {
             if (mine !== game) return;
-            loading.textContent = `Cannot show the world: ${error instanceof Error ? error.message : 'unknown error'}`;
+            abandon(`Cannot show the world: ${error instanceof Error ? error.message : 'unknown error'}`);
             console.error(error);
           },
         );

@@ -74,8 +74,8 @@ export class Lighting {
     return this.#cover.get(level, key) ?? own;
   }
 
-  /** Works out the light of these levels, or of all. */
-  apply(state: MapState, grid: Grid, levels: ReadonlySet<number> | undefined, own: Emitter | undefined): void {
+  /** Works out the light of every level; only what changed is sent. */
+  apply(state: MapState, grid: Grid, own: Emitter | undefined): void {
     this.#state = state;
     this.#own = own;
     const { player } = state;
@@ -85,7 +85,6 @@ export class Lighting {
     if (sky !== this.#sky) {
       this.#sky = sky;
       this.#world.setSky(sky ? this.#daylight.sky : null);
-      levels = undefined;
     }
     this.#toward(above < 200 ? this.#daylight.grade : sky ? blend(CAVE, this.#daylight.grade, 0.6) : CAVE);
 
@@ -101,7 +100,6 @@ export class Lighting {
       this.#sent.forget(`ambient ${level}`);
     }
     for (const level of [...state.levels.keys(), top]) {
-      if (levels && !levels.has(level) && this.#walled.has(level)) continue;
       this.#walls(state, grid, level, above);
       if (level !== top) this.#ambient(state, grid, level, lamps, sky, above);
       this.#walled.add(level);
@@ -226,7 +224,7 @@ export class Lighting {
       this.#bare.add(level);
       this.#sent.forget(`${level}`);
       this.#sent.forget(`ambient ${level}`);
-      this.#world.setLevel(level, { elevation: level * STOREY });
+      this.#world.setLevel(level, { elevation: level * STOREY }).setAmbient(level, null);
     }
     if (this.#sent.changed(`${level}`, grid.place.origin, bodies, sides, floors)) this.#world.setWalls(level, { ...grid.place, bodies, sides, floors });
   }
