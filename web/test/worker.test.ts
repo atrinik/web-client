@@ -73,6 +73,13 @@ test('only WebSockets of the own page reach the gateway', async () => {
   assert.deepEqual(names, ['official']);
 });
 
+test('the page comes over HTTPS only', async () => {
+  const env = { ...ENV, ASSETS: { fetch: async () => new Response('page') } };
+  const plain = await worker.default.fetch(new Request('http://play.example/'), env);
+  assert.deepEqual([plain.status, plain.headers.get('Location')], [301, 'https://play.example/']);
+  assert.equal(await (await worker.default.fetch(new Request('https://play.example/'), env)).text(), 'page');
+});
+
 test('visitors who come together share one container, which gets plain HTTP and their address', async () => {
   const { container, object } = machine();
   const gateway = object();
