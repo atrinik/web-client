@@ -533,7 +533,7 @@ What this client does, from looking at the art and at a running server. Nothing 
 | "Second pass" | not used yet, see below |
 | Draw order | Tilewright's |
 
-**Open:** a player who stands behind a higher level, rather than under it, is hidden. "Second pass" probably exists for that; Tilewright cannot show it yet. The infravision look and the unit of the glow speed (ticks are assumed) are not settled either.
+**Open:** a player who stands behind a higher level, rather than under it, is hidden. "Second pass" probably exists for that; Tilewright cannot show it yet. The infravision look and the unit of the glow speed (ticks are assumed) are not settled either. Neither is whether a tile that comes back into view with fog byte 1 lists its floor; the client adds what it lists to what it remembers.
 
 ## 12. Light emitters
 

@@ -135,10 +135,12 @@ test('following the walk step by step shows the same as drawing each step afresh
   const art: Sprites = {
     get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 23 } }), loading: () => false, name: () => 'x',
   };
+  // Every animation has the same single picture, so that creatures and the player show too.
+  const animations = Array.from({ length: 65_536 }, () => ({ name: '', facings: 1, faces: [1] }));
   const map = new MapDecoder(17, 17);
   const cover = new Cover();
   const world = new FakeWorld();
-  const scene = new Scene(world as unknown as World, art, [], cover, 12);
+  const scene = new Scene(world as unknown as World, art, animations, cover, 12);
   let structure: readonly CoverLevel[] | undefined;
   let now = 0;
   for (const { command, body } of recorded()) {
@@ -151,13 +153,13 @@ test('following the walk step by step shows the same as drawing each step afresh
     scene.apply(update, covered, (now += 10_000));
     scene.frame((now += 10_000));
     const afresh = new FakeWorld();
-    const other = new Scene(afresh as unknown as World, art, [], cover, 12);
+    const other = new Scene(afresh as unknown as World, art, animations, cover, 12);
     other.apply({ ...update, reset: true }, new Set(), now);
     other.frame(now + 10_000);
     const [ours, theirs] = [told(world), told(afresh)];
     // The windows of sent tiles lie differently, so they are compared tile by tile.
     for (const name of ['objects', 'lights']) assert.deepEqual(ours[name], theirs[name], `${name} at packet ${now}`);
-    for (const name of ['setLevel', 'setWalls', 'setAmbient', 'setFog', 'setSky', 'setCutaway']) {
+    for (const name of ['setHeights', 'setLevel', 'setWalls', 'setAmbient', 'setFog', 'setSky', 'setCutaway']) {
       assert.deepEqual(sparse(ours[name], update.state.player), sparse(theirs[name], update.state.player), `${name} at ${update.state.info.path}`);
     }
   }

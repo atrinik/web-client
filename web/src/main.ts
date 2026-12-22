@@ -85,6 +85,8 @@ login.addEventListener('submit', async (event) => {
   try {
     const transport = await connectGateway(field(login, 'gateway').value);
     if (stale()) return transport.close();
+    let lost = false;
+    void transport.closed.then(() => (lost = true));
     const current: Session = new Session(transport, {
       phase(phase) {
         if (stale()) return;
@@ -142,7 +144,8 @@ login.addEventListener('submit', async (event) => {
             if (mine === game) loading.hidden = true;
           },
           (error: unknown) => {
-            if (mine !== game) return;
+            // The session tells why the connection was lost.
+            if (mine !== game || lost) return;
             abandon(`Cannot show the world: ${error instanceof Error ? error.message : 'unknown error'}`);
             console.error(error);
           },
