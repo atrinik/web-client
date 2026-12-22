@@ -251,7 +251,7 @@ ITEM_UPDATE only follows for known items; ignore unknown ids. ITEM_DELETE: u32 i
 | ITEM_APPLY | u32 id | use, wear, take off, read, open | depends; text if refused |
 | ITEM_MOVE | u32 destination, u32 id, u32 count | see below | ITEM, ITEM_UPDATE, ITEM_DELETE; text if refused |
 | ITEM_LOCK | u32 id | toggle the lock flag (64); own inventory only | ITEM_UPDATE flags |
-| ITEM_MARK | u32 id | toggle "marked" (for scrolls, smith, `/rename`, writing pen) | **text only**: "Marked item X." / "Unmarked item X." The client must remember it |
+| ITEM_MARK | u32 id | toggle "marked" (for scrolls, smith, `/rename`, writing pen) | **text only**: "Marked item X." / "Unmarked item X." (DRAWINFO type 2). The client must remember it |
 
 Items are found only in the own inventory, on the player's tile and in the open container. Anything else: silently ignored.
 

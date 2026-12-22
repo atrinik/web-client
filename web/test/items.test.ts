@@ -92,6 +92,7 @@ test('a chest stays open while the player looks at another page of the ground', 
   assert.deepEqual([items.open?.id, ids(10), ids(GROUND)], [10, [20], [11]]);
   items.receive(body(new PacketWriter(Receive.ITEM).u8(1).u32(10)));
   assert.equal(items.open, undefined);
+  assert.equal(items.get(10), undefined, 'and is forgotten with it');
 });
 
 test('spells and skills are used by name, and the quick slots only with what is carried', () => {
@@ -107,6 +108,12 @@ test('spells and skills are used by name, and the quick slots only with what is 
   assert.equal(items.inSlot(0)?.id, 1);
   items.receive(list(GROUND, [[1]]));
   assert.equal(items.inSlot(0), undefined);
+  play.items.mark(play.items.get(1)!);
+  const said = (kind: number) => play.message({ kind, color: 'ffffff', text: 'Marked item thing 1.' } as Parameters<Play['message']>[0]);
+  said(3);
+  assert.equal(play.items.marked.value, undefined, 'only the game itself says so');
+  said(2);
+  assert.equal(play.items.marked.value, 1);
 });
 
 test('the second click counts where the first was, whatever lies there', () => {
@@ -127,6 +134,8 @@ test('the second click counts where the first was, whatever lies there', () => {
   assert.deepEqual([again(2100, 30), runs], [false, 1], 'elsewhere');
   onSecond(click(3000, 5, 0), () => (runs += 1), page);
   assert.deepEqual([again(3100), runs], [false, 1], 'by the keyboard');
+  onSecond({ ...click(4000), pointerType: 'touch' } as PointerEvent, () => (runs += 1), page);
+  assert.deepEqual([again(4100, 25), runs], [true, 2], 'a finger is less exact');
 });
 
 test('changes reach known items only', () => {

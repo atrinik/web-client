@@ -1,6 +1,5 @@
 import { useSignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
-import { useRef } from 'preact/hooks';
 import type { Library } from '../assets/library.ts';
 import { called, facts, Flag, GROUND, kilograms, onShelf, QUICK_SLOTS, Type, verb, weigh, type Item, type Shelf } from '../play/items.ts';
 import type { Play } from '../play/play.ts';
@@ -28,7 +27,7 @@ function Slots({ items, library, chosen, choose, act, label }: {
         const { id, count, face, flags } = item;
         return (
           <button key={id} class={look(item)} title={called(item)} aria-pressed={chosen === id}
-            aria-label={`${called(item)}${flags & Flag.WORN ? ', in use' : ''}`} onClick={(event) => { choose(id); onSecond(event, () => act(item)); }}>
+            aria-label={`${called(item)}${flags & Flag.WORN ? ', in use' : ''}`} onClick={(event) => { choose(id); onSecond(event, () => { leaveField(); act(item); }); }}>
             <Icon library={library} face={face} size={40} />
             {count > 1 && <b aria-hidden="true">{amount(count)}</b>}
           </button>
@@ -38,19 +37,22 @@ function Slots({ items, library, chosen, choose, act, label }: {
   );
 }
 
+/** After something was done, the keys belong to the game again and not to the field typed in before. */
+const leaveField = (): void => {
+  if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+};
+
 /** How many of a pile to move; all of them unless the player says otherwise. */
 function Amount({ item, children }: { item: Item; children: (count: number, wrong: boolean) => ComponentChildren }) {
   const typed = useSignal('');
-  const field = useRef<HTMLInputElement>(null);
   const count = typed.value === '' ? 0 : Number(typed.value);
   const wrong = typed.value !== '' && !(Number.isInteger(count) && count > 0);
   return (
-    // Afterwards the keys belong to the game again.
-    <div class="row" onClick={(event) => { if ((event.target as Element).closest('button')) field.current?.blur(); }}>
+    <div class="row">
       {children(count >= item.count ? 0 : count, wrong)}
       {item.count > 1 && (
         <label>of {item.count}, only
-          <input ref={field} inputMode="numeric" autocomplete="off" placeholder="all" aria-invalid={wrong} value={typed.value}
+          <input inputMode="numeric" autocomplete="off" placeholder="all" aria-invalid={wrong} value={typed.value}
             onInput={(event) => (typed.value = event.currentTarget.value.trim())} />
         </label>
       )}
@@ -73,7 +75,7 @@ function QuickChoice({ play, item }: { play: Play; item: Item }) {
 
 function Details({ item, children }: { item: Item; children: ComponentChildren }) {
   return (
-    <div class="details" role="group" aria-label={called(item)}>
+    <div class="details" role="group" aria-label={called(item)} onClick={(event) => { if ((event.target as Element).closest('button')) leaveField(); }}>
       <div>
         <strong>{called(item)}</strong>
         <br /><small>{facts(item).join(' · ')}</small>

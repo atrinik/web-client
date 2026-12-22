@@ -139,7 +139,11 @@ export class Items {
         for (const id of lists.get(emptied) ?? []) items.delete(id);
         lists.delete(emptied);
         if (emptied === GROUND) pages.next = pages.previous = false;
-        if (reader.remaining === 0) return;
+        if (reader.remaining === 0) {
+          // A chest that closes while the ground shows another page is in no list any more.
+          if (![...lists.values()].some((list) => list.includes(emptied))) items.delete(emptied);
+          return;
+        }
       }
       const [place, append] = [reader.u32(), reader.u8() !== 0];
       const added: number[] = [];
