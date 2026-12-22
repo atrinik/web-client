@@ -530,10 +530,12 @@ What this client does, from looking at the art and at a running server. Nothing 
 | Map height flag | not used; heights always count |
 | Second copy of "double" | 24 pixels higher: a 38-pixel half wall then ends where the 62-pixel walls with windows do |
 | 25 facings | blocks of 8 for standing, moving (+8) and attacking (+16); direction 0 shows direction 4, towards the viewer |
-| "Second pass" | not used yet, see below |
+| "Second pass" | creatures and doors show faintly through what hides them. The client goes by layer and door flag, which is what the server sets this flag for |
 | Draw order | Tilewright's |
 
-**Open:** a player who stands behind a higher level, rather than under it, is hidden. "Second pass" probably exists for that; Tilewright cannot show it yet. The infravision look and the unit of the glow speed (ticks are assumed) are not settled either. Neither is whether a tile that comes back into view with fog byte 1 lists its floor; the client adds what it lists to what it remembers.
+**Limit:** only the front one of several things that show through is seen, so a player right behind a closed door does not show through the door.
+
+**Open:** the infravision look and the unit of the glow speed (ticks are assumed) are not settled. Neither is whether a tile that comes back into view with fog byte 1 lists its floor; the client adds what it lists to what it remembers.
 
 ## 12. Light emitters
 
