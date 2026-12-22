@@ -51,7 +51,7 @@ security policy that lets the page talk to this origin and the server directory
 only. `-origins` must still name the page's origin.
 
 `GET /healthz` answers `ok` while the process runs; it does not test the game
-server. `GET /v1/info` returns the server ID as JSON.
+server. Its header `Atrinik-Sessions` says how many sessions there are. `GET /v1/info` returns the server ID as JSON.
 
 ## Security
 

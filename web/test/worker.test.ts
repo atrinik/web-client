@@ -27,7 +27,7 @@ function machine() {
   const stored = new Map<string, unknown>();
   const container = {
     images: { gateway: 'image-1' } as Record<string, string>,
-    running: false, healthy: true, starts: [] as { image: string; entrypoint: string[] }[], destroyed: 0, forwarded: [] as Request[],
+    running: false, healthy: true, sessions: 0, asked: 0, starts: [] as { image: string; entrypoint: string[] }[], destroyed: 0, forwarded: [] as Request[],
     start(options: { image: string; entrypoint: string[] }) {
       if (container.running) throw new Error('already running');
       container.running = true;
@@ -39,14 +39,17 @@ function machine() {
       async fetch(request: Request | string) {
         if (!container.running || !container.healthy) throw new Error('nothing listens');
         if (typeof request !== 'string') container.forwarded.push(request);
-        return new Response('ok');
+        else container.asked += 1;
+        return new Response('ok', { headers: { 'Atrinik-Sessions': String(container.sessions) } });
       },
     }),
   };
   const storage = { get: async (key: string) => stored.get(key), put: async (key: string, value: unknown) => void stored.set(key, value) };
   /** A new object, as after a deployment, finds the same container and storage. */
-  const object = (env: object = ENV) => new worker.Gateway({ container, storage }, env);
-  return { container, object };
+  const background: Promise<void>[] = [];
+  const waitUntil = (promise: Promise<void>) => void background.push(promise);
+  const object = (env: object = ENV) => new worker.Gateway({ container, storage, waitUntil }, env);
+  return { container, object, background };
 }
 const visit = () => new Request('https://play.example/v1/connect', { headers: { 'CF-Connecting-IP': '192.0.2.7' } });
 
@@ -82,7 +85,8 @@ test('after a stop the next visitor starts it again', async () => {
   const gateway = object();
   await gateway.fetch(visit());
   container.running = false;
-  assert.equal((await gateway.fetch(visit())).status, 200);
+  const answers = await Promise.all([visit(), visit(), visit()].map((request) => gateway.fetch(request)));
+  assert.deepEqual(answers.map(({ status }) => status), [200, 200, 200]);
   assert.equal(container.starts.length, 2);
 });
 
@@ -109,4 +113,34 @@ test('a container that does not answer is replaced after the second try', async 
   container.healthy = true;
   assert.equal((await third).status, 200);
   assert.deepEqual([container.starts.length, container.destroyed], [2, 1]);
+});
+
+test('a container that stops at once fails at once', async () => {
+  const { container, object } = machine();
+  const start = container.start;
+  container.start = (options) => { start(options); container.running = false; };
+  const began = now;
+  assert.equal((await object().fetch(visit())).status, 503);
+  assert.ok(now - began < 1000);
+});
+
+test('the object stays awake while anybody is connected, and no longer', async () => {
+  const { container, object, background } = machine();
+  const gateway = object();
+  container.sessions = 2;
+  await gateway.fetch(visit());
+  await gateway.fetch(visit());
+  assert.equal(background.length, 1);
+  let awake = true;
+  void background[0]!.then(() => (awake = false));
+  const [asked, began] = [container.asked, now];
+  while (container.asked < asked + 200) await new Promise(setImmediate);
+  assert.ok(awake && now - began > 60 * 60_000, 'over an hour later');
+  container.sessions = 0;
+  await background[0];
+  container.sessions = 1;
+  await gateway.fetch(visit());
+  assert.equal(background.length, 2);
+  container.running = false;
+  await background[1];
 });

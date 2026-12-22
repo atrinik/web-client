@@ -269,6 +269,31 @@ func waitIdle(t *testing.T, g *Gateway) {
 	t.Fatal("session was not released")
 }
 
+// What keeps the gateway awake where it runs in a container counts on this.
+func TestHealthCountsSessions(t *testing.T) {
+	addr, id := fakeServer(t, echo)
+	g, url := start(t, addr, id, nil)
+	want := func(n string) {
+		t.Helper()
+		resp, err := http.Get(url + "/healthz")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if got := resp.Header.Get("Atrinik-Sessions"); got != n {
+			t.Fatalf("%q sessions, want %s", got, n)
+		}
+	}
+	want("0")
+	a, _ := mustDial(t, url), mustDial(t, url)
+	want("2")
+	_ = a.CloseNow()
+	for end := time.Now().Add(5 * time.Second); g.limits.sessions() != 1 && time.Now().Before(end); {
+		time.Sleep(20 * time.Millisecond)
+	}
+	want("1")
+}
+
 func TestWrongCertificateIsRefused(t *testing.T) {
 	addr, _ := fakeServer(t, func(byte, *quic.Conn, *quic.Stream) { t.Error("stream reached an unpinned server") })
 	g, url := start(t, addr, strings.Repeat("ab", 32), nil)

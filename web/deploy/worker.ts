@@ -11,6 +11,9 @@ interface Env {
 
 const PORT = 8730;
 const READY_MS = 12_000; // less than the page waits
+const WATCH_MS = 20_000;
+/** Unanswered questions in a row, five minutes of them, before the watch gives up. */
+const MISSES = 15;
 /** How long the container outlives its last visitor. */
 const IDLE_MS = 5 * 60_000;
 
@@ -20,6 +23,9 @@ export class Gateway extends DurableObject<Env> {
   #ready: Promise<void> | undefined;
   #up = false;
   #failures = 0;
+  /** Connections so far, and whether somebody watches over them. */
+  #visits = 0;
+  #watching = false;
 
   override async fetch(request: Request): Promise<Response> {
     const container = this.ctx.container!;
@@ -28,13 +34,44 @@ export class Gateway extends DurableObject<Env> {
     try {
       await ready;
       // Inside, the container speaks plain HTTP; an https address would fail.
-      return await container.getTcpPort(PORT).fetch(new Request('http://gateway/v1/connect', request));
+      const answer = await container.getTcpPort(PORT).fetch(new Request('http://gateway/v1/connect', request));
+      this.#visits += 1;
+      if (!this.#watching) this.ctx.waitUntil(this.#watch());
+      return answer;
     } catch (error) {
       // The next visitor tries again, unless another one already does.
       if (this.#ready === ready) this.#ready = undefined;
       console.error('gateway unavailable', error instanceof Error ? error.message : 'unknown error');
       return new Response('the gateway is not available', { status: 503 });
     }
+  }
+
+  /**
+   * Stays awake while anybody is connected. Cloudflare does not count an open
+   * connection as activity and would stop the container under the players.
+   */
+  async #watch(): Promise<void> {
+    this.#watching = true;
+    for (let misses = 0; misses < MISSES; ) {
+      const visits = this.#visits;
+      await scheduler.wait(WATCH_MS);
+      if (!this.ctx.container!.running) break;
+      try {
+        const answer = await this.#health();
+        misses = 0;
+        if (answer.headers.get('Atrinik-Sessions') === '0' && visits === this.#visits) break;
+      } catch {
+        misses += 1;
+      }
+    }
+    this.#watching = false;
+  }
+
+  async #health(): Promise<Response> {
+    const answer = await this.ctx.container!.getTcpPort(PORT).fetch('http://gateway/healthz', { signal: AbortSignal.timeout(1000) });
+    await answer.body?.cancel();
+    if (!answer.ok) throw new Error(`the gateway answered ${answer.status}`);
+    return answer;
   }
 
   async #start(): Promise<void> {
@@ -63,12 +100,12 @@ export class Gateway extends DurableObject<Env> {
     await container.setInactivityTimeout(IDLE_MS);
     for (const deadline = Date.now() + READY_MS; ; await scheduler.wait(100)) {
       try {
-        const answer = await container.getTcpPort(PORT).fetch('http://gateway/healthz', { signal: AbortSignal.timeout(1000) });
-        await answer.body?.cancel();
-        if (answer.ok) break;
+        await this.#health();
+        break;
       } catch {
         // Not listening yet.
       }
+      if (!container.running) throw new Error('the container stopped at once');
       if (Date.now() > deadline) {
         this.#failures += 1;
         throw new Error('the container did not get ready');

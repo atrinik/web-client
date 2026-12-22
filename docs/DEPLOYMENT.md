@@ -16,6 +16,8 @@ browser ──HTTPS──▶ Worker ──▶ page (static files)
   first visitor, which takes about four seconds, and stops some minutes after
   the last one has left. Cloudflare may also restart it at any time, which ends
   the sessions; the page offers to reconnect.
+- Cloudflare does not count an open connection as activity, so the Worker asks
+  the gateway for its number of sessions and stays awake while there are any.
 - Only `/v1/connect` is passed on, not the gateway's other addresses.
 - The game server sees all web players under Cloudflare's addresses, so an
   address ban there would hit all of them. The gateway's own limits use the
@@ -45,8 +47,9 @@ stays; after a failed deploy step, look at what is live.
 
 The page changes at once. The gateway changes a few minutes after nobody is
 connected any more, or after four hours at the latest, which ends the sessions
-then. Until then a new page talks to the old gateway, so a change that breaks that needs a
-new mux version (`docs/GATEWAY.md`). To put a changed gateway in place at once:
+then. Until then a new page talks to the old gateway, so a change that breaks
+that needs a new mux version (`docs/GATEWAY.md`). To put a changed gateway in
+place at once:
 
 ```sh
 cd web && npm run build:site && npm run deploy -- --durable-objects-code-update-mode immediate
