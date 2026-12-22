@@ -27,7 +27,7 @@ function machine() {
   const stored = new Map<string, unknown>();
   const container = {
     images: { gateway: 'image-1' } as Record<string, string>,
-    running: false, healthy: true, sessions: 0, asked: 0, starts: [] as { image: string; entrypoint: string[] }[], destroyed: 0, forwarded: [] as Request[],
+    running: false, healthy: true, sessions: 0, asked: 0, during: undefined as (() => Promise<unknown>) | undefined, starts: [] as { image: string; entrypoint: string[] }[], destroyed: 0, forwarded: [] as Request[],
     start(options: { image: string; entrypoint: string[] }) {
       if (container.running) throw new Error('already running');
       container.running = true;
@@ -40,7 +40,11 @@ function machine() {
         if (!container.running || !container.healthy) throw new Error('nothing listens');
         if (typeof request !== 'string') container.forwarded.push(request);
         else container.asked += 1;
-        return new Response('ok', { headers: { 'Atrinik-Sessions': String(container.sessions) } });
+        const answer = new Response('ok', { headers: { 'Atrinik-Sessions': String(container.sessions) } });
+        const during = container.during;
+        container.during = undefined;
+        await during?.();
+        return answer;
       },
     }),
   };
@@ -143,4 +147,42 @@ test('the object stays awake while anybody is connected, and no longer', async (
   assert.equal(background.length, 2);
   container.running = false;
   await background[1];
+});
+
+test('the watch outlasts missed answers, gives up on a dead gateway, and minds a newcomer', async () => {
+  const { container, object, background } = machine();
+  const gateway = object();
+  const until = async (reached: () => boolean) => {
+    for (let turns = 0; !reached(); turns += 1) {
+      assert.ok(turns < 10_000, 'nothing happens');
+      await new Promise(setImmediate);
+    }
+  };
+  let awake = true;
+  container.sessions = 1;
+  await gateway.fetch(visit());
+  void background[0]!.then(() => (awake = false));
+  // Many misses, but never many in a row.
+  for (let round = 0; round < 10; round += 1) {
+    container.healthy = false;
+    const began = now;
+    await until(() => now - began >= 100_000);
+    container.healthy = true;
+    const asked = container.asked;
+    await until(() => container.asked > asked);
+  }
+  assert.ok(awake);
+  // Somebody comes while the answer, still without them, is on its way.
+  container.sessions = 0;
+  container.during = async () => {
+    await gateway.fetch(visit());
+    container.sessions = 1;
+  };
+  const asked = container.asked;
+  await until(() => container.asked > asked + 3);
+  assert.ok(awake);
+  container.healthy = false;
+  const began = now;
+  await background[0];
+  assert.ok(now - began <= 6 * 60_000);
 });
