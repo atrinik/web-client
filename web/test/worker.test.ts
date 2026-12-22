@@ -55,14 +55,19 @@ function machine() {
   const object = (env: object = ENV) => new worker.Gateway({ container, storage, waitUntil }, env);
   return { container, object, background };
 }
+/** A Request drops these headers here; one that reaches Cloudflare has them. */
+function asked(url: string, headers: Record<string, string>): Request {
+  const request = new Request(url, { headers });
+  const get = request.headers.get.bind(request.headers);
+  request.headers.get = (name) => headers[name] ?? get(name);
+  return request;
+}
 const visit = () => new Request('https://play.example/v1/connect', { headers: { 'CF-Connecting-IP': '192.0.2.7' } });
 
 test('only WebSockets of the own page reach the gateway', async () => {
   const names: string[] = [];
   const env = { ...ENV, GATEWAY: { getByName: (name: string) => { names.push(name); return { fetch: async () => new Response('passed') }; } } };
-  // A browser's Request drops these headers, so this one is made up.
-  const status = async (url: string, headers: Record<string, string>) =>
-    (await worker.default.fetch({ url, headers: new Headers(headers) } as Request, env)).status;
+  const status = async (url: string, headers: Record<string, string>) => (await worker.default.fetch(asked(url, headers), env)).status;
   const connect = 'https://play.example/v1/connect';
   assert.equal(await status('https://play.example/other', { Upgrade: 'websocket', Origin: ENV.ORIGIN }), 404);
   assert.equal(await status(connect, { Origin: ENV.ORIGIN }), 426);
@@ -71,6 +76,17 @@ test('only WebSockets of the own page reach the gateway', async () => {
   assert.deepEqual(names, []);
   assert.equal(await status(connect, { Upgrade: 'WebSocket', Origin: ENV.ORIGIN }), 200);
   assert.deepEqual(names, ['official']);
+});
+
+test('a preview takes its own page only, and passes the visitor's address on', async () => {
+  const passed: Request[] = [];
+  const env = { ...ENV, PREVIEW: 'yes', GATEWAY: { getByName: () => ({ fetch: async (request: Request) => { passed.push(request); return new Response('passed'); } }) } };
+  const ask = (origin: string) => worker.default.fetch(
+    asked('https://branch-web.example/v1/connect', { Upgrade: 'websocket', Origin: origin, 'CF-Connecting-IP': '192.0.2.7' }), env);
+  for (const origin of [ENV.ORIGIN, 'http://branch-web.example', '']) assert.equal((await ask(origin)).status, 403);
+  assert.equal((await ask('https://branch-web.example')).status, 200);
+  assert.equal(passed.length, 1);
+  assert.equal(passed[0]!.headers.get('CF-Connecting-IP'), '192.0.2.7');
 });
 
 test('the page comes over HTTPS only', async () => {

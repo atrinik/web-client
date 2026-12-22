@@ -8,6 +8,8 @@ interface Env {
   /** The Classic server, host:port, and the SHA-256 of its certificate. */
   readonly SERVER: string;
   readonly SERVER_ID: string;
+  /** Set in the preview of a branch: its own page may connect, to the gateway of the live site. */
+  readonly PREVIEW?: string;
 }
 
 const PORT = 8730;
@@ -119,16 +121,21 @@ export class Gateway extends DurableObject<Env> {
 
 export default {
   async fetch(request, env) {
-    const { protocol, pathname, search } = new URL(request.url);
-    if (pathname === '/') {
+    const url = new URL(request.url);
+    if (url.pathname === '/') {
+      if (url.protocol !== 'http:') return env.ASSETS.fetch(request);
       // Over plain HTTP the page would load, but the gateway refuse it.
-      return protocol === 'http:' ? Response.redirect(`${env.ORIGIN}/${search}`, 301) : env.ASSETS.fetch(request);
+      url.protocol = 'https:';
+      return Response.redirect(url.href, 301);
     }
-    if (pathname !== '/v1/connect') return new Response('not found', { status: 404 });
+    if (url.pathname !== '/v1/connect') return new Response('not found', { status: 404 });
+    const own = env.PREVIEW ? `https://${url.host}` : env.ORIGIN;
     // The gateway checks this too; here it keeps strangers from starting a container.
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('a WebSocket is needed', { status: 426 });
-    if (request.headers.get('Origin') !== env.ORIGIN) return new Response('origin not allowed', { status: 403 });
+    if (request.headers.get('Origin') !== own) return new Response('origin not allowed', { status: 403 });
+    const passed = new Request(request);
+    passed.headers.set('Origin', env.ORIGIN); // the only one that the gateway knows
     // East of North America, near the server's public address.
-    return env.GATEWAY.getByName('official', { locationHint: 'enam' }).fetch(request);
+    return env.GATEWAY.getByName('official', { locationHint: 'enam' }).fetch(passed);
   },
 } satisfies ExportedHandler<Env>;

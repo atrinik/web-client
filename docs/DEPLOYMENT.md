@@ -32,10 +32,12 @@ Cloudflare's GitHub integration (Workers Builds) builds each push to `main`:
 
 | Setting | Value |
 |---|---|
-| Production branch | `main`; builds for other branches off |
-| Root directory | `web` |
-| Build command | `npm run build:site` |
+| Production branch | `main` |
+| Root directory | `web`, for previews too |
+| Build command | `npm run build:site`, for previews too |
 | Deploy command | `npm run deploy` |
+| Preview builds | on |
+| Preview command | `npx wrangler preview` |
 
 The API token of the build needs, besides what Cloudflare gives it by default,
 **Containers: Edit**.
@@ -55,6 +57,16 @@ place at once:
 ```sh
 cd web && npm run build:site && npm run deploy -- --durable-objects-code-update-mode immediate
 ```
+
+## Previews
+
+Each push to another branch builds that branch's page, at an address of its own
+under workers.dev, which Cloudflare adds to the pull request. Anybody who has
+the address can open it.
+
+A preview plays on the real game server, through the live gateway: Cloudflare
+gives previews no container of the kind that we use. So a preview shows changes
+to the page and the Worker, but not to the gateway.
 
 ## Roll back or switch off
 
