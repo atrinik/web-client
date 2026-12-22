@@ -3,7 +3,7 @@ import { framesOf, type AnimationEntry } from '../assets/animations.ts';
 import type { Sprite } from '../assets/art.ts';
 import type { Cover } from './cover.ts';
 import type { Spot } from './overlay.ts';
-import { WATER } from './look.ts';
+import { HIDDEN, WATER } from './look.ts';
 import { Lighting } from './light.ts';
 import { Grid, Sent, STOREY } from './grid.ts';
 import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Tile } from './map.ts';
@@ -359,6 +359,7 @@ export class Scene {
       ...(!flat && {
         z, offset: [object.align ?? 0, 0],
         ...(footprint && { footprint }),
+        ...((living || object.door) && { showThrough: living ? HIDDEN.living : HIDDEN.door }),
         ...(zoom && { scale: [zoom[0]!, zoom[1]!] }),
         ...(object.rotate && { rotation: object.rotate }),
         ...(object.glow && /^[0-9a-f]{6}$/i.test(object.glow.color) && {

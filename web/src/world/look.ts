@@ -12,6 +12,8 @@ const TILE_HEIGHT = 29;
 export const AMBIENT = 1.25;
 export const BLOOM = { threshold: 0.5, strength: 0.8, radius: 20 } as const;
 export const FOG_STYLE = { tint: [LOOK.fog, LOOK.fog, LOOK.fog * 1.08], grayscale: LOOK.grey } as const;
+/** How strongly someone, or a door, shows through what hides them. */
+export const HIDDEN = { living: 0.45, door: 0.35 } as const;
 export const WATER = { size: 1.2, speed: 1, flow: [0.05, 0.12], ripple: 0.6, glint: 0.6 } as const;
 export const LIGHTING: LightingInput = {
   ambient: [AMBIENT, AMBIENT, AMBIENT], steps: LOOK.steps, fade: LOOK.fade, tileHeight: TILE_HEIGHT,

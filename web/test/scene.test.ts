@@ -57,6 +57,12 @@ test('floors lie on the ground, and what is on a raised floor stands on it', () 
   assert.deepEqual(heights.values.filter((value: number | null) => value !== null), [30]);
 });
 
+test('creatures and doors show through what hides them', () => {
+  const { show, drawn } = start();
+  show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), object(WALL, 2), object(WALL + 7, 3, { door: true }), object(LIVING, 4)]) } }));
+  assert.deepEqual([1, 2, 3, 4].map((face) => (drawn(face)[0]!['showThrough'] ?? 0) > 0), [false, false, true, true]);
+});
+
 test('things on a bridge stand on the bridge', () => {
   const { show, drawn } = start();
   show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), object(FLOOR + 7, 3, { height: 40 }), object(WALL, 2), object(WALL + 7, 4)]) } }));
