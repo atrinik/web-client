@@ -1,0 +1,161 @@
+/**
+ * Plays as somebody new would, in one browser: makes an account and a
+ * character, walks, talks, picks up, fights, and survives a lost connection.
+ * Needs the same local server, gateway and page as `world.ts`.
+ *
+ *   npm run e2e:play -- chromium|firefox|webkit [directory for screenshots]
+ */
+import assert from 'node:assert/strict';
+import type { WebSocketRoute } from 'playwright-core';
+import { tileKey } from '../src/world/map.ts';
+import { atMost, BROWSERS, command, go, local, PAGE, point, screenshots } from './local.ts';
+
+const name = (process.argv[2] ?? 'chromium') as keyof typeof BROWSERS;
+assert.ok(Object.hasOwn(BROWSERS, name), `no such browser: ${name}`);
+const out = screenshots(process.argv[3] ?? 'e2e/screenshots');
+atMost(100_000, name);
+
+const letters = Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => String.fromCharCode(97 + (byte % 26))).join('');
+const [account, password, character] = [`e2e${letters}`, crypto.randomUUID().slice(0, 18), `E${letters}`];
+
+/** Each browser has places of its own, so that all three can play at once. */
+const pick = <T>(places: readonly [T, T, T]): T => places[Object.keys(BROWSERS).indexOf(name) as 0 | 1 | 2];
+const started = performance.now();
+const ok = (what: string) => console.log(`${name.padEnd(8)} ok ${((performance.now() - started) / 1000).toFixed(1).padStart(5)} s  ${what}`);
+const browser = await BROWSERS[name]();
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+page.setDefaultTimeout(12_000);
+const errors: string[] = [];
+page.on('pageerror', (error) => errors.push(error.message));
+let link: WebSocketRoute | undefined;
+let links = 0;
+await page.routeWebSocket(/\/v1\/connect/, (route) => {
+  local(route.url());
+  route.connectToServer();
+  link = route;
+  links += 1;
+});
+const shot = (what: string) => page.screenshot({ path: `${out}/${name}-${what}.png` });
+const log = page.getByRole('log');
+
+try {
+  await page.goto(`${PAGE}?backend=webgl2&hour=12`);
+  await page.getByRole('button', { name: 'Local test server' }).click();
+  await page.getByRole('button', { name: 'New account' }).click();
+  await page.fill('[name=account]', account);
+  await page.fill('[name=password]', password);
+  await page.fill('[name=again]', password);
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.getByRole('button', { name: 'Half-elf' }).click();
+  await page.getByLabel('Character name').fill(character);
+  await page.getByRole('button', { name: 'Create character' }).click();
+  await page.getByRole('button', { name: character }).click();
+  await page.waitForFunction(() => window.atrinik?.game?.scene?.state !== undefined);
+  await page.waitForTimeout(1500);
+  await shot('start');
+  ok('a new account and a new character enter the world');
+
+  await command(page, '/tgm');
+  await log.getByText('Toggled god mode on.').waitFor();
+  await go(page, 'world_7_57', 12, 12);
+  await page.keyboard.down('ArrowUp');
+  await page.keyboard.down('ArrowRight');
+  await page.waitForFunction(() => window.atrinik.game.state!.info.path.endsWith('world_7_56'));
+  await page.keyboard.up('ArrowRight');
+  await page.keyboard.up('ArrowUp');
+  ok('keys walk across the edge of a map');
+
+  await page.keyboard.press('Enter');
+  await page.keyboard.type(`good day from ${letters}`);
+  await page.keyboard.press('Enter');
+  await log.getByText(`good day from ${letters}`).waitFor();
+  await page.keyboard.press('Escape');
+  ok('what is said shows in the log');
+
+  await go(page, 'world_1_68', pick([9, 11, 13]), 14);
+  // The server puts what this makes into the inventory.
+  await command(page, '/create shortsword');
+  await page.keyboard.press('i');
+  const carried = page.getByRole('group', { name: 'Your items' }).getByRole('button', { name: /sword/ });
+  await carried.click();
+  await page.getByRole('button', { name: 'Drop' }).click();
+  const ground = page.getByRole('group', { name: 'On the ground' }).getByRole('button', { name: /sword/ });
+  await ground.first().waitFor();
+  await carried.waitFor({ state: 'detached' });
+  await shot('inventory');
+  await page.keyboard.press('g');
+  await carried.first().dblclick();
+  await page.getByRole('button', { name: /sword.*in use/ }).first().waitFor();
+  await page.keyboard.press('i');
+  ok('an item is dropped, picked up again and wielded');
+
+  // A creature appears where the player stands. From three squares away there is time to choose it before it bites,
+  // which would make the server start the fight by itself.
+  // Two share a map, so they fight different creatures.
+  const [open, x, y, kind, enemy] = pick([
+    ['world_6_58', 5, 19, 'kobold', 'kobold'], ['world_7_58', 5, 12, 'rat_a', 'big rat'], ['world_6_58', 5, 12, 'rat_a', 'big rat'],
+  ] as const);
+  await go(page, open, x, y);
+  await command(page, `/create ${kind}`);
+  await command(page, `/tpto /shattered_islands/${open} ${x} ${y + 3}`);
+  const target = page.getByRole('region', { name: 'Target' }).getByText(enemy);
+  const attack = page.getByRole('button', { name: 'Attack', exact: true });
+  const beaten = log.getByText(`You killed ${enemy}.`).first();
+  let attacked = false;
+  // One that gets out of sight or reach is no longer the target, so choose and attack again as a player would.
+  for (const until = Date.now() + 40_000; Date.now() < until && !(await beaten.isVisible());) {
+    if (await target.isVisible()) {
+      assert.ok(attacked || (await page.getByRole('button', { name: 'Peaceful' }).isVisible()), 'the fight began by itself');
+      attacked = await attack.click({ timeout: 1000 }).then(() => true, () => attacked);
+      await page.waitForTimeout(2000);
+    } else {
+      await page.keyboard.press('x');
+      await page.waitForTimeout(200);
+    }
+  }
+  assert.ok(attacked, `no ${enemy} to attack`);
+  assert.ok(await beaten.isVisible(), `the ${enemy} was not beaten`);
+  await shot('fight');
+  ok('an enemy is targeted, attacked and beaten');
+
+  await go(page, 'world_1_67', 16, 18);
+  const stairs = await point(page, 'exit');
+  await page.mouse.click(stairs.x, stairs.y);
+  await page.waitForFunction(() => window.atrinik.game.state!.info.path.endsWith('world_1_67_1'));
+  await shot('upstairs');
+  ok('a click on stairs climbs them');
+
+  const [room, roomX, roomY] = pick([['eld_woods_island/hemlock_cave/hemlock_cave_0202', 12, 12], ['world_4_53', 19, 6], ['world_4_53', 12, 12]] as const);
+  await go(page, room, roomX, roomY);
+  const door = await point(page, 'door');
+  await page.mouse.click(door.x, door.y);
+  // The picture of an open door follows that of the closed one, and the player can stand in it.
+  await page.waitForFunction(([x, y, key, closed]) => {
+    const { player, levels } = window.atrinik.game.state!;
+    const tile = levels.get(player.level)!.get(key);
+    return Math.max(Math.abs(player.x - x), Math.abs(player.y - y)) <= 1 && [...tile!.objects.values()].some((one) => one.door && one.face === closed + 1);
+  }, [...door.at, tileKey(...door.at), door.face] as const);
+  await shot('door');
+  ok('a click on a door walks there and opens it');
+
+  await go(page, 'world_1_68', 12, 12);
+  const connections = links;
+  // Browsers let a page close with 3000 to 4999 only; another code would leave the real connection open.
+  await link!.close({ code: 3001, reason: 'the run cut it' });
+  await page.getByRole('alertdialog', { name: 'Connection lost' }).waitFor();
+  await shot('lost');
+  await page.getByRole('alertdialog').waitFor({ state: 'detached', timeout: 20_000 });
+  assert.equal(links, connections + 1);
+  await page.waitForFunction(() => window.atrinik.game.state?.info.path.endsWith('/world_1_68'));
+  await page.keyboard.press('i');
+  await carried.first().waitFor();
+  ok('a lost connection comes back by itself, with the weapon still carried');
+
+  await browser.close();
+} catch (error) {
+  await shot('failed').catch(() => {});
+  await browser.close();
+  // The browser's own messages can quote what was typed.
+  throw new Error(`${name}: ${String((error as Error).stack ?? error).replaceAll(password, '(password)')}`);
+}
+assert.deepEqual(errors, []);
