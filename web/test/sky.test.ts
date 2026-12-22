@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PacketWriter } from '../src/protocol/packet.ts';
 import { daylight } from '../src/world/look.ts';
-import { Clock, fixed, readCelestial, skyAt, type Profile } from '../src/world/sky.ts';
+import { tileKey } from '../src/world/map.ts';
+import { Clock, fixed, readCelestial, Sky, skyAt, type Profile } from '../src/world/sky.ts';
 
 type Phase = readonly [hour: number, season: number, moon: number];
 /** CELESTIAL with the light of the playable world, for each slot its phases now and an hour later. */
@@ -86,6 +87,24 @@ test('nights are darker without a moon, and noon is lower in winter', () => {
   assert.equal(moonlight(12, 1, 12), 0, 'nor by day');
   const up = (height: number) => daylight({ hour: 12, height, moon: 0, lit: 0 }).sky.lights![0]!.toward[2];
   assert.ok(up(0.75) < up(1));
+});
+
+test('the sky is the one above the middle of the view, from the map update on', () => {
+  const sky = new Sky();
+  const view = { width: 17, height: 17 };
+  const above = (slot: number) => new Map([[tileKey(8, 8), slot], [tileKey(0, 0), 0], [tileKey(9, 8), 0]]);
+  assert.deepEqual(sky.at(7200), fixed(12), 'noon at first');
+  sky.receive(celestial([[0, [2, 0, 0], [3, 0, 1]], [5, [20, 0, 0], [21, 0, 1]]]));
+  assert.equal(sky.at(7200).hour, 12, 'not before the map');
+  sky.arrive(above(5), view);
+  assert.deepEqual([sky.at(undefined).hour, sky.at(9000).hour], [20, 20.5]);
+  sky.arrive(undefined, view);
+  assert.equal(sky.at(9000).hour, 20.5, 'most updates bring no sky');
+  sky.receive(celestial([[0, [21, 0, 1], [22, 0, 2]]], { start: 10_800 }));
+  sky.arrive(above(255), view);
+  assert.equal(sky.at(9000).hour, 20.5, 'nor does a map without one');
+  sky.arrive(above(0), view);
+  assert.equal(sky.at(9000).hour, 20.5, 'what belonged to an earlier update is gone');
 });
 
 test('the clock is unknown until it is told, and then goes on', () => {

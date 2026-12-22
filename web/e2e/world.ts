@@ -120,7 +120,7 @@ await page.close();
 const night = await enter({});
 await command(night, '/settime 22');
 await command(night, '/celestial phase full');
-await night.waitForFunction(() => Math.floor(window.atrinik.game.time.hour) === 22 && window.atrinik.game.time.lit === 1);
+await night.waitForFunction(() => window.atrinik.game.time.hour >= 22 && window.atrinik.game.time.lit === 1);
 await go(night, 'world_2_67', 12, 12, `${out}/night.png`);
 await go(night, 'world_10_67', 12, 12, `${out}/night-city.png`);
 await command(night, '/celestial phase new');

@@ -57,7 +57,7 @@ try {
 
   const time = () => page.evaluate(() => ({ sky: window.atrinik.game.time.hour, clock: (window.atrinik.app.play.value!.clock.read(performance.now())! / 3600) % 24 }));
   const { sky, clock } = await time();
-  assert.ok(Math.abs(sky - clock) < 0.1, `the sky is at ${sky} and the server's clock at ${clock}`);
+  assert.ok(Math.min(Math.abs(sky - clock), 24 - Math.abs(sky - clock)) < 0.1, `the sky is at ${sky} and the server's clock at ${clock}`);
   await page.waitForFunction((before) => window.atrinik.game.time.hour !== before, sky);
   ok('the sky follows the time of the server');
 

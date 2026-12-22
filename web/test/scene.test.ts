@@ -270,6 +270,29 @@ test('the time of day changes the light while nobody moves', () => {
   assert.ok(share() < bright);
 });
 
+test('the light follows the sun, and the moon only where it leaves its place beside it', () => {
+  const { world, scene, show, cover } = start();
+  const here = state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1)]) } });
+  scene.time = fixed(0);
+  const night = world.set['setGrade']!.get('');
+  assert.ok(night.tint[2] > night.tint[0], 'who enters at night sees no trace of the day');
+  cover.apply(readCover(structure([[1, KNOWN | OPEN | (3 << 24)]], { left: 8 })), here);
+  show(here);
+  let sent = 0;
+  let last: unknown;
+  // An hour in 11,250 frames, in which the moon falls behind a little.
+  for (let i = 0; i < 11_250; i += 1) {
+    const part = i / 11_250;
+    scene.time = { hour: 1 + part, height: 1, moon: 13.02 + part * 0.964, lit: 0.9 };
+    const sky = world.set['setSky']!.get('');
+    if (sky !== last) sent += 1;
+    last = sky;
+  }
+  assert.ok(sent >= 250 && sent <= 260, `${sent}`);
+  scene.time = { hour: 1.9999, height: 1, moon: 1.9999, lit: 0 };
+  assert.notEqual(world.set['setSky']!.get(''), last, 'another phase counts at once');
+});
+
 test('no sky appears in a place without one, whatever the time', () => {
   const { world, scene, show } = start();
   show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1)]) } }));

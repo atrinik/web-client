@@ -16,9 +16,11 @@ const FOG_FLOOR = 64;
 const MAXIMUM_LIGHTS = 200;
 const OWN = 1;
 const MOOD_MS = 700;
-/** Parts of an hour after which sun and moon move on, and after which the light on every tile follows: about 0.7 and 6 seconds. */
+/** Parts of the sun's hour after which sun and moon move on, and after which the light on every tile follows: about 0.7 and 6 seconds. */
 const FINE = 256;
 const ROUGH = 32;
+/** Parts of an hour by which the moon has to leave its place beside the sun to count by itself. */
+const APART = 8;
 
 interface Lamp { readonly level: number; x: number; y: number; radius: number; height: number; color: [number, number, number]; flicker: boolean; count: number }
 
@@ -58,11 +60,15 @@ export class Lighting {
 
   /** Lets the time of day go on; may be called every frame. */
   setTime(time: SkyTime): void {
-    const at = (parts: number) => [time.hour, time.moon].map((hour) => Math.floor(hour * parts)).join(' ');
+    // The moon goes with the sun but for a little; following both would double the work.
+    const apart = Math.round(((time.hour - time.moon + 24) % 24) * APART) % (24 * APART);
+    const at = (parts: number) => `${Math.floor(time.hour * parts)} ${apart}`;
     const fine = `${at(FINE)} ${time.height}`;
     if (fine === this.#time) return;
     this.#time = fine;
     this.#daylight = daylight(time);
+    // Nothing has been shown yet that could change its mood slowly.
+    if (!this.#state) this.#world.setGrade(gradeOf(this.#mood = this.#moodFrom = this.#moodTo = this.#daylight.grade));
     if (this.#sky) this.#world.setSky(this.#daylight.sky);
     const rough = at(ROUGH);
     if (rough === this.#rough) return;

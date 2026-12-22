@@ -8,9 +8,9 @@ import { Receive } from './protocol/commands.ts';
 import type { Packet } from './protocol/framer.ts';
 import { VIEW_SIZE, type Session } from './session.ts';
 import { Cover, readCover, type Structure } from './world/cover.ts';
-import { LayerKind, MapDecoder, tileKey, type MapState, type MapUpdate } from './world/map.ts';
+import { LayerKind, MapDecoder, type MapState, type MapUpdate } from './world/map.ts';
 import { Overlay, type Spot } from './world/overlay.ts';
-import { fixed, readCelestial, skyAt, type Celestial, type Profile, type SkyTime } from './world/sky.ts';
+import { fixed, Sky, type SkyTime } from './world/sky.ts';
 import { Scene, TILE_HEIGHT, TILE_WIDTH, type Placed } from './world/scene.ts';
 
 const CLIFF = 26;
@@ -57,9 +57,7 @@ export class Game implements WorldView {
   readonly #cover = new Cover();
   /** The roofs that belong to the next map update. */
   #structure: Structure | undefined;
-  /** The skies that belong to the next map update, and the one above the player. */
-  #celestial: Celestial | undefined;
-  #sky: { readonly profile: Profile; readonly start: number } | undefined;
+  readonly #sky = new Sky();
   #renderer: TilewrightRenderer | undefined;
   #world: World | undefined;
   #scene: Scene | undefined;
@@ -144,18 +142,15 @@ export class Game implements WorldView {
       return true;
     }
     if (packet.command === Receive.CELESTIAL) {
-      this.#celestial = readCelestial(packet.body);
+      this.#sky.receive(packet.body);
       return true;
     }
     if (packet.command !== Receive.MAP) return false;
     const update = this.#decoder.read(packet.body);
     if (update === undefined) return true;
     const covered = this.#cover.apply(this.#structure, update.state);
-    // Both come together, whenever either changes.
-    const slot = this.#structure?.skies.get(tileKey(update.state.width >> 1, update.state.height >> 1));
-    const profile = slot === undefined ? undefined : this.#celestial?.profiles.get(slot);
-    if (profile) this.#sky = { profile, start: this.#celestial!.start };
-    this.#structure = this.#celestial = undefined;
+    this.#sky.arrive(this.#structure?.skies, update.state);
+    this.#structure = undefined;
     if (this.#scene) this.#scene.time = this.time;
     this.#show(update, covered);
     this.#events.place(update.state);
@@ -163,11 +158,9 @@ export class Game implements WorldView {
     return true;
   }
 
-  /** Noon until the server has told anything else. */
+  /** Where sun and moon stand now. */
   get time(): SkyTime {
-    if (this.#options.hour !== undefined || !this.#sky) return fixed(this.#options.hour ?? 12);
-    const { profile, start } = this.#sky;
-    return skyAt(profile, start, this.#events.time() ?? start);
+    return this.#options.hour === undefined ? this.#sky.at(this.#events.time()) : fixed(this.#options.hour);
   }
 
   #show(update: MapUpdate, covered: ReadonlySet<number>): void {

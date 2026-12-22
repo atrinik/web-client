@@ -1,4 +1,5 @@
 import { PacketReader, ProtocolError } from '../protocol/packet.ts';
+import { tileKey } from './map.ts';
 
 const HOUR = 3600;
 const DAY = 24;
@@ -78,6 +79,31 @@ export function skyAt({ period, now, next }: Profile, start: number, seconds: nu
   const hour = between(now.hour, next.hour, part, DAY);
   const age = between(now.moon, next.moon, part, period) / period;
   return { hour, height: SEASONS[Math.floor(now.season / MONTH)]!, moon: (hour - age * DAY + DAY) % DAY, lit: 1 - Math.abs(1 - age * 2) };
+}
+
+/** The sky above the player, from the packets that tell of it. */
+export class Sky {
+  /** What belongs to the next map update. */
+  #next: Celestial | undefined;
+  #above: { readonly profile: Profile; readonly start: number } | undefined;
+
+  receive(body: Uint8Array): void { this.#next = readCelestial(body); }
+
+  /** A map update is complete. `skies` came with it, by the cells of the view, whose middle is the player's. */
+  arrive(skies: ReadonlyMap<number, number> | undefined, { width, height }: { readonly width: number; readonly height: number }): void {
+    const slot = skies?.get(tileKey(width >> 1, height >> 1));
+    const profile = slot === undefined ? undefined : this.#next?.profiles.get(slot);
+    // Without one, as on maps that have no sky, time goes on where it was.
+    if (profile) this.#above = { profile, start: this.#next!.start };
+    this.#next = undefined;
+  }
+
+  /** At a game second, or at the start of the hour if the time is not known yet. Noon before anything is known. */
+  at(seconds: number | undefined): SkyTime {
+    if (!this.#above) return fixed(DAY / 2);
+    const { profile, start } = this.#above;
+    return skyAt(profile, start, seconds ?? start);
+  }
 }
 
 /** The game's time, which goes on between the packets that tell it. */
