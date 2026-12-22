@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"io"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -80,8 +81,8 @@ func echo(_ byte, _ *quic.Conn, q *quic.Stream) {
 
 func start(t *testing.T, addr, id string, edit func(*Config)) (*Gateway, string) {
 	t.Helper()
-	cfg := Config{Upstream: addr, ServerID: id, OriginPatterns: []string{"play.test"}, MaxSessions: 10,
-		MaxPending: 10, MaxPerIP: 10, ConnectsPerMinute: 100, ConnectTimeout: 3 * time.Second,
+	cfg := Config{Upstream: addr, ServerID: id, Origins: []string{"https://play.test"}, MaxSessions: 10,
+		MaxPending: 10, MaxPerIP: 10, MaxPendingPerIP: 10, ConnectsPerMinute: 100, ConnectTimeout: 3 * time.Second,
 		LoginTimeout: time.Minute, WriteTimeout: 3 * time.Second}
 	if edit != nil {
 		edit(&cfg)
@@ -90,9 +91,15 @@ func start(t *testing.T, addr, id string, edit func(*Config)) (*Gateway, string)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(g)
-	t.Cleanup(srv.Close)
-	return g, srv.URL
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = g.Serve(ctx, l) }()
+	t.Cleanup(func() { cancel(); <-done })
+	return g, "http://" + l.Addr().String()
 }
 
 func ctxT(t *testing.T) context.Context {
@@ -275,8 +282,11 @@ func TestWrongCertificateIsRefused(t *testing.T) {
 func TestForeignOriginIsRefused(t *testing.T) {
 	addr, id := fakeServer(t, echo)
 	g, url := start(t, addr, id, nil)
-	if _, code, err := dialWS(t, url, "https://evil.test"); err == nil || code != http.StatusForbidden {
-		t.Fatalf("code %d, err %v", code, err)
+	// The last one is what a DNS-rebound page would send.
+	for _, origin := range []string{"https://evil.test", "http://play.test", "", url} {
+		if _, code, err := dialWS(t, url, origin); err == nil || code != http.StatusForbidden {
+			t.Fatalf("%q: code %d, err %v", origin, code, err)
+		}
 	}
 	waitIdle(t, g)
 }
@@ -348,7 +358,7 @@ func TestLoginFreesThePendingSlotAndStopsTheTimeout(t *testing.T) {
 
 func TestLimiter(t *testing.T) {
 	now := time.Unix(0, 0)
-	l := &limiter{maxTotal: 3, maxPending: 3, maxPerIP: 2, perMinute: 3, now: func() time.Time { return now }, ips: map[netip.Addr]*ipState{}}
+	l := &limiter{maxTotal: 3, maxPending: 3, maxPerIP: 2, maxPendingPerIP: 2, perMinute: 3, now: func() time.Time { return now }, ips: map[netip.Addr]*ipState{}}
 	a, b := netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("192.0.2.2")
 	for i, step := range []struct {
 		ip   netip.Addr
@@ -369,6 +379,146 @@ func TestLimiter(t *testing.T) {
 	now = now.Add(time.Minute)
 	if got := l.admit(a); got != "" {
 		t.Fatal(got)
+	}
+}
+
+func TestLimiterPerAddress(t *testing.T) {
+	now := time.Unix(1000, 0)
+	l := &limiter{maxTotal: 9, maxPending: 3, maxPerIP: 9, maxPendingPerIP: 2, perMinute: 9, now: func() time.Time { return now }, ips: map[netip.Addr]*ipState{}}
+	a, b, c := netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("192.0.2.2"), netip.MustParseAddr("192.0.2.3")
+	for i, step := range []struct {
+		ip   netip.Addr
+		want string
+	}{{a, ""}, {a, ""}, {a, "address pending"}, {b, ""}, {c, "pending"}} {
+		if got := l.admit(step.ip); got != step.want {
+			t.Fatalf("step %d: %q, want %q", i, got, step.want)
+		}
+	}
+	if len(l.ips) != 2 {
+		t.Fatal("a refused address was remembered")
+	}
+	if n, again := l.refusals(), l.refusals(); n != 2 || again != 0 {
+		t.Fatal(n, again)
+	}
+	l.loggedIn(a)
+	if got := l.admit(a); got != "" {
+		t.Fatal(got)
+	}
+	l.release(a, false)
+	l.release(a, true)
+	l.release(a, true)
+	l.release(b, true)
+	now = now.Add(2 * time.Minute)
+	if got := l.admit(c); got != "" || len(l.ips) != 1 || l.pending != 1 || l.total != 1 {
+		t.Fatal(got, l.ips, l.pending, l.total)
+	}
+}
+
+// More assets than the server's stream limit, each answered before the browser
+// finishes asking.
+func TestEarlyAnswersDoNotUseUpStreams(t *testing.T) {
+	addr, id := fakeServer(t, func(kind byte, c *quic.Conn, q *quic.Stream) {
+		if kind == kindGame {
+			echo(kind, c, q)
+			return
+		}
+		b := make([]byte, 1)
+		_, _ = q.Read(b)
+		_, _ = q.Write(b)
+		_ = q.Close()
+		_, _ = io.Copy(io.Discard, q) // frees the stream once the request has ended
+	})
+	_, url := start(t, addr, id, nil)
+	c := mustDial(t, url)
+	write(t, c, opOpen, 1, []byte{kindGame})
+	for i := range 250 {
+		write(t, c, opOpen, 2, []byte{kindAsset})
+		write(t, c, opData, 2, []byte("x"))
+		if b := read(t, c); !bytes.Equal(b, encode(opData, 2, []byte("x"))) {
+			t.Fatalf("asset %d: %x", i, b)
+		}
+		if b := read(t, c); !bytes.Equal(b, encode(opFin, 2, nil)) {
+			t.Fatalf("asset %d: %x", i, b)
+		}
+		if i%2 == 0 {
+			write(t, c, opFin, 2, nil) // late; the others never finish
+		}
+	}
+}
+
+// Classic says why, then closes the connection at once.
+func TestLastMessageArrivesBeforeTheClose(t *testing.T) {
+	addr, id := fakeServer(t, func(_ byte, c *quic.Conn, q *quic.Stream) {
+		_, _ = q.Write([]byte("kicked"))
+		time.Sleep(2 * time.Millisecond) // quic-go drops unsent data on close
+		_ = c.CloseWithError(0, "")
+	})
+	_, url := start(t, addr, id, nil)
+	for range 30 {
+		c := mustDial(t, url)
+		write(t, c, opOpen, 1, []byte{kindGame})
+		if b := read(t, c); !bytes.Equal(b, encode(opData, 1, []byte("kicked"))) {
+			t.Fatalf("got %x", b)
+		}
+		wantClose(t, c, websocket.StatusGoingAway)
+	}
+}
+
+func TestGameDataGoesFirst(t *testing.T) {
+	s := &session{game: make(chan []byte, 5), bulk: make(chan []byte, 5)}
+	for range 5 {
+		s.bulk <- []byte("asset")
+		s.game <- []byte("game")
+	}
+	for i := range 10 {
+		want := "game"
+		if i >= 5 {
+			want = "asset"
+		}
+		if b, err := s.next(t.Context()); err != nil || string(b) != want {
+			t.Fatalf("message %d: %s, %v", i, b, err)
+		}
+	}
+}
+
+func TestIdleSessionIsDropped(t *testing.T) {
+	addr, id := fakeServer(t, echo)
+	g, url := start(t, addr, id, func(c *Config) { c.ConnectTimeout = 300 * time.Millisecond })
+	wantClose(t, mustDial(t, url), websocket.StatusPolicyViolation) // never opens the game stream
+	waitIdle(t, g)
+}
+
+func TestShutdownTellsTheBrowser(t *testing.T) {
+	addr, id := fakeServer(t, echo)
+	g, err := New(Config{Upstream: addr, ServerID: id, Origins: []string{"https://play.test"}, MaxSessions: 1, MaxPending: 1,
+		MaxPerIP: 1, MaxPendingPerIP: 1, ConnectsPerMinute: 1, ConnectTimeout: time.Second, LoginTimeout: time.Minute, WriteTimeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	served := make(chan error, 1)
+	go func() { served <- g.Serve(ctx, l) }()
+	c := mustDial(t, "http://"+l.Addr().String())
+	write(t, c, opOpen, 1, []byte{kindGame})
+	cancel()
+	wantClose(t, c, websocket.StatusGoingAway)
+	if err := <-served; err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, g)
+}
+
+func TestConfigRejectsLooseOrigins(t *testing.T) {
+	for _, o := range []string{"play.test", "https://play.test/", "*", "ftp://play.test"} {
+		if _, err := New(Config{Upstream: "x:1", ServerID: strings.Repeat("ab", 32), Origins: []string{o}, MaxSessions: 1, MaxPending: 1,
+			MaxPerIP: 1, MaxPendingPerIP: 1, ConnectsPerMinute: 1, ConnectTimeout: 1, LoginTimeout: 1, WriteTimeout: 1}); err == nil {
+			t.Errorf("%q accepted", o)
+		}
 	}
 }
 

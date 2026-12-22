@@ -22,7 +22,7 @@ tools/dev/run-local --server-only --port 17300
 openssl x509 -outform DER -in "$(find build/integrated-linux-debug/run-local/default/state -name quic-identity.pem)" | sha256sum
 
 # In gateway/
-go run ./cmd/atrinik-web-gateway -server 127.0.0.1:17300 -server-id ID -origins 127.0.0.1:5173
+go run ./cmd/atrinik-web-gateway -server 127.0.0.1:17300 -server-id ID -origins http://127.0.0.1:5173
 
 # In web/
 npm ci && npm run dev -- --host 127.0.0.1

@@ -18,6 +18,7 @@ const counts = find<HTMLElement>('#counts');
 const log = find<HTMLOListElement>('#log');
 const names = new Map<number, string>(Object.entries(Receive).map(([name, id]) => [id, name]));
 let session: Session | undefined;
+let attempt = 0;
 
 const field = (form: HTMLFormElement, name: string) => form.elements.namedItem(name) as HTMLInputElement;
 field(login, 'gateway').value = 'ws://127.0.0.1:8730/v1/connect';
@@ -31,7 +32,11 @@ function note(text: string): void {
 
 login.addEventListener('submit', async (event) => {
   event.preventDefault();
+  // A newer attempt owns the page; whatever an older one still reports is ignored.
+  const mine = ++attempt;
+  const stale = () => mine !== attempt;
   session?.close();
+  session = undefined;
   const account = field(login, 'account').value;
   const password = field(login, 'password').value;
   const register = field(login, 'register').checked;
@@ -42,8 +47,10 @@ login.addEventListener('submit', async (event) => {
   status.textContent = 'Connecting…';
   try {
     const transport = await connectGateway(field(login, 'gateway').value);
+    if (stale()) return transport.close();
     const current: Session = new Session(transport, {
       phase(phase) {
+        if (stale()) return;
         if (phase === 'account') {
           status.textContent = 'Logging in…';
           if (register) current.register(account, password);
@@ -53,6 +60,7 @@ login.addEventListener('submit', async (event) => {
         }
       },
       characters(name, all) {
+        if (stale()) return;
         status.textContent = `Logged in as ${name}`;
         characters.hidden = false;
         list.replaceChildren(
@@ -66,24 +74,32 @@ login.addEventListener('submit', async (event) => {
           }),
         );
       },
-      loginFailed: () => (status.textContent = 'The server refused the login'),
+      loginFailed() {
+        if (!stale()) status.textContent = 'The server refused the login';
+      },
       playing(name) {
+        if (stale()) return;
         characters.hidden = true;
         status.textContent = `In the game as ${name}`;
       },
-      message: (text) => text.trim() !== '' && note(text),
+      message(text) {
+        if (!stale() && text.trim() !== '') note(text);
+      },
       packet(packet) {
+        if (stale()) return;
         const name = names.get(packet.command) ?? `unknown ${packet.command}`;
         seen.set(name, (seen.get(name) ?? 0) + 1);
         counts.textContent = [...seen].map(([key, count]) => `${key} ×${count}`).join(', ');
       },
       closed(reason) {
+        if (stale()) return;
         characters.hidden = true;
         status.textContent = `Disconnected: ${reason}`;
       },
     });
     session = current;
   } catch (error) {
+    if (stale()) return;
     status.textContent = `Could not connect: ${error instanceof Error ? error.message : 'unknown error'}`;
   }
 });

@@ -57,10 +57,17 @@ export async function decompress(packet: Packet): Promise<Packet> {
   let filled = 0;
   const source = new Blob([reader.bytes(reader.remaining) as Uint8Array<ArrayBuffer>]).stream();
   const stream = source.pipeThrough(new DecompressionStream('deflate'));
-  for await (const part of stream as unknown as AsyncIterable<Uint8Array>) {
-    if (filled + part.length > size) throw new ProtocolError('compressed packet is longer than declared');
-    body.set(part, filled);
-    filled += part.length;
+  // Not `for await`: Safari iterates streams only from version 27.
+  const chunks = stream.getReader();
+  for (;;) {
+    const { done, value } = await chunks.read();
+    if (done) break;
+    if (filled + value.length > size) {
+      void chunks.cancel().catch(() => {});
+      throw new ProtocolError('compressed packet is longer than declared');
+    }
+    body.set(value, filled);
+    filled += value.length;
   }
   if (filled !== size) throw new ProtocolError('compressed packet is shorter than declared');
   return { command, body };

@@ -72,7 +72,7 @@ export class Session {
 
   sendAccessCode(code: string): void {
     const digits = code.replace(/[\s-]/g, '').toUpperCase();
-    if (this.#phase !== 'access' || !/^[0-9A-Z]{16}$/.test(digits)) throw new Error('invalid access code');
+    if (this.#phase !== 'access' || !/^[0-9A-HJKMNP-TV-Z]{16}$/.test(digits)) throw new Error('invalid access code');
     const packet = new PacketWriter(Send.ACCESS_AUTH).u8(1);
     for (const digit of digits) packet.u8(digit.charCodeAt(0));
     this.#send(packet);

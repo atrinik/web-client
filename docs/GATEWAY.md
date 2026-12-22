@@ -25,16 +25,22 @@ payload.
   are exactly what follows it on the wire.
 - One game stream per session, opened first, and at most three asset or
   face-batch streams at once. An asset request is limited to 4 KiB.
-- Game data is sent before asset data. A slow browser slows the server's
+- Of the data waiting in the gateway, game data goes first. Asset data already
+  handed to TCP, or queued in a proxy, still arrives ahead of it. A slow browser slows the server's
   streams through QUIC flow control; one that stalls past the write timeout is
   disconnected.
-- When the game stream ends, the session ends.
+- The game stream must be opened within the connect timeout. When it ends, the
+  session ends.
+- A message to the gateway is at most 128 KiB.
+- The server may answer an asset request before the browser sends FIN. The
+  gateway then ends the request itself, and a late FIN is ignored.
 
 | Close code | Meaning |
 |---|---|
 | 1000 | the browser closed |
-| 1001 | the game server closed or was lost |
+| 1001 | the game server closed or was lost, or the gateway is restarting |
 | 1008 | contract violation, or no login within the time limit |
+| 1009 | message too big |
 | 1013 | the game server is unreachable, or its certificate does not match |
 
 `GET /healthz` answers `ok` while the process runs; it does not test the game
@@ -46,8 +52,11 @@ server. `GET /v1/info` returns the server ID as JSON.
   TLS in front of it. Run it beside the server it serves, under the same
   operator. It must never be exposed without TLS outside a development host.
 - It logs no packet content, account names or client addresses.
-- Limits cover total sessions, sessions not yet in the game, sessions per
-  address (a /64 for IPv6) and new sessions per minute. To know when a login is
+- The page's `Origin` must exactly equal one of the configured origins, scheme
+  and port included.
+- Limits cover total sessions, sessions not yet in the game (in total and per
+  address), sessions per address (a /64 for IPv6) and new sessions per minute.
+  They do not stop an attacker with many addresses; use the proxy for that. To know when a login is
   finished it reads packet types, and nothing else, until it sees PLAYER.
 - Set `-client-ip-header` only when every request passes through the proxy that
   writes that header; otherwise clients can forge it. Without it, everyone
