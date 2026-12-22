@@ -2,7 +2,15 @@ import type { App } from '../app.ts';
 import type { ServerEntry } from '../net/directory.ts';
 import { settings } from '../settings.ts';
 import { useSignal } from '@preact/signals';
+import { useEffect, useRef } from 'preact/hooks';
 import { Icon } from './icon.tsx';
+
+/** Puts the keyboard where the screen begins. */
+function useFirst<T extends HTMLElement>() {
+  const first = useRef<T>(null);
+  useEffect(() => first.current?.focus(), []);
+  return first;
+}
 
 function Problem({ app }: { app: App }) {
   return (
@@ -32,6 +40,7 @@ export function Servers({ app }: { app: App }) {
 }
 
 export function Login({ app }: { app: App }) {
+  const first = useFirst<HTMLInputElement>();
   const register = useSignal(false);
   const mismatch = useSignal(false);
   const submit = (event: SubmitEvent) => {
@@ -50,7 +59,7 @@ export function Login({ app }: { app: App }) {
         <button aria-pressed={register.value} onClick={() => (register.value = true)}>New account</button>
       </div>
       <form onSubmit={submit}>
-        <label>Account name <input name="account" autoFocus defaultValue={app.account.value || settings.value.account} autocomplete="username" autocapitalize="none" spellcheck={false} required /></label>
+        <label>Account name <input name="account" ref={first} defaultValue={app.account.value || settings.value.account} autocomplete="username" autocapitalize="none" spellcheck={false} required /></label>
         <label>Password <input name="password" type="password" autocomplete={register.value ? 'new-password' : 'current-password'} required /></label>
         {register.value && <label>Password again <input name="again" type="password" autocomplete="new-password" required /></label>}
         {(app.needsCode.value || app.server.value?.accessRequired) && <label>Access code <input name="code" autocomplete="off" spellcheck={false} required /></label>}
@@ -67,6 +76,7 @@ export function Login({ app }: { app: App }) {
 }
 
 function Create({ app, done }: { app: App; done?: () => void }) {
+  const first = useFirst<HTMLInputElement>();
   const races = app.rules.value?.races ?? [];
   const chosen = useSignal({ race: 0, form: 0 });
   const race = races[chosen.value.race];
@@ -97,7 +107,7 @@ function Create({ app, done }: { app: App; done?: () => void }) {
           </button>
         ))}
       </div>
-      <label>Character name <input name="name" autoFocus autocomplete="off" spellcheck={false} required /></label>
+      <label>Character name <input name="name" ref={first} autocomplete="off" spellcheck={false} required /></label>
       <Problem app={app} />
       <div class="row spread">
         {done ? <button type="button" onClick={done}>Back</button> : <button type="button" onClick={() => app.leave()}>Log out</button>}
@@ -110,6 +120,9 @@ function Create({ app, done }: { app: App; done?: () => void }) {
 export function Characters({ app }: { app: App }) {
   /** How many there were when the player asked for a new one; once there are more, it exists. */
   const creating = useSignal(-1);
+  const first = useRef<HTMLHeadingElement>(null);
+  const choosing = app.characters.value.length > 0 && creating.value !== app.characters.value.length;
+  useEffect(() => { if (choosing) first.current?.focus(); }, [choosing]);
   const characters = app.characters.value;
   if (app.session?.phase !== 'characters' && characters.length === 0) {
     return <main class="entrance"><h1>{app.server.value?.name}</h1><Problem app={app} /><div><button onClick={() => app.leave()}>Log out</button></div></main>;
@@ -121,7 +134,7 @@ export function Characters({ app }: { app: App }) {
   return (
     <main class="entrance">
       <h1>{app.account}</h1>
-      <h2>Choose a character</h2>
+      <h2 ref={first} tabIndex={-1}>Choose a character</h2>
       <ul class="choices">
         {characters.map(({ name, level, region, animation }) => (
           <li key={name}>

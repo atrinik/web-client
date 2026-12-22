@@ -155,7 +155,7 @@ test('it gives up after the last try, and does not fight the server or the setti
 });
 
 test('a refusal while entering leads back with its reason, and an old one is forgotten', async (t) => {
-  const { app, servers, later, play } = start(t);
+  const { app, servers, later } = start(t);
   await app.logIn('zeds', 'secret');
   await until(() => app.stage.value === 'characters', 'the login');
   servers[0]!.answer = () => servers[0]!.say('No such character.', 'ff3030');
@@ -167,11 +167,9 @@ test('a refusal while entering leads back with its reason, and an old one is for
   await until(() => app.stage.value === 'characters', 'the login');
   app.create('Taken', 'human_male');
   await until(() => app.busy.value === '', 'the answer');
-  app.leave();
-  await play();
   servers.at(-1)!.lose('connection lost');
-  await until(() => app.lost.value !== undefined, 'the loss');
-  assert.equal(app.lost.value!.reason, 'connection lost');
+  await until(() => app.stage.value === 'login', 'the loss');
+  assert.equal(app.error.value, 'Disconnected: connection lost');
 });
 
 test('coming back goes on after a passing refusal, and stops after a final one', async (t) => {

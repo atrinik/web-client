@@ -277,6 +277,7 @@ export class App {
             else if (current.phase === 'characters') {
               this.busy.value = '';
               this.error.value = refusal;
+              refusal = ''; // It has been told, and is no reason for what comes later.
             }
           }
         },
