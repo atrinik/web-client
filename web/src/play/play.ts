@@ -5,6 +5,7 @@ import { PacketReader, PacketWriter } from '../protocol/packet.ts';
 import type { Message, Self, Session } from '../session.ts';
 import type { MapInfo, MapState } from '../world/map.ts';
 import type { Placed } from '../world/scene.ts';
+import { Clock } from '../world/sky.ts';
 import { commandOf } from './chat.ts';
 import { around, Combat } from './combat.ts';
 import { Items, Type } from './items.ts';
@@ -44,6 +45,7 @@ export class Play {
   readonly stats = signal<Stats>(new Map());
   /** Large words the server shows for a moment, such as the name of a place. */
   readonly announcement = signal<{ readonly text: string; readonly color: string } | undefined>(undefined);
+  readonly clock = new Clock();
   readonly combat: Combat;
   readonly items: Items;
   readonly talk: Talk;
@@ -158,7 +160,8 @@ export class Play {
       else if (kind === 4) {
         const [color, text] = [reader.string(), reader.string()];
         this.announcement.value = { text: plain(text), color: /^[0-9a-f]{6}$/i.test(color) ? color : 'ffffff' };
-      } else return; // The time, and whatever this client does not know.
+      } else if (kind === 5) this.clock.set(Number(reader.u64()), reader.u32(), performance.now());
+      else return; // Without knowing its length, nothing behind it can be read.
     }
   }
 

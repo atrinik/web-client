@@ -10,12 +10,18 @@ declare global {
   interface Window { atrinik: { app: App; game: Game; session: Session; command(text: string): void } }
 }
 
-export const PAGE = process.env['ATRINIK_PAGE'] ?? 'http://127.0.0.1:5173/';
+/** May carry a query of its own, such as the address of another gateway. */
+const PAGE = process.env['ATRINIK_PAGE'] ?? 'http://127.0.0.1:5173/';
 /** Refuses an address that is not on this machine. */
 export function local(address: string): void {
   if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(address).hostname)) throw new Error('this test plays on a local server only');
 }
 local(PAGE);
+export function pageWith(query: Readonly<Record<string, string>>): string {
+  const url = new URL(PAGE);
+  for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
+  return url.href;
+}
 
 /** Chrome as installed; the others come from `npx playwright-core install firefox webkit`. */
 export const BROWSERS = {

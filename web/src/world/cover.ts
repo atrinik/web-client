@@ -1,5 +1,6 @@
 import { PacketReader, ProtocolError } from '../protocol/packet.ts';
 import { MAXIMUM_DEPTH, tileKey, tileX, tileY, type MapState } from './map.ts';
+import { NO_SKY } from './sky.ts';
 
 const MAXIMUM_FRAGMENTS = 256;
 const KNOWN = 1 << 15;
@@ -13,21 +14,28 @@ const CEILING = [255, 70, 90, 0] as const;
 /** What stops the light of the sky above each cell of a level, 0 to 255. */
 export interface CoverLevel { readonly depth: number; readonly cells: readonly { readonly x: number; readonly y: number; readonly stops: number }[] }
 
+export interface Structure {
+  readonly levels: readonly CoverLevel[];
+  /** Which sky is above the cells of the player's level, by their place in the view. */
+  readonly skies: ReadonlyMap<number, number>;
+}
+
 /**
  * Reads the roofs from CELESTIAL_STRUCTURE (CLIENT_CELESTIAL.md). The view does
  * not show the ceiling of the room the player is in, so only this packet tells
- * a room from a yard. The rest of it belongs to the day and night cycle.
+ * a room from a yard.
  */
-export function readCover(body: Uint8Array): CoverLevel[] {
+export function readCover(body: Uint8Array): Structure {
   const reader = new PacketReader(body);
   reader.u32(); // the generation, shared with CELESTIAL
   const count = reader.u16();
   if (count > MAXIMUM_FRAGMENTS) throw new ProtocolError('too many structure fragments');
   const levels = new Map<number, Map<number, { x: number; y: number; stops: number }>>();
+  const skies = new Map<number, number>();
   for (let i = 0; i < count; i += 1) {
     const depth = reader.i8();
     const [left, top, width, height] = [reader.u8(), reader.u8(), reader.u8(), reader.u8()];
-    reader.u8(); // the region's profile
+    const sky = reader.u8();
     if (Math.abs(depth) > MAXIMUM_DEPTH || width === 0 || height === 0 || left + width > 32 || top + height > 32) {
       throw new ProtocolError('invalid structure fragment');
     }
@@ -45,13 +53,14 @@ export function readCover(body: Uint8Array): CoverLevel[] {
         const key = tileKey(x, y);
         if (cells.has(key)) throw new ProtocolError('structure fragments overlap');
         const open = value & (OUTSIDE | SKY_EXIT);
-        cells.set(key, { x, y, stops: open ? 0 : value & OPEN_COVER ? CEILING[(value >>> 24) & 3]! : 255 });
+        cells.set(key, { x, y, stops: sky === NO_SKY ? 255 : open ? 0 : value & OPEN_COVER ? CEILING[(value >>> 24) & 3]! : 255 });
+        if (depth === 0) skies.set(key, sky);
       }
       at += run;
     }
   }
   reader.end();
-  return [...levels].map(([depth, cells]) => ({ depth, cells: [...cells.values()] }));
+  return { levels: [...levels].map(([depth, cells]) => ({ depth, cells: [...cells.values()] })), skies };
 }
 
 /** The roofs seen so far, in the coordinates of the map. */
@@ -60,7 +69,7 @@ export class Cover {
   #generation = -1;
 
   /** Applies a structure to the map update it was sent for. Returns the levels that changed. */
-  apply(structure: readonly CoverLevel[] | undefined, state: MapState): Set<number> {
+  apply(structure: Structure | undefined, state: MapState): Set<number> {
     const changed = new Set<number>();
     if (state.generation !== this.#generation) {
       for (const level of this.#levels.keys()) changed.add(level);
@@ -68,7 +77,7 @@ export class Cover {
       this.#generation = state.generation;
     }
     const [left, top] = [state.player.x - (state.width >> 1), state.player.y - (state.height >> 1)];
-    for (const { depth, cells } of structure ?? []) {
+    for (const { depth, cells } of structure?.levels ?? []) {
       const level = state.player.level + depth;
       let known = this.#levels.get(level);
       if (known === undefined) this.#levels.set(level, (known = new Map()));

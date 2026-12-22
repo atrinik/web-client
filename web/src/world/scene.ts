@@ -5,6 +5,7 @@ import type { Cover } from './cover.ts';
 import type { Spot } from './overlay.ts';
 import { HIDDEN, WATER } from './look.ts';
 import { Lighting } from './light.ts';
+import type { SkyTime } from './sky.ts';
 import { Grid, Sent, STOREY } from './grid.ts';
 import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Tile } from './map.ts';
 
@@ -85,11 +86,11 @@ export class Scene {
   #state: MapState | undefined;
   #next = 1;
 
-  constructor(world: World, art: Sprites, animations: readonly AnimationEntry[], cover: Cover, hour: number) {
+  constructor(world: World, art: Sprites, animations: readonly AnimationEntry[], cover: Cover) {
     this.#world = world;
     this.#art = art;
     this.#animations = animations;
-    this.#lighting = new Lighting(world, cover, hour);
+    this.#lighting = new Lighting(world, cover);
   }
 
   get state(): MapState | undefined { return this.#state; }
@@ -109,7 +110,7 @@ export class Scene {
     return { x, y, height: this.#height(level, tileKey(x, y)) + level * STOREY };
   }
 
-  set hour(hour: number) { this.#lighting.setHour(hour); }
+  set time(time: SkyTime) { this.#lighting.setTime(time); }
 
   /** Shows an update. `covered` are the levels whose roofs changed with it. */
   apply(update: MapUpdate, covered: ReadonlySet<number>, now: number): void {

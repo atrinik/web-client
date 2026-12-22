@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import type { Page } from 'playwright-core';
 import account from '../test/local-account.json' with { type: 'json' };
-import { atMost, BROWSERS, command, go, PAGE, point, screenshots, where } from './local.ts';
+import { atMost, BROWSERS, command, go, pageWith, point, screenshots, where } from './local.ts';
 
 const out = screenshots(process.argv[2] ?? 'e2e/screenshots');
 atMost(100_000);
@@ -15,11 +15,11 @@ const browser = await BROWSERS.chromium();
 const errors: string[] = [];
 
 /** Logs in and waits until the world shows. */
-async function enter(query: string): Promise<Page> {
+async function enter(query: Readonly<Record<string, string>>): Promise<Page> {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   page.setDefaultTimeout(10_000);
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto(`${PAGE}?backend=webgl2&${query}`);
+  await page.goto(pageWith({ backend: 'webgl2', ...query }));
   await page.getByRole('button', { name: 'Local test server' }).click();
   const logIn = async () => {
     await page.fill('[name=account]', account.account);
@@ -49,7 +49,7 @@ async function enter(query: string): Promise<Page> {
   return page;
 }
 
-const page = await enter('hour=12');
+const page = await enter({ hour: '12' });
 await go(page, 'world_2_67', 12, 12, `${out}/town.png`);
 assert.match(await page.locator('#place').innerText(), /Brynknot/);
 
@@ -116,9 +116,19 @@ await go(page, 'world_5_44', 12, 12, `${out}/palace.png`);
 await go(page, 'world_1_67_1', 12, 13, `${out}/tavern-upstairs.png`);
 await page.close();
 
-const night = await enter('hour=22');
+// Without a fixed hour the sky is the server's.
+const night = await enter({});
+await command(night, '/settime 22');
+await command(night, '/celestial phase full');
+await night.waitForFunction(() => window.atrinik.game.time.hour >= 22 && window.atrinik.game.time.lit === 1);
 await go(night, 'world_2_67', 12, 12, `${out}/night.png`);
 await go(night, 'world_10_67', 12, 12, `${out}/night-city.png`);
+await command(night, '/celestial phase new');
+await night.waitForFunction(() => window.atrinik.game.time.lit === 0);
+await night.screenshot({ path: `${out}/night-new-moon.png` });
+await command(night, '/celestial clear');
+await night.waitForTimeout(300);
+console.log('ok   the night and the moon are the server\'s');
 await browser.close();
 assert.deepEqual(errors, []);
 console.log(`screenshots in ${out}`);

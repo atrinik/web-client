@@ -7,17 +7,18 @@ import type { WorldView } from './play/play.ts';
 import { Receive } from './protocol/commands.ts';
 import type { Packet } from './protocol/framer.ts';
 import { VIEW_SIZE, type Session } from './session.ts';
-import { Cover, readCover, type CoverLevel } from './world/cover.ts';
+import { Cover, readCover, type Structure } from './world/cover.ts';
 import { LayerKind, MapDecoder, type MapState, type MapUpdate } from './world/map.ts';
 import { Overlay, type Spot } from './world/overlay.ts';
+import { fixed, Sky, type SkyTime } from './world/sky.ts';
 import { Scene, TILE_HEIGHT, TILE_WIDTH, type Placed } from './world/scene.ts';
 
 const CLIFF = 26;
 const ZOOMS = [1, 2, 3, 4];
 
 export interface GameOptions {
-  /** The fixed time of day, until the server's own cycle is shown. */
-  readonly hour: number;
+  /** A time of day to stay at, instead of the server's. */
+  readonly hour?: number;
   readonly backend?: 'webgpu' | 'webgl2';
 }
 
@@ -27,6 +28,8 @@ export interface GameEvents extends Actions {
   /** What is under the pointer, or nothing. */
   hover(text: string): void;
   place(state: MapState): void;
+  /** The game's time in seconds, once it is known. */
+  time(): number | undefined;
   /** The player chose another size with the wheel. */
   zoomed(zoom: number): void;
   failed(reason: string): void;
@@ -53,7 +56,8 @@ export class Game implements WorldView {
   readonly #decoder = new MapDecoder(VIEW_SIZE, VIEW_SIZE);
   readonly #cover = new Cover();
   /** The roofs that belong to the next map update. */
-  #structure: readonly CoverLevel[] | undefined;
+  #structure: Structure | undefined;
+  readonly #sky = new Sky();
   #renderer: TilewrightRenderer | undefined;
   #world: World | undefined;
   #scene: Scene | undefined;
@@ -116,7 +120,8 @@ export class Game implements WorldView {
       decode: (png) => decode(new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' })),
       upload: (id, pixels) => renderer.uploadTexture({ id, ...pixels }),
     }, () => (this.#artReady = true));
-    this.#scene = new Scene(this.#world, art, animations, this.#cover, this.#options.hour);
+    this.#scene = new Scene(this.#world, art, animations, this.#cover);
+    this.#scene.time = this.time;
     const state = this.#decoder.state;
     // Whatever arrived while loading shows at once.
     if (state) this.#show({ state, reset: true, changed: new Map(), hits: [] }, new Set());
@@ -136,15 +141,26 @@ export class Game implements WorldView {
       this.#structure = readCover(packet.body);
       return true;
     }
+    if (packet.command === Receive.CELESTIAL) {
+      this.#sky.receive(packet.body);
+      return true;
+    }
     if (packet.command !== Receive.MAP) return false;
     const update = this.#decoder.read(packet.body);
     if (update === undefined) return true;
     const covered = this.#cover.apply(this.#structure, update.state);
+    this.#sky.arrive(this.#structure?.skies, update.state);
     this.#structure = undefined;
+    if (this.#scene) this.#scene.time = this.time;
     this.#show(update, covered);
     this.#events.place(update.state);
     this.controls.moved(update.state);
     return true;
+  }
+
+  /** Where sun and moon stand now. */
+  get time(): SkyTime {
+    return this.#options.hour === undefined ? this.#sky.at(this.#events.time()) : fixed(this.#options.hour);
   }
 
   #show(update: MapUpdate, covered: ReadonlySet<number>): void {
@@ -174,6 +190,7 @@ export class Game implements WorldView {
         this.#artReady = false;
         scene.refresh(performance.now());
       }
+      scene.time = this.time;
       const center = scene.frame(performance.now());
       world.setCamera({ center, zoom: this.#zoom, sampling: 'nearest' });
       renderer.submitWorld(world, { clockMillis: Math.floor(now) });
