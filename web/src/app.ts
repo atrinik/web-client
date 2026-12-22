@@ -5,6 +5,7 @@ import { complaint, parseRules, type Rules } from './assets/rules.ts';
 import { GATEWAYS, gatewayUrl, type ServerEntry } from './net/directory.ts';
 import type { Transport } from './net/transport.ts';
 import { Play, type WorldView } from './play/play.ts';
+import { plain } from './play/markup.ts';
 import { Session, type Character, type End } from './session.ts';
 import { change, settings } from './settings.ts';
 
@@ -338,6 +339,3 @@ export class App {
 }
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : 'unknown error');
-
-/** A text without the game's markup. */
-export const plain = (text: string): string => text.replace(/\[[^\]]*\]/g, '').trim();

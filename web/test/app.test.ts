@@ -39,7 +39,7 @@ function start(t: TestContext, names = ['Zed']) {
       servers.push(server);
       return server;
     },
-    world: () => ({ canvas: undefined as never, zoom: 1, receive: () => true, stop() {} }),
+    world: () => ({ view: undefined as never, state: undefined, zoom: 1, receive: () => true, stop() {} }),
     now: () => clock.now,
     later(run, milliseconds) {
       const entry = { run, milliseconds };

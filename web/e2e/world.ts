@@ -21,6 +21,8 @@ const { hostname } = new URL(PAGE);
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(hostname)) throw new Error('this test plays on a local server only');
 mkdirSync(out, { recursive: true });
 
+// Nothing here takes long; a page that never answers must not hold the run.
+setTimeout(() => { console.error('the run took too long'); process.exit(1); }, 100_000).unref();
 const browser = await chromium.launch({
   channel: 'chrome', args: ['--use-angle=vulkan', '--enable-features=Vulkan', '--ignore-gpu-blocklist'],
 });
@@ -100,16 +102,8 @@ assert.match(await page.locator('#place').innerText(), /Brynknot/);
 const creature = await point(page, 'creature');
 await page.mouse.move(creature.x, creature.y);
 assert.notEqual(await page.locator('#hover').innerText(), '');
-const answered = page.evaluate(() => new Promise<number>((done) => {
-  const { game } = window.atrinik;
-  const receive = game.receive.bind(game);
-  game.receive = (packet) => {
-    if (packet.command === 5 && packet.body[0] !== 0) done(packet.body[0]!);
-    return receive(packet);
-  };
-}));
 await page.mouse.click(creature.x, creature.y);
-assert.ok(await answered);
+await page.getByRole('region', { name: 'Target' }).waitFor();
 console.log('ok   a click targets a creature');
 
 // Clicking an item walks to it.
@@ -135,7 +129,6 @@ await page.evaluate(() => {
     last = at;
   };
 });
-await page.locator('#world').focus();
 await page.keyboard.down('ArrowUp');
 await page.keyboard.down('ArrowRight');
 await page.waitForFunction(() => window.atrinik.game.state!.info.path.endsWith('world_7_56'), undefined, { timeout: 15_000 });

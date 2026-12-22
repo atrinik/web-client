@@ -2,6 +2,7 @@ import type { World, WorldObjectInput } from '@seraphinastudios/tilewright-rende
 import { framesOf, type AnimationEntry } from '../assets/animations.ts';
 import type { Sprite } from '../assets/art.ts';
 import type { Cover } from './cover.ts';
+import type { Spot } from './overlay.ts';
 import { WATER } from './look.ts';
 import { Lighting } from './light.ts';
 import { Grid, Sent, STOREY } from './grid.ts';
@@ -96,6 +97,17 @@ export class Scene {
 
   /** What was drawn with an ID that `pick` gave. */
   find(id: number): Placed | undefined { return this.#placed.get(id); }
+
+  /** Where a creature is drawn now, by its target number. */
+  actor(target: number): Spot | undefined {
+    const actor = this.#actors.get(`${target}`);
+    return actor && this.#at(actor, performance.now());
+  }
+
+  /** The ground of a tile. */
+  spot(x: number, y: number, level: number): Spot {
+    return { x, y, height: this.#height(level, tileKey(x, y)) + level * STOREY };
+  }
 
   set hour(hour: number) { this.#lighting.setHour(hour); }
 
