@@ -4,7 +4,7 @@ import type { World } from '@seraphinastudios/tilewright-render';
 import { FakeWorld } from './fake-world.ts';
 import { PacketWriter } from '../src/protocol/packet.ts';
 import { Cover, readCover } from '../src/world/cover.ts';
-import { lamp, serverLight } from '../src/world/look.ts';
+import { HIDDEN, lamp, serverLight } from '../src/world/look.ts';
 import { tileKey, type MapObject, type MapState, type MapUpdate, type Tile } from '../src/world/map.ts';
 import { Scene, type Sprites } from '../src/world/scene.ts';
 
@@ -60,7 +60,7 @@ test('floors lie on the ground, and what is on a raised floor stands on it', () 
 test('creatures and doors show through what hides them', () => {
   const { show, drawn } = start();
   show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), object(WALL, 2), object(WALL + 7, 3, { door: true }), object(LIVING, 4)]) } }));
-  assert.deepEqual([1, 2, 3, 4].map((face) => (drawn(face)[0]!['showThrough'] ?? 0) > 0), [false, false, true, true]);
+  assert.deepEqual([1, 2, 3, 4].map((face) => drawn(face)[0]!['showThrough']), [undefined, undefined, HIDDEN.door, HIDDEN.living]);
 });
 
 test('things on a bridge stand on the bridge', () => {
