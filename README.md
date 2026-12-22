@@ -2,7 +2,7 @@
 
 Play Atrinik Classic in a browser. **Early development:** you can choose a
 server, make an account and a character, walk around in the world, talk to other
-players, carry and use things and fight. There is no sound yet, and the time of
+players and to its inhabitants, carry and use things, read and fight. There is no sound yet, and the time of
 day stands still.
 
 | Path | What it is |
@@ -43,17 +43,22 @@ holds the ones that are known; the others show as "Desktop client only".
 Walk with the arrow keys or WASD, or click where to go; the wheel zooms. Click
 an enemy to attack it. In the inventory a click tells about an item and a
 second one uses it; on the ground and in containers the second click takes it.
+A click on someone peaceful offers to talk; answers in the window can be clicked
+or, where it has a box, typed. Where a link stands for a text command, the command
+goes to the chat line first, to be looked at and sent with Enter.
 
 | Key | Does |
 |---|---|
 | Enter, / | type a message or a command |
+| T | talk to the target, or to whoever is near |
 | C | fight or stop fighting |
 | X, Y | target the nearest enemy or friend; again for the next |
 | R | shoot |
 | F | use what you stand on |
 | G | take everything you stand on |
 | 1 to 8 | use what is in a quick slot |
-| I, K, V | inventory, skills and spells, character |
+| I, K, V, Q | inventory, skills and spells, character, quests |
+| H | help |
 | Esc | close the window, or drop the target |
 
 `?hour=22` sets the time of day and `?backend=webgl2` avoids WebGPU.

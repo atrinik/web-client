@@ -39,9 +39,10 @@ export interface Item {
 }
 
 type Draft = { -readonly [Key in keyof Item]: Item[Key] };
-const blank = (id: number, place: number): Draft => ({ id, place, flags: 0, weight: 0, face: 0, name: '', count: 1, type: 0, level: 0, cost: 0, text: '' });
+export const blank = (id: number, place: number): Draft => ({ id, place, flags: 0, weight: 0, face: 0, name: '', count: 1, type: 0, level: 0, cost: 0, text: '' });
 
-function readFields(reader: PacketReader, fields: number, item: Draft): void {
+/** Reads the fields of an item that a packet flags as present. */
+export function readFields(reader: PacketReader, fields: number, item: Draft): void {
   if (fields & Field.PLACE) item.place = reader.u32();
   if (fields & Field.FLAGS) item.flags = reader.u32();
   if (fields & Field.WEIGHT) item.weight = reader.u32();

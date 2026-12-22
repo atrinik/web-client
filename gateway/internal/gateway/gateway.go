@@ -40,6 +40,7 @@ type Config struct {
 	ServerID       string   // SHA-256 of its certificate, hexadecimal
 	Origins        []string // exact page origins, such as https://play.atrinik.com
 	ClientIPHeader string
+	PageDir        string // optional: a built page to serve at /
 
 	MaxSessions, MaxPending      int
 	MaxPerIP, MaxPendingPerIP    int
@@ -106,6 +107,13 @@ func New(cfg Config) (*Gateway, error) {
 	})
 	g.mux.HandleFunc("GET /v1/info", g.info)
 	g.mux.HandleFunc("GET /v1/connect", g.connect)
+	if cfg.PageDir != "" {
+		files, err := page(cfg.PageDir)
+		if err != nil {
+			return nil, fmt.Errorf("page: %w", err)
+		}
+		g.mux.Handle("GET /", files)
+	}
 	return g, nil
 }
 

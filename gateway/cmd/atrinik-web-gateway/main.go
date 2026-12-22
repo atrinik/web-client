@@ -31,6 +31,7 @@ func run(log *slog.Logger) error {
 	flag.StringVar(&cfg.ServerID, "server-id", "", "SHA-256 of the server's certificate")
 	flag.StringVar(&cfg.ClientIPHeader, "client-ip-header", "",
 		"header holding the client address, such as CF-Connecting-IP; set it only if every request passes the proxy that writes it")
+	flag.StringVar(&cfg.PageDir, "page", "", "directory of the built page to serve at /, so that page and gateway share an origin")
 	flag.IntVar(&cfg.MaxSessions, "max-sessions", 100, "most sessions at once")
 	flag.IntVar(&cfg.MaxPending, "max-pending", 32, "most sessions not yet in the game; the server itself allows 128 in total")
 	flag.IntVar(&cfg.MaxPerIP, "max-per-address", 8, "most sessions per client address")

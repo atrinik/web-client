@@ -43,6 +43,13 @@ payload.
 | 1009 | message too big |
 | 1013 | the game server is unreachable, or its certificate does not match |
 
+With `-page DIRECTORY` the gateway also serves a built page at `/`, so that page
+and gateway share one origin. It reads the directory once, at start: restart it
+after replacing the page, which ends the sessions in progress. It leaves out
+links and names that begin with a dot, lists no directories, and sends a content
+security policy that lets the page talk to this origin and the server directory
+only. `-origins` must still name the page's origin.
+
 `GET /healthz` answers `ok` while the process runs; it does not test the game
 server. `GET /v1/info` returns the server ID as JSON.
 
