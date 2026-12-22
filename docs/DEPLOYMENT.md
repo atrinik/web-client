@@ -19,6 +19,7 @@ browser ──HTTPS──▶ Worker ──▶ page (static files)
 - Cloudflare does not count an open connection as activity, so the Worker asks
   the gateway for its number of sessions and stays awake while there are any.
 - Only `/v1/connect` is passed on, not the gateway's other addresses.
+- Plain HTTP is sent to HTTPS, because the gateway accepts the HTTPS page only.
 - The game server sees all web players under Cloudflare's addresses, so an
   address ban there would hit all of them. The gateway's own limits use the
   visitor's address.
@@ -31,10 +32,11 @@ Cloudflare's GitHub integration (Workers Builds) builds each push to `main`:
 
 | Setting | Value |
 |---|---|
-| Production branch | `main`; builds for other branches off |
+| Production branch | `main` |
 | Root directory | `web` |
 | Build command | `npm run build:site` |
 | Deploy command | `npm run deploy` |
+| Preview builds | off: they would run unreviewed code with the token that deploys |
 
 The API token of the build needs, besides what Cloudflare gives it by default,
 **Containers: Edit**.

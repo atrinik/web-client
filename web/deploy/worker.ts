@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 
 interface Env {
   readonly GATEWAY: DurableObjectNamespace<Gateway>;
+  readonly ASSETS: Fetcher;
   /** The one page origin that may connect. */
   readonly ORIGIN: string;
   /** The Classic server, host:port, and the SHA-256 of its certificate. */
@@ -118,7 +119,15 @@ export class Gateway extends DurableObject<Env> {
 
 export default {
   async fetch(request, env) {
-    if (new URL(request.url).pathname !== '/v1/connect') return new Response('not found', { status: 404 });
+    const url = new URL(request.url);
+    if (url.pathname === '/') {
+      if (url.protocol !== 'http:') return env.ASSETS.fetch(request);
+      // Over plain HTTP the page would load, but the gateway refuse it.
+      url.protocol = 'https:';
+      url.port = '';
+      return Response.redirect(url.href, 301);
+    }
+    if (url.pathname !== '/v1/connect') return new Response('not found', { status: 404 });
     // The gateway checks this too; here it keeps strangers from starting a container.
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('a WebSocket is needed', { status: 426 });
     if (request.headers.get('Origin') !== env.ORIGIN) return new Response('origin not allowed', { status: 403 });
