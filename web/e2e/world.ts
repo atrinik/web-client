@@ -101,7 +101,7 @@ console.log('ok   keys walk across the edge of a map');
 
 // A closed door opens when walked into.
 await go(page, 'world_4_53', 12, 12, `${out}/fort.png`);
-const door = await point(page, 'door');
+const door = await point(page, 'door', 2);
 await page.mouse.click(door.x, door.y);
 await page.waitForFunction(([x, y]) => {
   const { player } = window.atrinik.game.state!;

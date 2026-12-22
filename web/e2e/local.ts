@@ -11,8 +11,11 @@ declare global {
 }
 
 export const PAGE = process.env['ATRINIK_PAGE'] ?? 'http://127.0.0.1:5173/';
-const { hostname } = new URL(PAGE);
-if (!['127.0.0.1', 'localhost', '[::1]'].includes(hostname)) throw new Error('this test plays on a local server only');
+/** Refuses an address that is not on this machine. */
+export function local(address: string): void {
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(address).hostname)) throw new Error('this test plays on a local server only');
+}
+local(PAGE);
 
 /** Chrome as installed; the others come from `npx playwright-core install firefox webkit`. */
 export const BROWSERS = {
@@ -27,7 +30,7 @@ export function screenshots(directory: string): string {
 }
 
 /** Nothing takes long; a page that never answers must not hold the run. */
-export const atMost = (ms: number) => setTimeout(() => { console.error('the run took too long'); process.exit(1); }, ms).unref();
+export const atMost = (ms: number, what = 'the run') => setTimeout(() => { console.error(`${what} took too long`); process.exit(1); }, ms).unref();
 
 export const command = (page: Page, text: string) => page.evaluate((sent) => window.atrinik.command(sent), text);
 export const where = (page: Page) => page.evaluate(() => {
@@ -42,12 +45,12 @@ export async function go(page: Page, path: string, x: number, y: number, shot?: 
   if (shot) await page.screenshot({ path: shot });
 }
 
-/** A point of the page that shows the nearest of what is wanted, or an error. */
-export async function point(page: Page, wanted: 'door' | 'creature' | 'item' | 'exit'): Promise<{ x: number; y: number; at: number[]; face: number }> {
-  const found = await page.evaluate((kind) => {
+/** A point of the page that shows the nearest of what is wanted, but no nearer than so many squares, or an error. */
+export async function point(page: Page, wanted: 'door' | 'creature' | 'item' | 'exit', least = 1): Promise<{ x: number; y: number; at: [number, number]; face: number }> {
+  const found = await page.evaluate(([kind, near]) => {
     const { game } = window.atrinik;
     const { player } = game.state!;
-    let best: { x: number; y: number; at: number[]; face: number; far: number } | undefined;
+    let best: { x: number; y: number; at: [number, number]; face: number; far: number } | undefined;
     for (let y = 100; y < 640; y += 6) for (let x = 20; x < 1260; x += 6) {
       const { object } = game.renderer!.pick(x, y);
       const placed = object === undefined ? undefined : game.scene!.find(object);
@@ -55,10 +58,10 @@ export async function point(page: Page, wanted: 'door' | 'creature' | 'item' | '
       const { door, exit, target, layer, face } = placed.object;
       const is = { door, exit, creature: target, item: [2, 3].includes(layer % 7) && !exit }[kind];
       const far = Math.max(Math.abs(placed.x - player.x), Math.abs(placed.y - player.y));
-      if (is && (!best || far < best.far)) best = { x, y, at: [placed.x, placed.y], face, far };
+      if (is && far >= near && (!best || far < best.far)) best = { x, y, at: [placed.x, placed.y], face, far };
     }
     return best;
-  }, wanted);
+  }, [wanted, least] as const);
   assert.ok(found, `no ${wanted} in view`);
   return found;
 }
