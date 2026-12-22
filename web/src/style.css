@@ -1,18 +1,104 @@
-:root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
-body { margin: 0; }
-main { max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
-form { display: grid; gap: 0.75rem; margin: 1rem 0; }
-label { display: grid; gap: 0.25rem; }
-label.check { display: flex; gap: 0.5rem; align-items: center; }
-input, button { font: inherit; padding: 0.4rem 0.6rem; }
-button { justify-self: start; }
-#status { font-weight: 600; }
-#game { position: fixed; inset: 0; background: #000; color: #eee; }
-#game canvas { display: block; width: 100%; height: 100%; outline: none; }
-#game canvas:focus-visible { box-shadow: inset 0 0 0 2px #7ab8ff; }
-#game p, #log { position: absolute; margin: 0; pointer-events: none; text-shadow: 0 0 3px #000, 0 0 3px #000; }
-#place { top: 0.75rem; left: 1rem; }
-#hover { top: 0.75rem; right: 1rem; }
-#loading { top: 50%; width: 100%; text-align: center; }
-#log { bottom: 0.75rem; left: 1rem; max-width: 32rem; padding: 0; list-style: none; font-size: 0.875rem; }
+:root {
+  color-scheme: dark;
+  --text: #eef0f2; --quiet: #a9b0b8; --panel: rgb(16 19 23 / 82%); --solid: rgb(16 19 23 / 94%);
+  --raised: rgb(255 255 255 / 7%); --hover: rgb(255 255 255 / 15%); --line: rgb(255 255 255 / 14%);
+  --health: #b8433f; --mana: #3f6fb8; --food: #8a7434; --good: #8fc88a; --bad: #ef8a82; --loud: #f0c274; --focus: #7ab8ff;
+  --gap: 20px; --slot: 46px;
+  font: 14px/1.45 Inter, "Noto Sans", system-ui, sans-serif; color: var(--text); background: #000;
+}
+:root[data-text=small] { font-size: 13px; }
+:root[data-text=large] { font-size: 17px; --slot: 54px; }
+* { box-sizing: border-box; }
+body, h1, h2, h3, p, ul, ol, figure { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+body { min-height: 100dvh; }
 [hidden] { display: none !important; }
+button, input, select { font: inherit; color: inherit; }
+button { padding: 0.5rem 0.85rem; border: 0; border-radius: 7px; background: var(--raised); cursor: pointer; }
+button:hover:not(:disabled), button[aria-pressed=true], button[aria-selected=true] { background: var(--hover); }
+button:disabled { opacity: 0.45; cursor: default; }
+button.primary { background: #dfe5ea; color: #14181c; font-weight: 600; }
+button.primary:hover:not(:disabled) { background: #fff; }
+input, select { width: 100%; padding: 0.5rem 0.7rem; border: 1px solid var(--line); border-radius: 7px; background: rgb(0 0 0 / 35%); }
+input[type=checkbox] { width: auto; accent-color: #dfe5ea; }
+option { background: #14181c; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+label { display: grid; gap: 0.25rem; }
+label.check { display: flex; gap: 0.55rem; align-items: center; }
+form { display: grid; gap: 0.85rem; }
+small, .quiet { color: var(--quiet); font-size: 0.86em; }
+.error { color: var(--bad); }
+.row { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
+.spread { justify-content: space-between; }
+
+/* Before the game. */
+.entrance { max-width: 34rem; margin: 0 auto; padding: 12vh 1.25rem 3rem; display: grid; gap: 1.25rem; }
+.entrance h1 { font-size: 2rem; font-weight: 600; letter-spacing: -0.01em; }
+.entrance h2 { font-size: 1.15rem; font-weight: 600; }
+.choices { display: grid; gap: 0.5rem; }
+.choices button, .choices .off { display: grid; grid-template-columns: 1fr auto; gap: 0 1rem; width: 100%; padding: 0.8rem 1rem; text-align: left; border-radius: 10px; background: #14181c; }
+.choices .off { color: var(--quiet); }
+.choices strong { font-weight: 600; }
+.choices small { grid-column: 1; }
+.choices button:hover { background: #20262c; }
+
+.choices .character { grid-template-columns: 64px 1fr; align-items: center; }
+.choices .character .icon { grid-row: span 2; }
+.choices .character strong { align-self: end; }
+.choices .character small { grid-column: 2; align-self: start; }
+.icon { display: grid; place-items: center; overflow: hidden; }
+.icon i { flex: none; image-rendering: pixelated; }
+.about { display: grid; grid-template-columns: 96px 1fr; gap: 1rem; align-items: center; }
+.settings { display: grid; gap: 0.85rem; }
+
+/* In the game. */
+.game { position: fixed; inset: 0; overflow: hidden; background: #000; }
+.world { position: absolute; inset: 0; }
+.game canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+.game canvas:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.panel { background: var(--panel); border-radius: 10px; }
+.me { position: absolute; top: var(--gap); left: var(--gap); width: 15rem; padding: 0.7rem 0.95rem; }
+.me strong, .me small { display: block; }
+.bar { position: relative; display: flex; justify-content: space-between; height: 1.3em; margin-top: 0.35rem; padding: 0 0.55rem; overflow: hidden; border-radius: 5px; background: rgb(255 255 255 / 9%); font-size: 0.83em; line-height: 1.6; }
+.bar span { position: relative; text-shadow: 0 1px 1px rgb(0 0 0 / 60%); }
+.bar::before { content: ""; position: absolute; inset: 0; width: var(--part); background: var(--fill); transition: width 0.2s; }
+.bar.thin { height: 5px; }
+.centre { position: absolute; top: var(--gap); left: 50%; width: 17rem; padding: 0.55rem 1rem; transform: translateX(-50%); text-align: center; }
+.log { position: absolute; bottom: var(--gap); left: var(--gap); width: 24rem; padding: 0.6rem 0.9rem; border-radius: 10px; background: linear-gradient(rgb(16 19 23 / 0%), rgb(16 19 23 / 80%) 35%); }
+.log ol { max-height: 11rem; overflow: auto; overflow-wrap: anywhere; text-shadow: 0 1px 2px #000; scrollbar-width: thin; }
+.log form { display: flex; gap: 0.4rem; margin-top: 0.5rem; }
+.menu { position: absolute; right: var(--gap); bottom: var(--gap); display: flex; gap: 2px; padding: 6px; }
+.menu button { background: none; }
+.menu button:hover, .menu button[aria-pressed=true] { background: var(--hover); }
+.actions { position: absolute; bottom: var(--gap); left: 50%; display: flex; gap: 6px; padding: 6px; transform: translateX(-50%); }
+.windows { position: absolute; top: var(--gap); right: var(--gap); bottom: 5.5rem; width: 21.5rem; display: flex; flex-direction: column; gap: 12px; pointer-events: none; }
+.window { display: flex; flex-direction: column; min-height: 0; padding: 0.85rem 1rem; pointer-events: auto; background: var(--panel); border-radius: 10px; }
+.window > header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem; }
+.window h2 { font-size: 1.05rem; font-weight: 600; }
+.window .close { margin: -0.3rem -0.4rem -0.3rem 0; padding: 0.2rem 0.6rem; background: none; font-size: 1.15rem; line-height: 1; }
+.window .body { overflow: auto; scrollbar-width: thin; }
+.loading { position: absolute; inset: auto 0 50%; text-align: center; }
+.notice { position: absolute; top: 40%; left: 50%; width: min(24rem, 90vw); padding: 1.1rem 1.3rem; transform: translate(-50%, -50%); text-align: center; background: var(--solid); border-radius: 10px; display: grid; gap: 0.8rem; justify-items: center; }
+.tip { position: absolute; top: 5.6rem; left: 50%; transform: translateX(-50%); padding: 0.2rem 0.7rem; border-radius: 6px; background: var(--panel); pointer-events: none; }
+.tip:empty { display: none; }
+
+@media (max-width: 1100px) {
+  .actions { left: auto; right: var(--gap); bottom: calc(var(--gap) + 3.9rem); transform: none; }
+  .windows { bottom: 9.5rem; }
+}
+/* A phone: the windows become sheets over the lower part of the screen. */
+@media (max-width: 700px) {
+  :root { --gap: 8px; }
+  /* Smaller text makes phones zoom in when typing. */
+  input, select { font-size: 16px; }
+  .me { width: 9.5rem; padding: 0.45rem 0.6rem; }
+  .centre { left: auto; right: var(--gap); width: calc(100vw - 10.5rem - 2 * var(--gap)); max-width: 14rem; transform: none; }
+  .log { bottom: 4.2rem; width: calc(100vw - 2 * var(--gap)); }
+  .log ol { max-height: 5.5rem; }
+  .menu { left: var(--gap); justify-content: space-between; }
+  .menu button { flex: 1; padding: 0.5rem 0.2rem; }
+  .actions { bottom: auto; top: 8.2rem; flex-direction: column; }
+  .windows { top: auto; left: var(--gap); bottom: 4.2rem; width: auto; max-height: 62dvh; }
+  .window { background: var(--solid); }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

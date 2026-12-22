@@ -66,7 +66,7 @@ test('logs in and enters the game, in order across a compressed packet', async (
   socket.server(wrapped);
   socket.server(new PacketWriter(Receive.DRAWINFO).u8(1).string('ffffff').string('Welcome'));
   await settle(9);
-  assert.deepEqual(events.slice(-2), [['playing', 'Zed'], ['message', 'Welcome']]);
+  assert.deepEqual(events.slice(-2), [['playing', { id: 1, weight: 2, name: 'Zed' }], ['message', { kind: 1, color: 'ffffff', text: 'Welcome' }]]);
   session.close();
   await settle(10);
   assert.equal(session.phase, 'closed');
@@ -113,6 +113,13 @@ test('an access-protected server waits for the code', async (t) => {
   assert.equal(session.phase, 'setup');
 });
 
+test('a gateway that never answers is given up', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const silent = connectGateway('ws://test', () => Object.assign(new FakeSocket(), { close() {} }));
+  t.mock.timers.tick(15_000);
+  await assert.rejects(silent, /did not answer/);
+});
+
 test('a gateway that refuses or breaks the contract is reported', async () => {
   const refused = new FakeSocket();
   const first = connectGateway('ws://test', () => refused);
@@ -129,5 +136,5 @@ test('the server ending the game stream shows its last message, then the reason'
   socket.server(new PacketWriter(Receive.DRAWINFO).u8(1).string('ff0000').string('Incompatible versions'));
   socket.receive(3, 0, 1);
   await settle(2);
-  assert.deepEqual(events, [['message', 'Incompatible versions'], ['closed', 'the server ended the connection']]);
+  assert.deepEqual(events, [['message', { kind: 1, color: 'ff0000', text: 'Incompatible versions' }], ['closed', 'the server ended the connection', 'server']]);
 });

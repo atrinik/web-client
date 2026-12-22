@@ -32,17 +32,23 @@ async function enter(query: string): Promise<Page> {
   page.setDefaultTimeout(10_000);
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(`${PAGE}?backend=webgl2&${query}`);
-  await page.fill('[name=account]', account.account);
-  await page.fill('[name=password]', account.password);
-  await page.click('#login button');
-  const play = page.getByRole('button', { name: `Play ${account.character}` });
-  await play.or(page.getByText('refused the login')).first().waitFor();
-  if (!(await play.isVisible())) {
+  await page.getByRole('button', { name: 'Local test server' }).click();
+  const logIn = async () => {
+    await page.fill('[name=account]', account.account);
     await page.fill('[name=password]', account.password);
-    await page.check('[name=register]');
-    await page.click('#login button');
-    await page.fill('#create [name=name]', account.character);
-    await page.click('#create button');
+  };
+  await logIn();
+  await page.locator('form').getByRole('button', { name: 'Log in' }).click();
+  const play = page.getByRole('button', { name: account.character });
+  await play.or(page.getByRole('alert')).first().waitFor();
+  if (!(await play.isVisible())) {
+    await page.getByRole('button', { name: 'New account' }).click();
+    await logIn();
+    await page.fill('[name=again]', account.password);
+    await page.getByRole('button', { name: 'Create account' }).click();
+    await page.getByRole('button', { name: 'Half-elf' }).click();
+    await page.getByLabel('Character name').fill(account.character);
+    await page.getByRole('button', { name: 'Create character' }).click();
   }
   await play.click();
   await page.waitForFunction(() => window.atrinik?.game?.scene?.state !== undefined);

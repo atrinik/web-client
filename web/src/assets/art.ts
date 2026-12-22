@@ -13,6 +13,9 @@ export function parseFaces(text: string): FaceEntry[] {
   });
 }
 
+/** Whether a file is the one the list names. */
+export const isFace = (png: Uint8Array, entry: FaceEntry): boolean => png.length === entry.size && assetCrc(png) === entry.crc;
+
 /** What `npm run pack-art` writes. */
 export interface ArtIndex {
   readonly schema: string;
@@ -22,6 +25,12 @@ export interface ArtIndex {
 }
 
 export const NO_ART: ArtIndex = { schema: 'atrinik-web-art-v1', atlases: [], faces: {} };
+
+/** The place of a face in the atlases, if they hold the same file. */
+export function packedPlace(index: ArtIndex, entry: FaceEntry) {
+  const packed = Object.hasOwn(index.faces, entry.name) ? index.faces[entry.name] : undefined;
+  return packed?.[0] === entry.crc ? packed : undefined;
+}
 
 /** A face ready to draw: a texture or a rectangle of one. */
 export interface Sprite {
@@ -79,7 +88,7 @@ export class Art {
       this.#sprites.set(face, 'missing');
       return undefined;
     }
-    const packed = this.#packed(entry);
+    const packed = packedPlace(this.#index, entry);
     const texture = packed && this.#uploaded.get(packed[1]);
     if (packed && texture) {
       const sprite = { texture, frame: { x: packed[2], y: packed[3], width: packed[4], height: packed[5] } };
@@ -103,7 +112,7 @@ export class Art {
   }
 
   async #load(face: number, entry: FaceEntry): Promise<Sprite> {
-    const packed = this.#packed(entry);
+    const packed = packedPlace(this.#index, entry);
     if (packed !== undefined) {
       const [, atlas, x, y, width, height] = packed;
       try {
@@ -113,17 +122,11 @@ export class Art {
       }
     }
     const png = await this.#source.face(face);
-    if (png.length !== entry.size || assetCrc(png) !== entry.crc) throw new Error('the server sent another file');
+    if (!isFace(png, entry)) throw new Error('the server sent another file');
     const pixels = await this.#source.decode(png);
     this.fetched += 1;
     const texture = this.#source.upload(1_000 + face, pixels);
     return { texture, frame: { x: 0, y: 0, width: pixels.width, height: pixels.height } };
-  }
-
-  /** The place of a face in the atlases, if they hold the same file. */
-  #packed(entry: FaceEntry) {
-    const packed = Object.hasOwn(this.#index.faces, entry.name) ? this.#index.faces[entry.name] : undefined;
-    return packed?.[0] === entry.crc ? packed : undefined;
   }
 
   #atlas(number: number): Promise<TextureHandle> {

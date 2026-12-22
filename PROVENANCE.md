@@ -13,9 +13,10 @@ client is not a source for this repository.
   protocol version, generated from Classic's published command schema.
 - The login sequence and packet framing follow `atrinik/playtester`
   (`client.py`, `protocol.py`, `transport.py`).
-- `docs/wire/world.md` is a facts-only note. An agent that wrote no client code
-  made it from Classic's server, shared library, content and documents; it did
-  not open `client/`. The agent that wrote the client worked from the note.
+- `docs/wire/world.md` and `docs/wire/play.md` are facts-only notes. Agents that
+  wrote no client code made them from Classic's server, shared library, content
+  and documents; they did not open `client/`. The agents that wrote the client
+  worked from the notes.
 - `web/test/recorded/` holds map packets that a local server sent to a throwaway
   character, recorded with the gateway's `-record`. They describe parts of nine
   Atrinik maps (names, paths, face numbers and heights), which keep the licence
