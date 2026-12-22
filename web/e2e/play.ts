@@ -91,13 +91,16 @@ try {
 
   // A creature appears where the player stands. From three squares away there is time to choose it before it bites,
   // which would make the server start the fight by itself.
-  const [open, x, y] = pick([['world_6_58', 5, 19], ['world_7_58', 5, 12], ['world_6_58', 5, 12]] as const);
+  // Two share a map, so they fight different creatures.
+  const [open, x, y, kind, enemy] = pick([
+    ['world_6_58', 5, 19, 'kobold', 'kobold'], ['world_7_58', 5, 12, 'rat_a', 'big rat'], ['world_6_58', 5, 12, 'rat_a', 'big rat'],
+  ] as const);
   await go(page, open, x, y);
-  await command(page, '/create rat_a');
+  await command(page, `/create ${kind}`);
   await command(page, `/tpto /shattered_islands/${open} ${x} ${y + 3}`);
-  const target = page.getByRole('region', { name: 'Target' }).getByText('big rat');
+  const target = page.getByRole('region', { name: 'Target' }).getByText(enemy);
   const attack = page.getByRole('button', { name: 'Attack', exact: true });
-  const beaten = log.getByText('You killed big rat.');
+  const beaten = log.getByText(`You killed ${enemy}.`).first();
   let attacked = false;
   // One that gets out of sight or reach is no longer the target, so choose and attack again as a player would.
   for (const until = Date.now() + 40_000; Date.now() < until && !(await beaten.isVisible());) {
@@ -110,8 +113,8 @@ try {
       await page.waitForTimeout(200);
     }
   }
-  assert.ok(attacked, 'no big rat to attack');
-  assert.ok(await beaten.isVisible(), 'the big rat was not beaten');
+  assert.ok(attacked, `no ${enemy} to attack`);
+  assert.ok(await beaten.isVisible(), `the ${enemy} was not beaten`);
   await shot('fight');
   ok('an enemy is targeted, attacked and beaten');
 
@@ -126,11 +129,11 @@ try {
   await go(page, room, roomX, roomY);
   const door = await point(page, 'door');
   await page.mouse.click(door.x, door.y);
-  // An open door looks different, and the player can stand in it.
+  // The picture of an open door follows that of the closed one, and the player can stand in it.
   await page.waitForFunction(([x, y, key, closed]) => {
     const { player, levels } = window.atrinik.game.state!;
     const tile = levels.get(player.level)!.get(key);
-    return Math.max(Math.abs(player.x - x), Math.abs(player.y - y)) <= 1 && [...tile!.objects.values()].some((one) => one.door && one.face !== closed);
+    return Math.max(Math.abs(player.x - x), Math.abs(player.y - y)) <= 1 && [...tile!.objects.values()].some((one) => one.door && one.face === closed + 1);
   }, [...door.at, tileKey(...door.at), door.face] as const);
   await shot('door');
   ok('a click on a door walks there and opens it');
