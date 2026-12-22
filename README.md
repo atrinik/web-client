@@ -80,6 +80,14 @@ creature, walks to an item and a door, crosses the edge of a map, and takes
 screenshots. The account needs the server's operator commands, which a local
 server gives.
 
+`npm run e2e:play -- chromium` plays as somebody new: it makes an account and a
+character, walks across the edge of a map, chats, drops, picks up and wields a
+weapon, beats an enemy, climbs stairs, opens a door, and comes back after a lost
+connection. It takes about a minute, also with `firefox` or `webkit`, which
+`npx playwright-core install firefox webkit` gets; on Linux WebKit may need more
+system libraries. The gateway allows few new sessions per minute, so start it
+with `-connects-per-minute 200` to run all three together.
+
 The gateway's `-record DIRECTORY` keeps what a local server sends, for decoder
 tests. Use it with throwaway accounts only.
 

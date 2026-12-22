@@ -5,27 +5,13 @@
  *   npm run e2e -- [directory for screenshots]
  */
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
-import { chromium, type Page } from 'playwright-core';
+import type { Page } from 'playwright-core';
 import account from '../test/local-account.json' with { type: 'json' };
-import type { Game } from '../src/game.ts';
-import type { Session } from '../src/session.ts';
+import { atMost, BROWSERS, command, go, PAGE, point, screenshots, where } from './local.ts';
 
-declare global {
-  interface Window { atrinik: { game: Game; session: Session; command(text: string): void } }
-}
-
-const PAGE = process.env['ATRINIK_PAGE'] ?? 'http://127.0.0.1:5173/';
-const out = process.argv[2] ?? 'e2e/screenshots';
-const { hostname } = new URL(PAGE);
-if (!['127.0.0.1', 'localhost', '[::1]'].includes(hostname)) throw new Error('this test plays on a local server only');
-mkdirSync(out, { recursive: true });
-
-// Nothing here takes long; a page that never answers must not hold the run.
-setTimeout(() => { console.error('the run took too long'); process.exit(1); }, 100_000).unref();
-const browser = await chromium.launch({
-  channel: 'chrome', args: ['--use-angle=vulkan', '--enable-features=Vulkan', '--ignore-gpu-blocklist'],
-});
+const out = screenshots(process.argv[2] ?? 'e2e/screenshots');
+atMost(100_000);
+const browser = await BROWSERS.chromium();
 const errors: string[] = [];
 
 /** Logs in and waits until the world shows. */
@@ -63,39 +49,8 @@ async function enter(query: string): Promise<Page> {
   return page;
 }
 
-const command = (page: Page, text: string) => page.evaluate((sent) => window.atrinik.command(sent), text);
-const where = (page: Page) => page.evaluate(() => {
-  const { info, position, player } = window.atrinik.game.state!;
-  return { path: info.path.split('/').at(-1)!, x: position[0], y: position[1], level: player.level };
-});
-
-async function go(page: Page, path: string, x: number, y: number, shot?: string): Promise<void> {
-  await command(page, `/tpto /shattered_islands/${path} ${x} ${y}`);
-  await page.waitForFunction((name) => window.atrinik.game.state!.info.path.endsWith(`/${name}`), path.split('/').at(-1)!);
-  await page.waitForTimeout(1500); // for the art, the light and the creatures that appear
-  if (shot) await page.screenshot({ path: `${out}/${shot}.png` });
-}
-
-/** A point of the page that shows what is wanted, or an error. */
-async function point(page: Page, wanted: 'door' | 'creature' | 'item' | 'exit'): Promise<{ x: number; y: number; at: number[] }> {
-  const found = await page.evaluate((kind) => {
-    const { game } = window.atrinik;
-    for (let y = 100; y < 640; y += 6) for (let x = 20; x < 1260; x += 6) {
-      const { object } = game.renderer!.pick(x, y);
-      const placed = object === undefined ? undefined : game.scene!.find(object);
-      if (!placed) continue;
-      const { door, exit, target, layer } = placed.object;
-      const is = { door, exit, creature: target, item: [2, 3].includes(layer % 7) && !exit }[kind];
-      if (is && placed.level === game.state!.player.level) return { x, y, at: [placed.x, placed.y] };
-    }
-    return undefined;
-  }, wanted);
-  assert.ok(found, `no ${wanted} in view`);
-  return found;
-}
-
 const page = await enter('hour=12');
-await go(page, 'world_2_67', 12, 12, 'town');
+await go(page, 'world_2_67', 12, 12, `${out}/town.png`);
 assert.match(await page.locator('#place').innerText(), /Brynknot/);
 
 // Clicking a creature makes it the target; the server answers with its name.
@@ -116,7 +71,7 @@ await page.waitForFunction(([x, y]) => {
 console.log('ok   a click on an item walks there');
 
 // Holding a key walks over the edge of the map, without a jump on the screen.
-await go(page, 'world_7_57', 12, 12, 'slopes');
+await go(page, 'world_7_57', 12, 12, `${out}/slopes.png`);
 await page.evaluate(() => {
   const { game } = window.atrinik;
   const draw = game.draw.bind(game);
@@ -145,7 +100,7 @@ assert.deepEqual(await where(page), stopped, 'letting go stops the walk');
 console.log('ok   keys walk across the edge of a map');
 
 // A closed door opens when walked into.
-await go(page, 'world_4_53', 12, 12, 'fort');
+await go(page, 'world_4_53', 12, 12, `${out}/fort.png`);
 const door = await point(page, 'door');
 await page.mouse.click(door.x, door.y);
 await page.waitForFunction(([x, y]) => {
@@ -155,15 +110,15 @@ await page.waitForFunction(([x, y]) => {
 console.log('ok   a click on a door walks there');
 await page.screenshot({ path: `${out}/door.png` });
 
-await go(page, 'eld_woods_island/hemlock_cave/hemlock_cave_0202', 12, 12, 'cave');
-await go(page, 'world_3_81_-1', 12, 11, 'cave-slopes');
-await go(page, 'world_5_44', 12, 12, 'palace');
-await go(page, 'world_1_67_1', 12, 13, 'tavern-upstairs');
+await go(page, 'eld_woods_island/hemlock_cave/hemlock_cave_0202', 12, 12, `${out}/cave.png`);
+await go(page, 'world_3_81_-1', 12, 11, `${out}/cave-slopes.png`);
+await go(page, 'world_5_44', 12, 12, `${out}/palace.png`);
+await go(page, 'world_1_67_1', 12, 13, `${out}/tavern-upstairs.png`);
 await page.close();
 
 const night = await enter('hour=22');
-await go(night, 'world_2_67', 12, 12, 'night');
-await go(night, 'world_10_67', 12, 12, 'night-city');
+await go(night, 'world_2_67', 12, 12, `${out}/night.png`);
+await go(night, 'world_10_67', 12, 12, `${out}/night-city.png`);
 await browser.close();
 assert.deepEqual(errors, []);
 console.log(`screenshots in ${out}`);

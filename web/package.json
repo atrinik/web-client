@@ -11,6 +11,7 @@
     "build": "tsc --noEmit && vite build",
     "generate": "node tools/generate-commands.mjs",
     "e2e": "node e2e/world.ts",
+    "e2e:play": "node e2e/play.ts",
     "pack-art": "node tools/pack-art.mjs"
   },
   "devDependencies": {
