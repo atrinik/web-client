@@ -1,0 +1,82 @@
+import { tileX, tileY, type MapState } from './map.ts';
+
+/** Art pixels from one level to the next. */
+export const STOREY = 50;
+const SIDE = 80;
+const SNAP = 8;
+
+/** Remembers what was sent, so that nothing is sent twice: every change of walls or heights casts shadows again. */
+export class Sent {
+  readonly #last = new Map<string, readonly ArrayLike<number | null>[]>();
+
+  /** Whether these values differ from the last ones under this name. */
+  changed(name: string, ...values: readonly ArrayLike<number | null>[]): boolean {
+    const last = this.#last.get(name);
+    const same = last !== undefined && last.every((before, i) => {
+      const now = values[i]!;
+      if (before.length !== now.length) return false;
+      for (let at = 0; at < now.length; at += 1) if (before[at] !== now[at]) return false;
+      return true;
+    });
+    if (!same) this.#last.set(name, values);
+    return !same;
+  }
+
+  forget(name?: string): void {
+    if (name === undefined) this.#last.clear();
+    else this.#last.delete(name);
+  }
+}
+
+/**
+ * The square of tiles whose heights, fog and light are sent. It follows the
+ * player in jumps, so that a step rarely moves it.
+ */
+export class Grid {
+  readonly size = SIDE * SIDE;
+  #left = NaN;
+  #top = NaN;
+
+  /** Moves with the player; tells whether it did. */
+  follow({ player }: MapState): boolean {
+    const near = (from: number, at: number) => Math.abs(at - (from + SIDE / 2)) <= SNAP;
+    if (near(this.#left, player.x) && near(this.#top, player.y)) return false;
+    const snap = (at: number) => Math.round((at - SIDE / 2) / SNAP) * SNAP;
+    this.#left = snap(player.x);
+    this.#top = snap(player.y);
+    return true;
+  }
+
+  get place(): { readonly origin: readonly [number, number]; readonly width: number; readonly height: number } {
+    return { origin: [this.#left, this.#top], width: SIDE, height: SIDE };
+  }
+
+  /** The place of a tile in row order, or -1 outside. */
+  at(key: number): number {
+    return this.index(tileX(key), tileY(key));
+  }
+
+  index(x: number, y: number): number {
+    const [column, row] = [x - this.#left, y - this.#top];
+    return column >= 0 && row >= 0 && column < SIDE && row < SIDE ? row * SIDE + column : -1;
+  }
+
+  /**
+   * Gives empty tiles the most of their neighbours, or of those marked in
+   * `from`, so that art reaching over an edge does not fade into nothing.
+   */
+  spread(values: Uint8Array, channels = 1, from?: Uint8Array): Uint8Array {
+    const out = values.slice();
+    for (let y = 0; y < SIDE; y += 1) for (let x = 0; x < SIDE; x += 1) {
+      const at = y * SIDE + x;
+      if (values[at * channels] !== 0) continue;
+      for (let ny = Math.max(0, y - 1); ny <= Math.min(SIDE - 1, y + 1); ny += 1) {
+        for (let nx = Math.max(0, x - 1); nx <= Math.min(SIDE - 1, x + 1); nx += 1) {
+          if (from && from[ny * SIDE + nx] === 0) continue;
+          for (let c = 0; c < channels; c += 1) out[at * channels + c] = Math.max(out[at * channels + c]!, values[(ny * SIDE + nx) * channels + c]!);
+        }
+      }
+    }
+    return out;
+  }
+}

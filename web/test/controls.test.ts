@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import { Controls, direction, type Target } from '../src/controls.ts';
+import { Send } from '../src/protocol/commands.ts';
+import type { PacketWriter } from '../src/protocol/packet.ts';
+import type { Session } from '../src/session.ts';
+import type { MapObject, MapState } from '../src/world/map.ts';
+
+const state = (x = 100, y = 50, generation = 1): MapState => ({
+  generation, info: { name: '', music: '', weather: '', region: '', path: '' }, width: 17, height: 17,
+  player: { x, y, level: 0, subLayer: 0 }, position: [0, 0], levels: new Map(),
+});
+
+function start(context: TestContext) {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const canvas = new EventTarget();
+  const sent: number[][] = [];
+  const session = { phase: 'playing', command: (packet: PacketWriter) => sent.push([...packet.frame().subarray(2)]) };
+  let now = state();
+  const stop = new AbortController();
+  const controls = new Controls(canvas as HTMLElement, session as unknown as Session, () => now, () => ({}), stop.signal);
+  const key = (type: string, code: string, more = {}) => canvas.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { code, ...more }));
+  return {
+    sent, controls, key, canvas, stop, session,
+    move: (next: MapState) => { now = next; controls.moved(next); },
+    tick: (ms: number) => context.mock.timers.tick(ms),
+    take: () => sent.splice(0),
+  };
+}
+const placed = (x: number, y: number, object: Partial<MapObject>, level = 0): Target => ({ placed: { id: 1, level, x, y, object: { layer: 4, face: 1, flags: 0, ...object } } });
+
+test('keys point where they do on the screen', () => {
+  assert.deepEqual([[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, 0]].map(([x, y]) => direction(x!, y!)), [8, 1, 2, 3, 4, 5, 6, 7, 0]);
+});
+
+test('a tap takes one step; holding walks until the key is let go', (context) => {
+  const { key, take, tick } = start(context);
+  key('keydown', 'ArrowUp');
+  key('keyup', 'ArrowUp');
+  tick(1000);
+  assert.deepEqual(take(), [[Send.MOVE, 8, 0, 0, 0, 0, 0]]);
+  key('keydown', 'KeyD');
+  key('keydown', 'KeyD', { repeat: true });
+  tick(119);
+  assert.deepEqual(take(), [[Send.MOVE, 2, 0, 0, 0, 0, 0]]);
+  tick(1);
+  const [[, towards, run, ...epoch]] = take() as [number[]];
+  assert.deepEqual([towards, run], [2, 1]);
+  assert.notDeepEqual(epoch, [0, 0, 0, 0]);
+  key('keyup', 'KeyD');
+  assert.deepEqual(take(), [[Send.CLEAR, Send.MOVE, ...epoch]]);
+});
+
+test('turns without stopping, and stops when the page loses the keys', (context) => {
+  const { key, take, tick, canvas } = start(context);
+  key('keydown', 'ArrowUp');
+  tick(200);
+  take();
+  key('keydown', 'ArrowRight');
+  const [stop, go, ...rest] = take();
+  assert.deepEqual([stop!.slice(0, 2), go!.slice(0, 3), rest], [[Send.CLEAR, Send.MOVE], [Send.MOVE, 1, 1], []]);
+  canvas.dispatchEvent(new Event('blur'));
+  assert.deepEqual(take().map(([command]) => command), [Send.CLEAR]);
+});
+
+test('leaves other keys and shortcuts to the browser', (context) => {
+  const { key, sent } = start(context);
+  assert.equal(key('keydown', 'KeyR'), true);
+  assert.equal(key('keydown', 'KeyD', { ctrlKey: true }), true);
+  assert.equal(key('keydown', 'KeyD'), false);
+  assert.equal(sent.length, 1);
+});
+
+test('clicks: creatures are targeted, things and ground walked to', (context) => {
+  const { controls, take, session } = start(context);
+  controls.click(placed(102, 49, { layer: 5, target: { id: 0x01020304, friend: false } }, 1));
+  controls.click({ ...placed(103, 50, { layer: 2 }), tile: [104, 51, 0] });
+  controls.click({ ...placed(103, 50, { layer: 4 }), tile: [104, 51, 0] });
+  controls.click({ tile: [100, 50, 0] });
+  assert.deepEqual(take().slice(0, 3), [[Send.TARGET, 1, 10, 7, 1, 1, 2, 3, 4], [Send.MOVE_PATH, 11, 8], [Send.MOVE_PATH, 12, 9]]);
+  controls.click({ tile: [109, 50, 0] });
+  controls.click({ tile: [101, 50, 1] });
+  controls.click({});
+  session.phase = 'closed';
+  controls.click({ tile: [101, 50, 0] });
+  assert.deepEqual(take(), []);
+});
+
+test('uses a way out on arrival, unless it already worked', (context) => {
+  const apply = [Send.PLAYER_CMD, ...Buffer.from('/apply\0')];
+  const { controls, take, tick, move } = start(context);
+  const walk = () => { controls.click(placed(102, 50, { exit: true })); take(); };
+  walk();
+  move(state(101));
+  tick(5000);
+  assert.deepEqual(take(), []);
+  move(state(102));
+  tick(599);
+  move(state(102));
+  tick(1);
+  assert.deepEqual(take(), [apply]);
+  move(state(100));
+  walk();
+  move(state(102));
+  move(state(102, 50, 2));
+  tick(5000);
+  assert.deepEqual(take(), []);
+});

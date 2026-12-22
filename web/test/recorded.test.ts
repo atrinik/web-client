@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { gunzipSync } from 'node:zlib';
+import { Receive } from '../src/protocol/commands.ts';
+import { Scene, type Sprites } from '../src/world/scene.ts';
+import type { World } from '@seraphinastudios/tilewright-render';
+import { FakeWorld } from './fake-world.ts';
+import { Cover, readCover, type CoverLevel } from '../src/world/cover.ts';
+import { MapDecoder, tileKey, tileX, tileY } from '../src/world/map.ts';
+
+/** What the renderer was told, in an order and with numbers that do not depend on how it came about. */
+function told(world: FakeWorld): Record<string, unknown> {
+  const settings = Object.entries(world.set).filter(([name]) => name !== 'setLight' && name !== 'setGrade')
+    .map(([name, values]) => [name, [...values].filter(([key]) => name !== 'setLevel' || key !== 0).sort(([a], [b]) => Number(a) - Number(b))]);
+  const plain = (all: Iterable<Record<string, unknown>>) => [...all].map(({ id: _, flicker: __, ...rest }) => JSON.stringify(rest)).sort();
+  return { ...Object.fromEntries(settings), objects: plain(world.objects.values()), lights: plain(world.set['setLight']!.values()) };
+}
+
+/** Grids as text by tile, for the tiles around the player that every window has. */
+function sparse(settings: unknown, player: { readonly x: number; readonly y: number }): unknown {
+  return (settings as [unknown, Record<string, any> | null][]).map(([key, value]) => {
+    const grid = value?.['heights'] ?? value;
+    if (!grid?.origin) return [key, value];
+    const { origin: [left, top], width, height, ...rest } = grid;
+    const cells = new Map<string, string>();
+    for (const [name, values] of Object.entries(rest as Record<string, ArrayLike<number | null>>)) {
+      const channels = values.length / (width * height);
+      for (let at = 0; at < values.length; at += 1) {
+        if (values[at] === null || values[at] === 0) continue;
+        const cell = Math.floor(at / channels);
+        const [x, y] = [left + (cell % width), top + Math.floor(cell / width)];
+        if (Math.max(Math.abs(x - player.x), Math.abs(y - player.y)) <= 30) cells.set(`${name} ${x} ${y} ${at % channels}`, String(values[at]));
+      }
+    }
+    return [key, value?.['elevation'], cells];
+  });
+}
+
+/** What a local server sent on one walk: per packet a command, a length of four bytes and the body. */
+function* recorded(): Generator<{ command: number; body: Uint8Array }> {
+  const all = gunzipSync(readFileSync(new URL('recorded/walk.bin.gz', import.meta.url)));
+  for (let at = 0; at < all.length;) {
+    const size = all.readUInt32BE(at + 1);
+    yield { command: all[at]!, body: all.subarray(at + 5, at + 5 + size) };
+    at += 5 + size;
+  }
+}
+const maps = () => [...recorded()].filter(({ command }) => command === Receive.MAP).map(({ body }) => body);
+
+test('follows a recorded walk through towns, caves and floors', () => {
+  const map = new MapDecoder(17, 17);
+  const cover = new Cover();
+  const places: string[] = [];
+  let structure: readonly CoverLevel[] | undefined;
+  let crossed = 0;
+  const met = new Set<string>();
+  for (const { command, body } of recorded()) {
+    if (command === Receive.CELESTIAL_STRUCTURE) {
+      structure = readCover(body);
+      continue;
+    }
+    const before = map.state;
+    const update = map.read(body);
+    if (!update) continue;
+    cover.apply(structure, update.state);
+    structure = undefined;
+    const { state } = update;
+    const place = state.info.path.split('/').at(-1)!;
+    if (places.at(-1) !== place) places.push(place);
+    // The first byte is the kind of update; 2 leads to a neighbouring map.
+    if (body[0] === 2) {
+      crossed += 1;
+      assert.equal(update.reset, false);
+      assert.ok(Math.hypot(state.player.x - before!.player.x, state.player.y - before!.player.y) < 2, 'the world stays where it is');
+    }
+    const own = state.levels.get(state.player.level)?.get(tileKey(state.player.x, state.player.y));
+    assert.ok(own, `the player is on a tile of ${place}`);
+    // A large map comes in parts; the player may be in a later one.
+    if ([...own.objects.values()].some(({ name }) => name === 'Webtester')) met.add(place);
+    for (const [level, keys] of update.changed) for (const key of keys) {
+      const reach = Math.max(Math.abs(tileX(key) - state.player.x), Math.abs(tileY(key) - state.player.y));
+      if (state.levels.get(level)?.has(key)) assert.ok(reach <= 24, `a changed tile ${reach} away`);
+    }
+  }
+  assert.equal(crossed, 1);
+  assert.deepEqual([...met], [...new Set(places)], 'the player shows everywhere');
+  assert.deepEqual(places, [
+    'world_7_56', 'world_2_67', 'world_7_57', 'world_7_56', 'world_4_53', 'hemlock_cave_0202', 'world_3_81_-1', 'world_5_44', 'world_1_67_1',
+  ]);
+});
+
+test('refuses recorded packets that were cut short, and keeps its state', () => {
+  const map = new MapDecoder(17, 17);
+  for (const [number, body] of maps().entries()) {
+    const { state } = map;
+    // Every length of the first few packets, and a sample of the others.
+    for (let size = 0; size < body.length; size += number < 3 ? 1 : 1 + Math.floor(body.length / 23)) {
+      assert.throws(() => map.read(body.subarray(0, size)), { name: 'ProtocolError' }, `packet ${number} cut to ${size}`);
+      assert.equal(map.state, state);
+    }
+    map.read(body);
+  }
+});
+
+test('survives damaged packets', () => {
+  // A small fixed generator, so that a failure can be repeated.
+  let seed = 7;
+  const random = (below: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % below;
+  const all = maps();
+  let refused = 0;
+  for (let walk = 0; walk < 25; walk += 1) {
+    const map = new MapDecoder(17, 17);
+    for (const body of all) {
+      const damaged = Uint8Array.from(body);
+      damaged[random(damaged.length)] = random(256);
+      const { state } = map;
+      // Damage that still reads as a map leads elsewhere, so the packets after it may not fit either.
+      for (const each of [damaged, body]) {
+        try {
+          map.read(each);
+          break;
+        } catch (error) {
+          refused += 1;
+          assert.equal((error as Error).name, 'ProtocolError', String(error));
+          assert.equal(map.state, state);
+        }
+      }
+    }
+  }
+  assert.ok(refused > 100, `${refused}`);
+});
+
+test('following the walk step by step shows the same as drawing each step afresh', () => {
+  const art: Sprites = {
+    get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 23 } }), loading: () => false, name: () => 'x',
+  };
+  // Every animation has the same single picture, so that creatures and the player show too.
+  const animations = Array.from({ length: 65_536 }, () => ({ name: '', facings: 1, faces: [1] }));
+  const map = new MapDecoder(17, 17);
+  const cover = new Cover();
+  const world = new FakeWorld();
+  const scene = new Scene(world as unknown as World, art, animations, cover, 12);
+  let structure: readonly CoverLevel[] | undefined;
+  let now = 0;
+  for (const { command, body } of recorded()) {
+    if (command === Receive.CELESTIAL_STRUCTURE) structure = readCover(body);
+    if (command !== Receive.MAP) continue;
+    const update = map.read(body);
+    if (!update) continue;
+    const covered = cover.apply(structure, update.state);
+    structure = undefined;
+    scene.apply(update, covered, (now += 10_000));
+    scene.frame((now += 10_000));
+    const afresh = new FakeWorld();
+    const other = new Scene(afresh as unknown as World, art, animations, cover, 12);
+    other.apply({ ...update, reset: true }, new Set(), now);
+    other.frame(now + 10_000);
+    const [ours, theirs] = [told(world), told(afresh)];
+    // The windows of sent tiles lie differently, so they are compared tile by tile.
+    for (const name of ['objects', 'lights']) assert.deepEqual(ours[name], theirs[name], `${name} at packet ${now}`);
+    for (const name of ['setHeights', 'setLevel', 'setWalls', 'setAmbient', 'setFog', 'setSky', 'setCutaway']) {
+      assert.deepEqual(sparse(ours[name], update.state.player), sparse(theirs[name], update.state.player), `${name} at ${update.state.info.path}`);
+    }
+  }
+});

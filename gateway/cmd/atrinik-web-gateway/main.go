@@ -39,6 +39,8 @@ func run(log *slog.Logger) error {
 	flag.DurationVar(&cfg.ConnectTimeout, "connect-timeout", 10*time.Second, "time to reach the server")
 	flag.DurationVar(&cfg.LoginTimeout, "login-timeout", 5*time.Minute, "time allowed before entering the game")
 	flag.DurationVar(&cfg.WriteTimeout, "write-timeout", 10*time.Second, "time a stalled peer may block")
+	flag.StringVar(&cfg.RecordDir, "record", "",
+		"development only: existing directory to keep what a server on this machine sends, for decoder tests")
 	flag.Parse()
 	for o := range strings.SplitSeq(*origins, ",") {
 		if o = strings.TrimSpace(o); o != "" {

@@ -1,4 +1,5 @@
 :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+body { margin: 0; }
 main { max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
 form { display: grid; gap: 0.75rem; margin: 1rem 0; }
 label { display: grid; gap: 0.25rem; }
@@ -6,3 +7,12 @@ label.check { display: flex; gap: 0.5rem; align-items: center; }
 input, button { font: inherit; padding: 0.4rem 0.6rem; }
 button { justify-self: start; }
 #status { font-weight: 600; }
+#game { position: fixed; inset: 0; background: #000; color: #eee; }
+#game canvas { display: block; width: 100%; height: 100%; outline: none; }
+#game canvas:focus-visible { box-shadow: inset 0 0 0 2px #7ab8ff; }
+#game p, #log { position: absolute; margin: 0; pointer-events: none; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+#place { top: 0.75rem; left: 1rem; }
+#hover { top: 0.75rem; right: 1rem; }
+#loading { top: 50%; width: 100%; text-align: center; }
+#log { bottom: 0.75rem; left: 1rem; max-width: 32rem; padding: 0; list-style: none; font-size: 0.875rem; }
+[hidden] { display: none !important; }

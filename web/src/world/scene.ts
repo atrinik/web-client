@@ -1,0 +1,486 @@
+import type { World, WorldObjectInput } from '@seraphinastudios/tilewright-render';
+import { framesOf, type AnimationEntry } from '../assets/animations.ts';
+import type { Sprite } from '../assets/art.ts';
+import type { Cover } from './cover.ts';
+import { WATER } from './look.ts';
+import { Lighting } from './light.ts';
+import { Grid, Sent, STOREY } from './grid.ts';
+import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Tile } from './map.ts';
+
+export const TILE_WIDTH = 48;
+export const TILE_HEIGHT = 24;
+const TICK_MS = 125;
+const LAYER_KINDS = 7;
+/** The second copy of a half-height wall stands this much higher; window walls are as tall as both. */
+const HALF_WALL = 24;
+/** Taller art than this stands on its tile instead of covering it. */
+const FLAT = 25;
+/** Tiles along x and y of the numbered shapes of larger objects. */
+const SHAPES: Readonly<Record<number, readonly [number, number]>> = {
+  1: [1, 2], 2: [2, 1], 3: [2, 2], 4: [2, 3], 5: [3, 2], 6: [3, 3], 15: [4, 4],
+};
+/** The most tiles along a side. */
+const LARGEST = 4;
+/** The renderer's limit. */
+const MAXIMUM_SCALE = 16;
+const State = { INVISIBLE: 32, ETHEREAL: 64 } as const;
+/** An actor that moved further than this did not walk. */
+const STRIDE = 3;
+/** How long a step takes until an actor has shown its own pace. */
+const PACE_MS = 200;
+
+/** The part of `Art` a scene needs. */
+export interface Sprites {
+  get(face: number): Sprite | undefined;
+  loading(face: number): boolean;
+  name(face: number): string;
+}
+
+/** What a drawn object is, for clicking on it. */
+export interface Placed {
+  readonly id: number;
+  readonly level: number;
+  readonly x: number;
+  readonly y: number;
+  readonly object: MapObject;
+}
+
+interface Point3 { x: number; y: number; height: number }
+interface Actor {
+  readonly id: number;
+  from: Point3;
+  to: Point3;
+  start: number;
+  duration: number;
+  /** When it last changed tiles, and how long its steps take lately. */
+  stepped: number;
+  pace: number;
+  settled: boolean;
+  /** Its own offset, besides the walking. */
+  align: number;
+  base: number;
+}
+
+type Loose = Map<string, { actor: Actor; object: MapObject }>;
+
+/** Keeps a Tilewright world equal to the map: every object, height, fog and light. */
+export class Scene {
+  readonly #world: World;
+  readonly #art: Sprites;
+  readonly #animations: readonly AnimationEntry[];
+  readonly #lighting: Lighting;
+  readonly #grid = new Grid();
+  readonly #tiles = new Map<number, Map<number, Map<number, number>>>();
+  readonly #placed = new Map<number, Placed>();
+  /** The upper halves of walls, by their lower ones. */
+  readonly #upper = new Map<number, number>();
+  readonly #actors = new Map<string, Actor>();
+  /** Tiles with art still on its way. */
+  readonly #waiting = new Map<number, Set<number>>();
+  /** What each tile was drawn on. */
+  readonly #ground = new Map<number, Map<number, string>>();
+  readonly #levels = new Set<number>();
+  readonly #sent = new Sent();
+  #state: MapState | undefined;
+  #next = 1;
+
+  constructor(world: World, art: Sprites, animations: readonly AnimationEntry[], cover: Cover, hour: number) {
+    this.#world = world;
+    this.#art = art;
+    this.#animations = animations;
+    this.#lighting = new Lighting(world, cover, hour);
+  }
+
+  get state(): MapState | undefined { return this.#state; }
+  get lights(): number { return this.#lighting.count; }
+
+  /** What was drawn with an ID that `pick` gave. */
+  find(id: number): Placed | undefined { return this.#placed.get(id); }
+
+  set hour(hour: number) { this.#lighting.setHour(hour); }
+
+  /** Shows an update. `covered` are the levels whose roofs changed with it. */
+  apply(update: MapUpdate, covered: ReadonlySet<number>, now: number): void {
+    const before = this.#state;
+    const state = update.state;
+    if (update.reset) this.#clear();
+    this.#state = state;
+    const moved = before?.player.level !== state.player.level;
+    const still = !update.reset && before && before.player.x === state.player.x && before.player.y === state.player.y;
+    if (still && !moved && covered.size === 0 && before.levels.size === state.levels.size && [...before.levels.keys()].every((level) => state.levels.has(level)) && [...update.changed.values()].every((keys) => keys.size === 0)) return;
+    // Upper levels rest on the ground of the player's level, so another level moves them all.
+    const everything = update.reset || moved || before === undefined;
+    const dirty = new Map<number, Set<number>>();
+    const mark = (level: number, keys: Iterable<number>) => {
+      const set = dirty.get(level) ?? new Set<number>();
+      for (const key of keys) set.add(key);
+      dirty.set(level, set);
+    };
+    for (const level of this.#tiles.keys()) if (!state.levels.has(level)) mark(level, this.#tiles.get(level)!.keys());
+    for (const [level, tiles] of state.levels) {
+      mark(level, everything ? tiles.keys() : (update.changed.get(level) ?? []));
+      if (everything && this.#tiles.has(level)) mark(level, this.#tiles.get(level)!.keys());
+      if (!everything && level > state.player.level) mark(level, update.changed.get(state.player.level) ?? []);
+    }
+    this.#draw(dirty, now);
+    this.#grid.follow(state);
+    this.#settings();
+    this.#lighting.apply(state, this.#grid, this.#ownEmitter());
+    this.#world.setCutaway({ tile: [state.player.x, state.player.y], level: state.player.level });
+  }
+
+  /** Draws what was waiting for art that has arrived. */
+  refresh(now: number): void {
+    if (this.#waiting.size === 0 || this.#state === undefined) return;
+    const dirty = new Map(this.#waiting);
+    this.#waiting.clear();
+    this.#draw(dirty, now, true);
+  }
+
+  /** Moves walking actors, and gives the camera's centre. */
+  frame(now: number): readonly [number, number] {
+    for (const actor of this.#actors.values()) if (!actor.settled) this.#glide(actor, now);
+    const state = this.#state;
+    if (state === undefined) return [0, 0];
+    const own = this.#actors.get('self');
+    const at = own ? this.#at(own, now) : { x: state.player.x, y: state.player.y, height: this.#height(state.player.level, tileKey(state.player.x, state.player.y)) + state.player.level * STOREY };
+    this.#lighting.frame(now, at.x + 0.5, at.y + 0.5);
+    // The camera looks at the flat ground, so it climbs with the player.
+    const up = at.height / TILE_HEIGHT;
+    return [at.x + 0.5 - up, at.y + 0.5 - up];
+  }
+
+  #clear(): void {
+    this.#world.clear();
+    this.#lighting.clear();
+    for (const level of this.#levels) {
+      this.#world.setFog(level, null);
+      if (level !== 0) this.#world.setLevel(level, null);
+    }
+    for (const map of [this.#tiles, this.#placed, this.#upper, this.#actors, this.#waiting, this.#ground]) map.clear();
+    this.#levels.clear();
+    this.#sent.forget();
+  }
+
+  /** The height of a tile's lowest floor on its level, in art pixels. */
+  #height(level: number, key: number): number {
+    const tile = this.#state?.levels.get(level)?.get(key);
+    return this.#rest(level, key) + (tile ? floorOf(tile, 0, true) ?? 0 : 0);
+  }
+
+  /** The part of it that the renderer knows and adds by itself: nothing where a cell has no floor. */
+  #terrain(level: number, key: number): number {
+    const tile = this.#state?.levels.get(level)?.get(key);
+    return tile && floorOf(tile, 0, true) !== undefined ? this.#height(level, key) : 0;
+  }
+
+  /** Whatever the height of a tile's objects depends on besides themselves. */
+  #footing(level: number, key: number): string | undefined {
+    return this.#state!.levels.get(level)?.has(key) ? `${this.#rest(level, key)} ${this.#terrain(level, key)}` : undefined;
+  }
+
+  /** Levels above the player's rest on the ground there. */
+  #rest(level: number, key: number): number {
+    const state = this.#state!;
+    return level > state.player.level ? state.levels.get(state.player.level)?.get(key)?.height ?? 0 : 0;
+  }
+
+  /** Larger objects near tiles whose ground moved: they stand on their first tile, not on the one that names them. */
+  #lifted(dirty: ReadonlyMap<number, ReadonlySet<number>>): Map<number, Set<number>> {
+    const all = new Map<number, Set<number>>();
+    for (const [level, keys] of dirty) {
+      const [tiles, drawn, found] = [this.#state!.levels.get(level), this.#tiles.get(level), new Set<number>()];
+      all.set(level, found);
+      if (!tiles || !drawn) continue;
+      for (const key of keys) {
+        if (this.#ground.get(level)?.get(key) === this.#footing(level, key)) continue;
+        for (let dy = 0; dy < LARGEST; dy += 1) for (let dx = 0; dx < LARGEST; dx += 1) {
+          const near = tileKey(tileX(key) + dx, tileY(key) + dy);
+          for (const id of drawn.get(near)?.values() ?? []) if (this.#placed.get(id)!.object.part !== undefined) found.add(near);
+        }
+      }
+    }
+    return all;
+  }
+
+  #draw(changed: ReadonlyMap<number, ReadonlySet<number>>, now: number, again = false): void {
+    const state = this.#state!;
+    const lifted = this.#lifted(changed);
+    const dirty = new Map([...changed].map(([level, keys]) => [level, new Set([...keys, ...lifted.get(level)!])]));
+    const loose: Loose = new Map();
+    const redraw: [number, number, Tile | undefined][] = [];
+    for (const [level, keys] of dirty) {
+      const tiles = state.levels.get(level);
+      if (level !== 0 && tiles && !this.#levels.has(level)) this.#world.setLevel(level, { elevation: level * STOREY });
+      if (tiles) this.#levels.add(level);
+      const drawn = this.#tiles.get(level);
+      for (const key of keys) {
+        const tile = tiles?.get(key);
+        const ground = this.#footing(level, key);
+        const moved = this.#ground.get(level)?.get(key) !== ground;
+        for (const [layer, id] of drawn?.get(key) ?? []) {
+          const object = tile?.objects.get(layer);
+          const placed = this.#placed.get(id)!;
+          if (object === placed.object && !moved && !again && !(object.part !== undefined && lifted.get(level)!.has(key))) continue;
+          drawn!.get(key)!.delete(layer);
+          this.#placed.delete(id);
+          const who = this.#identify(placed.object, placed.level, placed.x, placed.y);
+          const actor = who === undefined ? undefined : this.#actors.get(who);
+          if (actor?.id === id) loose.set(who!, { actor, object: placed.object });
+          else this.#remove(id);
+        }
+        if (drawn?.get(key)?.size === 0) drawn.delete(key);
+        const heights = this.#ground.get(level) ?? new Map<number, string>();
+        this.#ground.set(level, heights);
+        if (ground === undefined) heights.delete(key);
+        else heights.set(key, ground);
+        redraw.push([level, key, tile]);
+      }
+    }
+    for (const [level, key, tile] of redraw) {
+      for (const object of tile?.objects.values() ?? []) {
+        if (this.#tiles.get(level)?.get(key)?.has(object.layer)) continue;
+        this.#put(level, key, tile!, object, loose, now);
+      }
+    }
+    for (const [who, { actor }] of loose) {
+      this.#world.remove(actor.id);
+      if (this.#actors.get(who) === actor) this.#actors.delete(who);
+    }
+    for (const level of dirty.keys()) {
+      if (state.levels.has(level)) continue;
+      this.#tiles.delete(level);
+      this.#ground.delete(level);
+    }
+  }
+
+  /** Creatures keep their identity from tile to tile; the player's own has none on the wire. */
+  #identify(object: MapObject, level: number, x: number, y: number): string | undefined {
+    if (object.layer % LAYER_KINDS !== LayerKind.LIVING) return undefined;
+    if (object.target) return `${object.target.id}`;
+    return this.#own?.object === object || this.#isOwn(object, level, x, y) ? 'self' : undefined;
+  }
+
+  #own: { object: MapObject } | undefined;
+
+  #isOwn(object: MapObject, level: number, x: number, y: number): boolean {
+    const player = this.#state!.player;
+    const own = level === player.level && x === player.x && y === player.y && Math.floor(object.layer / LAYER_KINDS) === player.subLayer;
+    if (own) this.#own = { object };
+    return own;
+  }
+
+  #ownEmitter() { return this.#own?.object.emitter; }
+
+  #put(level: number, key: number, tile: Tile, object: MapObject, loose: Loose, now: number): void {
+    if (object.face === 0) return; // Another part carries the picture.
+    const frames = object.animated
+      ? framesOf(this.#animations[object.face], object.animated.direction, object.animated.flags) : [object.face];
+    const sprites = frames.map((face) => this.#art.get(face));
+    if (frames.some((face) => this.#art.loading(face))) {
+      const waiting = this.#waiting.get(level) ?? new Set<number>();
+      this.#waiting.set(level, waiting.add(key));
+    }
+    const shown = sprites.filter((sprite) => sprite !== undefined);
+    const ready = shown.length > 0 && shown.length === sprites.length;
+    const kind = object.layer % LAYER_KINDS;
+    const subLayer = Math.floor(object.layer / LAYER_KINDS);
+    const footprint = object.part === undefined ? undefined : SHAPES[object.part >> 4];
+    const part = (object.part ?? 0) & 15;
+    const x = tileX(key) - (footprint ? part % footprint[0] : 0);
+    const y = tileY(key) - (footprint ? Math.floor(part / footprint[0]) : 0);
+    // Tilewright adds the height of the tile the art stands on, its first one.
+    const wanted = this.#rest(level, key) + (kind === LayerKind.FLOOR ? 0 : floorOf(tile, subLayer, false) ?? 0) + (object.height ?? 0);
+    const z = wanted - this.#terrain(level, tileKey(x, y));
+    const living = kind === LayerKind.LIVING;
+    const who = living ? this.#identify(object, level, tileX(key), tileY(key)) : undefined;
+    const known = who === undefined ? undefined : loose.get(who)?.actor;
+    // An actor whose new picture is still on its way walks on with the old one.
+    if (!ready && !known) return;
+    if (known) loose.delete(who!);
+    const id = known?.id ?? this.#next++;
+    const drawn = ready && this.#input(level, x, y, z, object, frames, shown, footprint, key, id);
+    if (drawn) this.#world.put(drawn);
+    const placed = { id, level, x: tileX(key), y: tileY(key), object };
+    this.#placed.set(id, placed);
+    if (drawn && object.double && drawn.anchor === 'standing' && !living) {
+      const upper = this.#next++;
+      this.#world.put({ ...drawn, id: upper, z: z + HALF_WALL, subLayer: subLayer * 2 + 1 });
+      this.#placed.set(upper, placed);
+      this.#upper.set(id, upper);
+    }
+    let layers = this.#tiles.get(level);
+    if (layers === undefined) this.#tiles.set(level, (layers = new Map()));
+    const here = layers.get(key) ?? new Map<number, number>();
+    layers.set(key, here.set(object.layer, id));
+    if (who !== undefined) this.#walk(who, id, known, { x, y, height: wanted + level * STOREY }, object.align ?? 0, z, now);
+  }
+
+  /** How an object looks. */
+  #input(
+    level: number, x: number, y: number, z: number, object: MapObject, frames: readonly number[], shown: readonly Sprite[],
+    footprint: readonly [number, number] | undefined, key: number, id: number,
+  ): WorldObjectInput {
+    const kind = object.layer % LAYER_KINDS;
+    const subLayer = Math.floor(object.layer / LAYER_KINDS);
+    const living = kind === LayerKind.LIVING;
+    const first = shown[0]!;
+    const flat = (kind === LayerKind.FLOOR || kind === LayerKind.FLOOR_MASK) && z === 0 && !footprint && !object.align
+      && !object.rotate && !object.zoom && first.frame.width <= TILE_WIDTH + 4 && first.frame.height <= FLAT;
+    const zoom = object.zoom?.map((percent) => (percent === 0 ? 1 : Math.min(MAXIMUM_SCALE, percent / 100)));
+    let alpha = (object.alpha ?? 255) / 255;
+    if (object.flags & (State.INVISIBLE | State.ETHEREAL)) alpha *= 0.5;
+    const least = Math.min(...shown.map(({ frame }) => Math.min(frame.width, frame.height)));
+    return {
+      id, level, tile: [x, y], anchor: flat ? 'ground' : 'standing', rank: kind, subLayer: subLayer * 2,
+      ...(shown.length === 1 ? { texture: first.texture, frame: first.frame } : {
+        animation: {
+          frames: shown.map(({ texture, frame }) => ({ texture, frame, millis: Math.max(1, object.animated!.speed) * TICK_MS })),
+          ...(!living && { phaseMillis: (key * 7919) % 10_000 }),
+        },
+      }),
+      ...(alpha < 1 && { alpha }),
+      ...(kind !== LayerKind.LIVING && object.emitter && object.emitter.radius > 0 && { emissive: true }),
+      ...(kind === LayerKind.EFFECT && { pickable: false }),
+      ...(object.roof && { overhead: true }),
+      ...(flat && /^water_/.test(this.#art.name(frames[0]!)) && { water: WATER }),
+      ...(!flat && {
+        z, offset: [object.align ?? 0, 0],
+        ...(footprint && { footprint }),
+        ...(zoom && { scale: [zoom[0]!, zoom[1]!] }),
+        ...(object.rotate && { rotation: object.rotate }),
+        ...(object.glow && /^[0-9a-f]{6}$/i.test(object.glow.color) && {
+          glow: { color: [...hex(object.glow.color), 0.8], radius: Math.min(3, least), ...(object.glow.speed && { pulseMillis: object.glow.speed * TICK_MS }) },
+        }),
+        ...(living && {
+          contact: { radius: 0.3, strength: 0.6 },
+          shadow: { height: Math.min(60, Math.max(...shown.map(({ frame }) => frame.height)) * 0.9), radius: 0.22 * Math.max(...(footprint ?? [1])) },
+        }),
+      }),
+    };
+  }
+
+  #remove(id: number): void {
+    this.#world.remove(id);
+    const upper = this.#upper.get(id);
+    if (upper === undefined) return;
+    this.#world.remove(upper);
+    this.#placed.delete(upper);
+    this.#upper.delete(id);
+  }
+
+  #walk(who: string, id: number, known: Actor | undefined, to: Point3, align: number, base: number, now: number): void {
+    if (known === undefined || Math.max(Math.abs(known.to.x - to.x), Math.abs(known.to.y - to.y)) > STRIDE) {
+      this.#actors.set(who, { id, from: to, to, start: now, duration: 1, stepped: now, pace: PACE_MS, settled: true, align, base });
+      return;
+    }
+    known.align = align;
+    known.base = base;
+    known.settled = false;
+    if (known.to.x !== to.x || known.to.y !== to.y || known.to.height !== to.height) {
+      known.from = this.#at(known, now);
+      known.to = to;
+      known.start = now;
+      const took = now - known.stepped;
+      known.pace = took > 3 * PACE_MS ? PACE_MS : known.pace * 0.6 + Math.max(TICK_MS, took) * 0.4;
+      // The server skips a tick now and then, so a step lasts longer than usual to have no pause then.
+      known.duration = known.pace * 1.5;
+      known.stepped = now;
+    }
+    this.#glide(known, now);
+  }
+
+  #at({ from, to, start, duration }: Actor, now: number): Point3 {
+    const part = Math.max(0, Math.min(1, (now - start) / duration));
+    const at = (a: number, b: number) => a + (b - a) * part;
+    return { x: at(from.x, to.x), y: at(from.y, to.y), height: at(from.height, to.height) };
+  }
+
+  #glide(actor: Actor, now: number): void {
+    const { x, y, height } = this.#at(actor, now);
+    actor.settled = now >= actor.start + actor.duration;
+    const { to } = actor;
+    // Drawn from the nearer of the two tiles, or the ground there would cover it.
+    const from: readonly [number, number] = [Math.round(actor.from.x), Math.round(actor.from.y)];
+    const near = !actor.settled && from[0] + from[1] > to.x + to.y;
+    const tile: readonly [number, number] = near ? from : [to.x, to.y];
+    const placed = this.#placed.get(actor.id)!;
+    const change = near ? this.#terrain(placed.level, tileKey(to.x, to.y)) - this.#terrain(placed.level, tileKey(...from)) : 0;
+    const [dx, dy] = [x - tile[0], y - tile[1]];
+    this.#world.update(actor.id, {
+      tile, level: placed.level, z: actor.base + change,
+      offset: [(dx - dy) * (TILE_WIDTH / 2) + actor.align, (dx + dy) * (TILE_HEIGHT / 2) - (height - to.height)],
+    });
+  }
+
+  /** Sends the heights and fog that changed. */
+  #settings(): void {
+    const state = this.#state!;
+    const grid = this.#grid;
+    for (const [level, tiles] of state.levels) {
+      // Levels above follow the ground of the player's.
+      const heights = new Array<number | null>(grid.size).fill(null);
+      const fog = new Uint8Array(grid.size);
+      const tall = new Uint8Array(grid.size);
+      for (const [key, tile] of tiles) {
+        const at = grid.at(key);
+        if (at < 0) continue;
+        if (floorOf(tile, 0, true) !== undefined) heights[at] = this.#height(level, key);
+        if (tile.objects.size === 0) continue;
+        this.#see(fog, at, key, tile);
+        for (const layer of tile.objects.keys()) if (layer % LAYER_KINDS > LayerKind.FLOOR_MASK) tall[at] = 1;
+      }
+      const values = { ...grid.place, values: heights };
+      if (!this.#sent.changed(`${level}`, grid.place.origin, heights)) {
+        // The same ground as before.
+      } else if (level === 0) this.#world.setHeights(values);
+      else this.#world.setLevel(level, { elevation: level * STOREY, heights: values });
+      // Open ground fades out at the edge of sight; trees, walls and upper floors do not.
+      const from = level === state.player.level ? tall : undefined;
+      if (this.#sent.changed(`fog ${level}`, grid.place.origin, fog, from ?? [])) {
+        this.#world.setFog(level, { ...grid.place, tiles: grid.spread(fog, 1, from) });
+      }
+    }
+    for (const level of [...this.#levels]) {
+      if (state.levels.has(level)) continue;
+      this.#levels.delete(level);
+      this.#sent.forget(`${level}`);
+      this.#sent.forget(`fog ${level}`);
+      this.#world.setFog(level, null);
+      if (level === 0) this.#world.setHeights({ origin: [0, 0], width: 0, height: 0, values: [] });
+      else this.#world.setLevel(level, null);
+    }
+  }
+
+  /** A larger object shows with any part in sight, so all of its tiles count as seen. */
+  #see(fog: Uint8Array, at: number, key: number, tile: Tile): void {
+    const seen = tile.fog ? 1 : 2;
+    fog[at] = Math.max(fog[at]!, seen);
+    for (const object of tile.objects.values()) {
+      const shape = object.part === undefined || object.face === 0 ? undefined : SHAPES[object.part >> 4];
+      if (!shape) continue;
+      const part = object.part! & 15;
+      const front = this.#grid.at(tileKey(tileX(key) - (part % shape[0]) + shape[0] - 1, tileY(key) - Math.floor(part / shape[0]) + shape[1] - 1));
+      if (front >= 0) fog[front] = Math.max(fog[front]!, seen);
+    }
+  }
+}
+
+/** The height of the floor an object of a sub-layer stands on: its own or the next below. */
+function floorOf(tile: Tile, subLayer: number, lowest: boolean): number | undefined {
+  if (lowest) {
+    for (let sub = 0; sub < SUB_LAYERS; sub += 1) {
+      const floor = tile.objects.get(sub * LAYER_KINDS + LayerKind.FLOOR);
+      if (floor) return floor.height ?? 0;
+    }
+    return undefined;
+  }
+  for (let sub = subLayer; sub >= 0; sub -= 1) {
+    const floor = tile.objects.get(sub * LAYER_KINDS + LayerKind.FLOOR);
+    if (floor) return floor.height ?? 0;
+  }
+  return undefined;
+}
+
+const hex = (color: string): [number, number, number] =>
+  [0, 2, 4].map((at) => parseInt(color.slice(at, at + 2), 16) / 255) as [number, number, number];

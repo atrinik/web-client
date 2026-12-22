@@ -9,11 +9,19 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test 'test/*.test.ts'",
     "build": "tsc --noEmit && vite build",
-    "generate": "node tools/generate-commands.mjs"
+    "generate": "node tools/generate-commands.mjs",
+    "e2e": "node e2e/world.ts",
+    "pack-art": "node tools/pack-art.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/pngjs": "^6.0.5",
+    "playwright-core": "^1.66.1",
+    "pngjs": "^7.0.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.5"
+  },
+  "dependencies": {
+    "@seraphinastudios/tilewright-render": "https://github.com/seraphinastudios/tilewright-renderer/releases/download/v1.50.0/seraphinastudios-tilewright-render-1.50.0.tgz"
   }
 }

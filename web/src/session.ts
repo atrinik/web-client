@@ -5,7 +5,8 @@ import { PacketReader, PacketWriter, ProtocolError } from './protocol/packet.ts'
 
 const Account = { LOGIN: 1, REGISTER: 2, LOGIN_CHARACTER: 3, NEW_CHARACTER: 4 } as const;
 const Setup = { SOUND: 0, MAP_SIZE: 1, DATA_URL: 2 } as const;
-const VIEW_SIZE = 17;
+/** Tiles along each side of the view asked for. */
+export const VIEW_SIZE = 17;
 const KEEPALIVE_MS = 30_000;
 
 export interface Character {
@@ -97,6 +98,12 @@ export class Session {
   createCharacter(name: string, archetype: string): void {
     this.#expect('characters');
     this.#send(new PacketWriter(Send.ACCOUNT).u8(Account.NEW_CHARACTER).string(name).string(archetype));
+  }
+
+  /** Sends a command of the game itself. */
+  command(packet: PacketWriter): void {
+    this.#expect('playing');
+    this.#send(packet);
   }
 
   close(): void {

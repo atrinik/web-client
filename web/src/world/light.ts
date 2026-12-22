@@ -1,0 +1,268 @@
+import type { LightInput, World } from '@seraphinastudios/tilewright-render';
+import type { Cover } from './cover.ts';
+import { Sent, STOREY, type Grid } from './grid.ts';
+import { AMBIENT, blend, BLOOM, CAVE, clamp, daylight, FOG_STYLE, gradeOf, INDOORS, lamp, LIGHTING, LOOK, OWN_LIGHT, serverLight, type Daylight, type Mood } from './look.ts';
+import { LayerKind, tileKey, tileX, tileY, type Emitter, type MapState } from './map.ts';
+
+const DAYLIGHT = 2048;
+/** Server light in the units of the wire: raw 1280 is daylight there. */
+const WIRE = DAYLIGHT / 1280;
+const COARSE = 256;
+const Bit = { BLOCKS: 1, OVERRIDE: 32, VISION: 128 } as const;
+const VISION_FLOOR = 160;
+const FOG_FLOOR = 64;
+/** The renderer allows more, but not at every reach. */
+const MAXIMUM_LIGHTS = 200;
+const OWN = 1;
+const MOOD_MS = 700;
+
+interface Lamp { readonly level: number; x: number; y: number; radius: number; height: number; color: [number, number, number]; flicker: boolean; count: number }
+
+/** Turns the server's light into Tilewright's: ambient shares, walls, lamps and sky. */
+export class Lighting {
+  readonly #world: World;
+  readonly #cover: Cover;
+  #daylight: Daylight;
+  #lamps = new Map<string, { id: number; text: string }>();
+  #next = OWN + 1;
+  #sky: boolean | undefined;
+  #own: Emitter | undefined;
+  #ownAt = '';
+  #ownLevel = 0;
+  #state: MapState | undefined;
+  readonly #walled = new Set<number>();
+  /** Levels that are only the roof of the one below; the scene has no tiles there. */
+  readonly #bare = new Set<number>();
+  readonly #sent = new Sent();
+  #mood: Mood;
+  #moodFrom: Mood;
+  #moodTo: Mood;
+  #moodStart = 0;
+
+  constructor(world: World, cover: Cover, hour: number) {
+    this.#world = world;
+    this.#cover = cover;
+    this.#daylight = daylight(hour);
+    this.#mood = this.#moodFrom = this.#moodTo = this.#daylight.grade;
+    world.setLighting(LIGHTING).setBloom(BLOOM).setFogStyle(FOG_STYLE).setGrade(gradeOf(this.#mood));
+    world.setSlopeLight({ strength: this.#daylight.slope });
+  }
+
+  get count(): number { return this.#lamps.size + 1; }
+
+  setHour(hour: number): void {
+    this.#daylight = daylight(hour);
+    this.#sky = undefined;
+    this.#world.setSlopeLight({ strength: this.#daylight.slope });
+  }
+
+  /** Forgets a map, before its levels go. */
+  clear(): void {
+    for (const level of this.#walled) this.#world.setWalls(level, null).setAmbient(level, null);
+    // Nobody else knows of these.
+    for (const level of this.#bare) this.#world.setLevel(level, null);
+    for (const { id } of this.#lamps.values()) this.#world.setLight(id, null);
+    this.#lamps.clear();
+    this.#walled.clear();
+    this.#bare.clear();
+    this.#sent.forget();
+    this.#sky = undefined;
+  }
+
+  /** What stops the sky over a cell; unknown cells are like the player's own. */
+  #roof(level: number, key: number, own: number): number {
+    return this.#cover.get(level, key) ?? own;
+  }
+
+  /** Works out the light of every level; only what changed is sent. */
+  apply(state: MapState, grid: Grid, own: Emitter | undefined): void {
+    this.#state = state;
+    this.#own = own;
+    const { player } = state;
+    // Without a structure the map has no sky at all.
+    const above = this.#cover.get(player.level, tileKey(player.x, player.y)) ?? 255;
+    const sky = this.#cover.open(player.level);
+    if (sky !== this.#sky) {
+      this.#sky = sky;
+      this.#world.setSky(sky ? this.#daylight.sky : null);
+    }
+    this.#toward(above < 200 ? this.#daylight.grade : sky ? blend(CAVE, this.#daylight.grade, 0.6) : CAVE);
+
+    const lamps = this.#gather(state);
+    this.#place(lamps, above < 200);
+    const top = Math.max(...state.levels.keys()) + 1;
+    for (const level of this.#walled) if (level > top || (level < top && !state.levels.has(level))) {
+      this.#world.setWalls(level, null).setAmbient(level, null);
+      if (!state.levels.has(level) && level !== 0) this.#world.setLevel(level, null);
+      this.#walled.delete(level);
+      this.#bare.delete(level);
+      this.#sent.forget(`${level}`);
+      this.#sent.forget(`ambient ${level}`);
+    }
+    for (const level of [...state.levels.keys(), top]) {
+      this.#walls(state, grid, level, above);
+      if (level !== top) this.#ambient(state, grid, level, lamps, sky, above);
+      this.#walled.add(level);
+    }
+  }
+
+  /** Follows the player with their own light, and eases into another mood. */
+  frame(now: number, x: number, y: number): void {
+    const level = this.#state?.player.level ?? 0;
+    if (level !== this.#ownLevel) this.#ownAt = '';
+    this.#ownLevel = level;
+    // A sixteenth of a tile is finer than its shadows show.
+    const position: [number, number] = [Math.round(x * 16) / 16, Math.round(y * 16) / 16];
+    const carried = this.#own && this.#own.radius > 0 ? this.#own : undefined;
+    const at = `${position} ${carried?.radius} ${carried?.color}`;
+    if (at !== this.#ownAt) {
+      this.#ownAt = at;
+      // The faint light everyone sees around themselves, or what they carry.
+      const light: Pick<LightInput, 'radius' | 'color'> = carried
+        ? { radius: lamp(carried.radius).radius, color: tone(carried.color, lamp(carried.radius).strength) }
+        : OWN_LIGHT;
+      this.#world.setLight(OWN, { position, level, height: 24, softness: LOOK.softness, ...light });
+    }
+    if (this.#mood !== this.#moodTo) {
+      if (this.#moodStart === 0) this.#moodStart = now;
+      const part = clamp((now - this.#moodStart) / MOOD_MS);
+      this.#mood = part === 1 ? this.#moodTo : blend(this.#moodFrom, this.#moodTo, part);
+      this.#world.setGrade(gradeOf(this.#mood));
+    }
+  }
+
+  #toward(mood: Mood): void {
+    if (mood.every((value, i) => value === this.#moodTo[i])) return;
+    this.#moodFrom = this.#mood;
+    this.#moodTo = mood;
+    this.#moodStart = 0;
+  }
+
+  /** The lamps in sight. The radii on one tile add up, as on the server. */
+  #gather(state: MapState): Map<string, Lamp> {
+    const lamps = new Map<string, Lamp>();
+    for (const [level, tiles] of state.levels) for (const [key, tile] of tiles) {
+      if (tile.fog) continue;
+      for (const object of tile.objects.values()) {
+        const { emitter } = object;
+        if (!emitter || emitter.radius <= 0 || emitter.color.every((part) => part === 0) || emitter === this.#own) continue;
+        const kind = object.layer % 7;
+        const ground = kind === LayerKind.FLOOR || kind === LayerKind.FLOOR_MASK;
+        // Whole fields of lava share a light for every four tiles.
+        const [x, y] = ground ? [Math.floor(tileX(key) / 2) * 2, Math.floor(tileY(key) / 2) * 2] : [tileX(key), tileY(key)];
+        const name = `${level} ${x} ${y}${ground ? ' ground' : ''}`;
+        const known = lamps.get(name);
+        if (known) {
+          if (!ground) known.radius += emitter.radius;
+          else {
+            known.x += tileX(key) + 0.5;
+            known.y += tileY(key) + 0.5;
+          }
+          known.count += 1;
+          continue;
+        }
+        lamps.set(name, {
+          level, x: tileX(key) + 0.5, y: tileY(key) + 0.5, radius: emitter.radius, color: [...emitter.color], count: 1,
+          height: (kind === LayerKind.WALL ? 44 : ground ? 6 : 20) + (object.height ?? 0),
+          flicker: emitter.flicker || (object.animated !== undefined && emitter.color[0] > emitter.color[1] && emitter.color[1] > emitter.color[2]),
+        });
+      }
+    }
+    for (const [name, found] of lamps) if (name.endsWith('ground')) {
+      found.x /= found.count;
+      found.y /= found.count;
+    }
+    if (lamps.size <= MAXIMUM_LIGHTS) return lamps;
+    const far = ({ x, y }: Lamp) => Math.hypot(x - state.player.x, y - state.player.y);
+    return new Map([...lamps].sort(([, a], [, b]) => far(a) - far(b)).slice(0, MAXIMUM_LIGHTS));
+  }
+
+  #place(lamps: ReadonlyMap<string, Lamp>, outdoors: boolean): void {
+    for (const [name, { id }] of this.#lamps) if (!lamps.has(name)) {
+      this.#world.setLight(id, null);
+      this.#lamps.delete(name);
+    }
+    for (const [name, found] of lamps) {
+      const { radius, strength } = lamp(found.radius);
+      const color = tone(found.color, strength * (outdoors ? this.#daylight.lamps : 1));
+      const text = JSON.stringify([found, color]);
+      const known = this.#lamps.get(name);
+      if (known?.text === text) continue;
+      const id = known?.id ?? this.#next++;
+      this.#lamps.set(name, { id, text });
+      this.#world.setLight(id, {
+        position: [found.x, found.y], level: found.level, height: clamp(found.height, 0, 4096), radius, color, softness: LOOK.softness,
+        ...(found.flicker && { flicker: { depth: LOOK.flicker, millis: 110 + (id % 5) * 17 } }),
+      });
+    }
+  }
+
+  #walls(state: MapState, grid: Grid, level: number, above: number): void {
+    const bodies = new Uint8Array(grid.size);
+    const sides = new Uint8Array(grid.size * 4);
+    const floors = new Uint8Array(grid.size);
+    const tiles = state.levels.get(level);
+    for (const [key, { occluder }] of tiles ?? []) {
+      const at = grid.at(key);
+      if (at < 0) continue;
+      // The faces the server closes besides follow the player's sight; only what stands there counts.
+      if (occluder.bits & Bit.BLOCKS && occluder.sides === 0xffff) bodies[at] = 255;
+      else for (let side = 0; side < 4; side += 1) sides[at * 4 + side] = ((occluder.sides >> (side * 4)) & 15) * 17;
+      floors[at] = occluder.down * 17;
+    }
+    // This level's floor is the roof of the one below.
+    const below = state.levels.get(level - 1);
+    if (below) {
+      const { origin: [left, top], width } = grid.place;
+      for (let at = 0; at < grid.size; at += 1) {
+        const key = tileKey(left + (at % width), top + Math.floor(at / width));
+        floors[at] = Math.max(floors[at]!, this.#roof(level - 1, key, above));
+      }
+    }
+    if (tiles !== undefined) this.#bare.delete(level);
+    else if (level !== 0 && !this.#bare.has(level)) {
+      this.#bare.add(level);
+      this.#sent.forget(`${level}`);
+      this.#sent.forget(`ambient ${level}`);
+      this.#world.setLevel(level, { elevation: level * STOREY }).setAmbient(level, null);
+    }
+    if (this.#sent.changed(`${level}`, grid.place.origin, bodies, sides, floors)) this.#world.setWalls(level, { ...grid.place, bodies, sides, floors });
+  }
+
+  /** How bright each tile is without lamps: what the server says of it, and the sky's own light. */
+  #ambient(state: MapState, grid: Grid, level: number, lamps: ReadonlyMap<string, Lamp>, sky: boolean, above: number): void {
+    const shown = new Float32Array(grid.size);
+    for (const found of lamps.values()) {
+      if (Math.abs(found.level - level) > 1) continue;
+      const [x, y] = [Math.floor(found.x), Math.floor(found.y)];
+      for (let dy = -4; dy <= 4; dy += 1) for (let dx = -4; dx <= 4; dx += 1) {
+        const at = grid.index(x + dx, y + dy);
+        if (at >= 0) shown[at]! += serverLight(found.radius, Math.hypot(dx, dy, found.level - level)) * WIRE;
+      }
+    }
+    const shares = new Uint8Array(grid.size * 3);
+    for (const [key, tile] of state.levels.get(level) ?? []) {
+      const at = grid.at(key);
+      if (at < 0) continue;
+      const byte = tile.local[0] ?? 0;
+      const coarse = (((byte & 31) ^ 16) - 16) * COARSE;
+      // Lamps out of sight show only in the coarse light; those in sight are drawn themselves.
+      let light = tile.light[0]! + (coarse > 0 ? Math.max(0, coarse - shown[at]!) : coarse);
+      if (byte & Bit.OVERRIDE) light += DAYLIGHT;
+      if (byte & Bit.VISION) light = Math.max(light, VISION_FLOOR);
+      if (tile.fog) light = Math.max(light, FOG_FLOOR);
+      const share = sky ? 1 - (1 - INDOORS) * (this.#roof(level, key, above) / 255) : 0;
+      for (let c = 0; c < 3; c += 1) {
+        const value = Math.sqrt(Math.max(0, light) / DAYLIGHT + (this.#daylight.ambient[c]! * share) ** 2);
+        // Nothing at all marks tiles that are not known.
+        shares[at * 3 + c] = Math.max(1, Math.round(clamp(value / AMBIENT) * 255));
+      }
+    }
+    if (this.#sent.changed(`ambient ${level}`, grid.place.origin, shares)) this.#world.setAmbient(level, { ...grid.place, tiles: grid.spread(shares, 3) });
+  }
+}
+
+const tone = (color: readonly [number, number, number], strength: number): [number, number, number] => {
+  const peak = Math.max(...color) / strength;
+  return [color[0] / peak, color[1] / peak, color[2] / peak];
+};
