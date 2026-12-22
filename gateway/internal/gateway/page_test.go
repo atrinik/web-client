@@ -50,6 +50,8 @@ func TestPageIsServedAndNothingElse(t *testing.T) {
 		{"/assets/app-1234.js", http.StatusOK, "app()", "public, max-age=31536000, immutable"},
 		{"/art/manifest.json", http.StatusOK, "{}", "no-cache"},
 		{"/healthz", http.StatusOK, "ok\n", ""},
+		{"/index.html", http.StatusOK, "<!doctype html>page", "no-cache"},
+		{"/v1/other", http.StatusNotFound, "", ""},
 		{"/assets/", http.StatusNotFound, "", ""},
 		{"/art", http.StatusNotFound, "", ""},
 		{"/missing", http.StatusNotFound, "", ""},
@@ -70,10 +72,60 @@ func TestPageIsServedAndNothingElse(t *testing.T) {
 			t.Errorf("%s: gave a file away", c.target)
 		}
 	}
+	page := httptest.NewRecorder()
+	g.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/", nil))
+	for name, want := range map[string]string{
+		"Content-Type": "text/html; charset=utf-8", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+		"Content-Security-Policy": pagePolicy, "Last-Modified": "",
+	} {
+		if got := page.Header().Get(name); got != want {
+			t.Errorf("%s: got %q", name, got)
+		}
+	}
 	w := httptest.NewRecorder()
 	g.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/", nil))
 	if w.Code != http.StatusMethodNotAllowed {
 		t.Errorf("POST: got %d", w.Code)
+	}
+}
+
+func TestNewPageReplacesTheOldWhateverItsDate(t *testing.T) {
+	directory := t.TempDir()
+	index := filepath.Join(directory, "index.html")
+	get := func(g *Gateway, etag string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		if etag != "" {
+			r.Header.Set("If-None-Match", etag)
+			r.Header.Set("If-Modified-Since", time.Now().UTC().Format(http.TimeFormat))
+		}
+		w := httptest.NewRecorder()
+		g.ServeHTTP(w, r)
+		return w
+	}
+	open := func(text string) *Gateway {
+		if err := os.WriteFile(index, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(index, time.Unix(0, 0), time.Unix(0, 0)); err != nil {
+			t.Fatal(err)
+		}
+		g, err := New(pageConfig(directory))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	old := open("old")
+	etag := get(old, "").Header().Get("ETag")
+	if w := get(old, etag); w.Code != http.StatusNotModified {
+		t.Errorf("same page: got %d", w.Code)
+	}
+	replaced := open("new")
+	if w := get(old, ""); w.Body.String() != "old" {
+		t.Errorf("a running gateway changed its page to %q", w.Body)
+	}
+	if w := get(replaced, etag); w.Code != http.StatusOK || w.Body.String() != "new" {
+		t.Errorf("new page: got %d %q", w.Code, w.Body)
 	}
 }
 
