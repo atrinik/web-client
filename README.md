@@ -1,8 +1,9 @@
 # Atrinik web client
 
-Play Atrinik Classic in a browser. **Early development:** you can log in, create
-a character, see the world and walk around in it. There is no inventory, chat
-box, combat or sound yet, and the time of day stands still.
+Play Atrinik Classic in a browser. **Early development:** you can choose a
+server, make an account and a character, see the world and walk around in it.
+There is no inventory, chat box, combat or sound yet, and the time of day
+stands still.
 
 | Path | What it is |
 |---|---|
@@ -32,8 +33,12 @@ npm ci && npm run pack-art -- path/to/server/lib/atrinik.0
 npm run dev -- --host 127.0.0.1
 ```
 
-Open <http://127.0.0.1:5173/>, enter the throwaway account from
-`web/test/local-account.json`, tick "Create this account" and connect.
+Open <http://127.0.0.1:5173/>, choose "Local test server" and make a throwaway
+account, such as the one in `web/test/local-account.json`.
+
+The server list comes from <https://classic.meta.atrinik.org/index.json>. Until
+servers can publish the address of their web gateway, `web/src/net/directory.ts`
+holds the ones that are known; the others show as "Desktop client only".
 
 Walk with the arrow keys or WASD, or click where to go; the wheel zooms.
 `?hour=22` sets the time of day and `?backend=webgl2` avoids WebGPU.

@@ -17,18 +17,34 @@ export interface Character {
   readonly level: number;
 }
 
+/** The player's own object. Its weight, in grams, includes what it carries. */
+export interface Self { readonly id: number; readonly weight: number; readonly name: string }
+
 /** Where the connection stands. Each phase accepts only its own packets. */
 export type Phase = 'version' | 'policy' | 'access' | 'setup' | 'account' | 'characters' | 'entering' | 'playing' | 'closed';
+
+/** A line of text from the server. */
+export interface Message {
+  /** 2 game, 3 public chat, 4 say, 5 private, 6 guild, 7 party, 8 operators. */
+  readonly kind: number;
+  /** Six hexadecimal digits. */
+  readonly color: string;
+  /** May carry the game's markup. */
+  readonly text: string;
+}
+
+/** Who ended the connection: this page, the server, or neither (it broke). */
+export type End = 'left' | 'server' | 'lost' | 'broken';
 
 export interface SessionEvents {
   phase(phase: Phase): void;
   characters(account: string, characters: readonly Character[]): void;
   loginFailed(): void;
-  playing(name: string): void;
-  message(text: string): void;
+  playing(self: Self): void;
+  message(message: Message): void;
   /** Every packet the client does not decode yet. */
   packet(packet: Packet): void;
-  closed(reason: string): void;
+  closed(reason: string, end: End): void;
 }
 
 /** Takes one game connection from the version handshake into the game. */
@@ -41,6 +57,7 @@ export class Session {
   #phase: Phase = 'version';
   #failure = '';
   #broken = false;
+  #end: End = 'lost';
   #keepalive: ReturnType<typeof setInterval> | undefined;
   #keepaliveId = 0;
 
@@ -53,6 +70,7 @@ export class Session {
       },
       end: () => {
         this.#failure ||= 'the server ended the connection';
+        if (this.#end === 'lost') this.#end = 'server';
         transport.close();
       },
     });
@@ -61,7 +79,7 @@ export class Session {
       void this.#queue.then(() => {
         clearInterval(this.#keepalive);
         this.#phase = 'closed';
-        this.#events.closed(this.#failure || reason);
+        this.#events.closed(this.#failure || reason, this.#end);
       });
     });
     this.#send(new PacketWriter(Send.VERSION).u32(PROTOCOL_VERSION));
@@ -107,6 +125,7 @@ export class Session {
   }
 
   close(): void {
+    this.#end = 'left';
     this.#transport.close();
   }
 
@@ -131,6 +150,7 @@ export class Session {
         this.#handle(await decompress(packet));
       } catch (error) {
         this.#broken = true;
+        this.#end = 'broken';
         this.#failure = error instanceof ProtocolError ? error.message : 'could not read a server packet';
         this.#transport.close();
       }
@@ -170,8 +190,7 @@ export class Session {
         return this.#readCharacters(reader);
       case Receive.PLAYER: {
         this.#require('entering', 'characters');
-        reader.u32(); // tag
-        reader.u32(); // weight
+        const [id, weight] = [reader.u32(), reader.u32()];
         reader.u32(); // face
         const name = reader.string();
         this.#enter('playing');
@@ -179,14 +198,13 @@ export class Session {
           this.#keepaliveId = (this.#keepaliveId + 1) >>> 0;
           this.#send(new PacketWriter(Send.KEEPALIVE).u32(this.#keepaliveId));
         }, KEEPALIVE_MS);
-        return this.#events.playing(name);
+        return this.#events.playing({ id, weight, name });
       }
       case Receive.KEEPALIVE:
         return; // The echo of ours; answering it would never end.
       case Receive.DRAWINFO: {
-        reader.u8(); // kind
-        reader.string(); // colour
-        return this.#events.message(reader.remaining > 0 ? reader.string() : '');
+        const [kind, color] = [reader.u8(), reader.string()];
+        return this.#events.message({ kind, color: /^[0-9a-f]{6}$/i.test(color) ? color : 'ffffff', text: reader.remaining > 0 ? reader.string() : '' });
       }
       default:
         return this.#events.packet(packet);

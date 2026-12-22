@@ -1,9 +1,8 @@
 import { TilewrightRenderer, type World } from '@seraphinastudios/tilewright-render';
-import { Art, NO_ART, parseFaces, type ArtIndex, type Pixels } from './assets/art.ts';
-import { parseAnimations } from './assets/animations.ts';
-import { AssetClient } from './assets/client.ts';
+import { Art, type Pixels } from './assets/art.ts';
+import { ART, type Library } from './assets/library.ts';
 import { Controls } from './controls.ts';
-import type { Transport } from './net/transport.ts';
+import type { WorldView } from './play/play.ts';
 import { Receive } from './protocol/commands.ts';
 import type { Packet } from './protocol/framer.ts';
 import { VIEW_SIZE, type Session } from './session.ts';
@@ -11,7 +10,6 @@ import { Cover, readCover, type CoverLevel } from './world/cover.ts';
 import { LayerKind, MapDecoder, type MapState, type MapUpdate } from './world/map.ts';
 import { Scene, TILE_HEIGHT, TILE_WIDTH, type Placed } from './world/scene.ts';
 
-const ART = 'art/';
 const CLIFF = 26;
 const MAXIMUM_SIDE = 2048;
 const ZOOMS = [1, 2, 3, 4];
@@ -29,13 +27,6 @@ async function decode(png: Blob): Promise<Pixels> {
   return { width: image.width, height: image.height, rgba: data };
 }
 
-async function artIndex(): Promise<ArtIndex> {
-  const response = await fetch(`${ART}index.json`).catch(() => undefined);
-  if (!response?.ok || !response.headers.get('content-type')?.includes('json')) return NO_ART;
-  const index = await response.json() as ArtIndex;
-  return index.schema === NO_ART.schema ? index : NO_ART;
-}
-
 export interface GameOptions {
   /** The fixed time of day, until the server's own cycle is shown. */
   readonly hour: number;
@@ -46,6 +37,8 @@ export interface GameEvents {
   /** What is under the pointer, or nothing. */
   hover(text: string): void;
   place(state: MapState): void;
+  /** The player chose another size with the wheel. */
+  zoomed(zoom: number): void;
   failed(reason: string): void;
 }
 
@@ -59,7 +52,7 @@ export function describe({ object }: Placed): string {
 }
 
 /** Shows the world of one game session on a canvas and lets the player act in it. */
-export class Game {
+export class Game implements WorldView {
   readonly canvas: HTMLCanvasElement;
   readonly controls: Controls;
   readonly #events: GameEvents;
@@ -89,6 +82,7 @@ export class Game {
       event.preventDefault();
       const at = ZOOMS.indexOf(this.#zoom) + (event.deltaY < 0 ? 1 : -1);
       this.#zoom = ZOOMS[at] ?? this.#zoom;
+      events.zoomed(this.#zoom);
     }, { signal: this.#abort.signal, passive: false });
   }
 
@@ -96,17 +90,15 @@ export class Game {
   get renderer(): TilewrightRenderer | undefined { return this.#renderer; }
   get world(): World | undefined { return this.#world; }
   get state(): MapState | undefined { return this.#decoder.state; }
+  get zoom(): number { return this.#zoom; }
   set zoom(zoom: number) { this.#zoom = zoom; }
+  get running(): boolean { return this.#running; }
 
-  /** Loads the server's art lists and starts drawing. Assets are open once the login is done. */
-  async start(transport: Transport): Promise<void> {
-    const assets = new AssetClient(transport);
+  /** Starts drawing with the server's art. */
+  async start(loading: Promise<Library>): Promise<void> {
     const { backend } = this.#options;
     const creating = TilewrightRenderer.create(this.canvas, backend ? { backend } : {});
-    const [renderer, faces, animations, index] = await Promise.all([
-      creating,
-      assets.text('bmaps').then(parseFaces), assets.text('anims').then(parseAnimations), artIndex(),
-    ]).catch((error: unknown) => {
+    const [renderer, { client, faces, animations, index }] = await Promise.all([creating, loading]).catch((error: unknown) => {
       void creating.then((unused) => unused.destroy(), () => {});
       throw error;
     });
@@ -122,7 +114,7 @@ export class Game {
         if (!response.ok) throw new Error(`no atlas ${file}`);
         return decode(await response.blob());
       },
-      face: (number) => assets.face(number),
+      face: (number) => client.face(number),
       decode: (png) => decode(new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' })),
       upload: (id, pixels) => renderer.uploadTexture({ id, ...pixels }),
     }, () => (this.#artReady = true));

@@ -1,0 +1,88 @@
+import { signal } from '@preact/signals';
+import { framesOf, parseAnimations, type AnimationEntry } from './animations.ts';
+import { NO_ART, packedPlace, parseFaces, type ArtIndex, type FaceEntry } from './art.ts';
+import type { AssetClient } from './client.ts';
+
+export const ART = 'art/';
+
+/** A face as a part of an image file, for use in a page. */
+export interface Picture { readonly url: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+
+async function artIndex(): Promise<ArtIndex> {
+  const response = await fetch(`${ART}index.json`).catch(() => undefined);
+  if (!response?.ok || !response.headers.get('content-type')?.includes('json')) return NO_ART;
+  const index = await response.json() as ArtIndex;
+  return index.schema === NO_ART.schema ? index : NO_ART;
+}
+
+/** The art lists of one server, shared by the world and the windows. */
+export class Library {
+  readonly client: AssetClient;
+  readonly faces: readonly FaceEntry[];
+  readonly animations: readonly AnimationEntry[];
+  readonly index: ArtIndex;
+  readonly #numbers = new Map<string, number>();
+  readonly #pictures = new Map<number, Picture | undefined>();
+  /** Changes when a picture has arrived, so that components look again. */
+  readonly #arrived = signal(0);
+  #gone = false;
+
+  constructor(client: AssetClient, faces: readonly FaceEntry[], animations: readonly AnimationEntry[], index: ArtIndex) {
+    this.client = client;
+    this.faces = faces;
+    this.animations = animations;
+    this.index = index;
+    faces.forEach(({ name }, number) => this.#numbers.set(name, number));
+  }
+
+  static async load(client: AssetClient): Promise<Library> {
+    const [faces, animations, index] = await Promise.all([
+      client.text('bmaps').then(parseFaces), client.text('anims').then(parseAnimations), artIndex(),
+    ]);
+    return new Library(client, faces, animations, index);
+  }
+
+  /** The number of a face by its name. */
+  number(name: string): number | undefined { return this.#numbers.get(name); }
+
+  /** The first picture of an animation, seen from the front if it has sides. */
+  still(animation: number, facing = 5): number | undefined {
+    const entry = this.animations[animation];
+    return framesOf(entry, entry && entry.facings > 1 ? facing : 0, 0)[0];
+  }
+
+  /** A face for the page; undefined while it is on its way or if there is none. */
+  picture(face: number): Picture | undefined {
+    if (this.#pictures.has(face)) {
+      const known = this.#pictures.get(face);
+      if (known === undefined) void this.#arrived.value;
+      return known;
+    }
+    const entry = this.faces[face];
+    if (entry === undefined) return undefined;
+    const packed = packedPlace(this.index, entry);
+    const file = packed && this.index.atlases[packed[1]]?.file;
+    if (packed && file !== undefined) {
+      const picture = { url: ART + file, x: packed[2], y: packed[3], width: packed[4], height: packed[5] };
+      this.#pictures.set(face, picture);
+      return picture;
+    }
+    this.#pictures.set(face, undefined);
+    void this.#arrived.value;
+    this.#fetch(face).catch((error: unknown) => console.warn(`no picture for ${entry.name}:`, error));
+    return undefined;
+  }
+
+  async #fetch(face: number): Promise<void> {
+    const image = await createImageBitmap(new Blob([await this.client.face(face) as Uint8Array<ArrayBuffer>], { type: 'image/png' }));
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [image.width, image.height];
+    canvas.getContext('2d')!.drawImage(image, 0, 0);
+    if (this.#gone) return;
+    this.#pictures.set(face, { url: canvas.toDataURL(), x: 0, y: 0, width: image.width, height: image.height });
+    this.#arrived.value += 1;
+  }
+
+  /** Nothing more is wanted from this server. */
+  release(): void { this.#gone = true; }
+}
