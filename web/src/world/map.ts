@@ -8,7 +8,7 @@ export const LayerKind = { FLOOR: 0, FLOOR_MASK: 1, ITEM: 2, ITEM2: 3, WALL: 4, 
 const LAYERS = 49;
 const MAXIMUM_CONTINUATIONS = 4096;
 /** How far outside the view remembered tiles are kept, in views. */
-const MEMORY = 2;
+const MEMORY = 1;
 
 const Update = { SAME: 0, NEW: 1, CONNECTED: 2, PARTIAL: 3 } as const;
 const Mask = { HEIGHT: 1, CLEAR: 2, LIGHT: 4, LIGHT_MORE: 8, HARD_CLEAR: 16, FOG: 32 } as const;
@@ -83,6 +83,8 @@ export interface Tile {
   readonly objects: ReadonlyMap<number, MapObject>;
   /** It has left the view, so the server will send it whole again. */
   readonly stale?: boolean;
+  /** It is out of sight, so the next record with a fog byte lists all of its objects. */
+  readonly cleared?: boolean;
 }
 
 export interface MapInfo {
@@ -357,7 +359,7 @@ export class MapDecoder {
     if (mask & Mask.CLEAR) {
       if (mask & ~(Mask.CLEAR | Mask.HARD_CLEAR)) throw new ProtocolError('invalid map clear');
       if (mask & Mask.HARD_CLEAR || before === undefined) draft.set(level, key, undefined);
-      else draft.set(level, key, remember(before));
+      else draft.set(level, key, { ...remember(before), cleared: true });
       return;
     }
     if (mask & Mask.HARD_CLEAR) throw new ProtocolError('invalid map clear');
@@ -377,7 +379,8 @@ export class MapDecoder {
       if (mask & Mask.LIGHT_MORE) for (let sub = 1; sub < SUB_LAYERS; sub += 1) words[sub] = reader.i16();
       light = words;
     }
-    const objects = new Map(from.objects);
+    const fresh = from.cleared === true && (mask & Mask.FOG) !== 0;
+    const objects = new Map(fresh ? [] : from.objects);
     const count = reader.u8();
     if (count > LAYERS) throw new ProtocolError('too many map layers');
     let seen = 0n;
@@ -395,6 +398,7 @@ export class MapDecoder {
     const tile: Tile = {
       height: height ?? from.height, fog, light, objects,
       local: extra.local ?? from.local, occluder: extra.occluder ?? from.occluder,
+      ...(from.cleared && !fresh && { cleared: true }),
     };
     draft.set(level, key, fog ? remember(tile) : tile);
   }

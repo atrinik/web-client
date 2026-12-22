@@ -13,6 +13,13 @@ client is not a source for this repository.
   protocol version, generated from Classic's published command schema.
 - The login sequence and packet framing follow `atrinik/playtester`
   (`client.py`, `protocol.py`, `transport.py`).
+- `docs/wire/world.md` is a facts-only note. An agent that wrote no client code
+  made it from Classic's server, shared library, content and documents; it did
+  not open `client/`. The agent that wrote the client worked from the note.
+- `web/test/recorded/` holds map packets that a local server sent to a throwaway
+  character, recorded with the gateway's `-record`.
+- How art sits on tiles, and how far levels are apart, was measured on the art
+  and in pictures of a running server.
 - **Known exposure:** during planning, agents surveyed Classic's client,
   including its drawing code, and the planning session read parts of
   `libatrinik/socket.h`, `libatrinik/socket_asset.c` and
