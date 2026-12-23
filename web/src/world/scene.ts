@@ -7,13 +7,15 @@ import { Fades } from './fades.ts';
 import { HIDDEN, WATER } from './look.ts';
 import { Lighting } from './light.ts';
 import type { SkyTime } from './sky.ts';
-import { Grid, Sent, STOREY } from './grid.ts';
+import { Grid, Sent, STOREY, TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
+import { hang, heightOf, isDoor, isPlain, LINTEL, pieceOf, type Joins, type Mason, type Piece } from './walls.ts';
 import { isPast, LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Tile } from './map.ts';
 
-export const TILE_WIDTH = 48;
-export const TILE_HEIGHT = 24;
+export { TILE_HEIGHT, TILE_WIDTH };
 const TICK_MS = 125;
 const LAYER_KINDS = 7;
+/** The occluder bits of a floor and a roof. */
+const COVERS = 6;
 /** The second copy of a half-height wall stands this much higher; window walls are as tall as both. */
 const HALF_WALL = 24;
 /** Taller art than this stands on its tile instead of covering it. */
@@ -64,6 +66,17 @@ interface Actor {
   base: number;
 }
 
+/** A wall that is drawn as a shape and not as its picture. */
+interface Built {
+  readonly piece: Piece;
+  /** Where it starts and ends, above the ground of the map. */
+  readonly foot: number;
+  readonly top: number;
+  /** All but its shape. */
+  readonly rest: WorldObjectInput;
+  joins?: Joins;
+}
+
 type Loose = Map<string, { actor: Actor; object: MapObject }>;
 /** An item that was on a tile before an update. */
 interface Lost { readonly id: number; readonly spot: string; readonly object: MapObject }
@@ -76,12 +89,22 @@ export class Scene {
   readonly #world: World;
   readonly #art: Sprites;
   readonly #animations: readonly AnimationEntry[];
+  readonly #cover: Cover;
   readonly #lighting: Lighting;
+  readonly #mason: Mason;
   readonly #grid = new Grid();
   readonly #tiles = new Map<number, Map<number, Map<number, number>>>();
   readonly #placed = new Map<number, Placed>();
   /** The upper halves of walls, by their lower ones. */
   readonly #upper = new Map<number, number>();
+  /** The walls that are shapes, by their objects. */
+  readonly #built = new Map<number, Built>();
+  /** What walls were found on a tile. */
+  readonly #known = new WeakMap<Tile, readonly Piece[] | undefined>();
+  /** Pictures that may hang on walls, as they look anywhere else, and whether they do. */
+  readonly #hung = new Map<number, { readonly input: WorldObjectInput; text: string }>();
+  /** The walls over doors, by the doors. */
+  readonly #frames = new Map<number, { readonly id: number; readonly text: string }>();
   readonly #actors = new Map<string, Actor>();
   /** Tiles with art still on its way. */
   readonly #waiting = new Map<number, Set<number>>();
@@ -91,13 +114,17 @@ export class Scene {
   readonly #sent = new Sent();
   readonly #fades: Fades;
   #state: MapState | undefined;
+  /** The highest level that is drawn: with a roof or the ground over the player, their own. */
+  #top = Infinity;
   #next = 1;
 
-  constructor(world: World, art: Sprites, animations: readonly AnimationEntry[], cover: Cover) {
+  constructor(world: World, art: Sprites, animations: readonly AnimationEntry[], cover: Cover, mason: Mason) {
     this.#world = world;
     this.#fades = new Fades(world);
     this.#art = art;
     this.#animations = animations;
+    this.#cover = cover;
+    this.#mason = mason;
     this.#lighting = new Lighting(world, cover);
   }
 
@@ -120,16 +147,35 @@ export class Scene {
 
   set time(time: SkyTime) { this.#lighting.setTime(time); }
 
+  /** Whether a level is drawn at all. */
+  shows(level: number): boolean { return level <= this.#top; }
+
+  /** The highest level to draw: the player's own under a roof or the ground, however many levels up that is. */
+  #highest({ player, levels }: MapState): number {
+    const key = tileKey(player.x, player.y);
+    if (this.#cover.over(player.level, key)) return player.level;
+    // A cave or a hall may be higher than one level. What covers the player is mostly cut away from the view, which can leave a level out.
+    for (let level = player.level + 1; level <= Math.max(...levels.keys()); level += 1) {
+      const tiles = levels.get(level);
+      const tile = tiles?.get(key);
+      if (!tiles || (this.#cover.get(level, key) ?? 0) > 0 || (tile && (floorOf(tile, 0, true) !== undefined || tile.occluder.bits & COVERS))) return player.level;
+    }
+    return Infinity;
+  }
+
   /** Shows an update. `covered` are the levels whose roofs changed with it. */
   apply(update: MapUpdate, covered: ReadonlySet<number>, now: number): void {
     const before = this.#state;
     const state = update.state;
     if (update.reset) this.#clear();
     this.#state = state;
-    const moved = before?.player.level !== state.player.level;
+    const { player } = state;
+    const top = this.#highest(state);
+    const moved = before?.player.level !== player.level || top !== this.#top;
+    this.#top = top;
     const still = !update.reset && before && before.player.x === state.player.x && before.player.y === state.player.y;
     if (still && !moved && covered.size === 0 && before.levels.size === state.levels.size && [...before.levels.keys()].every((level) => state.levels.has(level)) && [...update.changed.values()].every((keys) => keys.size === 0)) return;
-    // Upper levels rest on the ground of the player's level, so another level moves them all.
+    // Upper levels rest on the ground of the player's level and show only under the open sky, so either change concerns them all.
     const everything = update.reset || moved || before === undefined;
     const dirty = new Map<number, Set<number>>();
     const mark = (level: number, keys: Iterable<number>) => {
@@ -146,10 +192,10 @@ export class Scene {
     // A tab in the background draws no frames, but what went meanwhile is gone.
     this.#fades.frame(now);
     this.#draw(dirty, now, false, before === undefined || update.reset);
-    this.#fades.drop((level) => !state.levels.has(level));
+    this.#fades.drop((level) => !state.levels.has(level) || !this.shows(level));
     this.#grid.follow(state);
     this.#settings();
-    this.#lighting.apply(state, this.#grid, this.#ownEmitter());
+    this.#lighting.apply(state, this.#grid, this.#ownEmitter(), top, (tile) => this.#pieces(tile));
     this.#world.setCutaway({ tile: [state.player.x, state.player.y], level: state.player.level });
   }
 
@@ -183,9 +229,14 @@ export class Scene {
       this.#world.setFog(level, null);
       if (level !== 0) this.#world.setLevel(level, null);
     }
-    for (const map of [this.#tiles, this.#placed, this.#upper, this.#actors, this.#waiting, this.#ground]) map.clear();
+    for (const map of [this.#tiles, this.#placed, this.#upper, this.#built, this.#frames, this.#hung, this.#actors, this.#waiting, this.#ground]) map.clear();
     this.#levels.clear();
     this.#sent.forget();
+  }
+
+  /** The tiles to draw of a level. */
+  #shown(level: number): ReadonlyMap<number, Tile> | undefined {
+    return this.shows(level) ? this.#state!.levels.get(level) : undefined;
   }
 
   /** The height of a tile's lowest floor on its level, in art pixels. */
@@ -202,7 +253,7 @@ export class Scene {
 
   /** Whatever the height of a tile's objects depends on besides themselves. */
   #footing(level: number, key: number): string | undefined {
-    return this.#state!.levels.get(level)?.has(key) ? `${this.#rest(level, key)} ${this.#terrain(level, key)}` : undefined;
+    return this.#shown(level)?.has(key) ? `${this.#rest(level, key)} ${this.#terrain(level, key)}` : undefined;
   }
 
   /** Levels above the player's rest on the ground there. */
@@ -215,7 +266,7 @@ export class Scene {
   #lifted(dirty: ReadonlyMap<number, ReadonlySet<number>>): Map<number, Set<number>> {
     const all = new Map<number, Set<number>>();
     for (const [level, keys] of dirty) {
-      const [tiles, drawn, found] = [this.#state!.levels.get(level), this.#tiles.get(level), new Set<number>()];
+      const [tiles, drawn, found] = [this.#shown(level), this.#tiles.get(level), new Set<number>()];
       all.set(level, found);
       if (!tiles || !drawn) continue;
       for (const key of keys) {
@@ -237,9 +288,9 @@ export class Scene {
     const lost: Lost[] = [];
     const redraw: [number, number, Tile | undefined][] = [];
     for (const [level, keys] of dirty) {
-      const tiles = state.levels.get(level);
-      if (level !== 0 && tiles && !this.#levels.has(level)) this.#world.setLevel(level, { elevation: level * STOREY });
-      if (tiles) this.#levels.add(level);
+      const tiles = this.#shown(level);
+      if (level !== 0 && state.levels.has(level) && !this.#levels.has(level)) this.#world.setLevel(level, { elevation: level * STOREY });
+      if (state.levels.has(level)) this.#levels.add(level);
       const drawn = this.#tiles.get(level);
       for (const key of keys) {
         const tile = tiles?.get(key);
@@ -277,6 +328,7 @@ export class Scene {
       else this.#fades.leave(who, actor.id, now);
       if (this.#actors.get(who) === actor) this.#actors.delete(who);
     }
+    this.#join(dirty);
     for (const level of dirty.keys()) {
       if (state.levels.has(level)) continue;
       this.#tiles.delete(level);
@@ -302,8 +354,118 @@ export class Scene {
 
   #ownEmitter() { return this.#own?.object.emitter; }
 
+  #piece(object: MapObject): Piece | undefined { return isPlain(object) ? pieceOf(this.#art.name(object.face)) : undefined; }
+
+  /** Prepares a wall whose piece is known; how it looks depends on its neighbours. */
+  #build(level: number, key: number, tile: Tile, object: MapObject): boolean {
+    const piece = this.#piece(object);
+    if (!piece) return false;
+    this.#art.get(object.face); // The small map takes its colour from the picture.
+    const subLayer = Math.floor(object.layer / LAYER_KINDS);
+    const up = this.#rest(level, key) + (floorOf(tile, subLayer, false) ?? 0) + (object.height ?? 0);
+    const foot = up + level * STOREY;
+    const id = this.#next++;
+    this.#built.set(id, {
+      piece, foot, top: foot + heightOf(piece, object),
+      rest: { id, level, tile: [tileX(key), tileY(key)], anchor: 'standing', rank: LayerKind.WALL, subLayer: subLayer * 2, z: up - this.#terrain(level, key) },
+    });
+    this.#placed.set(id, { id, level, x: tileX(key), y: tileY(key), object });
+    const layers = this.#tiles.get(level) ?? new Map<number, Map<number, number>>();
+    this.#tiles.set(level, layers);
+    layers.set(key, (layers.get(key) ?? new Map<number, number>()).set(object.layer, id));
+    return true;
+  }
+
+  /** The name of an object's first picture. */
+  #name(object: MapObject): string {
+    const face = object.animated ? framesOf(this.#animations[object.face], object.animated.direction, object.animated.flags)[0] : object.face;
+    return face === undefined ? '' : this.#art.name(face);
+  }
+
+  #walls(level: number, x: number, y: number): Built[] {
+    return [...this.#tiles.get(level)?.get(tileKey(x, y))?.values() ?? []].flatMap((id) => this.#built.get(id) ?? []);
+  }
+
+  /** The pieces of a tile, or nothing if anything else is there that may stop light. */
+  #pieces(tile: Tile): readonly Piece[] | undefined {
+    if (this.#known.has(tile)) return this.#known.get(tile);
+    const walls = [...tile.objects.values()].filter(({ layer }) => layer % LAYER_KINDS === LayerKind.WALL);
+    const pieces = walls.flatMap((object) => this.#piece(object) ?? []);
+    const found = pieces.length > 0 && pieces.length === walls.length ? pieces : undefined;
+    this.#known.set(tile, found);
+    return found;
+  }
+
+  /** Draws the walls on changed tiles, and those that end there. */
+  #join(dirty: ReadonlyMap<number, ReadonlySet<number>>): void {
+    for (const [level, keys] of dirty) {
+      const around = new Set<number>();
+      for (const key of keys) for (const [dx, dy] of [[0, 0], [-1, 0], [0, -1], [1, 0], [0, 1]] as const) around.add(tileKey(tileX(key) + dx, tileY(key) + dy));
+      for (const key of around) {
+        const [x, y] = [tileX(key), tileY(key)];
+        const runsOn = (built: Built, dx: number, dy: number, side: 'south' | 'east') =>
+          this.#walls(level, x + dx, y + dy).some((next) => next.piece[side] !== undefined && next.foot <= built.foot && next.top >= built.top);
+        for (const built of this.#walls(level, x, y)) {
+          const joins = { south: runsOn(built, 0, 1, 'east'), east: runsOn(built, 1, 0, 'south') };
+          if (built.joins && built.joins.south === joins.south && built.joins.east === joins.east) continue;
+          built.joins = joins;
+          this.#world.put({ ...built.rest, shapes: [this.#mason.wall(built.piece, built.top - built.foot, built.foot, joins)] });
+        }
+        for (const id of this.#tiles.get(level)?.get(key)?.values() ?? []) {
+          const { object } = this.#placed.get(id)!;
+          if (object.door && isDoor(this.#name(object))) this.#frame(id, x, y);
+          const hung = this.#hung.get(id);
+          if (hung) this.#hang(hung, this.#pieces(this.#state!.levels.get(level)!.get(key)!) ?? []);
+        }
+      }
+    }
+  }
+
+  /** Shows what hangs on a wall in the light before it. */
+  #hang(hung: { readonly input: WorldObjectInput; text: string }, pieces: readonly Piece[]): void {
+    const { texture, frame, ...rest } = hung.input;
+    const faces = hang(pieces, texture as Sprite['texture'], frame!);
+    const text = faces.map(({ lightTile }) => lightTile!.join()).join(' ');
+    if (text === hung.text) return;
+    hung.text = text;
+    this.#world.put(faces.length > 0 ? { ...rest, faces } : hung.input);
+  }
+
+  /** Lets the wall beside a door go on over it. The door stays as it is. */
+  #frame(door: number, x: number, y: number): void {
+    const { level } = this.#placed.get(door)!;
+    const beside = (side: 'south' | 'east') => {
+      const [dx, dy] = side === 'south' ? [1, 0] : [0, 1];
+      const found = (step: number) => this.#walls(level, x + dx * step, y + dy * step).find(({ piece, foot, top }) => piece[side] !== undefined && top - foot === STOREY);
+      return { side, walls: [found(-1), found(1)] as const, count: Number(found(-1) !== undefined) + Number(found(1) !== undefined) };
+    };
+    const [south, east] = [beside('south'), beside('east')];
+    // In a corner nobody knows which way the door goes.
+    const { side, walls } = south.count > east.count ? south : east;
+    const wall = south.count === east.count ? undefined : walls[0] ?? walls[1];
+    if (wall === undefined) return this.#unframe(door);
+    const ends = walls[1] !== undefined;
+    const text = `${side} ${wall.piece.stone} ${wall.foot} ${ends}`;
+    const known = this.#frames.get(door);
+    if (known?.text === text) return;
+    const id = known?.id ?? this.#next++;
+    const piece: Piece = { stone: wall.piece.stone, south: undefined, east: undefined, [side]: 'wall' };
+    this.#frames.set(door, { id, text });
+    this.#world.put({
+      ...wall.rest, id, tile: [x, y], rank: LayerKind.LIVING, subLayer: SUB_LAYERS * 2, z: wall.foot + LINTEL - level * STOREY - this.#terrain(level, tileKey(x, y)), pickable: false,
+      shapes: [this.#mason.wall(piece, STOREY - LINTEL, wall.foot + LINTEL, { south: ends, east: ends })],
+    });
+  }
+
+  #unframe(door: number): void {
+    const frame = this.#frames.get(door);
+    if (frame) this.#world.remove(frame.id);
+    this.#frames.delete(door);
+  }
+
   #put(level: number, key: number, tile: Tile, object: MapObject, loose: Loose, lost: Lost[], now: number, atOnce: boolean): void {
     if (object.face === 0) return; // Another part carries the picture.
+    if (this.#build(level, key, tile, object)) return;
     const frames = object.animated
       ? framesOf(this.#animations[object.face], object.animated.direction, object.animated.flags) : [object.face];
     const sprites = frames.map((face) => this.#art.get(face));
@@ -329,6 +491,9 @@ export class Scene {
     const id = known?.id ?? this.#next++;
     const drawn = ready && this.#input(level, x, y, z, object, frames, shown, footprint, key, id);
     if (drawn) this.#fades.put(who ?? '', drawn, this.#shows(level, key, tile!, object, who, known !== undefined || atOnce, lost), now);
+    // Faces can have neither several pictures nor another size.
+    if (drawn && kind === LayerKind.EFFECT && drawn.anchor === 'standing' && drawn.frame && !footprint && !object.double
+      && !(drawn.scale || drawn.rotation || drawn.glow || drawn.showThrough || drawn.emissive || drawn.overhead)) this.#hung.set(id, { input: drawn, text: '' });
     const placed = { id, level, x: tileX(key), y: tileY(key), object };
     this.#placed.set(id, placed);
     if (drawn && object.double && drawn.anchor === 'standing' && !living) {
@@ -412,6 +577,9 @@ export class Scene {
   #remove(id: number): void {
     this.#fades.forget(id);
     this.#world.remove(id);
+    this.#built.delete(id);
+    this.#hung.delete(id);
+    this.#unframe(id);
     const upper = this.#upper.get(id);
     if (upper === undefined) return;
     this.#world.remove(upper);

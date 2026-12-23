@@ -1,5 +1,5 @@
 import type { TilewrightRenderer, World } from '@seraphinastudios/tilewright-render';
-import { Art } from './assets/art.ts';
+import { Art, type Pixels } from './assets/art.ts';
 import { decode } from './assets/pixels.ts';
 import { ART, type Library } from './assets/library.ts';
 import { Controls, type Actions } from './controls.ts';
@@ -13,6 +13,7 @@ import { ZOOMS } from './settings.ts';
 import { Cover, readCover, type Structure } from './world/cover.ts';
 import { LayerKind, MapDecoder, type MapState, type MapUpdate } from './world/map.ts';
 import { Overlay, type Spot } from './world/overlay.ts';
+import { Mason } from './world/walls.ts';
 import { fixed, Sky, type SkyTime } from './world/sky.ts';
 import { Scene, TILE_HEIGHT, TILE_WIDTH, type Placed } from './world/scene.ts';
 
@@ -134,6 +135,7 @@ export class Game implements WorldView {
       projection: { kind: 'isometric', tileWidth: TILE_WIDTH, tileHeight: TILE_HEIGHT },
       clearColor: [0, 0, 0, 1], stretch: { cliffThreshold: CLIFF },
     });
+    const upload = (id: number, pixels: Pixels) => renderer.uploadTexture({ id, ...pixels });
     const art = new Art(faces, index, {
       atlas: async (file) => {
         const response = await fetch(ART + file);
@@ -142,10 +144,10 @@ export class Game implements WorldView {
       },
       face: (number) => client.face(number),
       decode: (png) => decode(new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' })),
-      upload: (id, pixels) => renderer.uploadTexture({ id, ...pixels }),
+      upload,
       colors,
     }, () => (this.#artReady = true));
-    this.#scene = new Scene(this.#world, art, animations, this.#cover);
+    this.#scene = new Scene(this.#world, art, animations, this.#cover, new Mason(upload));
     this.#scene.time = this.time;
     const state = this.#decoder.state;
     // Whatever arrived while loading shows at once.
@@ -194,7 +196,7 @@ export class Game implements WorldView {
     if (update.reset) this.overlay.clear();
     scene.apply(update, covered, now);
     const { player } = update.state;
-    for (const hit of update.hits) this.overlay.hit(hit, scene.spot(hit.x, hit.y, hit.level), hit.x === player.x && hit.y === player.y && hit.level === player.level, now);
+    for (const hit of update.hits) if (scene.shows(hit.level)) this.overlay.hit(hit, scene.spot(hit.x, hit.y, hit.level), hit.x === player.x && hit.y === player.y && hit.level === player.level, now);
   }
 
   readonly #frame = (now: number): void => {
