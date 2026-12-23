@@ -1,6 +1,6 @@
 /**
  * Plays as somebody new would, in one browser: makes an account and a
- * character, walks, talks, picks up, casts, fights, and survives a lost connection.
+ * character, walks, talks, picks up, dresses, casts, fights, and survives a lost connection.
  * Needs the same local server, gateway and page as `world.ts`.
  *
  *   npm run e2e:play -- chromium|firefox|webkit [directory for screenshots]
@@ -94,6 +94,35 @@ try {
   await page.getByRole('button', { name: /sword.*in use/ }).first().waitFor();
   await page.keyboard.press('i');
   ok('an item is dropped, picked up again and wielded');
+
+  for (const what of ['buckler', 'bow_short', '2 ring_generic title "of Testing" str 1', 'ring_generic title "of Three" con 1']) await command(page, `/create ${what}`);
+  await page.keyboard.press('i');
+  await page.getByRole('button', { name: 'Worn', exact: true }).click();
+  const places = page.getByRole('group', { name: 'What you wear' });
+  const wear = async (place: string, what: RegExp) => {
+    await places.getByRole('button', { name: `${place}:` }).click();
+    await page.getByRole('group', { name: `For ${place}` }).getByRole('button', { name: what }).first().click();
+    await page.getByRole('button', { name: /^(Wear|Ready)$/ }).click();
+  };
+  const holds = (place: string, what: string) => places.getByRole('button', { name: new RegExp(`^${place}: .*${what}`) }).waitFor();
+  await wear('Shield', /buckler/);
+  await holds('Shield', 'buckler');
+  await wear('Left ring', /of Testing/);
+  await holds('Left ring', 'of Testing');
+  await wear('Right ring', /of Testing/);
+  await holds('Right ring', 'of Testing');
+  await wear('Left ring', /of Three/);
+  await holds('Left ring', 'of Three');
+  await holds('Right ring', 'of Testing');
+  await wear('Ranged', /bow/);
+  await holds('Ranged', 'bow');
+  await places.getByRole('button', { name: 'Shield:' }).click();
+  await page.getByText(/buckler gives nothing while you have the .*bow ready/).waitFor();
+  await shot('worn');
+  await page.getByRole('button', { name: 'Take off' }).click();
+  await places.getByRole('button', { name: 'Shield: empty' }).waitFor();
+  await page.keyboard.press('i');
+  ok('things are worn in their places, and either ring is replaced');
 
   const effects = page.getByRole('region', { name: 'Effects' });
   await command(page, '/create slowness applied 1');

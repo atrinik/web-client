@@ -1,6 +1,8 @@
 import { useSignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
+import { useEffect } from 'preact/hooks';
 import type { Library } from '../assets/library.ts';
+import { Equipment, PLACES, type Place } from '../play/equipment.ts';
 import { called, facts, Flag, GROUND, kilograms, onShelf, QUICK_SLOTS, Type, verb, waits, weigh, type Item, type Shelf } from '../play/items.ts';
 import type { Play } from '../play/play.ts';
 import { Stat } from '../play/stats.ts';
@@ -88,40 +90,116 @@ function Details({ item, children }: { item: Item; children: ComponentChildren }
   );
 }
 
+/** Everything to do with something the player carries. */
+function OwnDetails({ play, item, act, does }: { play: Play; item: Item; act?: () => void; does?: string | undefined }) {
+  const { items } = play;
+  const open = items.open;
+  return (
+    <Details item={item}>
+      <div class="row">
+        <button class="primary" onClick={act ?? (() => items.use(item))}>{does ?? verb(item, open?.id === item.id)}</button>
+        <button onClick={() => items.examine(item)}>Examine</button>
+        <button aria-pressed={(item.flags & Flag.LOCKED) !== 0} title="A locked item cannot be dropped by mistake" onClick={() => items.lock(item)}>{item.flags & Flag.LOCKED ? 'Unlock' : 'Lock'}</button>
+        <button aria-pressed={items.marked.value === item.id} title="Some scrolls and tools work on the marked item" onClick={() => items.mark(item)}>{items.marked.value === item.id ? 'Unmark' : 'Mark'}</button>
+      </div>
+      <Amount item={item}>{(count, wrong) => (
+        <>
+          <button disabled={wrong} onClick={() => items.move(item, GROUND, count)}>Drop</button>
+          {open && open.id !== item.id && <button disabled={wrong} onClick={() => items.move(item, open.id, count)}>Put into {open.name}</button>}
+        </>
+      )}</Amount>
+      <QuickChoice play={play} item={item} />
+    </Details>
+  );
+}
+
 const SHELVES = [['all', 'All'], ['worn', 'Worn'], ['food', 'Food'], ['magic', 'Magic']] as const;
 
+/** The places on the body, what is in them and what could be. */
+function Worn({ play, library }: Around) {
+  const at = useSignal<Place | undefined>(undefined);
+  const chosen = useSignal<number | undefined>(undefined);
+  const { items } = play;
+  const worn = new Equipment(items.own, play.stats.value);
+  const place = at.value;
+  const fitting = place ? worn.fitting(place) : [];
+  const others = worn.others;
+  const other = [...fitting, ...others].find(({ id }) => id === chosen.value);
+  const item = other ?? (place && worn.in(place));
+  const hindering = place && !other && worn.hinders(place);
+  // The server decides where a thing goes: daggers to throw are no ammunition, and rings change sides.
+  const going = useSignal<number | undefined>(undefined);
+  const landed = going.value === undefined ? undefined : PLACES.find((one) => worn.in(one)?.id === going.value);
+  useEffect(() => {
+    if (!landed) return;
+    at.value = landed;
+    going.value = undefined;
+  }, [landed]);
+  const wear = (one: Item) => {
+    const fits = place && fitting.includes(one);
+    for (const step of fits ? worn.steps(place, one) : [one]) items.apply(step);
+    going.value = fits ? one.id : undefined;
+    chosen.value = undefined;
+  };
+  return (
+    <>
+      <div class="body-places" role="group" aria-label="What you wear">
+        {PLACES.map((one) => {
+          const its = worn.in(one);
+          const idle = worn.hinders(one);
+          return (
+            <button key={one.stat} class={`${its ? look(its).replace(' worn', '') : 'slot'}${idle ? ' idle' : ''}`} aria-pressed={place === one} title={its && called(its)}
+              aria-label={`${one.name}: ${its ? called(its) : 'empty'}`}
+              onClick={(event) => { at.value = one; going.value = chosen.value = undefined; if (its) onSecond(event, () => { leaveField(); items.apply(its); }); }}>
+              <Icon library={library} face={its?.face} size={36} />
+              <small>{one.name}</small>
+              {its && its.count > 1 && <b aria-hidden="true">{amount(its.count)}</b>}
+            </button>
+          );
+        })}
+      </div>
+      {place && fitting.length > 0 && (
+        <>
+          <h3>You carry</h3>
+          <Slots play={play} label={`For ${place.name}`} items={fitting} library={library} chosen={chosen.value} choose={(id) => (chosen.value = id)} act={wear} />
+        </>
+      )}
+      {others.length > 0 && (
+        <>
+          <h3>Also in use</h3>
+          <Slots play={play} label="Also in use" items={others} library={library} chosen={chosen.value} choose={(id) => { at.value = undefined; chosen.value = id; }} act={(one) => items.use(one)} />
+        </>
+      )}
+      {place && !item && <p class="quiet">{place.name}: empty.{fitting.length === 0 && ' You carry nothing for it.'}</p>}
+      {hindering && <p class="hinders">The {item!.name} gives nothing while you have the {hindering.name} ready, which takes both hands.</p>}
+      {item && <OwnDetails key={item.id} play={play} item={item} does={waits(item) ? 'Put away' : undefined}
+        act={() => (item.type === Type.CONTAINER && item.flags & Flag.WORN ? items.use(item) : wear(item))} />}
+    </>
+  );
+}
+
 export function InventoryWindow({ play, library, close }: Around & { close: () => void }) {
-  const shelf = useSignal<Shelf>('all');
+  const tab = useSignal<Shelf | 'worn'>('all');
   const chosen = useSignal<number | undefined>(undefined);
   const { items } = play;
   const own = items.own;
-  const shown = own.filter((item) => onShelf(shelf.value, item));
+  const shelf = tab.value;
+  const shown = shelf === 'worn' ? [] : own.filter((item) => onShelf(shelf, item));
   const item = shown.find(({ id }) => id === chosen.value);
-  const open = items.open;
   const limit = play.stats.value.get(Stat.WEIGHT_LIMIT);
   return (
     <Window title="Inventory" close={close}>
       <div class="tabs" role="group" aria-label="Which items">
-        {SHELVES.map(([name, label]) => <button key={name} aria-pressed={shelf.value === name} onClick={() => (shelf.value = name)}>{label}</button>)}
+        {SHELVES.map(([name, label]) => <button key={name} aria-pressed={shelf === name} onClick={() => (tab.value = name)}>{label}</button>)}
       </div>
-      <Slots play={play} label="Your items" items={shown} library={library} chosen={chosen.value} choose={(id) => (chosen.value = id)} act={(one) => items.use(one)} />
-      {shown.length === 0 && <p class="quiet">Nothing here.</p>}
-      {item && (
-        <Details key={item.id} item={item}>
-          <div class="row">
-            <button class="primary" onClick={() => items.use(item)}>{verb(item, open?.id === item.id)}</button>
-            <button onClick={() => items.examine(item)}>Examine</button>
-            <button aria-pressed={(item.flags & Flag.LOCKED) !== 0} title="A locked item cannot be dropped by mistake" onClick={() => items.lock(item)}>{item.flags & Flag.LOCKED ? 'Unlock' : 'Lock'}</button>
-            <button aria-pressed={items.marked.value === item.id} title="Some scrolls and tools work on the marked item" onClick={() => items.mark(item)}>{items.marked.value === item.id ? 'Unmark' : 'Mark'}</button>
-          </div>
-          <Amount item={item}>{(count, wrong) => (
-            <>
-              <button disabled={wrong} onClick={() => items.move(item, GROUND, count)}>Drop</button>
-              {open && open.id !== item.id && <button disabled={wrong} onClick={() => items.move(item, open.id, count)}>Put into {open.name}</button>}
-            </>
-          )}</Amount>
-          <QuickChoice play={play} item={item} />
-        </Details>
+      {shelf === 'worn' ? <Worn play={play} library={library} /> : (
+        <>
+          <Slots play={play} label="Your items" items={shown} library={library} chosen={chosen.value} choose={(id) => (chosen.value = id)} act={(one) => items.use(one)} />
+          {shown.length === 0 && <p class="quiet">Nothing here.</p>}
+          {item && (
+            <OwnDetails key={item.id} play={play} item={item} />
+          )}
+        </>
       )}
       <p class="foot quiet"><span>Carrying {kilograms(weigh(own))}{limit ? ` of ${kilograms(limit)}` : ''}</span></p>
     </Window>
