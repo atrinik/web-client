@@ -1,7 +1,7 @@
 import type { LightInput, World } from '@seraphinastudios/tilewright-render';
 import type { Cover } from './cover.ts';
 import { Sent, STOREY, type Grid } from './grid.ts';
-import { AMBIENT, blend, BLOOM, CAVE, clamp, daylight, gradeOf, INDOORS, lamp, LIGHTING, LOOK, OWN_LIGHT, serverLight, type Daylight, type Mood } from './look.ts';
+import { AMBIENT, blend, BLOOM, CAVE, clamp, daylight, FADE_HEIGHT, gradeOf, INDOORS, lamp, LIGHT_TILE, LIGHTING, LOOK, OWN_LIGHT, serverLight, type Daylight, type Mood } from './look.ts';
 import { fixed, type SkyTime } from './sky.ts';
 import { stops, type Piece } from './walls.ts';
 import { LayerKind, tileKey, tileX, tileY, type Emitter, type Level, type MapState, type Tile } from './map.ts';
@@ -14,6 +14,8 @@ const Bit = { BLOCKS: 1, OVERRIDE: 32, VISION: 128 } as const;
 const VISION_FLOOR = 160;
 /** The renderer allows more, but not at every reach. */
 const MAXIMUM_LIGHTS = 200;
+/** The renderer's limit for the shadows of all lamps, less what the player's own light may take. */
+const MAXIMUM_SAMPLES = (1 << 21) - (1 << 18);
 const OWN = 1;
 /** From the middle of a tile to right before the wall on its edge, in tiles. */
 const FRONT = 0.62;
@@ -114,11 +116,12 @@ export class Lighting {
     // Without a structure the map has no sky at all.
     const above = this.#cover.get(player.level, tileKey(player.x, player.y)) ?? 255;
     if (above === 0) this.#outdoors = state;
-    const outdoors = above === 0 ? undefined : this.#outdoors;
+    // Whole maps have them always.
+    const outdoors = above === 0 || state.whole ? undefined : this.#outdoors;
     // Under a roof the server takes the storeys above out of the view, but outside they still cast their shadows.
     const levels = new Set([...state.levels.keys(), ...[...(outdoors?.levels.keys() ?? [])].filter((level) => level > player.level)]);
     this.#roofs = new Map([...levels].map((level) => [level, this.#cover.spread(level, grid, player.level, this.#shapes(state, grid, level))]));
-    const sky = this.#cover.open(player.level);
+    const sky = state.whole ? this.#roofs.get(player.level)?.some((stop) => stop < 200) === true : this.#cover.open(player.level);
     if (sky !== this.#sky) {
       this.#sky = sky;
       this.#world.setSky(sky ? this.#daylight.sky : null);
@@ -186,6 +189,9 @@ export class Lighting {
   #gather(state: MapState): Map<string, Lamp> {
     const lamps = new Map<string, Lamp>();
     for (const [level, tiles] of state.levels) if (level <= this.#top) for (const [key, tile] of tiles) {
+      for (const [at, { radius, color, flicker }] of (tile.lights ?? []).entries()) if (radius > 0 && color.some((part) => part !== 0)) {
+        lamps.set(`${level} ${key} room ${at}`, { level, x: tileX(key) + 0.5, y: tileY(key) + 0.5, radius, color: [...color], flicker, count: 1, before: [0, 0], height: 20 });
+      }
       for (const object of tile.objects.values()) {
         const { emitter } = object;
         if (!emitter || emitter.radius <= 0 || emitter.color.every((part) => part === 0) || emitter === this.#own) continue;
@@ -218,9 +224,13 @@ export class Lighting {
       found.x /= found.count;
       found.y /= found.count;
     }
-    if (lamps.size <= MAXIMUM_LIGHTS) return lamps;
     const far = ({ x, y }: Lamp) => Math.hypot(x - state.player.x, y - state.player.y);
-    return new Map([...lamps].sort(([, a], [, b]) => far(a) - far(b)).slice(0, MAXIMUM_LIGHTS));
+    const near = [...lamps].sort(([, a], [, b]) => far(a) - far(b)).slice(0, MAXIMUM_LIGHTS);
+    // As `apply` sends them: one more on top, and the renderer always has level 0.
+    const levels = [...new Set([0, ...this.#roofs.keys(), Math.max(...this.#roofs.keys()) + 1])];
+    let samples = 0;
+    const count = near.findIndex(([, found]) => (samples += samplesOf(found, levels)) > MAXIMUM_SAMPLES);
+    return count < 0 && near.length === lamps.size ? lamps : new Map(count < 0 ? near : near.slice(0, count));
   }
 
   #place(lamps: ReadonlyMap<string, Lamp>, outdoors: boolean): void {
@@ -317,6 +327,15 @@ export class Lighting {
     this.#world.setAmbient(level, { ...grid.place, tiles });
   }
 }
+
+/** What the shadows of a lamp cost: every tile around it, on each level it reaches, and between them. */
+const samplesOf = ({ level, height, radius: sent }: Lamp, levels: readonly number[]): number => {
+  const { radius } = lamp(sent);
+  const [low, high] = [height - radius * LIGHT_TILE, height + radius * LIGHT_TILE];
+  // A level takes light on its floor and, for what stands there, up to where lamps are weakest.
+  const reached = Math.max(1, levels.filter((other) => (other - level) * STOREY < high && (other - level) * STOREY + FADE_HEIGHT > low).length);
+  return (2 * radius + 2) ** 2 * (2 * reached - 1) * LOOK.steps ** 2;
+};
 
 const tone = (color: readonly [number, number, number], strength: number): [number, number, number] => {
   const peak = Math.max(...color) / strength;

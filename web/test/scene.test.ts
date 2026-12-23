@@ -956,3 +956,30 @@ test('cave rock that stays is drawn again as its neighbours come, change and go'
   assert.deepEqual(seen(), alone);
   assert.equal(scene.find(alone.id)?.object.face, INNER);
 });
+
+test('light: more lamps than the renderer can shade lose the farthest', () => {
+  for (const [radius, low, high, every] of [[14, 0, 0, 2], [14, 0, 1, 2], [5, 0, 1, 2], [14, 0, 2, 2], [14, -6, 6, 3], [3, -2, 2, 2], [5, -1, 4, 2]] as const) {
+    const { world, show } = start();
+    const beacon = { radius, flicker: false, color: [255, 200, 100] as const };
+    const tiles: Tiles = { '0,0': tile([object(FLOOR, 1)]) };
+    for (let y = -20; y <= 20; y += every) for (let x = -20; x <= 20; x += every) if (x || y) tiles[`${x},${y}`] = tile([object(WALL, 2, { emitter: beacon })]);
+    const levels: Record<number, Tiles> = {};
+    for (let at = low; at <= high; at += 1) levels[at] = at === 0 ? tiles : { '0,0': tile([]) };
+    show(state(0, 0, levels));
+    const lights = [...world.set['setLight']!.values()];
+    // As the renderer counts: the square around each, twice for every level it reaches but one.
+    const [unit, elevations] = [29, [...new Set([0, ...world.set['setLevel']!.keys()])].map((at) => Number(at) * 50).sort((a, b) => a - b)];
+    const samples = lights.reduce((sum, { radius: reach, height, level: own, position }) => {
+      const near = elevations.filter((elevation, at) => {
+        const [floor, room] = [(elevation - own * 50) / unit, at + 1 < elevations.length ? 50 / unit : Infinity];
+        return floor + 0.1 - reach < height / unit && height / unit < floor + Math.min(96 / unit, room - 0.1) + reach;
+      }).length;
+      const [wide, deep] = position.map((value: number) => Math.floor(value + reach) - Math.floor(value - reach) + 1);
+      return sum + wide * deep * (2 * near - 1) * 16;
+    }, 0);
+    assert.ok(samples <= 1 << 21, `${samples} samples, radius ${radius}, levels ${low} to ${high}`);
+    assert.ok(samples > 1 << 19, `${samples} samples are too careful`);
+    const far = Math.max(...lights.map(({ position: [x, y] }) => Math.hypot(x, y)));
+    assert.ok(lights.length === 201 || far < 28, `${lights.length} lights, the farthest ${far} away`);
+  }
+});
