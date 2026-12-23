@@ -1,6 +1,7 @@
 /**
  * Plays as somebody new would, in one browser: makes an account and a
- * character, walks, talks, joins a party, picks up, dresses, fills quick slots, casts, fights, hears music, and survives a lost connection.
+ * character, walks, talks, joins a party, picks up, dresses, fills quick slots, casts, shops, fights, shoots, hears
+ * music, and survives a lost connection.
  * Needs the same local server, gateway and page as `world.ts`. The server has the maps of regions only if
  * their files were put into its `assets/client-maps` before it started; docs/wire/regions.md says how to make them.
  * The page has music after `npm run fetch-music`.
@@ -15,7 +16,7 @@ import { atMost, begin, BROWSERS, command, go, local, point, screenshots } from 
 const name = (process.argv[2] ?? 'chromium') as keyof typeof BROWSERS;
 assert.ok(Object.hasOwn(BROWSERS, name), `no such browser: ${name}`);
 const out = screenshots(process.argv[3] ?? 'e2e/screenshots');
-atMost(150_000, name);
+atMost(180_000, name);
 
 const letters = Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => String.fromCharCode(97 + (byte % 26))).join('');
 const [account, password, character] = [`e2e${letters}`, crypto.randomUUID().slice(0, 18), `E${letters}`];
@@ -222,7 +223,7 @@ try {
   await page.keyboard.press('i');
   ok('an item is dropped, picked up again and wielded');
 
-  for (const what of ['buckler', 'bow_short', 'ring_generic title "of One" str 1', 'ring_generic title "of Two" str 1', 'ring_generic title "of Three" con 1']) await command(page, `/create ${what}`);
+  for (const what of ['30 arrow', 'torch', 'buckler', 'bow_short', 'ring_generic title "of One" str 1', 'ring_generic title "of Two" str 1', 'ring_generic title "of Three" con 1']) await command(page, `/create ${what}`);
   await page.keyboard.press('i');
   await page.getByRole('button', { name: 'Worn', exact: true }).click();
   const places = page.getByRole('group', { name: 'What you wear' });
@@ -232,7 +233,7 @@ try {
     await page.getByRole('group', { name: `For ${place}` }).getByRole('button', { name: what }).first().click();
     await still();
     // Clicked twice; the second click comes after the server's answer, and must not hit what is there by then.
-    const button = page.getByRole('button', { name: /^(Wear|Ready)$/ });
+    const button = page.getByRole('button', { name: /^(Wear|Ready|Light)$/ });
     await button.scrollIntoViewIfNeeded();
     const { x, y, width, height } = (await button.boundingBox())!;
     await page.mouse.click(x + width / 2, y + height / 2);
@@ -242,6 +243,9 @@ try {
     await page.mouse.click(x + width / 2, y + height / 2);
   };
   const holds = (place: string, what: string) => places.getByRole('button', { name: new RegExp(`^${place}: .*${what}`) }).waitFor();
+  // It may be night when the run comes to the enemies.
+  await wear('Light', /torch/);
+  await holds('Light', 'torch');
   await wear('Shield', /buckler/);
   await holds('Shield', 'buckler');
   const rings = () => places.getByRole('button', { name: / ring:/ }).evaluateAll((all) => all.map((one) => /of (\w+)/.exec(one.getAttribute('aria-label')!)?.[1]));
@@ -260,6 +264,8 @@ try {
   await off(`of ${right}`);
   await wear('Ranged', /bow/);
   await holds('Ranged', 'bow');
+  await wear('Ammunition', /arrow/);
+  await holds('Ammunition', 'arrow');
   await places.getByRole('button', { name: 'Shield:' }).click();
   await page.getByText(/buckler gives nothing while you have the .*bow ready/).waitFor();
   await shot('worn');
@@ -341,6 +347,40 @@ try {
   assert.equal(await cast(), third, 'putting it back does not cast');
   ok('a spell is dragged into a quick slot, and an early press waits or is taken back');
 
+  // A bank and a farmer's stall as they are in the game, not made for the test.
+  const talk = async (whom: string) => {
+    await page.keyboard.press('y');
+    await page.getByRole('region', { name: 'Target' }).getByText(whom).waitFor();
+    await page.keyboard.press('t');
+    const talking = page.getByRole('region', { name: whom, exact: true });
+    await talking.waitFor();
+    return talking;
+  };
+  await command(page, '/create 50 silvercoin');
+  await go(page, 'world_0_67', 13, 17);
+  const teller = await talk('Fallain');
+  await teller.getByRole('button', { name: "I'd like to make a deposit." }).click();
+  await teller.getByLabel('Your answer').fill('20 silver');
+  await teller.getByRole('button', { name: 'Send' }).click();
+  await teller.getByText('Your new balance is 20 silver coins.').waitFor();
+  await teller.getByRole('button', { name: "I'd like to make a withdrawal." }).click();
+  await teller.getByLabel('Your answer').fill('5 silver');
+  await page.keyboard.press('Enter');
+  await teller.getByText('Your new balance is 15 silver coins.').waitFor();
+  await shot('bank');
+  await go(page, 'world_4_47', 11, 21);
+  const farmer = await talk('farmer');
+  await farmer.getByRole('button', { name: 'Red apple' }).click();
+  await farmer.getByText('How many do you want to purchase?').waitFor();
+  await farmer.getByRole('button', { name: 'Five', exact: true }).click();
+  await farmer.getByText('Pleasure doing business with you!').waitFor();
+  await shot('merchant');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('i');
+  await page.getByRole('region', { name: 'Inventory' }).getByRole('button', { name: /^5 red apples/ }).waitFor();
+  await page.keyboard.press('i');
+  ok('money goes to the bank and back, and buys apples from a merchant');
+
   // A creature appears where the player stands. From three squares away there is time to choose it before it bites,
   // which would make the server start the fight by itself.
   // Two share a map, so they fight different creatures.
@@ -369,6 +409,29 @@ try {
   assert.ok(await beaten.isVisible(), `the ${enemy} was not beaten`);
   await shot('fight');
   ok('an enemy is targeted, attacked and beaten');
+
+  const arrows = () => page.evaluate(() => window.atrinik.app.play.value!.items.own.filter(({ name }) => /arrow/.test(name)).reduce((sum, { count }) => sum + count, 0));
+  assert.equal(await arrows(), 30);
+  // The sword slashes, so a hit that pierces is an arrow's.
+  const pierced = log.getByText(new RegExp(`^You hit ${enemy} for .* with pierce`)).first();
+  await page.getByRole('button', { name: 'Fighting' }).click();
+  await page.getByRole('button', { name: 'Peaceful' }).waitFor();
+  for (let left = 4; left > 0 && !(await pierced.isVisible()); left--) {
+    await go(page, open, x, y);
+    await command(page, `/create ${kind}`);
+    await command(page, `/tpto /shattered_islands/${open} ${x} ${y + 5}`);
+    await page.waitForTimeout(500);
+    for (let shots = 6; shots > 0 && !(await pierced.isVisible()); shots--) {
+      await page.keyboard.press('x');
+      await page.waitForTimeout(350);
+      await page.keyboard.press('r');
+      await page.waitForTimeout(900);
+    }
+  }
+  assert.ok(await pierced.isVisible(), `no arrow hit the ${enemy}`);
+  assert.ok((await arrows()) < 30, 'arrows are used up');
+  await shot('shooting');
+  ok('an arrow hits an enemy');
 
   await go(page, 'world_1_67', 16, 18);
   const stairs = await point(page, 'exit');

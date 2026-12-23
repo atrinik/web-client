@@ -168,7 +168,7 @@ There is no other cooldown entry: no skill delay, no per-spell time, no total.
 - A FIRE that comes too early is **dropped, not queued**. With an id the player is told "You are still recovering."; with id 0 nothing is said. Messages: play.md section 8.
 - Melee continues by itself when the time is over. In combat the timer therefore restarts all the time, and a spell must catch the gap. A client may hold one press and send it when ready; whether to do so: [OBS].
 - **Count down** from arrival: ready at now + value × 1000. The network delay makes the client a little late, which is safe. The total for a ring is the value itself.
-- A short, unannounced pause exists besides this: successful healing and cure spells also hold the caster for about 3 ticks. Paralysis likewise holds back all commands; the server keeps them and runs them afterwards. During paralysis, do not send repeated presses.
+- A short, unannounced pause exists besides this: successful healing and cure spells also hold the caster for about 3 ticks. **[seen on a local server]** Now and then a heal was still refused 1.4 s after a cooldown of 1.125 s, the second time without a word. The cause is not known; ticks that take longer than 125 ms would explain it. Paralysis likewise holds back all commands; the server keeps them and runs them afterwards. During paralysis, do not send repeated presses.
 
 ## 5. Spells and skills on buttons
 
