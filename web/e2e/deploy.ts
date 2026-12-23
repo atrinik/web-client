@@ -2,7 +2,7 @@
  * Plays through a deployment, in one browser: serves the built page as
  * play.atrinik.com does, replaces it by another version and cuts connections.
  * Needs the local server and gateway of `world.ts`, and a page built before
- * with `npm run build:site` or `npm run build`.
+ * with `npm run build:site`, which has the art.
  *
  *   npm run e2e:deploy -- chromium|firefox|webkit [directory for screenshots]
  */
@@ -117,13 +117,14 @@ async function icons(page: Page, when: string, besides?: string): Promise<void> 
   for (const until = Date.now() + 8000; left !== 0 && Date.now() < until; left = await missing()) await page.waitForTimeout(200);
   assert.equal(left, 0, `icons without a picture ${when}`);
 }
-const notice = (page: Page) => page.getByRole('status').filter({ hasText: 'A new version of the game is ready.' });
+const notice = (page: Page) => page.getByRole('status').locator('.update').filter({ hasText: 'A new version of the game is ready.' });
 
 try {
   const first = await open();
   await logIn(first, true);
   // Shown before the deployment, so the page counts on it afterwards too.
   const portrait = await first.locator('.icon i').first().evaluate((icon) => /url\("(.*?)"\)/.exec(getComputedStyle(icon).backgroundImage)![1]!);
+  assert.match(portrait, /^blob:/, 'art of the site; build with npm run build:site');
   deployed = true;
   await enter(first);
   await first.waitForTimeout(1500);
@@ -136,6 +137,10 @@ try {
   await icons(first, 'after the deployment', portrait);
   assert.equal(await notice(first).count(), 0);
 
+  // The renderer for the other way to draw is no longer to be had.
+  await first.getByRole('button', { name: 'Settings', exact: true }).click();
+  await first.getByLabel(/^Drawing/).selectOption(name === 'chromium' ? 'webgl2' : 'webgpu');
+  await first.getByRole('button', { name: 'Skills', exact: true }).click();
   for (const one of connections) one.destroy();
   const lost = first.getByRole('alertdialog', { name: 'Connection lost' });
   await lost.waitFor();

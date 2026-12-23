@@ -2,13 +2,14 @@ import './style.css';
 import { computed, effect } from '@preact/signals';
 import { render } from 'preact';
 import { App, type Surroundings } from './app.ts';
-import { Game, prepare, type GameOptions } from './game.ts';
+import { Game, type GameOptions } from './game.ts';
 import { loadDirectory, type ServerEntry } from './net/directory.ts';
 import { connectGateway } from './net/transport.ts';
 import { loadPage, Version } from './net/version.ts';
 import { Stat } from './play/stats.ts';
 import { Send } from './protocol/commands.ts';
 import { PacketWriter } from './protocol/packet.ts';
+import { renderers } from './renderer.ts';
 import { change, settings, type Settings } from './settings.ts';
 import { Characters, Login, Servers } from './ui/entrance.tsx';
 import { GameView } from './ui/game.tsx';
@@ -94,7 +95,7 @@ function Page() {
 render(<Page />, document.body);
 void app.loadServers();
 const backend = computed(() => options().backend);
-effect(() => prepare(backend.value));
+effect(() => renderers.prepare(document.createElement('canvas'), backend.value));
 
 // Lets a development page and its tests look inside.
 if (import.meta.env.DEV) Object.defineProperty(window, 'atrinik', {

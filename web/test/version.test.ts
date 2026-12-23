@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Library } from '../src/assets/library.ts';
+import { Renderers, type Backend } from '../src/renderer.ts';
 import { differs, filesOf, Version } from '../src/net/version.ts';
 
 const page = (script: string, style = 'index-S1.css') =>
@@ -12,6 +13,7 @@ test('another script or style is another version, and a page of something else i
   assert.equal(differs(own, page('index-A_1.js')), false);
   assert.equal(differs(own, page('index-B2.js')), true);
   assert.equal(differs(own, page('index-A_1.js', 'index-S2.css')), true);
+  assert.deepEqual(filesOf(`${page('index-A_1.js')}<script src="chrome-extension://abc/assets/inject-1.js"></script>`), own, 'an extension adds its own');
   assert.equal(differs(own, '<h1>Welcome to the hotel</h1>'), false);
 });
 
@@ -65,4 +67,62 @@ test('the faces of an atlas that is gone come from the server', async () => {
   assert.deepEqual(loaded, ['art/there.png', 'art/gone.png']);
   assert.equal(library.picture(0)?.url, 'blob:art/there.png');
   assert.deepEqual([library.picture(1), library.picture(2), asked], [undefined, undefined, [1, 2]]);
+});
+
+test('the copies of the art are given back, also one that comes late', async (t) => {
+  const revoked: string[] = [];
+  t.mock.method(URL, 'revokeObjectURL', (url: string) => { revoked.push(url); });
+  const faces = ['a.101', 'b.101'].map((name, crc) => ({ name, size: 1, crc }));
+  const atlases = ['1.png', '2.png'].map((file) => ({ file, width: 9, height: 9 }));
+  let late = (_: string) => {};
+  const library = new Library({} as never, faces, [], { schema: '', atlases, faces: { 'a.101': [0, 0, 0, 0, 9, 9], 'b.101': [1, 1, 0, 0, 9, 9] } },
+    (url) => (url.includes('1') ? Promise.resolve('blob:1') : new Promise((done) => (late = done))));
+  library.picture(0);
+  library.picture(1);
+  await new Promise(setImmediate);
+  library.release();
+  assert.deepEqual(revoked, ['blob:1']);
+  late('blob:2');
+  await new Promise(setImmediate);
+  assert.deepEqual(revoked, ['blob:1', 'blob:2']);
+});
+
+/** A site with a renderer for each way to draw, of which those once loaded stay. */
+function site(automatic: Backend) {
+  const state = { automatic, gone: false, destroyed: 0 };
+  const loaded = new Set<Backend>();
+  const renderers = new Renderers(async (_, options) => {
+    const backend = options.backend ?? state.automatic;
+    await new Promise(setImmediate);
+    if (state.gone && !loaded.has(backend)) throw new Error(`no ${backend}`);
+    loaded.add(backend);
+    return { backend, destroy: () => { state.destroyed += 1; } };
+  });
+  const canvas = {} as HTMLCanvasElement;
+  return { state, prepare: (backend?: Backend) => renderers.prepare(canvas, backend), create: async (backend?: Backend) => (await renderers.create(canvas, backend)).backend };
+}
+
+test('after a deployment the renderer that is loaded has to do', async () => {
+  const { state, prepare, create } = site('webgl2');
+  prepare();
+  await new Promise((done) => setTimeout(done, 5));
+  assert.equal(state.destroyed, 1);
+  state.gone = true;
+  assert.equal(await create(), 'webgl2');
+  state.automatic = 'webgpu';
+  assert.equal(await create(), 'webgl2', 'the browser changes its mind');
+  prepare('webgpu');
+  assert.equal(await create('webgpu'), 'webgl2', 'the player chooses another way to draw');
+});
+
+test('a renderer still on its way is waited for, and without any the first reason counts', async () => {
+  const first = site('webgl2');
+  first.prepare('webgl2');
+  const entering = first.create('webgpu');
+  await new Promise(setImmediate);
+  assert.equal(await entering, 'webgpu');
+  const none = site('webgl2');
+  none.state.gone = true;
+  none.prepare();
+  await assert.rejects(none.create('webgpu'), /no webgpu/);
 });

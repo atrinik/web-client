@@ -1,4 +1,4 @@
-import { TilewrightRenderer, type World } from '@seraphinastudios/tilewright-render';
+import type { TilewrightRenderer, World } from '@seraphinastudios/tilewright-render';
 import { Art } from './assets/art.ts';
 import { decode } from './assets/pixels.ts';
 import { ART, type Library } from './assets/library.ts';
@@ -6,6 +6,7 @@ import { Controls, type Actions } from './controls.ts';
 import type { WorldView } from './play/play.ts';
 import { Receive } from './protocol/commands.ts';
 import type { Packet } from './protocol/framer.ts';
+import { renderers, type Backend } from './renderer.ts';
 import { VIEW_SIZE, type Session } from './session.ts';
 import { Cover, readCover, type Structure } from './world/cover.ts';
 import { LayerKind, MapDecoder, type MapState, type MapUpdate } from './world/map.ts';
@@ -19,7 +20,7 @@ const ZOOMS = [1, 2, 3, 4];
 export interface GameOptions {
   /** A time of day to stay at, instead of the server's. */
   readonly hour?: number;
-  readonly backend?: 'webgpu' | 'webgl2';
+  readonly backend?: Backend;
 }
 
 export interface GameEvents extends Actions {
@@ -33,31 +34,6 @@ export interface GameEvents extends Actions {
   /** The player chose another size with the wheel. */
   zoomed(zoom: number): void;
   failed(reason: string): void;
-}
-
-/** What the renderer was last prepared to draw with. */
-let prepared: GameOptions['backend'];
-
-/**
- * Loads the renderer before it is needed. It is in files of their own, which
- * are gone from the site once a new version is there.
- */
-export function prepare(backend: GameOptions['backend']): void {
-  TilewrightRenderer.create(document.createElement('canvas'), backend ? { backend } : {}).then((unused) => {
-    prepared = unused.backend;
-    unused.destroy();
-  }, () => { /* Entering the game tries again, and reports it. */ });
-}
-
-async function createRenderer(canvas: HTMLCanvasElement, backend: GameOptions['backend']): Promise<TilewrightRenderer> {
-  if (backend) return TilewrightRenderer.create(canvas, { backend });
-  try {
-    return await TilewrightRenderer.create(canvas);
-  } catch (error) {
-    // Chrome may offer WebGPU a moment after it did not. Its renderer is then another one than was prepared.
-    if (!prepared) throw error;
-    return TilewrightRenderer.create(canvas, { backend: prepared });
-  }
 }
 
 /** What to call an object that has no name on the wire. */
@@ -123,7 +99,7 @@ export class Game implements WorldView {
 
   /** Starts drawing with the server's art. */
   async start(loading: Promise<Library>): Promise<void> {
-    const creating = createRenderer(this.canvas, this.#options.backend);
+    const creating = renderers.create(this.canvas, this.#options.backend);
     const [renderer, { client, faces, animations, index }] = await Promise.all([creating, loading]).catch((error: unknown) => {
       void creating.then((unused) => unused.destroy(), () => {});
       throw error;

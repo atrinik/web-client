@@ -4,8 +4,12 @@ const EVERY_MS = 10 * 60_000;
 /** Asked for by a problem, it may be sooner, but not for each of several in a row. */
 const PAUSE_MS = 5000;
 
-/** The files a built page names. A build puts a hash of the content into each name. */
-export const filesOf = (html: string): readonly string[] => [...new Set(html.match(/\/assets\/[\w.-]+/g))];
+/**
+ * The files of this site that a built page names. A build puts a hash of the
+ * content into each name. Browser extensions may add files of their own, with
+ * whole addresses.
+ */
+export const filesOf = (html: string): readonly string[] => [...new Set([...html.matchAll(/"(\/assets\/[\w.-]+)"/g)].map(([, file]) => file!))];
 
 /** Whether the site has a page that no longer names all of these files. What names none is no page of ours, such as a login page of a network. */
 export function differs(own: readonly string[], html: string): boolean {
