@@ -22,7 +22,7 @@ export const LOOT = {
 export type Loot = keyof typeof LOOT;
 
 /** What it takes to get back into a party. */
-export interface Ticket { readonly name: string; readonly password: string }
+export interface Ticket { readonly name: string; readonly password: string; readonly loot?: Loot | undefined }
 
 const encoder = new TextEncoder();
 
@@ -49,6 +49,8 @@ export class Party {
   readonly all = signal<readonly Listed[] | undefined>(undefined);
   /** The party that wants a password. */
   readonly locked = signal<string | undefined>(undefined);
+  /** The player asked to join it, and it was not the way back. */
+  asked = false;
   /** The password last tried for it was wrong. */
   readonly refused = signal(false);
   /** Changes when the player should see the window. */
@@ -76,7 +78,7 @@ export class Party {
   /** Losing the connection ends a membership; this brings it back in the next game. */
   get ticket(): Ticket | undefined {
     const name = this.name.value;
-    return name === undefined ? this.#ticket : this.#leaving ? undefined : { name, password: this.#last.password };
+    return name === undefined ? this.#ticket : this.#leaving ? undefined : { name, password: this.#last.password, loot: this.loot.value };
   }
 
   /** Goes back into the party of the game before, once this one has begun. */
@@ -105,13 +107,18 @@ export class Party {
         case Kind.JOINED: {
           const before = this.#ticket;
           this.#leave();
-          this.name.value = reader.string(255);
+          const name = this.name.value = reader.string(255);
           reader.end();
+          // Typed by hand, or formed.
+          if (this.#last.name !== name) this.#last = { name, password: '' };
           // Who else is in it follows by itself, but not who leads it and what the rule for loot is.
           this.look();
           this.#send('loot');
-          // Formed again, it has no password. In a party that somebody else leads this is refused.
-          if (before && this.#remade && before.password !== '') this.lock(before.password);
+          // Formed again, it has neither its password nor its rule.
+          if (before && this.#remade) {
+            if (before.password !== '') this.lock(before.password);
+            if (before.loot && before.loot !== 'normal') this.share(before.loot);
+          }
           this.#remade = false;
           return;
         }
@@ -120,8 +127,9 @@ export class Party {
           this.refused.value = false;
           reader.end();
           // Nobody asked just now if this was the way back: it waits until the player looks.
-          if (this.#ticket) this.#ticket = undefined;
-          else this.called.value += 1;
+          this.asked = this.#ticket === undefined;
+          this.#ticket = undefined;
+          if (this.asked) this.called.value += 1;
           return;
         case Kind.LEFT:
           this.#leave();
@@ -154,7 +162,7 @@ export class Party {
   /** Some news comes as a message of the game only. */
   told(text: string): void {
     const words = plain(text);
-    if (this.name.value === undefined) return this.#answered(words);
+    if (this.name.value === undefined) return this.#answered(text);
     const loot = /^Current looting mode: (\w+)\.$/.exec(words) ?? /^Party looting mode changed to '(\w+)'\.$/.exec(words);
     if (loot) this.loot.value = Object.hasOwn(LOOT, loot[1]!) ? loot[1] as Loot : undefined;
     const password = /^The password for party .* changed to '(.*)'\.$/.exec(text);
@@ -196,17 +204,17 @@ export class Party {
   }
 
   /** What the server says to somebody who wants to join. */
-  #answered(words: string): void {
+  #answered(text: string): void {
     const ticket = this.#ticket;
-    if (words === 'Incorrect party password.') {
-      if (!ticket) this.refused.value = true;
+    if (text === 'Incorrect party password.') {
+      this.asked = this.refused.value = !ticket;
       this.locked.value = this.#last.name || undefined;
       this.#ticket = undefined;
-    } else if (ticket && words === 'No such party.') {
+    } else if (ticket && text === 'No such party.') {
       // A deployment cuts off everybody at once, and the party ends with its last member. The first one back forms it again.
       this.#remade = true;
       this.#send(`form ${ticket.name}`);
-    } else if (ticket && words === `The party ${ticket.name} already exists, pick another name.`) {
+    } else if (ticket && text === `The party ${ticket.name} already exists, pick another name.`) {
       this.#remade = false;
       this.#enter(ticket);
     }

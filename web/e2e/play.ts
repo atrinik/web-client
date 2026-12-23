@@ -45,7 +45,12 @@ async function begin(player: typeof page, its: string, called: string): Promise<
   await player.fill('[name=account]', its);
   await player.fill('[name=password]', password);
   await player.fill('[name=again]', password);
-  await player.getByRole('button', { name: 'Create account' }).click();
+  // The server lets only a few log in at once.
+  for (const race = player.getByRole('button', { name: 'Half-elf' }); !(await race.isVisible());) {
+    await player.getByRole('button', { name: 'Create account' }).click();
+    await race.or(player.getByText('temporarily busy')).waitFor();
+    if (!(await race.isVisible())) await player.waitForTimeout(1000);
+  }
   await player.getByRole('button', { name: 'Half-elf' }).click();
   await player.getByLabel('Character name').fill(called);
   await player.getByRole('button', { name: 'Create character' }).click();
@@ -119,6 +124,8 @@ try {
   await beside.waitFor({ state: 'detached' });
   await beside.getByRole('button', { name: friend }).waitFor();
   await its.getByRole('button', { name: `Write to ${character}` }).waitFor();
+  const bothSplit = () => Promise.all([page, other].map((one) => one.waitForFunction(() => window.atrinik!.app.play.value!.party.loot.value === 'split')));
+  await bothSplit();
   // A deployment cuts off everybody, and so ends the party.
   await Promise.all([link!, otherLink!].map((one) => one.close({ code: 3001, reason: 'the run cut it' })));
   // The second cut so soon is not mended by itself.
@@ -127,7 +134,9 @@ try {
   const slowly = { timeout: 40_000 };
   await other.getByRole('button', { name: 'Reconnect now' }).waitFor({ ...slowly, state: 'detached' });
   await Promise.all([beside.getByRole('button', { name: friend }).waitFor(slowly), besideOther.getByRole('button', { name: character }).waitFor(slowly)]);
-  // Whoever was back first leads now.
+  // Whoever was back first leads now, with the rule from before.
+  await Promise.all([mine, its].map((one) => one.getByText('leads the party').waitFor()));
+  await bothSplit();
   if (await its.getByRole('button', { name: `Let ${character} lead` }).isVisible()) await its.getByRole('button', { name: `Let ${character} lead` }).click();
   await mine.getByRole('button', { name: `Remove ${friend}` }).click();
   await mine.getByRole('button', { name: `Really remove ${friend}` }).click();
@@ -135,6 +144,14 @@ try {
   // It has its password again.
   await other.getByRole('button', { name: `Join ${party}` }).click();
   await other.getByLabel(`Password of ${party}`).waitFor();
+  // Also when the oldest messages are dropped for new ones.
+  await page.evaluate(async () => {
+    const play = window.atrinik!.app.play.value!;
+    for (let at = 0; at < 340; at += 1) {
+      play.note(`Note ${at} ${'that is long enough for more than one line '.repeat(at % 4)}`);
+      if (at > 290) await new Promise((done) => setTimeout(done, 20));
+    }
+  });
   for (const one of [page, other]) {
     const behind = await one.getByRole('log').locator('ol').evaluate((list) => list.scrollHeight - list.scrollTop - list.clientHeight);
     assert.ok(behind < 24, `the messages stopped ${behind} pixels before the last one`);
@@ -331,7 +348,11 @@ try {
   await shot('failed').catch(() => {});
   // The second player, while there is one.
   await browser.contexts()[1]?.pages()[0]?.screenshot({ path: `${out}/${name}-failed-other.png` }).catch(() => {});
-  console.error(errors);
+  const states = browser.contexts().flatMap((context) => context.pages()).map((one) => one.evaluate(() => {
+    const { stage, error: wrong, lost } = window.atrinik!.app;
+    return [stage.value, wrong.value, lost.value?.reason];
+  }).catch(String));
+  console.error(errors, await Promise.all(states));
   await browser.close();
   // The browser's own messages can quote what was typed.
   throw new Error(`${name}: ${String((error as Error).stack ?? error).replaceAll(password, '(password)')}`);

@@ -33,7 +33,7 @@ function Alone({ party }: { party: Party }) {
     <div class="party">
       <p>In a party you see how the others are, talk among yourselves, share the experience of a kill and cannot hurt each other.</p>
       {locked !== undefined && (
-        <Ask key={locked} label={`Password of ${locked}`} button="Join" maximum={64} focus send={(password) => party.join(locked, password)}>
+        <Ask key={locked} label={`Password of ${locked}`} button="Join" maximum={64} focus={party.asked} send={(password) => party.join(locked, password)}>
           {refused && <small role="alert">That was not the password.</small>}
           <button type="button" class="link" onClick={() => (party.locked.value = undefined)}>Do not join</button>
         </Ask>

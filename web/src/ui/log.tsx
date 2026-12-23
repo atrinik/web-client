@@ -1,6 +1,6 @@
 import { useSignal, type Signal } from '@preact/signals';
 import { Component } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import { shows, type Tab } from '../play/chat.ts';
 import type { Play } from '../play/play.ts';
 import { letGo } from './parts.tsx';
@@ -36,7 +36,8 @@ export function Log({ play, context, draft, input }: {
     else if (at.scrollTop < top.current) atEnd.current = false;
     top.current = at.scrollTop;
   };
-  useEffect(() => {
+  // Before the browser tells of the scrolling that dropping the oldest message causes.
+  useLayoutEffect(() => {
     if (atEnd.current) list.current!.scrollTop = list.current!.scrollHeight;
   }, [lines, tab.value]);
 

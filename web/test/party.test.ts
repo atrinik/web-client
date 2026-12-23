@@ -89,7 +89,7 @@ test('after a lost connection the character goes back into its party', () => {
   first.get(record(3).string('Friends'));
   first.get(update('Mira'));
   first.party.told("The password for party Friends changed to 'new'.");
-  assert.deepEqual(first.party.ticket, { name: 'Friends', password: 'new' });
+  assert.deepEqual(first.party.ticket, { name: 'Friends', password: 'new', loot: undefined });
   const second = start();
   second.party.resume(first.party.ticket);
   assert.deepEqual(second.take(), []);
@@ -105,13 +105,13 @@ test('after a lost connection the character goes back into its party', () => {
 test('a party that ended while everybody was cut off is formed again', () => {
   const [first, second] = [start('Zed'), start('Mira')];
   for (const { party, take } of [first, second]) {
-    party.resume({ name: 'Friends', password: 'a&lsqb;b' });
+    party.resume({ name: 'Friends', password: 'a&lsqb;b', loot: 'split' });
     party.begin();
     party.told('No such party.');
     assert.deepEqual(take(), ['/party join Friends\ta&lsqb;b', '/party form Friends']);
   }
   first.get(record(3).string('Friends'));
-  assert.deepEqual(first.take(), ['/party list', '/party loot', '/party password a&lsqb;b']);
+  assert.deepEqual(first.take(), ['/party list', '/party loot', '/party password a&lsqb;b', '/party loot split']);
   second.party.told('The party Friends already exists, pick another name.');
   assert.deepEqual(second.take(), ['/party join Friends\ta&lsqb;b']);
   second.get(record(3).string('Friends'));
@@ -134,6 +134,19 @@ test('a wrong password asks again, but the way back asks for nothing', () => {
   assert.deepEqual([party.called.value, party.locked.value, party.refused.value, party.ticket], [0, 'Friends', false, undefined]);
   party.told('No such party.');
   assert.deepEqual(take(), ['/party join Shut\tx', '/party join Friends']);
+});
+
+test('a password belongs to the party it was tried for, and a name is compared as it came', () => {
+  const { party, get, take } = start();
+  party.join('Shut', 'x');
+  party.told('Incorrect party password.');
+  get(record(3).string('Open'));
+  assert.equal(party.ticket?.password, '');
+  const next = start();
+  next.party.resume({ name: 'A&lsqb;', password: '' });
+  next.party.told('The party A&lsqb; already exists, pick another name.');
+  assert.deepEqual(next.take(), ['/party join A&lsqb;']);
+  assert.equal(take().length, 3);
 });
 
 test('a list or members asked for by command call for the window', () => {
