@@ -23,6 +23,8 @@ type Place = readonly [number, number, number, number, number];
 
 /** How the structure of a tile was when it was last in sight, where that is not as in the piece. */
 interface Seen {
+  /** There was no piece yet to compare with, so these are all there were. */
+  readonly all?: boolean;
   /** Undefined for what was gone. */
   readonly objects: ReadonlyMap<number, MapObject | undefined>;
   readonly occluder: Occluder | undefined;
@@ -42,7 +44,7 @@ export function shownFrom(direction: number, dx: number, dy: number): boolean {
   return false;
 }
 
-const FIELDS = ['face', 'flags', 'height', 'align', 'part', 'alpha', 'rotate', 'double', 'roof', 'door', 'glow', 'priority', 'secondPass', 'infravision'] as const;
+const FIELDS = ['face', 'flags', 'height', 'align', 'part', 'alpha', 'rotate', 'double', 'roof', 'door', 'exit', 'glow', 'priority', 'secondPass', 'infravision'] as const;
 /** Whether the server shows an object as its author placed it; its name and its lamp do not count. */
 function alike(live: MapObject, authored: MapObject): boolean {
   if (FIELDS.some((field) => live[field] !== authored[field])) return false;
@@ -73,7 +75,7 @@ class ByLevel<T extends Map<number, unknown> | Set<number>> extends Map<number, 
  * outdoors: rooms and caves never entered stay dark.
  */
 export class Composer implements Structured {
-  readonly #area: Area;
+  readonly #area: Area | undefined;
   #atlas = new Atlas([]);
   /** The maps in the atlas, by name; those that have a piece. */
   #taken = new Map<string, Place>();
@@ -96,7 +98,8 @@ export class Composer implements Structured {
   /** Counts the changes of the atlas. */
   version = 0;
 
-  constructor(area: Area) { this.#area = area; }
+  /** Without an area it only hands on what the server shows. */
+  constructor(area: Area | undefined) { this.#area = area; }
 
   /** The world to draw. */
   get state(): MapState | undefined { return this.#state; }
@@ -119,6 +122,10 @@ export class Composer implements Structured {
 
   /** Takes an update of the map. */
   update(update: MapUpdate): MapUpdate {
+    if (!this.#area) {
+      this.#state = update.state;
+      return update;
+    }
     const before = this.#live;
     this.#live = update.state;
     if (update.reset) this.#forget();
@@ -145,7 +152,7 @@ export class Composer implements Structured {
   /** Takes up pieces that have arrived, the nearest first; gives nothing if there are none. */
   fill(): MapUpdate | undefined {
     const state = this.#live;
-    if (!state) return undefined;
+    if (!state || !this.#area) return undefined;
     if (this.#resized) {
       this.#resized = false;
       const all = new ByLevel<Set<number>>(() => new Set());
@@ -186,13 +193,15 @@ export class Composer implements Structured {
       this.#all(dirty);
     } else for (const [level, left, top, right, bottom] of [...fresh.map(([name]) => taken.get(name)!), ...gone.map(([, place]) => place)]) {
       // What is open to the sky on lower levels, and the walls beside it, may depend on this map; so may what the player sees below them.
-      for (let at = player.level - MAXIMUM_DEPTH; at <= level; at += 1) this.#inside(dirty, at, left - LARGEST, top - LARGEST, right + 1, bottom + 1);
+      for (let at = player.level - MAXIMUM_DEPTH; at <= level; at += 1) this.#inside(dirty, at, left - LARGEST, top - LARGEST, right + LARGEST, bottom + LARGEST);
     }
     return this.#compose(dirty, { state, reset: false, changed: new Map(), hits: [] });
   }
 
   #forget(): void {
-    for (const map of [this.#taken, this.#levels, this.#explored, this.#seen, this.#sided, this.#lights]) map.clear();
+    for (const map of [this.#explored, this.#seen, this.#sided]) map.clear();
+    // The last state is still in use elsewhere until the next one is there.
+    [this.#levels, this.#lights, this.#taken] = [new Map(), new Map(), new Map()];
     this.#atlas = new Atlas([]);
     this.#waiting = true;
     this.version += 1;
@@ -224,6 +233,7 @@ export class Composer implements Structured {
 
   #difference(tile: Tile, cell: Cell | undefined, key: number): Seen | undefined {
     const objects = new Map<number, MapObject | undefined>();
+    // Without a piece it cannot be told what is missing, so everything is kept.
     for (const [layer, object] of tile.objects) if (isStructure(layer)) {
       const authored = cell?.things.get(layer)?.object;
       if (authored && alike(object, authored) && sameLamp(object, authored)) continue;
@@ -231,7 +241,8 @@ export class Composer implements Structured {
       objects.set(layer, rest);
     }
     for (const [layer, thing] of cell?.things ?? []) if (isStructure(layer) && !tile.objects.has(layer) && !thing.exit && this.#shows(thing, key)) objects.set(layer, undefined);
-    const occluder = cell && sameOccluder(tile.occluder, cell.occluder) ? undefined : tile.occluder;
+    if (!cell) return { all: true, objects, occluder: tile.occluder };
+    const occluder = sameOccluder(tile.occluder, cell.occluder) ? undefined : tile.occluder;
     return objects.size > 0 || occluder ? { objects, occluder } : undefined;
   }
 
@@ -275,7 +286,7 @@ export class Composer implements Structured {
   #enter(dirty: ByLevel<Set<number>>, before: MapState['player']): void {
     const { player } = this.#live!;
     if (before.x === player.x && before.y === player.y) return;
-    for (const level of this.#atlas.levels) if (Math.abs(level - player.level) <= MAXIMUM_DEPTH) {
+    for (const level of new Set([...this.#atlas.levels, ...this.#live!.levels.keys()])) if (Math.abs(level - player.level) <= MAXIMUM_DEPTH) {
       const keys = dirty.of(level);
       for (let y = player.y - REACH; y <= player.y + REACH; y += 1) for (let x = player.x - REACH; x <= player.x + REACH; x += 1) {
         if (this.#near(level, x, y) && !this.#near(level, x, y, before)) keys.add(tileKey(x, y));
@@ -291,7 +302,7 @@ export class Composer implements Structured {
     for (const { object } of this.#atlas.at(level, x, y)?.things.values() ?? []) if (object.part !== undefined && object.face !== 0) {
       for (let dy = 0; dy < LARGEST; dy += 1) for (let dx = 0; dx < LARGEST; dx += 1) {
         const near = tileKey(x + dx, y + dy);
-        if (this.#live!.levels.get(level)?.has(near)) dirty.of(level).add(near);
+        if (this.#live!.levels.get(level)?.has(near) || this.#seen.get(level)?.has(near)) dirty.of(level).add(near);
       }
     }
   }
@@ -372,8 +383,10 @@ export class Composer implements Structured {
       if (inSight && isStructure(layer) && !thing.exit) continue;
       objects.set(layer, thing.object);
     }
+    if (seen?.all) for (const [layer, thing] of cell.things) if (isStructure(layer) && !thing.exit && thing.side === undefined) objects.delete(layer);
     for (const [layer, object] of seen?.objects ?? []) {
-      if (object) objects.set(layer, object);
+      const known = seen!.all ? cell.things.get(layer)?.object : undefined;
+      if (object) objects.set(layer, known && alike(object, known) && sameLamp(object, known) ? known : this.#whole(level, key, object));
       else objects.delete(layer);
     }
     for (const [layer, object] of live?.objects ?? []) {
@@ -401,9 +414,10 @@ export class Composer implements Structured {
       const head = this.#atlas.at(level, x, y)?.things.get(object.layer)?.object;
       if (head?.part !== (shape << 4 | first) || head.face !== object.face) continue;
       const tile = this.#live!.levels.get(level)?.get(tileKey(x, y));
+      const seen = this.#seen.get(level)?.get(tileKey(x, y));
       const shows = this.#near(level, x, y) && (tile?.inSight ? tile.objects.get(object.layer)?.face === object.face
         : (this.#explored.get(level)?.has(tileKey(x, y)) || this.#atlas.exposed(level, x, y))
-          && !(this.#seen.get(level)?.get(tileKey(x, y))?.objects.has(object.layer)));
+          && (seen?.objects.has(object.layer) ? seen.objects.get(object.layer)?.face === object.face : !seen?.all || !isStructure(object.layer)));
       if (!shows) return object;
       let blank = this.#blank.get(object);
       if (!blank) this.#blank.set(object, (blank = { ...object, face: 0 }));

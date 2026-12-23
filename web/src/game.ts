@@ -97,7 +97,7 @@ export class Game implements WorldView {
       ready: () => this.#composer.changed(),
     });
     this.#area = session.mapPieces && canCheck() ? area : undefined;
-    this.#composer = new Composer(area);
+    this.#composer = new Composer(this.#area);
     this.#cover = new Cover(this.#composer);
     const surface = this.#surface;
     surface.className = 'surface';

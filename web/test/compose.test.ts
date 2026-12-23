@@ -5,6 +5,11 @@ import { Composer, REACH, shownFrom } from '../src/world/compose.ts';
 import { Cover } from '../src/world/cover.ts';
 import { tileKey, type MapObject, type MapState, type MapUpdate, type Tile } from '../src/world/map.ts';
 import type { Authored, Cell, MapPiece, RoomLight } from '../src/world/piece.ts';
+import { Scene, type Sprites } from '../src/world/scene.ts';
+import { fixed } from '../src/world/sky.ts';
+import { Mason } from '../src/world/walls.ts';
+import { FakeWorld } from './fake-world.ts';
+import type { World } from '@seraphinastudios/tilewright-render';
 
 const [FLOOR, ITEM, WALL] = [0, 2, 4];
 /** Structure bits: known, and what is right above. */
@@ -242,4 +247,83 @@ test('elsewhere everything starts afresh, and if the server offers no more it is
   assert.equal(at(2, 2), undefined);
   assert.equal(fill(), undefined);
   assert.equal(it.state!.whole, undefined);
+});
+
+test('where the server gives no pieces at all, updates go through untouched', () => {
+  const it = new Composer(undefined);
+  const update: MapUpdate = { state: { generation: 1, levels: new Map([[0, new Map([[tileKey(1, 1), live([])]])]]) } as unknown as MapState, reset: true, changed: new Map(), hits: [] };
+  assert.equal(it.update(update), update);
+  assert.equal(it.state, update.state);
+  it.changed();
+  it.view(100, 100);
+  assert.equal(it.fill(), undefined);
+});
+
+test('an exit in sight stays one that can be used', () => {
+  const { update, at } = world([sheet({ cells: [cell([grass, thing(ITEM, 9, { exit: true }, { exit: true })])] })]);
+  update([[5, 5, live([object(FLOOR, 1), object(ITEM, 9, { exit: true })])]]);
+  assert.equal(at(5, 5)!.objects.get(ITEM)!.exit, true);
+  const other = world([sheet({ cells: [cell([grass, thing(ITEM, 9)])] })]);
+  other.update([[5, 5, live([object(FLOOR, 1), object(ITEM, 9, { exit: true })])]]);
+  assert.equal(other.at(5, 5)!.objects.get(ITEM)!.exit, true);
+});
+
+test('what was gone before its piece came stays gone out of sight', () => {
+  const { update, faces, give } = world([]);
+  update([[5, 5, live([object(FLOOR, 1)])], [6, 5, live([object(FLOOR, 1)])]]);
+  update([[6, 5, fogged([object(FLOOR, 1)])]]);
+  give([sheet({ cells: [cell([grass, thing(WALL, 3), thing(ITEM, 9)])] })]);
+  assert.deepEqual(faces(5, 5), { [FLOOR]: 1, [ITEM]: 9 });
+  assert.deepEqual(faces(6, 5), { [FLOOR]: 1, [ITEM]: 9 });
+  update([[5, 5, fogged([object(FLOOR, 1)])]]);
+  assert.deepEqual(faces(5, 5), { [FLOOR]: 1, [ITEM]: 9 });
+  assert.deepEqual(faces(7, 5), { [FLOOR]: 1, [WALL]: 3, [ITEM]: 9 });
+});
+
+test('a larger wall has one picture out of sight too, whichever piece comes first', () => {
+  const [head, rest] = [cell([grass, thing(WALL, 9, { part: 0x20 })]), cell([grass, thing(WALL, 0, { part: 0x21 })])];
+  const left = sheet({ size: 4, cells: [cell([grass]), head], tiles: (x, y) => (x === 3 && y === 2 ? 1 : 0) });
+  const right = sheet({ x: 4, size: 4, cells: [cell([grass]), rest], tiles: (x, y) => (x === 0 && y === 2 ? 1 : 0) });
+  for (const order of [[left, right], [right, left]]) {
+    const { update, faces, give } = world(order.slice(0, 1));
+    update([[4, 2, live([object(FLOOR, 1), object(WALL, 9, { part: 0x21 })])]]);
+    give(order);
+    assert.deepEqual([faces(3, 2)[WALL], faces(4, 2)[WALL]], [9, 0]);
+    update([[4, 2, fogged([object(FLOOR, 1), object(WALL, 9, { part: 0x21 })])]]);
+    assert.deepEqual([faces(3, 2)[WALL], faces(4, 2)[WALL]], [9, 0]);
+    update([], { x: 30 });
+    update([[4, 2, undefined]]);
+    assert.deepEqual([faces(3, 2)[WALL], faces(4, 2)[WALL]], [9, 0]);
+  }
+});
+
+test('remembered tiles of a level without a piece come back with the player', () => {
+  const { update, faces } = world([sheet({ cells: [cell([grass])] })]);
+  update([[5, 5, fogged([object(FLOOR, 4)]), 1]]);
+  assert.deepEqual(faces(5, 5, 1), { [FLOOR]: 4 });
+  update([], { x: 80 });
+  assert.deepEqual(faces(5, 5, 1), {});
+  update([], { x: 6 });
+  assert.deepEqual(faces(5, 5, 1), { [FLOOR]: 4 });
+});
+
+test('scene and light: a new place while the old one is still shown, and steady room lights', () => {
+  const emitter = { radius: 4, flicker: false, color: [255, 200, 100] as const };
+  const beside = object(ITEM, 9, { emitter: { ...emitter, radius: 2 } });
+  const { it, update } = world([sheet({ cells: [cell([grass])], lights: [{ x: 3, y: 4, emitter }, { x: 7, y: 7, emitter }] })]);
+  const fake = new FakeWorld();
+  const art: Sprites = { get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 23 } }), loading: () => false, name: () => 'x' };
+  const scene = new Scene(fake as unknown as World, art, [], new Cover(it), new Mason((id) => ({ id }) as never));
+  scene.time = fixed(12);
+  scene.apply({ state: it.state!, reset: true, changed: new Map(), hits: [] }, new Set(), 0);
+  const lights = () => [...fake.set['setLight']!].filter(([, { height }]) => height === 20).map(([id]) => id as number);
+  const before = lights();
+  scene.apply(update([[1, 1, live([object(FLOOR, 1), beside])]]), new Set(), 10);
+  assert.equal(lights().length, before.length + 1);
+  assert.deepEqual(before.filter((id) => !lights().includes(id)), []);
+  const next = update([], {}, true);
+  // The sun moves on before the scene has heard of the new place.
+  assert.doesNotThrow(() => (scene.time = fixed(20)));
+  scene.apply(next, new Set(), 20);
+  assert.equal(it.whole, false);
 });

@@ -61,7 +61,7 @@ test('a piece says what its author placed', () => {
     side: 3, exit: true,
     object: {
       layer: 5, face: 300, flags: 0, animated: { speed: 2, direction: 3, flags: 6, state: 0 }, height: -20, align: 4, part: 0x33, alpha: 128,
-      rotate: -90, zoom: [150, 80], emitter: { radius: 5, flicker: true, color: [255, 128, 0] }, door: true, roof: true, double: true,
+      rotate: -90, zoom: [150, 80], emitter: { radius: 5, flicker: true, color: [255, 128, 0] }, door: true, roof: true, double: true, exit: true,
     },
   });
   assert.deepEqual(found.lights, [{ x: 1, y: 0, emitter: { radius: -3, flicker: false, color: [0, 0, 0] } }]);
