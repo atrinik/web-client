@@ -61,11 +61,6 @@ updates:
     multi-ecosystem-group: monthly
     cooldown:
       default-days: 7
-    ignore:
-      # Preset 10 needs release-notes-generator 15, a beta as of December 2026.
-      # Remove this rule together with the move to it.
-      - dependency-name: conventional-changelog-conventionalcommits
-        versions: [">=10"]
     assignees:
       - zoeyrose
   - package-ecosystem: docker

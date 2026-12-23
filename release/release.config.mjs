@@ -1,9 +1,10 @@
 /**
- * Only the title of a merge says that something breaks. This stands for no words
- * at all, so nothing in a description does: Dependabot quotes the release notes of
- * others there. An empty list would take every row of a table for such a note.
+ * Only the title of a merge counts, because Dependabot quotes the release notes of
+ * others in the description. So no words there announce that something breaks, and
+ * no number is a reference. The first matches nothing; an empty list would take
+ * every row of a table for an announcement.
  */
-const parserOpts = { noteKeywords: ['(?!)'] };
+const parserOpts = { noteKeywords: [/(?!)/], issuePrefixes: null };
 const preset = 'conventionalcommits';
 
 const section = (name, ...types) => types.map((type) => ({ type, section: name }));

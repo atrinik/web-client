@@ -7,8 +7,10 @@ import { Writable } from 'node:stream';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import config from './release.config.mjs';
+import { getLogger, resolveConfig, resolveEnvCi } from '@semantic-release/core';
 import { semanticRelease } from './semantic.mjs';
 
+const sink = new Writable({ write(_chunk, _encoding, done) { done(); } });
 const read = (file) => JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8'));
 
 /** What a merge with this title and body on top of v1.4.0, or of nothing, would release. */
@@ -18,7 +20,6 @@ async function planned(title, body = '', { tagged = true } = {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NODE_TEST_|GITHUB_|GH_|CI$)/.test(key)));
   for (const who of ['AUTHOR', 'COMMITTER']) Object.assign(env, { [`GIT_${who}_NAME`]: 'Test', [`GIT_${who}_EMAIL`]: 'test@example.invalid' });
   const git = (...args) => execFileSync('git', args, { cwd, env, stdio: 'pipe' });
-  const sink = new Writable({ write(_chunk, _encoding, done) { done(); } });
   try {
     execFileSync('git', ['init', '-q', '--bare', '--initial-branch=main', remote], { env });
     execFileSync('git', ['clone', '-q', remote, cwd], { env, stdio: 'pipe' });
@@ -61,12 +62,23 @@ test('an exclamation mark in the title is a breaking change, words in the descri
   for (const body of [
     // As Dependabot quotes it from the release notes of others.
     'BREAKING CHANGE: drop Node 24\n\nBREAKING-CHANGE: and more',
+    '(?!): of the setting itself\n\nFixes #77, closes other/project#78 and #79',
     '| Place | Frame |\n|---|---|\n| Inn | 3 ms |\n\n* a point\n\n  indented: text',
   ]) {
     const { version, notes } = await planned('chore(deps): Bump vite', body);
     assert.equal(version, '1.5.0', body);
-    assert.doesNotMatch(notes, /BREAKING/, body);
+    assert.doesNotMatch(notes, /BREAKING|#7[789]|closes|references/i, body);
   }
+});
+
+test('a release runs with this configuration, and with the pinned plugins', async () => {
+  const [cwd, env] = [import.meta.dirname, {}];
+  const context = { cwd, env, stdout: sink, stderr: sink, envCi: resolveEnvCi({ cwd, env }), logger: getLogger({ stdout: sink, stderr: sink }) };
+  const { options } = await resolveConfig(context, {}, { buildPlugins: true });
+  for (const key of ['branches', 'repositoryUrl', 'tagFormat', 'plugins']) assert.deepEqual(options[key], config[key], key);
+  // The engine prefers copies of its own, which other versions would give it.
+  const nested = Object.keys(read('package-lock.json').packages).filter((path) => /core\/node_modules\/(@semantic-release|conventional-)/.test(path));
+  assert.deepEqual(nested, [], 'pin the versions that @semantic-release/core uses');
 });
 
 test('a release writes no comments, issues or labels, for which the workflow has no permission', () => {
