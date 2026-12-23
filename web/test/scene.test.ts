@@ -305,6 +305,28 @@ test('nothing of the levels above shows from underground, and all of it again ou
   assert.deepEqual([houses(), lamps()], [[2, 2], 1]);
 });
 
+test('nothing above goes on fading, or stays remembered, once a roof or the ground is over the player', () => {
+  const { show, drawn, scene, cover, world } = start();
+  const go = (stops: number, next: MapState, now: number) => { cover.apply(over(stops), next); show(next, now); };
+  const wolf = object(LIVING, 7, { target: { id: 42, friend: false } });
+  const lamp = { radius: 5, flicker: false, color: [255, 200, 100] as const };
+  const wall = tile([object(WALL, 2, { emitter: lamp })], { fog: true });
+  const above = (going: MapObject[], coming: MapObject[] = []) => ({ 0: { '0,0': tile([me]) }, 1: { '2,2': wall, '3,3': tile(going), '4,4': tile(coming) } });
+  go(0, state(0, 0, above([])), 0);
+  go(0, state(0, 0, above([wolf, object(ITEM, 8)])), 1000);
+  scene.frame(2000);
+  const lit = world.set['setLight']!.size;
+  go(0, state(0, 0, above([], [object(ITEM, 6)])), 3000);
+  scene.frame(3100);
+  assert.deepEqual([7, 8, 6, 2].map((face) => drawn(face).length), [1, 1, 1, 1], 'two on their way out, one on its way in, and a remembered wall');
+  for (const [now, next] of [[3110, state(0, 0, above([], [object(ITEM, 6)]))], [3120, state(0, 0, { 0: { '0,0': tile([me]) }, 1: { '2,2': wall } })]] as const) {
+    go(255, next, now);
+    scene.frame(now + 5);
+    assert.deepEqual([...world.objects.values()].map((each) => each['texture'].id), [9]);
+    assert.ok(world.set['setLight']!.size < lit, 'nor does its lamp shine');
+  }
+});
+
 test('the ground two levels up still hides the town on it', () => {
   // The level right above is empty here, so the structure calls the player's cell open.
   const hall = { 0: { '0,0': tile([object(FLOOR, 1)]) }, 1: {} };
