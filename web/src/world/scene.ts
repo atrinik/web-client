@@ -9,7 +9,7 @@ import { Lighting } from './light.ts';
 import type { SkyTime } from './sky.ts';
 import { Grid, Sent, STOREY, TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
 import { hang, heightOf, isDoor, isPlain, LINTEL, pieceOf, type Joins, type Mason, type Piece } from './walls.ts';
-import { isPast, LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type Level, type MapObject, type MapState, type MapUpdate, type Tile } from './map.ts';
+import { isPast, LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Tile } from './map.ts';
 
 export { TILE_HEIGHT, TILE_WIDTH };
 const TICK_MS = 125;
@@ -235,7 +235,7 @@ export class Scene {
   }
 
   /** The tiles to draw of a level. */
-  #shown(level: number): Level | undefined {
+  #shown(level: number): ReadonlyMap<number, Tile> | undefined {
     return this.shows(level) ? this.#state!.levels.get(level) : undefined;
   }
 
