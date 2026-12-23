@@ -24,7 +24,7 @@ const run = promisify(execFile);
 const gitIn = (cwd: string): Git => async (...args) =>
   (await run('git', args, { cwd, timeout: 60_000, maxBuffer: 64 << 20, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', TZ: 'UTC' } })).stdout;
 
-const LOG = ['log', '--first-parent', '--decorate=short', '--decorate-refs=refs/tags/v*', '--date=format-local:%Y-%m-%d', '--format=%H%x09%cd%x09%D%x09%s'];
+export const LOG = ['log', '--first-parent', '--decorate=short', '--decorate-refs=refs/tags/v*', '--date=format-local:%Y-%m-%d', '--format=%H%x09%cd%x09%D%x09%s'];
 const KINDS: Readonly<Record<string, Kind>> = { feat: 'new', perf: 'better', fix: 'fixed', revert: 'undone' };
 
 /** What a title tells players, if anything: only what changes the page is for them. */
@@ -82,8 +82,15 @@ async function deployed(commit: string): Promise<Changelog> {
     console.log(`Release of ${commit.slice(0, 7)}: ${await released(commit,
       () => git('ls-remote', REPOSITORY, 'refs/heads/main', 'refs/tags/v*'),
       async () => Date.now() < until && sleep(ASK_MS, true))}`);
-    await git('clone', '--quiet', '--bare', '--filter=tree:0', '--single-branch', '--branch=main', REPOSITORY, '.');
-    return changelogOf(await git(...LOG, commit));
+    for (let tries = 3; ; await sleep(ASK_MS)) {
+      try {
+        await git('clone', '--quiet', '--bare', '--filter=tree:0', '--single-branch', '--branch=main', REPOSITORY, 'main.git');
+        break;
+      } catch (error) {
+        if (--tries === 0) throw error;
+      }
+    }
+    return changelogOf(await gitIn(join(directory, 'main.git'))(...LOG, commit));
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -95,13 +102,13 @@ async function changelog(): Promise<Changelog> {
     try {
       return await deployed(commit);
     } catch (error) {
-      console.warn('The history could not be fetched, so the page names its commit only:', error);
+      console.warn('The history could not be fetched, so the list lacks what came before:', error);
     }
   }
   try {
     return changelogOf(await gitIn(import.meta.dirname)(...LOG));
   } catch {
-    return { version: 'unknown', changes: [] }; // not from a checkout
+    return { version: commit?.slice(0, 7) ?? 'unknown', changes: [] }; // not from a checkout
   }
 }
 

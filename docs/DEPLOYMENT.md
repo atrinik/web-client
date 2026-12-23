@@ -83,7 +83,8 @@ tags and the titles on `main` when the site is built; a browser never asks GitHu
 - The build does not wait when `main` has a newer commit, whose build replaces
   this one, or before the first release.
 - It uses Git, not GitHub's API, which allows few questions without a token. If
-  Git does not get through either, the page is named after its commit.
+  Git does not get through either, the page is named after its commit, and the
+  list is short or empty until the next deployment.
 - **What players read are the titles** of merges with `feat`, `fix`, `perf` or
   `revert`, with the scope `web` or none: `feat(web): show what is worn`. Other
   types and scopes are only in the GitHub releases, which the page links to.

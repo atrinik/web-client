@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { days } from '../src/net/changelog.ts';
 import { differs, filesOf } from '../src/net/version.ts';
-import { changelogOf, changeOf, released } from '../tools/history.ts';
+import { changelogOf, changeOf, LOG, released } from '../tools/history.ts';
 
 const sha = (digit: number) => String(digit).repeat(40);
 const line = (digit: number, date: string, names: string, title: string) => `${sha(digit)}\t${date}\t${names}\t${title}\n`;
@@ -28,6 +32,29 @@ test('every change belongs to the release that brought it', () => {
   const { version, changes } = changelogOf(log);
   assert.equal(version, '1.2.0');
   assert.deepEqual(changes.map(({ release, text }) => [release, text]), [['1.2.0', 'E'], ['1.2.0', 'D'], ['1.0.0', 'B with a tab'], ['1.0.0', 'A']]);
+});
+
+test('Git tells it in the form that is read here', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'web-client-history-'));
+  const env = { ...process.env, TZ: 'UTC', GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.invalid', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.invalid', GIT_COMMITTER_DATE: '2026-12-23T23:30:00-06:00' };
+  const git = (...args: string[]) => execFileSync('git', args, { cwd, env, encoding: 'utf8' });
+  try {
+    git('init', '-q', '--initial-branch=main');
+    git('commit', '-q', '--allow-empty', '-m', 'feat(web): add chat (#4)\n\nfix(web): not a title');
+    git('tag', '-a', 'v1.0.0', '-m', 'annotated');
+    git('commit', '-q', '--allow-empty', '-m', 'fix(web): keep the ground steady');
+    git('tag', 'v1.1.0');
+    git('tag', 'vnext');
+    assert.deepEqual(changelogOf(git(...LOG)), {
+      version: '1.1.0',
+      changes: [
+        { release: '1.1.0', date: '2026-12-24', kind: 'fixed', text: 'Keep the ground steady' },
+        { release: '1.0.0', date: '2026-12-24', kind: 'new', text: 'Add chat' },
+      ],
+    });
+  } finally {
+    rmSync(cwd, { recursive: true });
+  }
 });
 
 test('a commit without a release is named after the last one and itself', () => {

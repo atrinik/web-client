@@ -1,4 +1,5 @@
 import { useSignal } from '@preact/signals';
+import { useRef } from 'preact/hooks';
 import { days, loadChangelog, type Changelog } from '../net/changelog.ts';
 
 /** The version of this page, which the build wrote into it. */
@@ -9,13 +10,17 @@ const DATE = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UT
 export function News() {
   const log = useSignal<Changelog | undefined>(undefined);
   const problem = useSignal(false);
+  const loading = useRef(false);
   const load = async () => {
+    if (loading.current) return;
+    loading.current = true;
     problem.value = false;
     try {
       log.value = await loadChangelog();
     } catch {
       problem.value = true;
     }
+    loading.current = false;
   };
   return (
     <details class="news" onToggle={(event) => { if (event.currentTarget.open && !log.value) void load(); }}>
@@ -26,7 +31,7 @@ export function News() {
         <section key={date}>
           <h3>{DATE.format(new Date(date))}</h3>
           {releases.length > 0 && <small class="quiet">{releases.length === 1 ? `Version ${releases[0]}` : `Versions ${releases.at(-1)} to ${releases[0]}`}</small>}
-          {parts.map(({ title, texts }) => <div key={title}><h4>{title}</h4><ul>{texts.map((text) => <li key={text}>{text}</li>)}</ul></div>)}
+          {parts.map(({ title, texts }) => <div key={title}><h4>{title}</h4><ul>{texts.map((text, at) => <li key={at}>{text}</li>)}</ul></div>)}
         </section>
       ))}
       <p class="quiet"><a href="https://github.com/atrinik/web-client/releases" target="_blank" rel="noreferrer">Every release, with all details</a></p>
