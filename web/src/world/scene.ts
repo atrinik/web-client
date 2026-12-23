@@ -4,11 +4,11 @@ import type { Sprite } from '../assets/art.ts';
 import type { Cover } from './cover.ts';
 import type { Spot } from './overlay.ts';
 import { Fades } from './fades.ts';
-import { HIDDEN, WATER } from './look.ts';
+import { fogAround, HIDDEN, WATER } from './look.ts';
 import { Lighting } from './light.ts';
 import type { SkyTime } from './sky.ts';
 import { Grid, Sent, STOREY } from './grid.ts';
-import { isPast, LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Tile } from './map.ts';
+import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Tile } from './map.ts';
 
 export const TILE_WIDTH = 48;
 export const TILE_HEIGHT = 24;
@@ -24,6 +24,8 @@ const SHAPES: Readonly<Record<number, readonly [number, number]>> = {
 };
 /** The most tiles along a side. */
 const LARGEST = 4;
+/** In the fog by tile: shown, unlike 0 for what was never seen. */
+const KNOWN = 2;
 /** The renderer's limit. */
 const MAXIMUM_SCALE = 16;
 const State = { INVISIBLE: 32, ETHEREAL: 64 } as const;
@@ -172,7 +174,9 @@ export class Scene {
     this.#lighting.frame(now, at.x + 0.5, at.y + 0.5);
     // The camera looks at the flat ground, so it climbs with the player.
     const up = at.height / TILE_HEIGHT;
-    return [at.x + 0.5 - up, at.y + 0.5 - up];
+    const center = [at.x + 0.5 - up, at.y + 0.5 - up] as const;
+    this.#world.setRoundFog(fogAround(center, state.width));
+    return center;
   }
 
   #clear(): void {
@@ -485,7 +489,7 @@ export class Scene {
         // The same ground as before.
       } else if (level === 0) this.#world.setHeights(values);
       else this.#world.setLevel(level, { elevation: level * STOREY, heights: values });
-      // Open ground fades out at the edge of sight; trees, walls and upper floors do not.
+      // Open ground fades out where the known ends; trees, walls and upper floors do not.
       const from = level === state.player.level ? tall : undefined;
       if (this.#sent.changed(`fog ${level}`, grid.place.origin, fog, from ?? [])) {
         this.#world.setFog(level, { ...grid.place, tiles: grid.spread(fog, 1, from) });
@@ -502,16 +506,18 @@ export class Scene {
     }
   }
 
-  /** A larger object shows with any part in sight, so all of its tiles count as seen. */
+  /**
+   * What is known shows, and the round fog dims what is far away; only what was never seen is dark.
+   * A larger object shows with any part known, so all of its tiles count.
+   */
   #see(fog: Uint8Array, at: number, key: number, tile: Tile): void {
-    const seen = isPast(this.#state!, key, tile) ? 1 : 2;
-    fog[at] = Math.max(fog[at]!, seen);
+    fog[at] = KNOWN;
     for (const object of tile.objects.values()) {
       const shape = object.part === undefined || object.face === 0 ? undefined : SHAPES[object.part >> 4];
       if (!shape) continue;
       const part = object.part! & 15;
       const front = this.#grid.at(tileKey(tileX(key) - (part % shape[0]) + shape[0] - 1, tileY(key) - Math.floor(part / shape[0]) + shape[1] - 1));
-      if (front >= 0) fog[front] = Math.max(fog[front]!, seen);
+      if (front >= 0) fog[front] = KNOWN;
     }
   }
 }

@@ -1,7 +1,7 @@
 import type { LightInput, World } from '@seraphinastudios/tilewright-render';
 import type { Cover } from './cover.ts';
 import { Sent, STOREY, type Grid } from './grid.ts';
-import { AMBIENT, blend, BLOOM, CAVE, clamp, daylight, FOG_STYLE, gradeOf, INDOORS, lamp, LIGHTING, LOOK, OWN_LIGHT, serverLight, type Daylight, type Mood } from './look.ts';
+import { AMBIENT, blend, BLOOM, CAVE, clamp, daylight, gradeOf, INDOORS, lamp, LIGHTING, LOOK, OWN_LIGHT, serverLight, type Daylight, type Mood } from './look.ts';
 import { fixed, type SkyTime } from './sky.ts';
 import { isPast, LayerKind, tileKey, tileX, tileY, type Emitter, type Level, type MapState } from './map.ts';
 
@@ -56,7 +56,7 @@ export class Lighting {
     this.#world = world;
     this.#cover = cover;
     this.#mood = this.#moodFrom = this.#moodTo = this.#daylight.grade;
-    world.setLighting(LIGHTING).setBloom(BLOOM).setFogStyle(FOG_STYLE).setGrade(gradeOf(this.#mood));
+    world.setLighting(LIGHTING).setBloom(BLOOM).setGrade(gradeOf(this.#mood));
     world.setSlopeLight({ strength: this.#daylight.slope });
   }
 

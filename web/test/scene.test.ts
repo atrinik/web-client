@@ -280,11 +280,28 @@ test('what is remembered looks the same as what is in sight, until it leaves the
   show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1)]), '1,0': past, '8,0': past, '9,0': past } }));
   const { tiles, origin, width } = world.set['setFog']!.get(0);
   const at = (x: number, y: number) => tiles[(y - origin[1]) * width + x - origin[0]];
-  assert.deepEqual([at(0, 0), at(1, 0), at(8, 0), at(9, 0), at(3, 0)], [2, 2, 2, 1, 0]);
+  assert.deepEqual([at(0, 0), at(1, 0), at(8, 0), at(9, 0), at(3, 0)], [2, 2, 2, 2, 0], 'only what was never seen is dark');
   const { tiles: shares } = world.set['setAmbient']!.get(0);
   const share = (x: number) => shares[((0 - origin[1]) * width + x - origin[0]) * 3];
   assert.equal(share(1), share(0));
   assert.ok(share(9) > share(0), 'far away it stays faintly lit, however dark it was');
+});
+
+test('the fog is a circle that follows the player on every frame and covers the edge of the view', () => {
+  const { world, scene, show } = start();
+  const fog = () => world.set['setRoundFog']!.get('');
+  show(state(0, 0, { 0: { '0,0': tile([me]) } }), 0);
+  assert.deepEqual(scene.frame(0), fog().center);
+  assert.deepEqual([fog().clear, fog().reach], [5, 9]);
+  const from = fog().center;
+  show(state(1, 0, { 0: { '1,0': tile([me]) } }), 1000);
+  const sent = world.set['setFog']!.get(0);
+  scene.frame(1050);
+  const between = fog().center;
+  assert.ok(between[0] > from[0] && between[0] < from[0] + 1, 'not by whole tiles');
+  assert.equal(world.set['setFog']!.get(0), sent, 'and no light is worked out again');
+  scene.frame(9000);
+  assert.equal(fog().center[0], from[0] + 1);
 });
 
 test('a step into a house changes neither its shadow nor the light around it', () => {
