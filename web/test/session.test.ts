@@ -138,3 +138,14 @@ test('the server ending the game stream shows its last message, then the reason'
   await settle(2);
   assert.deepEqual(events, [['message', { kind: 1, color: 'ff0000', text: 'Incompatible versions' }], ['closed', 'the server ended the connection', 'server']]);
 });
+
+test('knows whether the server gives whole maps', async (t) => {
+  for (const [bits, offered] of [[undefined, false], [3, false], [7, true]] as const) {
+    const { socket, session, settle } = await start(t);
+    const answer = setup();
+    if (bits !== undefined) answer.u8(4).u8(bits);
+    for (const packet of [version(), policy(0), answer]) socket.server(packet);
+    await settle(3);
+    assert.deepEqual([session.phase, session.mapPieces], ['account', offered]);
+  }
+});
