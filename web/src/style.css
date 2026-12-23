@@ -56,7 +56,27 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 .world { position: absolute; inset: 0; }
 .game canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
 .panel { background: var(--panel); border-radius: 10px; }
-.me { position: absolute; top: var(--gap); left: var(--gap); width: 15rem; padding: 0.7rem 0.95rem; }
+.corner { position: absolute; top: var(--gap); left: var(--gap); width: 15rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; pointer-events: none; }
+.corner > * { pointer-events: auto; }
+.me { padding: 0.7rem 0.95rem; }
+/* Down to the messages. */
+.companions { max-height: max(5.5rem, calc(100dvh - 28.5rem - 2 * var(--gap))); padding: 0.5rem 0.95rem; overflow: auto; scrollbar-width: thin; }
+/* The notice of a new version stands under the character. */
+body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
+.companions ul, .party ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.45rem; }
+.companions .bar, .party .bar { margin-top: 3px; }
+.companions .link { display: block; max-width: 100%; overflow: hidden; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.party { display: grid; gap: 0.9rem; }
+.party li, .party p { overflow-wrap: anywhere; }
+.party .row { flex-wrap: nowrap; }
+.party .row > :first-child { flex: 1; min-width: 0; }
+/* The buttons go under a name that leaves no room for them. */
+.party li .row { flex-wrap: wrap; }
+.party li .row > :first-child { flex: 1 1 auto; }
+.party li .row > .row { flex-wrap: nowrap; }
+.party li .row > .row > :first-child { flex: none; }
+.party .row button { flex: none; padding: 0.3rem 0.6rem; }
+.party li small { display: block; }
 .me strong, .me small { display: block; }
 .bar { position: relative; display: flex; justify-content: space-between; height: 1.3em; margin-top: 0.35rem; padding: 0 0.55rem; overflow: hidden; border-radius: 5px; background: rgb(255 255 255 / 9%); font-size: 0.83em; line-height: 1.6; }
 .bar span { position: relative; text-shadow: 0 1px 1px rgb(0 0 0 / 60%); }
@@ -181,41 +201,62 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 .update { position: fixed; z-index: 1; top: var(--gap); left: 50%; display: flex; flex-wrap: wrap; gap: 0.5rem 0.8rem; align-items: center; width: max-content; max-width: min(30rem, calc(100vw - 2 * var(--gap))); padding: 0.6rem 0.95rem; transform: translateX(-50%); }
 .update.playing { top: calc(var(--gap) + 9rem); left: var(--gap); width: 15rem; transform: none; }
 
-@media (max-width: 1220px) {
+/* Room for the menu beside the quick slots. */
+@media (min-width: 1251px) and (max-width: 1400px) { .bottom { left: calc(50% - 3.2rem); } }
+@media (max-width: 1250px) {
   .bottom { left: auto; right: var(--gap); bottom: calc(var(--gap) + 3.9rem); justify-items: end; transform: none; }
   .windows { bottom: 13.5rem; }
   .region { height: min(40rem, max(17rem, calc(100dvh - 14rem - var(--gap)))); }
   /* Too narrow for both side by side: under the target. */
   .effects { top: calc(var(--gap) + 5rem); width: 14rem; }
 }
-@media (min-width: 701px) and (max-width: 1220px) {
+/* Large text needs more width for the same. */
+@media (min-width: 1251px) and (max-width: 1560px) {
+  :root[data-text=large] .bottom { left: auto; right: var(--gap); bottom: calc(var(--gap) + 3.9rem); justify-items: end; transform: none; }
+  :root[data-text=large] .windows { bottom: 13.5rem; }
+  :root[data-text=large] .region { height: min(40rem, max(17rem, calc(100dvh - 14rem - var(--gap)))); }
+}
+/* Too low for more than the character above the messages; the window tells the same. */
+@media (max-height: 480px) { .companions { display: none; } }
+@media (min-width: 701px) and (max-width: 1250px) {
   .hint { top: 13rem; left: calc(var(--gap) + 15.6rem); max-width: min(28rem, calc(100vw - 15.6rem - 2 * var(--gap))); transform: none; }
 }
 /* A phone: the windows become sheets over the lower part of the screen. */
 @media (max-width: 700px) {
-  :root { --gap: 8px; }
+  :root { --gap: 8px; --menu: 4.2rem; }
   /* Smaller text makes phones zoom in when typing. */
   input, select { font-size: 16px; }
-  .me { width: 9.5rem; padding: 0.45rem 0.6rem; }
+  .corner { width: 9.5rem; }
+  .me { padding: 0.45rem 0.6rem; }
+  .companions, body:has(.update.playing) .companions { max-height: min(8rem, calc(100dvh - var(--menu) - 22rem)); margin: 0; padding: 0.4rem 0.6rem; }
   .effects { left: calc(var(--gap) + 10rem); width: calc(100vw - 10rem - 2 * var(--gap)); }
   .effects .slot { width: 36px; height: 36px; }
   .centre { left: auto; right: var(--gap); width: calc(100vw - 10.5rem - 2 * var(--gap)); max-width: 14rem; transform: none; }
-  .log { bottom: 4.2rem; width: calc(100vw - 2 * var(--gap)); }
+  .log { bottom: var(--menu); width: calc(100vw - 2 * var(--gap)); }
   .log ol { max-height: 5.5rem; }
   .menu { left: var(--gap); justify-content: space-between; }
   .menu button { flex: auto; padding: 0.5rem 0.1rem; }
-  .bottom { inset: auto var(--gap) 15.5rem auto; }
+  .bottom { inset: auto var(--gap) calc(var(--menu) + 11.3rem) auto; }
   .bottom .actions { flex-direction: column; }
   .quick { display: none !important; }
   /* What lies on the ground is part of the inventory's sheet. */
   .windows:not(.with-ground) .ground, .minimap { display: none; }
   .windows > .window, .nearby { flex: 0 1 auto; }
-  .region { height: min(40rem, calc(100dvh - 6.5rem - var(--gap))); }
-  .windows { top: auto; left: var(--gap); bottom: 4.2rem; width: auto; max-height: 62dvh; }
+  .region { height: min(40rem, calc(100dvh - var(--menu) - 2.3rem - var(--gap))); }
+  .windows { top: auto; left: var(--gap); bottom: var(--menu); width: auto; max-height: 62dvh; }
   .window { background: var(--solid); }
-  .dialogue { bottom: 4.2rem; z-index: 1; }
+  .dialogue { bottom: var(--menu); z-index: 1; }
   .hint { top: 9.5rem; }
   .update.playing { top: 13.7rem; }
-  .menu button { font-size: min(0.8rem, 3.3vw); }
+  .menu button { font-size: 0.8rem; }
+}
+@media (max-width: 700px) and (min-height: 700px) { body:has(.companions) .hint { top: 19.5rem; } }
+@media (max-width: 375px) {
+  :root { --menu: 6.4rem; }
+  .menu { display: grid; grid-template-columns: repeat(4, 1fr); }
+}
+@media (max-width: 450px) {
+  :root[data-text=large] { --menu: 6.4rem; }
+  :root[data-text=large] .menu { display: grid; grid-template-columns: repeat(4, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } .cooling { animation: none; } }

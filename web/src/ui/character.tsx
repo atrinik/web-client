@@ -1,6 +1,7 @@
 import type { Rules } from '../assets/rules.ts';
 import type { Play } from '../play/play.ts';
 import { progress, PROTECTIONS, Stat } from '../play/stats.ts';
+import { tellTo } from '../play/chat.ts';
 import { Bar, Window } from './parts.tsx';
 
 const ABILITIES = [['Strength', Stat.STRENGTH], ['Dexterity', Stat.DEXTERITY], ['Constitution', Stat.CONSTITUTION], ['Intelligence', Stat.INTELLIGENCE], ['Power', Stat.POWER]] as const;
@@ -19,6 +20,23 @@ export function Me({ play, rules }: { play: Play; rules: Rules | undefined }) {
       <Bar label="Health" value={stat(Stat.HEALTH)} maximum={stat(Stat.MAX_HEALTH)} fill="health" />
       <Bar label="Mana" value={stat(Stat.MANA)} maximum={stat(Stat.MAX_MANA)} fill="mana" />
       <Bar label="Experience" value={gained} maximum={needed} fill="food" text={!level ? '' : needed ? `${Math.floor((gained / needed) * 100)} %` : 'Highest level'} />
+    </section>
+  );
+}
+
+/** How the others in the party are, always in view. */
+export function Companions({ play, type }: { play: Play; type: (text: string) => void }) {
+  const { others } = play.party;
+  if (others.length === 0) return null;
+  return (
+    <section class="companions panel" aria-label="Your party">
+      <ul>{others.map(({ name, health, mana }) => (
+        <li key={name}>
+          <button class="link" title={`Write to ${name}`} onClick={() => type(tellTo(name))}>{name}</button>
+          <Bar label={`Health of ${name}`} value={health} maximum={100} fill="health" thin />
+          <Bar label={`Mana of ${name}`} value={mana} maximum={100} fill="mana" thin />
+        </li>
+      ))}</ul>
     </section>
   );
 }

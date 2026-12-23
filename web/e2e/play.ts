@@ -1,6 +1,6 @@
 /**
  * Plays as somebody new would, in one browser: makes an account and a
- * character, walks, talks, picks up, dresses, casts, fights, and survives a lost connection.
+ * character, walks, talks, joins a party, picks up, dresses, casts, fights, and survives a lost connection.
  * Needs the same local server, gateway and page as `world.ts`. The server has the maps of regions only if
  * their files were put into its `assets/client-maps` before it started; docs/wire/regions.md says how to make them.
  *
@@ -14,7 +14,7 @@ import { atMost, BROWSERS, command, go, local, pageWith, point, screenshots } fr
 const name = (process.argv[2] ?? 'chromium') as keyof typeof BROWSERS;
 assert.ok(Object.hasOwn(BROWSERS, name), `no such browser: ${name}`);
 const out = screenshots(process.argv[3] ?? 'e2e/screenshots');
-atMost(100_000, name);
+atMost(120_000, name);
 
 const letters = Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => String.fromCharCode(97 + (byte % 26))).join('');
 const [account, password, character] = [`e2e${letters}`, crypto.randomUUID().slice(0, 18), `E${letters}`];
@@ -38,20 +38,23 @@ await page.routeWebSocket(/\/v1\/connect/, (route) => {
 });
 const shot = (what: string) => page.screenshot({ path: `${out}/${name}-${what}.png` });
 const log = page.getByRole('log');
+async function begin(player: typeof page, its: string, called: string): Promise<void> {
+  await player.goto(pageWith({ backend: 'webgl2' }));
+  await player.getByRole('button', { name: 'Local test server' }).click();
+  await player.getByRole('button', { name: 'New account' }).click();
+  await player.fill('[name=account]', its);
+  await player.fill('[name=password]', password);
+  await player.fill('[name=again]', password);
+  await player.getByRole('button', { name: 'Create account' }).click();
+  await player.getByRole('button', { name: 'Half-elf' }).click();
+  await player.getByLabel('Character name').fill(called);
+  await player.getByRole('button', { name: 'Create character' }).click();
+  await player.getByRole('button', { name: called }).click();
+  await player.waitForFunction(() => window.atrinik?.game?.scene?.state !== undefined);
+}
 
 try {
-  await page.goto(pageWith({ backend: 'webgl2' }));
-  await page.getByRole('button', { name: 'Local test server' }).click();
-  await page.getByRole('button', { name: 'New account' }).click();
-  await page.fill('[name=account]', account);
-  await page.fill('[name=password]', password);
-  await page.fill('[name=again]', password);
-  await page.getByRole('button', { name: 'Create account' }).click();
-  await page.getByRole('button', { name: 'Half-elf' }).click();
-  await page.getByLabel('Character name').fill(character);
-  await page.getByRole('button', { name: 'Create character' }).click();
-  await page.getByRole('button', { name: character }).click();
-  await page.waitForFunction(() => window.atrinik?.game?.scene?.state !== undefined);
+  await begin(page, account, character);
   await page.waitForTimeout(1500);
   await shot('start');
   ok('a new account and a new character enter the world');
@@ -78,6 +81,52 @@ try {
   await log.getByText(`good day from ${letters}`).waitFor();
   await page.keyboard.press('Escape');
   ok('what is said shows in the log');
+
+  // Somebody else, who joins with a password, is cut off, and comes back into the party.
+  const other = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  other.setDefaultTimeout(12_000);
+  other.on('pageerror', (error) => errors.push(error.message));
+  let otherLink: WebSocketRoute | undefined;
+  await other.routeWebSocket(/\/v1\/connect/, (route) => {
+    local(route.url());
+    route.connectToServer();
+    otherLink = route;
+  });
+  const friend = `F${letters}`;
+  await begin(other, `f2e${letters}`, friend);
+  const party = `Friends of ${letters}`;
+  await page.keyboard.press('p');
+  await page.getByLabel('Name of a new party').fill(party);
+  await page.getByRole('button', { name: 'Form' }).click();
+  const [mine, its] = [page, other].map((one) => one.getByRole('region', { name: party })) as [ReturnType<typeof page.locator>, ReturnType<typeof page.locator>];
+  await mine.getByText('leads the party').waitFor();
+  await mine.getByLabel(/^New password/).fill('open 123');
+  await mine.getByRole('button', { name: 'Set' }).click();
+  await log.getByText("changed to 'open 123'").waitFor();
+  await other.keyboard.press('p');
+  await other.getByRole('button', { name: `Join ${party}` }).click();
+  await other.getByLabel(`Password of ${party}`).fill('open 123');
+  await other.getByRole('button', { name: 'Join', exact: true }).click();
+  await its.getByText('What the party kills: anyone may take it.').waitFor();
+  const [beside, besideOther] = [page, other].map((one) => one.getByRole('region', { name: 'Your party' })) as [ReturnType<typeof page.locator>, ReturnType<typeof page.locator>];
+  await beside.getByRole('meter', { name: `Health of ${friend}` }).waitFor();
+  await besideOther.getByRole('meter', { name: `Mana of ${character}` }).waitFor();
+  await mine.getByLabel('What the party kills').selectOption('split');
+  await its.getByText('What the party kills: shared out in turn').waitFor();
+  await shot('party');
+  await other.screenshot({ path: `${out}/${name}-party-other.png` });
+  await otherLink!.close({ code: 3001, reason: 'the run cut it' });
+  await beside.waitFor({ state: 'detached' });
+  await beside.getByRole('button', { name: friend }).waitFor();
+  await its.getByRole('button', { name: `Write to ${character}` }).waitFor();
+  await mine.getByRole('button', { name: `Remove ${friend}` }).click();
+  await mine.getByRole('button', { name: `Really remove ${friend}` }).click();
+  await other.getByLabel('Name of a new party').waitFor();
+  await other.close();
+  await mine.getByRole('button', { name: 'Leave the party' }).click();
+  await page.getByLabel('Name of a new party').waitFor();
+  await page.keyboard.press('p');
+  ok('a party is formed, joined with a password, found again after a cut, and left');
 
   await go(page, 'world_1_68', 12, 12);
   // The middle of the round map is the player.
