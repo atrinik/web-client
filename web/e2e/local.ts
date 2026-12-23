@@ -51,12 +51,29 @@ export async function go(page: Page, path: string, x: number, y: number, shot?: 
   if (shot) await page.screenshot({ path: shot });
 }
 
-/** A point of the page that shows the nearest of what is wanted, but no nearer than so many squares, or an error. */
+/** Waits until the player and the view have stood still for longer than a step takes; a way to a friend goes on after the click. */
+export async function still(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const { game } = window.atrinik;
+    const now = () => [...game.scene!.frame(performance.now()), game.state!.player.x, game.state!.player.y].join();
+    const until = performance.now() + 15_000;
+    for (let [last, since] = [now(), performance.now()]; performance.now() - since < 700;) {
+      if (performance.now() > until) throw new Error('the player does not stand still');
+      await new Promise((done) => setTimeout(done, 50));
+      if (now() !== last) [last, since] = [now(), performance.now()];
+    }
+  });
+}
+
+/**
+ * A point of the page that shows the nearest of what is wanted, but no nearer than so many squares, or an error.
+ * It is well inside what it shows, and no window covers it. What walks must be clicked at once.
+ */
 export async function point(page: Page, wanted: 'door' | 'creature' | 'item' | 'exit', least = 1): Promise<{ x: number; y: number; at: [number, number]; face: number }> {
   const found = await page.evaluate(([kind, near]) => {
     const { game } = window.atrinik;
     const { player } = game.state!;
-    let best: { x: number; y: number; at: [number, number]; face: number; far: number } | undefined;
+    let best: { at: [number, number]; face: number; far: number; object: number; shown: [number, number][] } | undefined;
     for (let y = 100; y < 640; y += 6) for (let x = 20; x < 1260; x += 6) {
       const { object } = game.renderer!.pick(x, y);
       const placed = object === undefined ? undefined : game.scene!.find(object);
@@ -64,9 +81,16 @@ export async function point(page: Page, wanted: 'door' | 'creature' | 'item' | '
       const { door, exit, target, layer, face } = placed.object;
       const is = { door, exit, creature: target, item: [2, 3].includes(layer % 7) && !exit }[kind];
       const far = Math.max(Math.abs(placed.x - player.x), Math.abs(placed.y - player.y));
-      if (is && far >= near && (!best || far < best.far)) best = { x, y, at: [placed.x, placed.y], face, far };
+      if (!is || far < near || document.elementFromPoint(x, y) !== game.canvas) continue;
+      if (best?.object === object) best!.shown.push([x, y]);
+      else if (!best || far < best.far) best = { at: [placed.x, placed.y], face, far, object: object!, shown: [[x, y]] };
     }
-    return best;
+    if (!best) return undefined;
+    const { at, face, shown } = best;
+    const [midX, midY] = [0, 1].map((axis) => shown.reduce((sum, one) => sum + one[axis]!, 0) / shown.length) as [number, number];
+    const off = ([x, y]: [number, number]) => Math.hypot(x - midX, y - midY);
+    const [x, y] = shown.reduce((one, other) => (off(other) < off(one) ? other : one));
+    return { x, y, at, face };
   }, [wanted, least] as const);
   assert.ok(found, `no ${wanted} in view`);
   return found;
