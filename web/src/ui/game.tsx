@@ -1,7 +1,8 @@
 import { useSignal } from '@preact/signals';
-import { useEffect, useMemo, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import type { App } from '../app.ts';
 import { letter, takesKeys } from '../controls.ts';
+import { pressBeside } from '../fingers.ts';
 import { tellTo } from '../play/chat.ts';
 import type { Version } from '../net/version.ts';
 import type { Play } from '../play/play.ts';
@@ -10,10 +11,12 @@ import { CharacterWindow, Companions, Me } from './character.tsx';
 import { Cooling, EffectsBar } from './effects.tsx';
 import { QUICK_ROWS, QUICK_SLOTS } from '../play/items.ts';
 import { InventoryWindow, Nearby, QuickSlots, SkillsWindow } from './items.tsx';
-import { Log } from './log.tsx';
+import { Fresh, Log } from './log.tsx';
 import { MapWindow, MiniMap } from './map.tsx';
+import { Menu, WINDOWS, type Shown } from './menu.tsx';
 import { Bar, keyOf } from './parts.tsx';
 import { PartyWindow } from './party.tsx';
+import { phone } from './phone.ts';
 import type { RichContext } from './rich.tsx';
 import { DialogueWindow, HelpWindow, Notice, PageWindow } from './talk.tsx';
 import { SettingsWindow } from './settings.tsx';
@@ -91,26 +94,45 @@ function Actions({ play }: { play: Play }) {
   );
 }
 
-const WINDOWS = [['inventory', 'Inventory', 'i'], ['skills', 'Skills', 'k'], ['character', 'Character', 'v'], ['map', 'Map', 'm'], ['party', 'Party', 'p'], ['quests', 'Quests', 'q'], ['help', 'Help', 'h'], ['settings', 'Settings', '']] as const;
-type WindowName = (typeof WINDOWS)[number][0];
-
 export function GameView({ app, play, version }: { app: App; play: Play; version: Version }) {
-  const open = useSignal<WindowName | ''>('');
+  const open = useSignal<Shown>('');
   const draft = useSignal('');
   const input = useRef<HTMLInputElement>(null);
   const { page, dialogue } = play.talk;
   const close = () => (open.value = '');
+  const closeChat = () => { if (open.value === 'chat') close(); };
+  /** The line for typing is to have the focus as soon as it shows. */
+  const typing = useRef(false);
   /** A book read from the inventory leaves that open. */
   const closePage = () => {
     play.talk.closePage();
     if (open.value === 'quests' || open.value === 'help') close();
   };
-  const toggle = (name: WindowName) => {
+  const toggle = (name: Exclude<Shown, ''>) => {
     play.talk.closePage();
     open.value = open.value === name ? '' : name;
     // The answer is a page to read, which takes the place of the window.
     if (open.value === 'quests') play.talk.quests();
   };
+  const wasPhone = useRef(phone.value);
+  useLayoutEffect(() => {
+    const focus = document.activeElement;
+    const [turned, inUse] = [phone.value !== wasPhone.current, focus !== null && input.current?.closest('.log')?.contains(focus)];
+    wasPhone.current = phone.value;
+    // Only a phone has these.
+    if (!phone.value) { if (open.value === 'chat' || open.value === 'more') close(); }
+    // The keyboard of a tablet can leave so little room that it becomes a phone; the line, in use, stays.
+    else if (turned && inUse) open.value = 'chat';
+    // The style sheet shows the messages as long as something there has the focus.
+    else if (inUse && open.value !== 'chat') (focus as HTMLElement).blur();
+  }, [phone.value, open.value]);
+  // What the player asked for in the messages, or is told, is not to come up behind them.
+  useEffect(() => { if (page.value) closeChat(); }, [page.value]);
+  useEffect(() => { if (dialogue.value) closeChat(); }, [dialogue.value]);
+  useLayoutEffect(() => {
+    if (typing.current) input.current?.focus();
+    typing.current = false;
+  });
   // The list went with the game that it came from.
   useEffect(() => { if (open.value === 'quests') close(); }, [play]);
   // A list or a password was asked for by a command.
@@ -124,9 +146,11 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
   }, [play]);
   const type = (text: string) => {
     draft.value = text;
-    // There windows lie over the line for typing.
-    if (matchMedia('(max-width: 700px)').matches) close();
-    input.current?.focus();
+    if (!phone.value || open.value === 'chat') return input.current?.focus();
+    // It opens before the browser forgets the touch, without which it would show no keyboard.
+    play.talk.closePage();
+    typing.current = true;
+    open.value = 'chat';
   };
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
@@ -182,7 +206,11 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
   const spoken = useMemo<RichContext>(() => ({ ...context, follows: () => true }), [context]);
   return (
     // Clicking a button leaves the keys with the game.
-    <div class="game" onMouseDown={(event) => { if ((event.target as Element).closest('button')) event.preventDefault(); }}>
+    <div class="game" onMouseDown={(event) => { if ((event.target as Element).closest('button')) event.preventDefault(); }}
+      onPointerDown={(event) => {
+        pressBeside(event);
+        if (open.value === 'more' && (event.target as Element).closest('.world')) close();
+      }}>
       <World play={play} />
       <div class="corner">
         <Me play={play} rules={app.rules.value} />
@@ -193,8 +221,9 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
       <p class="tip" id="hover">{play.hover}</p>
       <Announcement play={play} />
       {play.loading.value && <p class="loading" role="status">{play.loading}</p>}
-      <Log play={play} context={context} draft={draft} input={input} />
+      <Log play={play} context={context} draft={draft} input={input} open={open.value === 'chat'} close={closeChat} />
       <div class="bottom">
+        {phone.value && <Fresh play={play} context={context} open={() => toggle('chat')} />}
         <Actions play={play} />
         <QuickSlots play={play} library={library} />
       </div>
@@ -212,9 +241,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
         {open.value === '' && !page.value && <MiniMap play={play} library={library} open={() => toggle('map')} />}
         <Nearby key={keyOf(play)} play={play} library={library} />
       </div>
-      <nav class="menu panel" aria-label="Windows">
-        {WINDOWS.map(([name, label]) => <button key={name} aria-pressed={open.value === name} onClick={() => toggle(name)}>{label}</button>)}
-      </nav>
+      <Menu shown={open.value} toggle={toggle} />
       <Lost app={app} version={version} />
     </div>
   );

@@ -1,6 +1,6 @@
 import type { App } from '../app.ts';
 import { adjustable, music } from '../music.ts';
-import { change, settings, type Settings } from '../settings.ts';
+import { change, settings, ZOOMS, type Settings } from '../settings.ts';
 import { Window } from './parts.tsx';
 
 const SIZES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']] as const;
@@ -44,7 +44,7 @@ export function SettingsWindow({ app, close }: { app: App; close: () => void }) 
     <Window title="Settings" close={close}>
       <div class="settings">
         <label>World size
-          <input type="range" min={1} max={4} step={1} value={zoom} onInput={(event) => change({ zoom: Number(event.currentTarget.value) as Settings['zoom'] })} />
+          <input type="range" min={1} max={ZOOMS.at(-1)} step={1} value={zoom} onInput={(event) => change({ zoom: Number(event.currentTarget.value) as Settings['zoom'] })} />
         </label>
         <Choice name="textSize" label="Text size" options={SIZES} />
         <Choice name="drawing" label="Drawing (from the next time you enter)" options={DRAWING} />

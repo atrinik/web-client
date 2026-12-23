@@ -6,6 +6,7 @@ import type { Dialogue, Page } from '../play/talk.ts';
 import type { Play } from '../play/play.ts';
 import { Icon } from './icon.tsx';
 import { keyOf, letGo, Window } from './parts.tsx';
+import { byTouch } from './phone.ts';
 import { Rich, type RichContext } from './rich.tsx';
 
 /** How long a notice stays that does not say it itself. */
@@ -74,7 +75,8 @@ export function PageWindow({ page, context, close }: { page: Page; context: Rich
 export function HelpWindow({ more, close }: { more: () => void; close: () => void }) {
   return (
     <Window title="Help" close={close}>
-      <p>Click where to go, whom to talk to or whom to attack. In the inventory, a second click uses an item.</p>
+      <p>{byTouch() ? 'Tap' : 'Click'} where to go, whom to talk to or whom to attack. In the inventory, a second {byTouch() ? 'tap' : 'click'} uses an item.</p>
+      {byTouch() && <p>Hold a finger on the world to walk that way, and slide it to turn. Two fingers make the world larger or smaller. Tap a new message to see them all.</p>}
       <dl class="keys">{KEYS.map(([key, what]) => <div key={key}><dt>{key}</dt><dd>{what}</dd></div>)}</dl>
       <div class="foot"><button onClick={more}>The game’s own help</button></div>
       <p class="quiet">Its pages name the keys of the desktop client.</p>

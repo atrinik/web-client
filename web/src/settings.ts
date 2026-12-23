@@ -1,9 +1,12 @@
 import { signal } from '@preact/signals';
 
+/** How large the world can be drawn. */
+export const ZOOMS = [1, 2, 3, 4, 5, 6] as const;
+
 /** What a player chose on this device. Never holds a password. */
 export interface Settings {
   /** Screen pixels per art pixel. */
-  readonly zoom: 1 | 2 | 3 | 4;
+  readonly zoom: (typeof ZOOMS)[number];
   readonly textSize: 'small' | 'medium' | 'large';
   readonly drawing: 'auto' | 'webgpu' | 'webgl2';
   /** Log in again by itself when the connection is lost. */
@@ -15,7 +18,15 @@ export interface Settings {
   readonly account: string;
 }
 
-export const DEFAULTS: Settings = { zoom: 2, textSize: 'medium', drawing: 'auto', reconnect: true, music: false, volume: 50, account: '' };
+/** The size to begin with. The pixels of phones are so small that the world would be tiny. `side` is the shorter one of the screen. */
+export function firstZoom(ratio: number, side: number): Settings['zoom'] {
+  return side < 600 && ratio > 1.5 ? (Math.min(5, Math.round(ratio * 1.5)) as Settings['zoom']) : 2;
+}
+
+export const DEFAULTS: Settings = {
+  zoom: typeof screen === 'undefined' ? 2 : firstZoom(devicePixelRatio, Math.min(screen.width, screen.height)),
+  textSize: 'medium', drawing: 'auto', reconnect: true, music: false, volume: 50, account: '',
+};
 const KEY = 'atrinik.settings.v1';
 
 /** Reads stored settings; whatever is missing or invalid is the default. */
@@ -27,7 +38,7 @@ export function parseSettings(stored: string | null): Settings {
   } catch { /* Damaged settings are as good as none. */ }
   const one = <T>(value: unknown, allowed: readonly T[], otherwise: T): T => (allowed.includes(value as T) ? value as T : otherwise);
   return {
-    zoom: one(data.zoom, [1, 2, 3, 4], DEFAULTS.zoom),
+    zoom: one(data.zoom, ZOOMS, DEFAULTS.zoom),
     textSize: one(data.textSize, ['small', 'medium', 'large'], DEFAULTS.textSize),
     drawing: one(data.drawing, ['auto', 'webgpu', 'webgl2'], DEFAULTS.drawing),
     reconnect: one(data.reconnect, [true, false], DEFAULTS.reconnect),
