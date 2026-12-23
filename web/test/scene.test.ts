@@ -947,9 +947,11 @@ test('cave rock that stays is drawn again as its neighbours come, change and go'
   show(state(0, 0, { 0: { '1,1': stays, '2,1': east(6), '1,2': south } }));
   assert.notDeepEqual(seen().heights, joined.heights);
   // Of two pieces on a tile, the one whose foot is nearer goes on from it.
-  const two = tile([object(WALL, NORTH, { height: 7 }), object(WALL + 7, NORTH, { height: 0 })]);
-  show(state(0, 0, { 0: { '1,1': stays, '2,1': two, '1,2': south } }));
-  assert.deepEqual(seen().heights, joined.heights);
+  for (const [lower, upper] of [[7, 0], [0, 7]] as const) {
+    const two = tile([object(WALL, NORTH, { height: lower }), object(WALL + 7, NORTH, { height: upper })]);
+    show(state(0, 0, { 0: { '1,1': stays, '2,1': two, '1,2': south } }));
+    assert.deepEqual(seen().heights, joined.heights);
+  }
   show(state(0, 0, { 0: { '1,1': stays } }));
   assert.deepEqual(seen(), alone);
   assert.equal(scene.find(alone.id)?.object.face, INNER);
