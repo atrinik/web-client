@@ -478,6 +478,7 @@ test('what hangs on a stone wall is in the light before it, and looks the same',
   // On the screen, from the front corner of the tile.
   const seen = ([x, y, up]: [number, number, number]) => [(x - y) * 24, (x + y - 2) * 12 - up];
   for (const x of [1, 3]) assert.deepEqual(hung(x)['faces'][0].corners.map(seen), [[-24, -60], [24, -60], [24, 0], [-24, 0]]);
+  for (const x of [1, 3, 5]) for (const face of hung(x)['faces']) assert.ok(face.corners.every(([, , up]: number[]) => up! >= 0), 'below its foot it would change what is drawn first');
   const same = picture();
   show(state(0, 0, { 0: { '1,0': tile([wall(SOUTH), same]) } }));
   show(state(0, 0, { 0: { '1,0': tile([same]) } }));

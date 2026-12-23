@@ -1,7 +1,7 @@
 import type { FaceInput, MaterialInput, OpeningInput, TextureHandle, WallShapeInput } from '@seraphinastudios/tilewright-render';
 import type { Pixels } from '../assets/art.ts';
 import { brighter, FITTINGS, masonry, REPEAT, type Fitting, type Masonry } from '../assets/masonry.ts';
-import { STOREY, TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
+import { STOREY, TILE_WIDTH } from './grid.ts';
 import { LayerKind, type MapObject } from './map.ts';
 
 /** How high a wall is that the server does not send as doubled. */
@@ -89,10 +89,11 @@ export function hang(pieces: readonly Piece[], texture: TextureHandle, frame: Fa
   const [south, east] = [pieces.some((piece) => piece.south !== undefined), pieces.some((piece) => piece.east !== undefined)];
   const { width, height } = frame;
   const face = (from: number, to: number, side: 'south' | 'east'): FaceInput => {
-    // Along the wall, but upright on the screen: `right` and `up` count from the front corner of the tile.
+    // Upright and square to the viewer, through the front corner of the tile. No point is below the foot of the wall:
+    // Tilewright would take it for something lower, and draw the floor before the wall over what stands beside it.
     const corner = (share: number, up: number) => {
-      const right = (share - 0.5) * width / (TILE_WIDTH / 2);
-      return side === 'south' ? [1 + right, 1, up + right * (TILE_HEIGHT / 2)] as const : [1, 1 - right, up - right * (TILE_HEIGHT / 2)] as const;
+      const right = (share - 0.5) * width / TILE_WIDTH;
+      return [1 + right, 1 - right, up] as const;
     };
     return {
       texture, frame, corners: [corner(from, height), corner(to, height), corner(to, 0), corner(from, 0)], uvs: [[from, 0], [to, 0], [to, 1], [from, 1]],
