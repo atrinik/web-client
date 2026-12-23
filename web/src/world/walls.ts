@@ -1,10 +1,10 @@
-import type { MaterialInput, OpeningInput, TextureHandle, WallShapeInput } from '@seraphinastudios/tilewright-render';
+import type { FaceInput, MaterialInput, OpeningInput, TextureHandle, WallShapeInput } from '@seraphinastudios/tilewright-render';
 import type { Pixels } from '../assets/art.ts';
 import { brighter, FITTINGS, masonry, REPEAT, type Fitting, type Masonry } from '../assets/masonry.ts';
-import { STOREY } from './grid.ts';
+import { STOREY, TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
 import { LayerKind, type MapObject } from './map.ts';
 
-/** How high a wall is that the server lowers so that one sees into the room behind it. */
+/** How high a wall is that the server does not send as doubled. */
 const LOWERED = 24;
 /** What a window stops of the light, 0 to 255. */
 const GLASS = 70;
@@ -82,6 +82,26 @@ export const heightOf = (piece: Piece, object: MapObject): number =>
 export function stops({ south, east }: Piece): readonly [number, number, number, number] {
   const of = (side: Side) => (side === undefined || side === 'open' || side === 'grille' ? 0 : side === 'wall' ? SOLID : GLASS);
   return [0, of(east), of(south), 0];
+}
+
+/** A picture that hangs on a wall. It looks as it would by itself, but in the light before the wall instead of the light behind it. */
+export function hang(pieces: readonly Piece[], texture: TextureHandle, frame: FaceInput['frame'] & {}): readonly FaceInput[] {
+  const [south, east] = [pieces.some((piece) => piece.south !== undefined), pieces.some((piece) => piece.east !== undefined)];
+  const { width, height } = frame;
+  const face = (from: number, to: number, side: 'south' | 'east'): FaceInput => {
+    // Along the wall, but upright on the screen: `right` and `up` count from the front corner of the tile.
+    const corner = (share: number, up: number) => {
+      const right = (share - 0.5) * width / (TILE_WIDTH / 2);
+      return side === 'south' ? [1 + right, 1, up + right * (TILE_HEIGHT / 2)] as const : [1, 1 - right, up - right * (TILE_HEIGHT / 2)] as const;
+    };
+    return {
+      texture, frame, corners: [corner(from, height), corner(to, height), corner(to, 0), corner(from, 0)], uvs: [[from, 0], [to, 0], [to, 1], [from, 1]],
+      lightTile: side === 'south' ? [0, 1] : [1, 0],
+    };
+  };
+  // On an outside corner, half of it is on either side.
+  if (south && east) return [face(0, 0.5, 'south'), face(0.5, 1, 'east')];
+  return south ? [face(0, 1, 'south')] : east ? [face(0, 1, 'east')] : [];
 }
 
 /** Whether the wall of a neighbour hides the end of this one, on each side. */

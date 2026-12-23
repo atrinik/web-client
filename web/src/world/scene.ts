@@ -6,12 +6,11 @@ import type { Spot } from './overlay.ts';
 import { HIDDEN, WATER } from './look.ts';
 import { Lighting } from './light.ts';
 import type { SkyTime } from './sky.ts';
-import { Grid, Sent, STOREY } from './grid.ts';
-import { heightOf, isDoor, isPlain, LINTEL, pieceOf, type Joins, type Mason, type Piece } from './walls.ts';
+import { Grid, Sent, STOREY, TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
+import { hang, heightOf, isDoor, isPlain, LINTEL, pieceOf, type Joins, type Mason, type Piece } from './walls.ts';
 import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Tile } from './map.ts';
 
-export const TILE_WIDTH = 48;
-export const TILE_HEIGHT = 24;
+export { TILE_HEIGHT, TILE_WIDTH };
 const TICK_MS = 125;
 const LAYER_KINDS = 7;
 /** The second copy of a half-height wall stands this much higher; window walls are as tall as both. */
@@ -91,6 +90,8 @@ export class Scene {
   readonly #upper = new Map<number, number>();
   /** The walls that are shapes, by their objects. */
   readonly #built = new Map<number, Built>();
+  /** Pictures that may hang on walls, as they look anywhere else, and whether they do. */
+  readonly #hung = new Map<number, { readonly input: WorldObjectInput; text: string }>();
   /** The walls over doors, by the doors. */
   readonly #frames = new Map<number, { readonly id: number; readonly text: string; readonly piece: Piece }>();
   readonly #actors = new Map<string, Actor>();
@@ -156,7 +157,7 @@ export class Scene {
     this.#draw(dirty, now);
     this.#grid.follow(state);
     this.#settings();
-    this.#lighting.apply(state, this.#grid, this.#ownEmitter(), (level, key) => this.#pieces(level, key));
+    this.#light();
     this.#world.setCutaway({ tile: [state.player.x, state.player.y], level: state.player.level });
   }
 
@@ -166,7 +167,12 @@ export class Scene {
     const dirty = new Map(this.#waiting);
     this.#waiting.clear();
     this.#draw(dirty, now, true);
+    // The sight of a door depends on whether it is drawn.
+    this.#settings();
+    this.#light();
   }
+
+  #light(): void { this.#lighting.apply(this.#state!, this.#grid, this.#ownEmitter(), (level, key) => this.#pieces(level, key)); }
 
   /** Moves walking actors, and gives the camera's centre. */
   frame(now: number): readonly [number, number] {
@@ -188,7 +194,7 @@ export class Scene {
       this.#world.setFog(level, null);
       if (level !== 0) this.#world.setLevel(level, null);
     }
-    for (const map of [this.#tiles, this.#placed, this.#upper, this.#built, this.#frames, this.#actors, this.#waiting, this.#ground]) map.clear();
+    for (const map of [this.#tiles, this.#placed, this.#upper, this.#built, this.#frames, this.#hung, this.#actors, this.#waiting, this.#ground]) map.clear();
     this.#levels.clear();
     this.#sent.forget();
   }
@@ -337,10 +343,12 @@ export class Scene {
   /** The pieces of a tile, or nothing if anything else is there that may stop light. */
   #pieces(level: number, key: number): readonly Piece[] | undefined {
     const pieces: Piece[] = [];
-    for (const [layer, id] of this.#tiles.get(level)?.get(key) ?? []) {
-      const built = this.#built.get(id);
-      if (built) pieces.push(built.piece);
-      else if (layer % LAYER_KINDS === LayerKind.WALL) return undefined;
+    const drawn = this.#tiles.get(level)?.get(key);
+    for (const layer of this.#state!.levels.get(level)?.get(key)?.objects.keys() ?? []) {
+      if (layer % LAYER_KINDS !== LayerKind.WALL) continue;
+      const built = this.#built.get(drawn?.get(layer) ?? 0);
+      if (!built) return undefined; // Also while its picture is on its way.
+      pieces.push(built.piece);
     }
     return pieces.length > 0 ? pieces : undefined;
   }
@@ -363,9 +371,21 @@ export class Scene {
         for (const id of this.#tiles.get(level)?.get(key)?.values() ?? []) {
           const { object } = this.#placed.get(id)!;
           if (object.door && isDoor(this.#name(object))) this.#frame(id, x, y);
+          const hung = this.#hung.get(id);
+          if (hung) this.#hang(hung, this.#pieces(level, key) ?? []);
         }
       }
     }
+  }
+
+  /** Shows what hangs on a wall in the light before it. */
+  #hang(hung: { readonly input: WorldObjectInput; text: string }, pieces: readonly Piece[]): void {
+    const { texture, frame, ...rest } = hung.input;
+    const faces = hang(pieces, texture as Sprite['texture'], frame!);
+    const text = faces.map(({ lightTile }) => lightTile!.join()).join(' ');
+    if (text === hung.text) return;
+    hung.text = text;
+    this.#world.put(faces.length > 0 ? { ...rest, faces } : hung.input);
   }
 
   /** Lets the wall beside a door go on over it. The door stays as it is. */
@@ -430,6 +450,9 @@ export class Scene {
     const id = known?.id ?? this.#next++;
     const drawn = ready && this.#input(level, x, y, z, object, frames, shown, footprint, key, id);
     if (drawn) this.#world.put(drawn);
+    // Faces can have neither several pictures nor another size.
+    if (drawn && kind === LayerKind.EFFECT && drawn.anchor === 'standing' && drawn.frame && !footprint && !object.double
+      && !(drawn.scale || drawn.rotation || drawn.glow || drawn.showThrough || drawn.emissive || drawn.overhead)) this.#hung.set(id, { input: drawn, text: '' });
     const placed = { id, level, x: tileX(key), y: tileY(key), object };
     this.#placed.set(id, placed);
     if (drawn && object.double && drawn.anchor === 'standing' && !living) {
@@ -493,6 +516,7 @@ export class Scene {
   #remove(id: number): void {
     this.#world.remove(id);
     this.#built.delete(id);
+    this.#hung.delete(id);
     this.#unframe(id);
     const upper = this.#upper.get(id);
     if (upper === undefined) return;

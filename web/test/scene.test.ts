@@ -4,7 +4,7 @@ import type { World } from '@seraphinastudios/tilewright-render';
 import { FakeWorld } from './fake-world.ts';
 import { PacketWriter } from '../src/protocol/packet.ts';
 import { Cover, readCover } from '../src/world/cover.ts';
-import { HIDDEN, lamp, serverLight } from '../src/world/look.ts';
+import { HIDDEN, lamp, LIGHTING, serverLight } from '../src/world/look.ts';
 import { tileKey, type MapObject, type MapState, type MapUpdate, type Tile } from '../src/world/map.ts';
 import { Scene, type Sprites } from '../src/world/scene.ts';
 import { Mason } from '../src/world/walls.ts';
@@ -323,10 +323,10 @@ test('roofs stay in place while the player walks', () => {
   assert.equal(cover.get(0, tileKey(0, 0)), undefined);
 });
 
-const [SOUTH, EAST, CORNER, PANE, DOOR, FLAP] = [20, 21, 22, 23, 24, 25];
+const [SOUTH, EAST, CORNER, PANE, DOOR, FLAP, POST] = [20, 21, 22, 23, 24, 25, 26];
 const STONE = {
   [SOUTH]: 'wall_stone4.d.111', [EAST]: 'wall_stone4.d.131', [CORNER]: 'wall_stone4.d.141', [PANE]: 'wall_stone4_w.111',
-  [DOOR]: 'door_wood1.111', [FLAP]: 'door_bar1.111',
+  [POST]: 'wall_stone4.d.181', [DOOR]: 'door_wood1.111', [FLAP]: 'door_bar1.111',
 };
 const masonry = () => {
   const started = start(new Set(), STONE);
@@ -421,3 +421,112 @@ test('a remembered wall is clear while the ground before it is in sight', () => 
   const { tiles, origin, width } = world.set['setFog']!.get(0);
   assert.deepEqual([0, 2, 4, 6].map((x) => tiles[-origin[1] * width + x - origin[0]]), [2, 1, 1, 1]);
 });
+
+test('a wall follows its neighbours on every side, and a map forgets its walls', () => {
+  const { world, show, shapes } = masonry();
+  const alone = { '1,1': tile([wall(CORNER)]) };
+  show(state(0, 0, { 0: { ...alone, '0,1': tile([wall(SOUTH)]), '1,0': tile([wall(EAST)]) } }));
+  const beside = () => [shapes(0, 1)[0].east, shapes(1, 0)[0].south];
+  assert.deepEqual(beside(), ['joined', 'joined']);
+  // Only the corner changes.
+  const [left, back] = [tile([wall(SOUTH)]), tile([wall(EAST)])];
+  show(state(0, 0, { 0: { '0,1': left, '1,0': back } }));
+  assert.deepEqual(beside(), ['open', 'open']);
+  show(state(0, 0, { 0: { ...alone, '0,1': left, '1,0': back } }));
+  assert.deepEqual(beside(), ['joined', 'joined']);
+  show(state(0, 0, { 0: { '0,1': tile([wall(SOUTH)]) } }), 0, true);
+  assert.deepEqual([shapes(0, 1)[0].east, world.objects.size], ['open', 1]);
+});
+
+test('walls on different ground join only where one hides the other\'s end, and stand on it', () => {
+  const { show, on, shapes } = masonry();
+  show(state(0, 0, { 0: { '0,0': tile([wall(SOUTH)]), '1,0': tile([object(FLOOR, 1, { height: 20 }), wall(SOUTH, { height: 5 })]) } }));
+  assert.equal(shapes(0, 0)[0].east, 'open');
+  const raised = on(1, 0).find((each) => each['shapes'])!;
+  assert.deepEqual([raised['z'], raised['shapes'][0].base], [5, 25], 'Tilewright adds the floor itself');
+});
+
+test('no wall goes over a door beside low walls or in a corner', () => {
+  const door = tile([object(WALL, DOOR, { door: true })]);
+  for (const beside of [{ '0,1': tile([object(WALL, SOUTH)]) }, { '0,1': tile([wall(SOUTH)]), '1,0': tile([wall(EAST)]) }]) {
+    const { show, shapes } = masonry();
+    show(state(0, 0, { 0: { ...beside, '1,1': door } }));
+    assert.equal(shapes(1, 1).length, 0);
+  }
+  const { show, shapes } = masonry();
+  show(state(0, 0, { 0: { '1,0': tile([wall(EAST)]), '1,1': door } }));
+  assert.deepEqual([shapes(1, 1)[0].south, shapes(1, 1)[0].east], ['open', 'solid'], 'its other end shows');
+  // Only the wall changes, before or behind the door.
+  show(state(0, 0, { 0: { '1,1': door } }));
+  assert.equal(shapes(1, 1).length, 0);
+  show(state(0, 0, { 0: { '1,1': door, '1,2': tile([wall(EAST)]) } }));
+  assert.equal(shapes(1, 1)[0].south, 'joined');
+});
+
+test('what hangs on a stone wall is in the light before it, and looks the same', () => {
+  const { show, on } = masonry();
+  const picture = () => object(6, 5);
+  const plain = tile([picture()]);
+  const hung = (x: number, y = 0) => on(x, y).find((each) => !each['shapes'])!;
+  show(state(0, 0, { 0: {
+    '1,0': tile([wall(SOUTH), picture()]), '3,0': tile([wall(EAST), picture()]), '5,0': tile([wall(CORNER), picture()]),
+    '7,0': plain, '9,0': tile([wall(SOUTH), object(WALL + 7, 2), picture()]),
+  } }));
+  assert.deepEqual([1, 3, 5, 7, 9].map((x) => hung(x)['faces']?.map((face: any) => face.lightTile)), [[[0, 1]], [[1, 0]], [[0, 1], [1, 0]], undefined, undefined]);
+  assert.equal(hung(1)['texture'], undefined);
+  assert.equal(hung(1)['pickable'], false);
+  // On the screen, from the front corner of the tile.
+  const seen = ([x, y, up]: [number, number, number]) => [(x - y) * 24, (x + y - 2) * 12 - up];
+  for (const x of [1, 3]) assert.deepEqual(hung(x)['faces'][0].corners.map(seen), [[-24, -60], [24, -60], [24, 0], [-24, 0]]);
+  const same = picture();
+  show(state(0, 0, { 0: { '1,0': tile([wall(SOUTH), same]) } }));
+  show(state(0, 0, { 0: { '1,0': tile([same]) } }));
+  assert.deepEqual([hung(1)['faces'], hung(1)['texture'].id], [undefined, 5], 'without the wall it is a plain picture again');
+});
+
+test('two walls on a tile stop light together', () => {
+  const { world, show } = masonry();
+  show(state(0, 0, { 0: { '1,0': tile([wall(CORNER), object(WALL + 7, SOUTH, { double: true })]) } }));
+  const walls = world.set['setWalls']!.get(0);
+  const at = (-walls.origin[1] * walls.width + 1 - walls.origin[0]) * 4;
+  assert.deepEqual([...walls.sides.slice(at, at + 4)], [0, 255, 255, 0]);
+});
+
+test('a wall whose picture is still on its way stops light already', () => {
+  const { world, show, missing } = masonry();
+  missing.add(2);
+  show(state(0, 0, { 0: { '1,0': tile([wall(SOUTH), object(WALL + 7, 2)], { occluder: { bits: 1, sides: 0xffff, down: 15 } }) } }));
+  const walls = world.set['setWalls']!.get(0);
+  assert.equal(walls.bodies[-walls.origin[1] * walls.width + 1 - walls.origin[0]], 255);
+});
+
+test('doors, posts and upper walls are clear too while the ground before them is in sight', () => {
+  const { world, show, scene, missing } = masonry();
+  const far = { fog: true };
+  const door = tile([object(WALL, DOOR, { door: true })], far);
+  missing.add(DOOR);
+  const ground = { '1,1': tile([object(FLOOR, 1)]), '0,0': tile([wall(SOUTH)], far), '1,0': door, '5,1': tile([object(FLOOR, 1)]), '4,0': tile([wall(POST)], far) };
+  show(state(0, 0, { 0: ground, 1: { '1,0': tile([wall(SOUTH)], far), '0,0': tile([wall(SOUTH)], far) } }));
+  const fog = (level: number, x: number) => {
+    const { tiles, origin, width } = world.set['setFog']!.get(level);
+    return tiles[-origin[1] * width + x - origin[0]];
+  };
+  assert.deepEqual([fog(0, 1), fog(0, 4), fog(1, 1), fog(1, 0)], [1, 2, 2, 1]);
+  missing.clear();
+  scene.refresh(1);
+  assert.equal(fog(0, 1), 2, 'the door as soon as it is drawn');
+});
+
+test('the ambient light is counted from a lamp\'s own tile, though it hangs before it', () => {
+  const flame = { radius: 5, flicker: false, color: [255, 96, 48] as const };
+  // Coarse light, as the server sends it beside a lamp.
+  const lit = { local: [8] };
+  const ambient = (face: number) => {
+    const { world, show } = masonry();
+    show(state(0, 0, { 0: { '3,0': tile([wall(face), object(6, 5, { emitter: flame })], lit), '3,1': tile([object(FLOOR, 1)], lit), '3,-1': tile([object(FLOOR, 1)], lit), '4,0': tile([object(FLOOR, 1)], lit), '2,0': tile([object(FLOOR, 1)], lit) } }));
+    return [...world.set['setAmbient']!.get(0).tiles];
+  };
+  for (const face of [SOUTH, EAST]) assert.deepEqual(ambient(face), ambient(2), 'the same as with a picture of a wall');
+});
+
+test('light may come from one side of a wall only', () => assert.equal(LIGHTING.facing, true));

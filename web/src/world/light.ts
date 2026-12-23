@@ -28,7 +28,7 @@ const APART = 8;
 /** The walls on a tile that are drawn as shapes, if nothing else there may stop light. */
 export type Pieces = (level: number, key: number) => readonly Piece[] | undefined;
 
-interface Lamp { readonly level: number; x: number; y: number; radius: number; height: number; color: [number, number, number]; flicker: boolean; count: number }
+interface Lamp { readonly level: number; x: number; y: number; radius: number; height: number; color: [number, number, number]; flicker: boolean; count: number; /** How far before its tile's middle it hangs. */ readonly before: readonly [number, number] }
 
 /** Turns the server's light into Tilewright's: ambient shares, walls, lamps and sky. */
 export class Lighting {
@@ -195,7 +195,7 @@ export class Lighting {
           continue;
         }
         lamps.set(name, {
-          level, x: tileX(key) + 0.5 + dx, y: tileY(key) + 0.5 + dy, radius: emitter.radius, color: [...emitter.color], count: 1,
+          level, x: tileX(key) + 0.5 + dx, y: tileY(key) + 0.5 + dy, radius: emitter.radius, color: [...emitter.color], count: 1, before: [dx, dy],
           height: (kind === LayerKind.WALL ? 44 : ground ? 6 : 20) + (object.height ?? 0),
           flicker: emitter.flicker || (object.animated !== undefined && emitter.color[0] > emitter.color[1] && emitter.color[1] > emitter.color[2]),
         });
@@ -270,7 +270,7 @@ export class Lighting {
     const shown = new Float32Array(grid.size);
     for (const found of lamps.values()) {
       if (Math.abs(found.level - level) > 1) continue;
-      const [x, y] = [Math.floor(found.x), Math.floor(found.y)];
+      const [x, y] = [Math.floor(found.x - found.before[0]), Math.floor(found.y - found.before[1])];
       for (let dy = -4; dy <= 4; dy += 1) for (let dx = -4; dx <= 4; dx += 1) {
         const at = grid.index(x + dx, y + dy);
         if (at >= 0) shown[at]! += serverLight(found.radius, Math.hypot(dx, dy, found.level - level)) * WIRE;

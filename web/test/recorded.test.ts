@@ -133,15 +133,25 @@ test('survives damaged packets', () => {
 });
 
 test('following the walk step by step shows the same as drawing each step afresh', () => {
+  for (const names of [[], WALLS, [...WALLS, 'x', 'x', 'x']]) follow(names);
+});
+
+/** Names that the faces of the walk get by their numbers, since the packets hold no names. */
+const WALLS = ['wall_stone4.d.111', 'wall_stone4.d.131', 'door_wood1.111', 'wall_stone4.d.141', 'wall_stone9_w.111', 'x', 'wall_stone2.d.181'];
+
+function follow(names: readonly string[]): void {
   const art: Sprites = {
-    get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 23 } }), loading: () => false, name: () => 'x',
+    get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 23 } }), loading: () => false, name: (face) => names[face % names.length] ?? 'x',
   };
+  // The numbers of textures depend on what was seen first, so both scenes share them.
+  const mason = new Mason((id) => ({ id }) as never);
+  let shapes = 0;
   // Every animation has the same single picture, so that creatures and the player show too.
   const animations = Array.from({ length: 65_536 }, () => ({ name: '', facings: 1, faces: [1] }));
   const map = new MapDecoder(17, 17);
   const cover = new Cover();
   const world = new FakeWorld();
-  const scene = new Scene(world as unknown as World, art, animations, cover, new Mason((id) => ({ id }) as never));
+  const scene = new Scene(world as unknown as World, art, animations, cover, mason);
   let structure: Structure | undefined;
   let now = 0;
   for (const { command, body } of recorded()) {
@@ -154,7 +164,7 @@ test('following the walk step by step shows the same as drawing each step afresh
     scene.apply(update, covered, (now += 10_000));
     scene.frame((now += 10_000));
     const afresh = new FakeWorld();
-    const other = new Scene(afresh as unknown as World, art, animations, cover, new Mason((id) => ({ id }) as never));
+    const other = new Scene(afresh as unknown as World, art, animations, cover, mason);
     other.apply({ ...update, reset: true }, new Set(), now);
     other.frame(now + 10_000);
     const [ours, theirs] = [told(world), told(afresh)];
@@ -163,5 +173,7 @@ test('following the walk step by step shows the same as drawing each step afresh
     for (const name of ['setHeights', 'setLevel', 'setWalls', 'setAmbient', 'setFog', 'setSky', 'setCutaway']) {
       assert.deepEqual(sparse(ours[name], update.state.player), sparse(theirs[name], update.state.player), `${name} at ${update.state.info.path}`);
     }
+    shapes += [...world.objects.values()].filter((each) => each['shapes']).length;
   }
-});
+  assert.equal(shapes > 0, names.length > 0);
+}
