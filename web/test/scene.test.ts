@@ -648,3 +648,24 @@ test('ground never seen before a wall is as open as the place beside it, not as 
   assert.ok(at(1, -1) < at(2, 1), 'darker in the house than before it');
   assert.deepEqual([at(3, -1), at(3, -2)], [at(2, 1), at(2, 1)]);
 });
+
+test('unseen ground before a wall is never darker than the wall, and not only to the east', () => {
+  const lit = { light: [1024, 0, 0, 0, 0, 0, 0] };
+  const before = (face: number, dx: number, dy: number, open: boolean) => {
+    const { world, cover, show } = masonry();
+    const now = state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1)]), '1,0': tile([wall(face)], open ? {} : lit) } });
+    if (open) cover.apply({ skies: new Map(), levels: [{ depth: 0, cells: [{ x: 8, y: 8, stops: 0 }, { x: 9, y: 8, stops: 255 }] }] }, now);
+    show(now);
+    const { tiles, origin, width } = world.set['setAmbient']!.get(0);
+    const at = (x: number, y: number) => tiles[((y - origin[1]) * width + x - origin[0]) * 3];
+    return { front: at(1 + dx, dy), wall: at(1, 0), street: at(0, 0) };
+  };
+  for (const [face, dx, dy] of [[SOUTH, 0, 1], [EAST, 1, 0]] as const) {
+    const cellar = before(face, dx, dy, false);
+    assert.ok(cellar.wall > 100);
+    assert.equal(cellar.front, cellar.wall, 'without a sky it is like its neighbour');
+    const street = before(face, dx, dy, true);
+    assert.ok(street.wall < street.street);
+    assert.equal(street.front, street.street);
+  }
+});

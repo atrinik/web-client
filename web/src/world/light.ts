@@ -285,16 +285,14 @@ export class Lighting {
     }
     const shares = new Uint8Array(grid.size * 3);
     const roof = this.#roofs.get(level)!;
-    const share = (at: number) => (sky ? 1 - (1 - INDOORS) * (roof[at]! / 255) : 0);
-    const put = (at: number, light: number) => {
+    const put = (to: Uint8Array, at: number, light: number) => {
+      const share = sky ? 1 - (1 - INDOORS) * (roof[at]! / 255) : 0;
       for (let c = 0; c < 3; c += 1) {
-        const value = Math.sqrt(Math.max(0, light) / DAYLIGHT + (this.#daylight.ambient[c]! * share(at)) ** 2);
+        const value = Math.sqrt(Math.max(0, light) / DAYLIGHT + (this.#daylight.ambient[c]! * share) ** 2);
         // Nothing at all marks tiles that are not known.
-        shares[at * 3 + c] = Math.max(1, Math.round(clamp(value / AMBIENT) * 255));
+        to[at * 3 + c] = Math.max(1, Math.round(clamp(value / AMBIENT) * 255));
       }
     };
-    // A wall shows the light before it, also where the player never saw the ground.
-    for (const at of this.#shapes(state, grid, level)) for (const front of [at + 1, at + grid.place.width]) if (at >= 0 && front < grid.size) put(front, 0);
     for (const [key, tile] of state.levels.get(level) ?? []) {
       const at = grid.at(key);
       if (at < 0) continue;
@@ -305,9 +303,17 @@ export class Lighting {
       if (byte & Bit.OVERRIDE) light += DAYLIGHT;
       if (byte & Bit.VISION) light = Math.max(light, VISION_FLOOR);
       if (isPast(state, key, tile)) light = Math.max(light, FOG_FLOOR);
-      put(at, light);
+      put(shares, at, light);
     }
-    if (this.#sent.changed(`ambient ${level}`, grid.place.origin, shares)) this.#world.setAmbient(level, { ...grid.place, tiles: grid.spread(shares, 3) });
+    // A wall shows the light before it, also where the player never saw the ground: at least the light of the sky there.
+    const before = new Uint8Array(shares.length);
+    for (const at of this.#shapes(state, grid, level)) for (const front of [at + 1, at + grid.place.width]) {
+      if (at >= 0 && front < grid.size && shares[front * 3] === 0) put(before, front, 0);
+    }
+    if (!this.#sent.changed(`ambient ${level}`, grid.place.origin, shares, before)) return;
+    const tiles = grid.spread(shares, 3);
+    for (let at = 0; at < tiles.length; at += 1) tiles[at] = Math.max(tiles[at]!, before[at]!);
+    this.#world.setAmbient(level, { ...grid.place, tiles });
   }
 }
 
