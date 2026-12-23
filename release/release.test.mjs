@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Writable } from 'node:stream';
+import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { semanticRelease } from './semantic.mjs';
+
+const read = (file) => JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8'));
+const config = read('.releaserc.json');
+
+/** What a merge with this title and body on top of v1.4.0, or of nothing, would release. */
+async function planned(title, body = '', { tagged = true } = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'web-client-release-'));
+  const [remote, cwd] = [join(root, 'remote.git'), join(root, 'source')];
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NODE_TEST_|GITHUB_|GH_|CI$)/.test(key)));
+  for (const who of ['AUTHOR', 'COMMITTER']) Object.assign(env, { [`GIT_${who}_NAME`]: 'Test', [`GIT_${who}_EMAIL`]: 'test@example.invalid' });
+  const git = (...args) => execFileSync('git', args, { cwd, env, stdio: 'pipe' });
+  const sink = new Writable({ write(_chunk, _encoding, done) { done(); } });
+  try {
+    execFileSync('git', ['init', '-q', '--bare', '--initial-branch=main', remote], { env });
+    execFileSync('git', ['clone', '-q', remote, cwd], { env, stdio: 'pipe' });
+    git('commit', '-q', '--allow-empty', '-m', 'Initial commit');
+    if (tagged) git('tag', 'v1.4.0');
+    git('commit', '-q', '--allow-empty', '-m', `${title}\n\n${body}`);
+    git('push', '-q', '--tags', 'origin', 'main');
+    // Everything as in a release, except for the plugin that talks to GitHub.
+    const result = await semanticRelease(
+      { ...config, repositoryUrl: pathToFileURL(remote).href, plugins: config.plugins.slice(0, -1), ci: false, dryRun: true },
+      { cwd, env, stdout: sink, stderr: sink },
+    );
+    return result && result.nextRelease;
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test('the first release is 1.0.0', async () => {
+  assert.equal((await planned('feat(web): add chat', '', { tagged: false })).version, '1.0.0');
+});
+
+test('every merge is a version of its own, and its notes name it', async () => {
+  for (const [title, section] of [
+    ['feat(web): add chat (#4)', 'Features'], ['fix(web): keep the ground steady (#27)', 'Bug Fixes'],
+    ['docs(deploy): say how bans work (#16)', 'Documentation'], ['chore(deps): Bump the "monthly" group (#11)', 'Upkeep'],
+    ['revert(deploy): no previews of branches (#14)', 'Reverts'],
+  ]) {
+    const { version, notes } = await planned(title);
+    assert.equal(version, '1.5.0', title);
+    assert.match(notes, new RegExp(`### ${section}\n`), title);
+    assert.ok(notes.includes(title.replace(/^.*?: /, '').replace(/ \(#\d+\)$/, '')), title);
+  }
+});
+
+test('an exclamation mark in the title is a breaking change, words in the description are not', async () => {
+  const breaking = await planned('feat(gateway)!: need the new mux version');
+  assert.equal(breaking.version, '2.0.0');
+  assert.match(breaking.notes, /BREAKING CHANGES/);
+  // Dependabot quotes the release notes of others there.
+  const quoted = await planned('chore(deps): Bump vite', 'BREAKING CHANGE: drop Node 24\n\nBREAKING-CHANGE: and more');
+  assert.equal(quoted.version, '1.5.0');
+  assert.doesNotMatch(quoted.notes, /drop Node 24/);
+});
+
+test('a release writes no comments, issues or labels, for which the workflow has no permission', () => {
+  const [name, options] = config.plugins.at(-1);
+  assert.equal(name, '@semantic-release/github');
+  assert.deepEqual(options, { successCommentCondition: false, failCommentCondition: false, releasedLabels: false });
+});
+
+test('neither the npm CLI nor the package that brings it is installed', () => {
+  const unwanted = Object.keys(read('package-lock.json').packages).filter((path) => /(^|\/)node_modules\/(npm|semantic-release)$/.test(path));
+  assert.deepEqual(unwanted, [], 'make package-lock.json again with the setting in .npmrc');
+});

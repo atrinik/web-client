@@ -1,0 +1,32 @@
+{
+  "branches": ["main"],
+  "repositoryUrl": "https://github.com/atrinik/web-client.git",
+  "tagFormat": "v${version}",
+  "plugins": [
+    ["@semantic-release/commit-analyzer", {
+      "preset": "conventionalcommits",
+      "parserOpts": {"noteKeywords": []},
+      "releaseRules": [{"breaking": true, "release": "major"}, {"type": "*", "release": "minor"}]
+    }],
+    ["@semantic-release/release-notes-generator", {
+      "preset": "conventionalcommits",
+      "parserOpts": {"noteKeywords": []},
+      "presetConfig": {
+        "types": [
+          {"type": "feat", "section": "Features"},
+          {"type": "fix", "section": "Bug Fixes"},
+          {"type": "perf", "section": "Performance Improvements"},
+          {"type": "revert", "section": "Reverts"},
+          {"type": "docs", "section": "Documentation"},
+          {"type": "refactor", "section": "Upkeep"},
+          {"type": "test", "section": "Upkeep"},
+          {"type": "build", "section": "Upkeep"},
+          {"type": "ci", "section": "Upkeep"},
+          {"type": "chore", "section": "Upkeep"},
+          {"type": "style", "section": "Upkeep"}
+        ]
+      }
+    }],
+    ["@semantic-release/github", {"successCommentCondition": false, "failCommentCondition": false, "releasedLabels": false}]
+  ]
+}
