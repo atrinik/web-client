@@ -16,3 +16,5 @@
   they do not notice another type or scope, such as `deploy` or `gateway`.
 - Do not edit `web/src/protocol/commands.ts` by hand.
 - Run the checks in the README. Commits and PR titles use Conventional Commits.
+- The PR title becomes a release note and, with `!`, a major version
+  (`docs/RELEASES.md`).

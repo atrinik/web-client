@@ -68,10 +68,27 @@ jobs:
       # Builds the gateway's image too, and deploys nothing.
       - run: npm run deploy -- --dry-run
 
+  release-tools:
+    name: Release tools
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: release/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm test
+
   validation:
     name: Web client validation
     if: always()
-    needs: [gateway, web, deployment]
+    needs: [gateway, web, deployment, release-tools]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -79,4 +96,5 @@ jobs:
           GATEWAY: ${{ needs.gateway.result }}
           WEB: ${{ needs.web.result }}
           DEPLOYMENT: ${{ needs.deployment.result }}
-        run: test "${GATEWAY}" = success && test "${WEB}" = success && test "${DEPLOYMENT}" = success
+          RELEASE_TOOLS: ${{ needs.release-tools.result }}
+        run: test "${GATEWAY}" = success && test "${WEB}" = success && test "${DEPLOYMENT}" = success && test "${RELEASE_TOOLS}" = success
