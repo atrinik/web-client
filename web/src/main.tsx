@@ -58,6 +58,7 @@ const surroundings: Surroundings = {
         return target && { ...target, health: play.stats.value.get(Stat.TARGET_HEALTH) };
       },
       place: ({ info }) => play.entered(info),
+      filled: () => (play.map.value = play.world?.state),
       time: () => play.clock.read(performance.now()),
       zoomed: (zoom) => change({ zoom: zoom as Settings['zoom'] }),
       failed,

@@ -5,12 +5,12 @@ import { NO_SKY } from './sky.ts';
 
 const MAXIMUM_FRAGMENTS = 256;
 const KNOWN = 1 << 15;
-const OPEN_COVER = 1 << 16;
-const SKY_EXIT = 1 << 17;
+export const OPEN_COVER = 1 << 16;
+export const SKY_EXIT = 1 << 17;
 const OUTSIDE = 1 << 27;
 const RESERVED = 0xf0000000;
 /** What each class of ceiling stops: opaque, glass, grate and open. */
-const CEILING = [255, 70, 90, 0] as const;
+export const CEILING = [255, 70, 90, 0] as const;
 
 /** What stops the light of the sky above each cell of a level, 0 to 255. */
 export interface CoverLevel { readonly depth: number; readonly cells: readonly { readonly x: number; readonly y: number; readonly stops: number }[] }
@@ -64,10 +64,25 @@ export function readCover(body: Uint8Array): Structure {
   return { levels: [...levels].map(([depth, cells]) => ({ depth, cells: [...cells.values()] })), skies };
 }
 
-/** The roofs seen so far, in the coordinates of the map. */
+/** What whole maps tell of the roofs. */
+export interface Structured {
+  /** Whether there are any. */
+  readonly whole: boolean;
+  /** Another one whenever any roof may have changed. */
+  readonly version: number;
+  /** What stops the sky right above a tile, or undefined where no map is known. */
+  stops(level: number, x: number, y: number): number | undefined;
+}
+
+/** The roofs seen so far, in the coordinates of the map, and those of whole maps, which count first. */
 export class Cover {
   readonly #levels = new Map<number, Map<number, number>>();
   #generation = -1;
+  readonly #maps: Structured | undefined;
+  /** The last answers of `spread` where whole maps told everything. */
+  readonly #spread = new Map<number, { readonly name: string; readonly stops: Uint8Array }>();
+
+  constructor(maps?: Structured) { this.#maps = maps; }
 
   /** Applies a structure to the map update it was sent for. Returns the levels that changed. */
   apply(structure: Structure | undefined, state: MapState): Set<number> {
@@ -111,12 +126,11 @@ export class Cover {
    * in a ceiling does not count as open: passing under it shows nothing of what is above.
    */
   over(level: number, key: number): boolean {
-    const known = this.#levels.get(level);
     // Without a structure the map has no sky at all.
-    if (known?.get(key) !== 0) return true;
+    if (this.get(level, key) !== 0) return true;
     const [x, y] = [tileX(key), tileY(key)];
     for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
-      if ((dx !== 0 || dy !== 0) && known.get(tileKey(x + dx, y + dy)) === 0) return false;
+      if ((dx !== 0 || dy !== 0) && this.get(level, tileKey(x + dx, y + dy)) === 0) return false;
     }
     return true;
   }
@@ -129,7 +143,11 @@ export class Cover {
    * server tells all there is, so whatever is not known there is open air.
    */
   spread(level: number, grid: Grid, player: number, walls: ReadonlySet<number> = new Set()): Uint8Array {
-    const { width, height } = grid.place;
+    const { origin: [left, top], width, height } = grid.place;
+    const maps = this.#maps?.whole ? this.#maps : undefined;
+    const name = `${left} ${top} ${maps?.version} ${level > player}`;
+    const last = this.#spread.get(level);
+    if (maps && last?.name === name) return last.stops;
     const stops = new Uint8Array(grid.size).fill(level > player ? 0 : 255);
     const known = new Uint8Array(grid.size);
     for (const [key, value] of this.#levels.get(level) ?? []) {
@@ -137,6 +155,16 @@ export class Cover {
       if (at < 0) continue;
       stops[at] = value;
       known[at] = 1;
+    }
+    if (maps) {
+      let all = true;
+      for (let at = 0; at < grid.size; at += 1) {
+        const value = maps.stops(level, left + (at % width), top + Math.floor(at / width));
+        if (value === undefined) all = false;
+        else [stops[at], known[at]] = [value, 1];
+      }
+      if (all) this.#spread.set(level, { name, stops });
+      if (all) return stops;
     }
     if (level > player) return stops;
     // In row order, so that ties do not depend on the way the player came.
@@ -167,6 +195,6 @@ export class Cover {
 
   /** What stops the sky above a cell, or undefined if nothing is known of it. */
   get(level: number, key: number): number | undefined {
-    return this.#levels.get(level)?.get(key);
+    return (this.#maps?.whole ? this.#maps.stops(level, tileX(key), tileY(key)) : undefined) ?? this.#levels.get(level)?.get(key);
   }
 }

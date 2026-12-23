@@ -83,6 +83,10 @@ export interface Tile {
   readonly local: readonly number[];
   readonly occluder: Occluder;
   readonly objects: ReadonlyMap<number, MapObject>;
+  /** Lights without a lamp to see; only map pieces tell of them. */
+  readonly lights?: readonly Emitter[];
+  /** The server has said that it is in sight. Others may have come with no more than their light. */
+  readonly inSight?: boolean;
   /** It has left the view, so the server will send it whole again. */
   readonly stale?: boolean;
   /** It is out of sight, so the next record with a fog byte lists all of its objects. */
@@ -119,6 +123,8 @@ export interface MapState {
   /** The player's place in the server's own coordinates of this map. */
   readonly position: readonly [number, number];
   readonly levels: ReadonlyMap<number, Level>;
+  /** Whole maps are part of it, so also what the player does not see now is known. */
+  readonly whole?: boolean;
 }
 
 /** A published update: the new state and the tiles that differ from the last one. */
@@ -168,7 +174,8 @@ function remember(tile: Tile): Tile {
     const { target: _, health: __, ...rest } = object;
     objects.set(layer, rest);
   }
-  return { ...tile, fog: true, objects };
+  const { inSight: _, ...rest } = tile;
+  return { ...rest, fog: true, objects };
 }
 
 /** An update being built, on levels copied only once they change. */
@@ -279,6 +286,11 @@ export class MapDecoder {
 
   get state(): MapState | undefined {
     return this.#state;
+  }
+
+  /** Whether parts of an update are still to come. */
+  get unfinished(): boolean {
+    return this.#pending !== undefined;
   }
 
   /** Reads one packet's body; gives nothing while parts are still to come. */
@@ -397,7 +409,8 @@ export class MapDecoder {
     // Height or light alone tell nothing of what stands there, so a tile remembered from before stays as it was.
     const aside = before?.stale === true && !(mask & Mask.FOG) && count === 0;
     if (aside) fog = true;
-    const { stale: _, ...from } = before === undefined || (before.stale && !fog) ? EMPTY : before;
+    const inSight = mask & Mask.FOG ? !fog : before?.stale !== true && before?.inSight === true;
+    const { stale: _, inSight: __, ...from } = before === undefined || (before.stale && !fog) ? EMPTY : before;
     const light = first === undefined && others === undefined ? from.light : [first ?? from.light[0]!, ...(others ?? from.light.slice(1))];
     const fresh = from.cleared === true && (mask & Mask.FOG) !== 0;
     const objects = new Map(fresh ? [] : from.objects);
@@ -424,7 +437,7 @@ export class MapDecoder {
     const tile: Tile = {
       height: height ?? from.height, fog, light, objects,
       local: extra.local ?? from.local, occluder: extra.occluder ?? from.occluder,
-      ...(from.cleared && !fresh && { cleared: true }), ...(aside && { stale: true }),
+      ...(from.cleared && !fresh && { cleared: true }), ...(aside && { stale: true }), ...(inSight && { inSight }),
     };
     draft.set(level, key, fog ? remember(tile) : tile);
   }
