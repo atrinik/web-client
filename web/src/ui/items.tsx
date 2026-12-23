@@ -77,9 +77,9 @@ function QuickChoice({ play, item }: { play: Play; item: Item }) {
   );
 }
 
-function Details({ item, children }: { item: Item; children: ComponentChildren }) {
+function Details({ item, inert = false, children }: { item: Item; inert?: boolean; children: ComponentChildren }) {
   return (
-    <div class="details" role="group" aria-label={called(item)} onClick={(event) => { if ((event.target as Element).closest('button')) leaveField(); }}>
+    <div class="details" role="group" inert={inert} aria-label={called(item)} onClick={(event) => { if ((event.target as Element).closest('button')) leaveField(); }}>
       <div>
         <strong>{called(item)}</strong>
         <br /><small>{facts(item).join(' · ')}</small>
@@ -95,9 +95,9 @@ function OwnDetails({ play, item, act, does, busy = false }: { play: Play; item:
   const { items } = play;
   const open = items.open;
   return (
-    <Details item={item}>
+    <Details item={item} inert={busy}>
       <div class="row">
-        <button class="primary" aria-disabled={busy} onClick={act ?? (() => items.use(item))}>{does ?? verb(item, open?.id === item.id)}</button>
+        <button class="primary" onClick={act ?? (() => items.use(item))}>{does ?? verb(item, open?.id === item.id)}</button>
         {!waits(item) && <>
           <button onClick={() => items.examine(item)}>Examine</button>
           <button aria-pressed={(item.flags & Flag.LOCKED) !== 0} title="A locked item cannot be dropped by mistake" onClick={() => items.lock(item)}>{item.flags & Flag.LOCKED ? 'Unlock' : 'Lock'}</button>
@@ -128,12 +128,14 @@ function Worn({ play, library }: Around) {
   const { items, dressing } = play;
   const worn = dressing.equipment;
   const [place, change] = [at.value, dressing.change.value];
-  const fitting = place ? worn.fitting(place) : [];
-  const others = worn.others.filter(({ id }) => id !== change?.item.id);
+  // While something is changed everything stays where it is, so that a second click cannot hit another button.
+  const still = change && follows.value;
+  const lists = useRef<{ fitting: readonly Item[]; others: readonly Item[] }>({ fitting: [], others: [] });
+  if (!still) lists.current = { fitting: place ? worn.fitting(place) : [], others: worn.others };
+  const { fitting, others } = lists.current;
   const other = [...fitting, ...others].find(({ id }) => id === chosen.value);
-  // While something is changed the same thing stays in view, so that nothing else comes under the pointer.
-  const item = (change && follows.value && items.get(change.item.id)) ?? other ?? (place && worn.in(place));
-  const hindering = place && !other && worn.hinders(place);
+  const item = (still && items.get(change.item.id)) ?? other ?? (place && worn.in(place));
+  const hindering = place && !other && !still && worn.hinders(place);
   useEffect(() => {
     if (change) return;
     if (follows.value) {
@@ -151,9 +153,17 @@ function Worn({ play, library }: Around) {
     byKey.current = event?.detail === 0;
     follows.value = true;
     if (place && fitting.includes(one)) dressing.putOn(place, one);
-    else if (PLACES.some((its) => worn.in(its)?.id === one.id) && one.type !== Type.CONTAINER) dressing.takeOff(one);
+    else if (one.flags & Flag.WORN && one.type !== Type.CONTAINER) dressing.takeOff(one);
     else items.use(one);
   };
+  // In a small window all that a place has to tell may lie below what can be seen.
+  const rest = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const body = rest.current?.closest('.body');
+    if (!body || !place) return;
+    const below = rest.current!.getBoundingClientRect().top + 130 - body.getBoundingClientRect().bottom;
+    if (below > 0) body.scrollTop += below;
+  }, [place]);
   const told = (one: Place, its: Item) => [`${one.name}: ${called(its)}`, ...(its.flags & Flag.DAMNED ? ['damned'] : its.flags & Flag.CURSED ? ['cursed'] : []), ...(worn.hinders(one) ? ['gives nothing now'] : [])].join(', ');
   return (
     <div class="worn-tab">
@@ -176,6 +186,7 @@ function Worn({ play, library }: Around) {
           );
         })}
       </div>
+      <div ref={rest} />
       {place && fitting.length > 0 && (
         <>
           <h3>You carry</h3>

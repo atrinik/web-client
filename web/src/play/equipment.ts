@@ -66,7 +66,8 @@ export class Equipment {
   /** What has to come off first: with two rings on, the server would always replace the right one. */
   before(at: Place, item: Item): Item | undefined {
     if (at !== LEFT_RING || !this.in(RIGHT_RING)) return undefined;
-    // Refused for sure. Asking for the item alone changes nothing, and the server says why.
+    // Refused for sure. Asking for the item alone changes nothing, and the server says why. What is refused for the level
+    // of a skill, or before it is identified, cannot be told beforehand: then the left ring is off, or the right one replaced.
     if (item.flags & Flag.UNPAID || item.level > (this.#stats.get(Stat.LEVEL) ?? Infinity)) return undefined;
     return this.in(LEFT_RING);
   }
@@ -134,12 +135,16 @@ export class Dressing {
       this.#items.apply(item);
       return;
     }
+    // One of a pile gets a number of its own when it is put on.
+    if (on && (this.#items.get(item.id)?.count ?? 0) < item.count) return this.#over(since);
     const { equipment } = this;
     const place = PLACES.find((one) => equipment.in(one)?.id === item.id);
     if (on ? !place : place || worn(item)) return;
     this.landed.value = place;
-    this.#end(Math.max(0, since + LEAST_MS - performance.now()));
+    this.#over(since);
   }
+
+  #over(since: number): void { this.#end(Math.max(0, since + LEAST_MS - performance.now())); }
 
   stop(): void { clearTimeout(this.#timer); }
 }

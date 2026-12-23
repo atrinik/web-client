@@ -104,8 +104,16 @@ try {
     await places.getByRole('button', { name: `${place}:` }).click();
     await page.getByRole('group', { name: `For ${place}` }).getByRole('button', { name: what }).first().click();
     await still();
-    // Clicked twice in haste, which counts once.
-    await page.getByRole('button', { name: /^(Wear|Ready)$/ }).dblclick();
+    // Clicked twice; the second click comes after the server's answer, and must not hit what is there by then.
+    const button = page.getByRole('button', { name: /^(Wear|Ready)$/ });
+    await button.scrollIntoViewIfNeeded();
+    const { x, y, width, height } = (await button.boundingBox())!;
+    const told = () => page.locator('.details').evaluate((one) => ({ top: one.getBoundingClientRect().top, inert: (one as HTMLElement).inert }));
+    const { top } = await told();
+    await page.mouse.click(x + width / 2, y + height / 2);
+    await page.waitForTimeout(250);
+    assert.deepEqual(await told(), { top, inert: true }, 'nothing moves or can be hit while the server answers');
+    await page.mouse.click(x + width / 2, y + height / 2);
   };
   const holds = (place: string, what: string) => places.getByRole('button', { name: new RegExp(`^${place}: .*${what}`) }).waitFor();
   await wear('Shield', /buckler/);

@@ -106,7 +106,7 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 .body-places b { bottom: 1.1rem; }
 /* What fits stands above what is told, and must not be hidden by it. */
 .worn-tab .details { position: static !important; }
-button[aria-disabled=true] { opacity: 0.45; cursor: default; }
+.details[inert] { opacity: 0.7; }
 .hinders { margin-top: 0.6rem; color: var(--loud); }
 /* A long list scrolls behind what is told about the chosen item. */
 .windows > .window .details { position: sticky; bottom: 0; padding-bottom: 0.3rem; background: #0d1013; }

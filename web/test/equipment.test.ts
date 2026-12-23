@@ -86,6 +86,17 @@ test('what the server would refuse takes nothing off', () => {
   dressing.stop();
 });
 
+test('one of a pile is on as soon as the pile is smaller', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { dressing, get, flag } = dresser({ count: 3 });
+  dressing.putOn(place('Right ring'), { ...get(3) });
+  Object.assign(get(3), { count: 2 });
+  Object.assign(get(3), { count: 2 });
+  flag(4, 0);
+  t.mock.timers.tick(500);
+  assert.equal(dressing.change.value, undefined);
+});
+
 test('the pen is used and has no place', () => {
   const [pen, tool] = [item(1, 52), item(2, 52, { subtype: 1 })];
   assert.deepEqual([verb(pen), verb(tool)], ['Use', 'Ready']);
