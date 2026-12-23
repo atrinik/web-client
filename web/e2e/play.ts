@@ -156,10 +156,10 @@ try {
   const drawn = () => page.locator('.minimap canvas').evaluate((canvas: HTMLCanvasElement) => {
     const { data, width } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
     const at = (x: number, y: number) => [...data.slice((Math.round(y * width) * width + Math.round(x * width)) * 4).slice(0, 4)];
-    return { self: at(0.5, 0.5), beside: at(0.5, 0.58), rim: at(0.02, 0.5) };
+    return { self: at(0.5, 0.5), beside: at(0.5, 0.58), unseen: at(0.18, 0.18) };
   });
   const small = await drawn();
-  assert.deepEqual([small.self, small.beside[3], small.rim[3]], [[255, 255, 255, 255], 255, 0]);
+  assert.deepEqual([small.self, small.beside[3], small.unseen[3]], [[255, 255, 255, 255], 255, 0]);
   await page.getByRole('button', { name: 'Open the map' }).click();
   const region = page.getByRole('region', { name: 'The Strakewood Island' });
   const sheet = region.getByRole('img');
