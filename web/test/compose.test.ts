@@ -259,13 +259,33 @@ test('where the server gives no pieces at all, updates go through untouched', ()
   assert.equal(it.fill(), undefined);
 });
 
-test('an exit in sight stays one that can be used', () => {
-  const { update, at } = world([sheet({ cells: [cell([grass, thing(ITEM, 9, { exit: true }, { exit: true })])] })]);
-  update([[5, 5, live([object(FLOOR, 1), object(ITEM, 9, { exit: true })])]]);
-  assert.equal(at(5, 5)!.objects.get(ITEM)!.exit, true);
-  const other = world([sheet({ cells: [cell([grass, thing(ITEM, 9)])] })]);
-  other.update([[5, 5, live([object(FLOOR, 1), object(ITEM, 9, { exit: true })])]]);
-  assert.equal(other.at(5, 5)!.objects.get(ITEM)!.exit, true);
+test('an exit can be used once the server has shown it, not by its piece alone', () => {
+  const { update, at } = world([sheet({ cells: [cell([grass, thing(ITEM, 9, {}, { exit: true }), thing(WALL, 3, {}, { exit: true })])] })]);
+  assert.equal(at(5, 5)!.objects.get(ITEM)!.exit, undefined);
+  update([[5, 5, live([object(FLOOR, 1), object(ITEM, 9, { exit: true }), object(WALL, 3, { exit: true })])]]);
+  assert.deepEqual([ITEM, WALL].map((layer) => at(5, 5)!.objects.get(layer)!.exit), [true, true]);
+  update([[5, 5, fogged([object(FLOOR, 1), object(WALL, 3, { exit: true })])]]);
+  assert.deepEqual([ITEM, WALL].map((layer) => at(5, 5)!.objects.get(layer)!.exit), [undefined, true]);
+});
+
+test('a hanging seen before its piece came still shows from its own sides only', () => {
+  const { update, faces, give } = world([]);
+  update([[5, 5, live([object(FLOOR, 1), object(WALL, 3)])]], { x: 6, y: 6 });
+  give([sheet({ cells: [cell([grass, thing(WALL, 3, {}, { side: 3 })])] })]);
+  update([[5, 5, fogged([object(FLOOR, 1)])]]);
+  assert.deepEqual(faces(5, 5), { [FLOOR]: 1, [WALL]: 3 });
+  update([], { x: 3, y: 3 });
+  assert.deepEqual(faces(5, 5), { [FLOOR]: 1 });
+});
+
+test('part of a larger object shows through a hole though its first part is hidden', () => {
+  const [head, rest] = [cell([thing(WALL, 9, { part: 0x20 })], ROOFED), cell([thing(WALL, 0, { part: 0x21 })], ROOFED)];
+  const cellar = sheet({ level: -1, sky: 0, cells: [cell([], ROOFED), head, rest], tiles: (x, y) => (y === 5 ? (x === 3 ? 1 : x === 4 ? 2 : 0) : 0) });
+  const floor = sheet({ cells: [cell([grass], ROOFED), cell([], ROOFED)], tiles: (x, y) => (x === 4 && y === 5 ? 1 : 0) });
+  const { update, faces } = world([cellar, floor], { level: -1 });
+  update([[3, 5, live([object(WALL, 9, { part: 0x20 })]), -1], [4, 5, live([object(WALL, 0, { part: 0x21 })]), -1]]);
+  update([[4, 5, live([object(WALL, 9, { part: 0x21 })]), -1], [3, 5, undefined, -1]], { level: 0 });
+  assert.deepEqual([faces(3, 5, -1), faces(4, 5, -1)], [{}, { [WALL]: 9 }]);
 });
 
 test('what was gone before its piece came stays gone out of sight', () => {

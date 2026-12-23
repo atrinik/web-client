@@ -348,17 +348,21 @@ export class Composer implements Structured {
     }
   }
 
+  /** Whether a tile shows that is not in sight. */
+  #visible(level: number, x: number, y: number): boolean {
+    const { player } = this.#live!;
+    return this.#atlas.exposed(level, x, y)
+      || (this.#explored.get(level)?.has(tileKey(x, y)) === true && (level >= player.level || this.#atlas.clear(level, x, y, player.level)));
+  }
+
   #tile(level: number, key: number): Tile | undefined {
     const [x, y] = [tileX(key), tileY(key)];
-    const { player, levels } = this.#live!;
-    const live = levels.get(level)?.get(key);
+    const live = this.#live!.levels.get(level)?.get(key);
     this.#sided.get(level)?.delete(key);
     if (!this.#near(level, x, y)) return undefined;
     const cell = this.#atlas.at(level, x, y);
     if (!cell) return live;
-    const visible = this.#atlas.exposed(level, x, y)
-      || (this.#explored.get(level)?.has(key) === true && (level >= player.level || this.#atlas.clear(level, x, y, player.level)));
-    if (!visible) return live;
+    if (!this.#visible(level, x, y)) return live;
     const sides = this.#sides(cell, key);
     let sided = false;
     for (const { side } of cell.things.values()) sided ||= side !== undefined;
@@ -385,7 +389,9 @@ export class Composer implements Structured {
     }
     if (seen?.all) for (const [layer, thing] of cell.things) if (isStructure(layer) && !thing.exit && thing.side === undefined) objects.delete(layer);
     for (const [layer, object] of seen?.objects ?? []) {
-      const known = seen!.all ? cell.things.get(layer)?.object : undefined;
+      const thing = seen!.all ? cell.things.get(layer) : undefined;
+      const known = thing?.object;
+      if (object && thing && !this.#shows(thing, key) && alike(object, thing.object)) continue;
       if (object) objects.set(layer, known && alike(object, known) && sameLamp(object, known) ? known : this.#whole(level, key, object));
       else objects.delete(layer);
     }
@@ -416,7 +422,7 @@ export class Composer implements Structured {
       const tile = this.#live!.levels.get(level)?.get(tileKey(x, y));
       const seen = this.#seen.get(level)?.get(tileKey(x, y));
       const shows = this.#near(level, x, y) && (tile?.inSight ? tile.objects.get(object.layer)?.face === object.face
-        : (this.#explored.get(level)?.has(tileKey(x, y)) || this.#atlas.exposed(level, x, y))
+        : this.#visible(level, x, y)
           && (seen?.objects.has(object.layer) ? seen.objects.get(object.layer)?.face === object.face : !seen?.all || !isStructure(object.layer)));
       if (!shows) return object;
       let blank = this.#blank.get(object);

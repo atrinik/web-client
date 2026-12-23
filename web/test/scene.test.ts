@@ -958,7 +958,7 @@ test('cave rock that stays is drawn again as its neighbours come, change and go'
 });
 
 test('light: more lamps than the renderer can shade lose the farthest', () => {
-  for (const [radius, low, high, every] of [[14, 0, 2, 2], [14, -6, 6, 3], [3, -2, 2, 2], [5, -1, 4, 2]] as const) {
+  for (const [radius, low, high, every] of [[14, 0, 0, 2], [14, 0, 1, 2], [5, 0, 1, 2], [14, 0, 2, 2], [14, -6, 6, 3], [3, -2, 2, 2], [5, -1, 4, 2]] as const) {
     const { world, show } = start();
     const beacon = { radius, flicker: false, color: [255, 200, 100] as const };
     const tiles: Tiles = { '0,0': tile([object(FLOOR, 1)]) };
@@ -968,7 +968,7 @@ test('light: more lamps than the renderer can shade lose the farthest', () => {
     show(state(0, 0, levels));
     const lights = [...world.set['setLight']!.values()];
     // As the renderer counts: the square around each, twice for every level it reaches but one.
-    const [unit, elevations] = [29, Object.keys(levels).map((at) => Number(at) * 50).sort((a, b) => a - b)];
+    const [unit, elevations] = [29, [...new Set([0, ...world.set['setLevel']!.keys()])].map((at) => Number(at) * 50).sort((a, b) => a - b)];
     const samples = lights.reduce((sum, { radius: reach, height, level: own, position }) => {
       const near = elevations.filter((elevation, at) => {
         const [floor, room] = [(elevation - own * 50) / unit, at + 1 < elevations.length ? 50 / unit : Infinity];

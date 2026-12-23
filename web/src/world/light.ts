@@ -226,7 +226,8 @@ export class Lighting {
     }
     const far = ({ x, y }: Lamp) => Math.hypot(x - state.player.x, y - state.player.y);
     const near = [...lamps].sort(([, a], [, b]) => far(a) - far(b)).slice(0, MAXIMUM_LIGHTS);
-    const levels = [...new Set([0, ...state.levels.keys(), ...this.#roofs.keys()])];
+    // As `apply` sends them: one more on top, and the renderer always has level 0.
+    const levels = [...new Set([0, ...this.#roofs.keys(), Math.max(...this.#roofs.keys()) + 1])];
     let samples = 0;
     const count = near.findIndex(([, found]) => (samples += samplesOf(found, levels)) > MAXIMUM_SAMPLES);
     return count < 0 && near.length === lamps.size ? lamps : new Map(count < 0 ? near : near.slice(0, count));

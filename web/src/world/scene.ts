@@ -251,7 +251,7 @@ export class Scene {
     // The camera looks at the flat ground, so it climbs with the player.
     const up = at.height / TILE_HEIGHT;
     const center = [at.x + 0.5 - up, at.y + 0.5 - up] as const;
-    this.#world.setRoundFog(fogAround(center, state.width));
+    this.#world.setRoundFog(fogAround(center, state.width, state.whole));
     return center;
   }
 

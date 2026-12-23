@@ -112,7 +112,6 @@ function readObject(reader: PacketReader): Omit<Authored, 'object'> & { readonly
   if (kind & Kind.DOOR) object.door = true;
   if (kind & Kind.ROOF) object.roof = true;
   if (kind & Kind.DOUBLE) object.double = true;
-  if (kind & Kind.EXIT) object.exit = true;
   return { object, ...(kind & Kind.SIDED && { side: reader.u8() }), ...(kind & Kind.EXIT && { exit: true }) };
 }
 
