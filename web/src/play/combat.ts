@@ -124,11 +124,6 @@ export class Combat {
     if (this.#session.phase === 'playing') this.#session.command(new PacketWriter(Send.COMBAT).u8(on ? 1 : 0).u8(0));
   }
 
-  /** Shoots with the readied weapon: at the target, or ahead without one. */
-  shoot(): void {
-    if (this.#session.phase === 'playing') this.#session.command(new PacketWriter(Send.FIRE).u8(0).u32(0).u32(0));
-  }
-
   /** Targets the nearest friend or anyone else; asked again, the next. */
   next(friend: boolean, now = performance.now()): void {
     const state = this.#state();

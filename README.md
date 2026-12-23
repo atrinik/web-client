@@ -57,7 +57,8 @@ goes to the chat line first, to be looked at and sent with Enter.
 | R | shoot |
 | F | use what you stand on |
 | G | take everything you stand on |
-| 1 to 8 | use what is in a quick slot |
+| 1 to 8 | use what is in a quick slot; too early, it waits until you can act (Escape takes it back) |
+| Shift and 1 to 4 | show another row of quick slots |
 | I, K, V, Q | inventory, skills and spells, character, quests |
 | H | help |
 | Esc | close the window, or drop the target |

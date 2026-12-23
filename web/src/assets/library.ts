@@ -4,11 +4,14 @@ import { Colors } from './colors.ts';
 import { check, decode } from './pixels.ts';
 import { parseRegion, type Region } from './region.ts';
 import { isFace, NO_ART, packedPlace, parseFaces, type ArtIndex, type FaceEntry } from './art.ts';
-import type { AssetClient } from './client.ts';
+import { Missing, type AssetClient } from './client.ts';
 
 export const ART = 'art/';
 /** The largest region's picture has 1.4 MB and 2232 pixels. */
 const REGION = { bytes: 8 * 1024 * 1024, text: 1024 * 1024, side: 4096 } as const;
+
+/** How long to wait before a failed picture of a region is asked for once more. */
+const AGAIN_MS = 1000;
 
 export interface RegionMap extends Region { readonly picture: ImageBitmap }
 
@@ -67,7 +70,12 @@ export class Library {
   region(name: string): Promise<RegionMap> {
     let region = this.#regions.get(name);
     if (region === undefined) {
-      region = this.#region(name);
+      // Once more after a moment: one picture may fail while the rest of the art is on its way.
+      region = this.#region(name).catch(async (error: unknown) => {
+        if (error instanceof Missing) throw error;
+        await new Promise((done) => setTimeout(done, AGAIN_MS));
+        return this.#region(name);
+      });
       this.#regions.set(name, region);
       region.catch(() => this.#regions.delete(name));
     }

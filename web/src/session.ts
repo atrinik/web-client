@@ -8,6 +8,7 @@ const Setup = { SOUND: 0, MAP_SIZE: 1, DATA_URL: 2 } as const;
 /** Tiles along each side of the view asked for. */
 export const VIEW_SIZE = 17;
 const KEEPALIVE_MS = 30_000;
+const MOST_DELAY_MS = 1000;
 
 export interface Character {
   readonly archetype: string;
@@ -60,6 +61,9 @@ export class Session {
   #end: End = 'lost';
   #keepalive: ReturnType<typeof setInterval> | undefined;
   #keepaliveId = 0;
+  #asked = 0;
+  /** Milliseconds to the server and back; a guess until the first echo. */
+  delay = 80;
 
   constructor(transport: Transport, events: SessionEvents) {
     this.#transport = transport;
@@ -202,11 +206,13 @@ export class Session {
         this.#enter('playing');
         this.#keepalive = setInterval(() => {
           this.#keepaliveId = (this.#keepaliveId + 1) >>> 0;
+          this.#asked = performance.now();
           this.#send(new PacketWriter(Send.KEEPALIVE).u32(this.#keepaliveId));
         }, KEEPALIVE_MS);
         return this.#events.playing({ id, weight, name });
       }
       case Receive.KEEPALIVE:
+        this.delay = Math.min(MOST_DELAY_MS, performance.now() - this.#asked);
         return; // The echo of ours; answering it would never end.
       case Receive.DRAWINFO: {
         const [kind, color] = [reader.u8(), reader.string()];

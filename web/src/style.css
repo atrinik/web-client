@@ -102,6 +102,21 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .bottom { position: absolute; bottom: var(--gap); left: 50%; display: grid; gap: 8px; justify-items: center; transform: translateX(-50%); pointer-events: none; }
 .bottom > * { display: flex; gap: 6px; padding: 6px; pointer-events: auto; }
 .quick .slot { width: 44px; height: 44px; }
+.quick .slot[aria-disabled=true] { opacity: 0.45; }
+.quick .turn { display: grid; justify-items: center; align-content: space-between; width: 20px; }
+.quick .turn button { width: 20px; padding: 0; background: none; line-height: 1; }
+.quick .turn span { font-size: 0.72rem; line-height: 1; color: var(--quiet); }
+.hindered .icon { opacity: 0.4; }
+.waiting { outline: 2px dashed #ffd76a; outline-offset: -2px; }
+.carried { position: fixed; z-index: 2; top: -18px; left: -18px; pointer-events: none; }
+.skills { display: grid; gap: 2px; }
+.skills button { display: flex; gap: 0.6rem; align-items: center; width: 100%; padding: 0.2rem 0.4rem; text-align: left; background: none; }
+.skills button:hover, .skills button[aria-pressed=true] { background: var(--hover); }
+.skills button > span:last-child { flex: 1; min-width: 0; }
+.skills .face { position: relative; flex: none; }
+.skills small { color: var(--quiet); }
+.skills span > span:not(.icon) { display: flex; justify-content: space-between; gap: 0.5rem; }
+.skills .bar { margin-top: 3px; }
 .quick .slot kbd { position: absolute; top: 1px; left: 4px; font: inherit; font-size: 0.72rem; color: var(--quiet); }
 .windows { position: absolute; top: var(--gap); right: var(--gap); bottom: 5.5rem; width: 21.5rem; display: flex; flex-direction: column; gap: 12px; pointer-events: none; }
 .window { display: flex; flex-direction: column; min-height: 0; padding: 0.85rem 1rem; pointer-events: auto; background: var(--panel); border-radius: 10px; }
@@ -202,8 +217,8 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .update.playing { top: calc(var(--gap) + 9rem); left: var(--gap); width: 15rem; transform: none; }
 
 /* Room for the menu beside the quick slots. */
-@media (min-width: 1251px) and (max-width: 1400px) { .bottom { left: calc(50% - 3.2rem); } }
-@media (max-width: 1250px) {
+@media (min-width: 1271px) and (max-width: 1400px) { .bottom { left: calc(50% - 3.3rem); } }
+@media (max-width: 1270px) {
   .bottom { left: auto; right: var(--gap); bottom: calc(var(--gap) + 3.9rem); justify-items: end; transform: none; }
   .windows { bottom: 13.5rem; }
   .region { height: min(40rem, max(17rem, calc(100dvh - 14rem - var(--gap)))); }
@@ -211,7 +226,7 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
   .effects { top: calc(var(--gap) + 5rem); width: 14rem; }
 }
 /* Large text needs more width for the same. */
-@media (min-width: 1251px) and (max-width: 1560px) {
+@media (min-width: 1271px) and (max-width: 1560px) {
   :root[data-text=large] .bottom { left: auto; right: var(--gap); bottom: calc(var(--gap) + 3.9rem); justify-items: end; transform: none; }
   :root[data-text=large] .windows { bottom: 13.5rem; }
   :root[data-text=large] .region { height: min(40rem, max(17rem, calc(100dvh - 14rem - var(--gap)))); }
@@ -222,15 +237,15 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 @media (max-height: 580px) { :root[data-text=large] .companions { display: none; } }
 /* The menu needs the width: the messages go above it, beside the quick slots. */
 @media (min-width: 701px) and (max-width: 820px) and (min-height: 481px) {
-  .log { bottom: calc(var(--gap) + 3.9rem); width: min(24rem, calc(100vw - 410px - 3 * var(--gap))); }
+  .log { bottom: calc(var(--gap) + 3.9rem); width: min(24rem, calc(100vw - 430px - 3 * var(--gap))); }
   .companions { max-height: max(5.5rem, calc(100dvh - 32.5rem - 2 * var(--gap))); }
 }
-@media (min-width: 701px) and (max-width: 1010px) and (max-height: 650px) { :root[data-text=large] .companions { display: none; } }
-@media (min-width: 701px) and (max-width: 1010px) and (min-height: 561px) {
-  :root[data-text=large] .log { bottom: calc(var(--gap) + 3.9rem); width: min(24rem, calc(100vw - 410px - 3 * var(--gap))); }
+@media (min-width: 701px) and (max-width: 1030px) and (max-height: 650px) { :root[data-text=large] .companions { display: none; } }
+@media (min-width: 701px) and (max-width: 1030px) and (min-height: 561px) {
+  :root[data-text=large] .log { bottom: calc(var(--gap) + 3.9rem); width: min(24rem, calc(100vw - 430px - 3 * var(--gap))); }
   :root[data-text=large] .companions { max-height: max(5.5rem, calc(100dvh - 32.5rem - 2 * var(--gap))); }
 }
-@media (min-width: 701px) and (max-width: 1250px) {
+@media (min-width: 701px) and (max-width: 1270px) {
   .hint { top: 13rem; left: calc(var(--gap) + 15.6rem); max-width: min(28rem, calc(100vw - 15.6rem - 2 * var(--gap))); transform: none; }
 }
 /* A phone: the windows become sheets over the lower part of the screen. */

@@ -1,0 +1,45 @@
+import type { Items } from '../play/items.ts';
+
+/** How far the pointer goes before a press becomes a drag. */
+const FAR = 6;
+
+/** Lets the mouse carry something into a quick slot, or out of one: `from` is the slot it is in. Fingers scroll instead. */
+export function carry(event: PointerEvent, items: Items, id: number, from?: number): void {
+  if (event.pointerType !== 'mouse' || event.button !== 0) return;
+  const icon = (event.currentTarget as Element).querySelector('.icon');
+  const [x, y] = [event.clientX, event.clientY];
+  const over = new AbortController();
+  let shown: HTMLElement | undefined;
+  const stop = () => {
+    over.abort();
+    shown?.remove();
+  };
+  const move = ({ clientX, clientY, buttons }: PointerEvent) => {
+    if (buttons === 0) return stop();
+    if (!shown && Math.hypot(clientX - x, clientY - y) < FAR) return;
+    if (!shown) {
+      shown = document.createElement('div');
+      shown.className = 'carried';
+      if (icon) shown.append(icon.cloneNode(true));
+      document.body.append(shown);
+    }
+    shown.style.translate = `${clientX}px ${clientY}px`;
+  };
+  const drop = ({ clientX, clientY }: PointerEvent) => {
+    if (!shown) return stop();
+    stop();
+    // The click that ends it is no click.
+    const click = (one: Event) => { one.stopPropagation(); one.preventDefault(); };
+    addEventListener('click', click, { capture: true, once: true });
+    setTimeout(() => removeEventListener('click', click, { capture: true }), 0);
+    const under = document.elementFromPoint(clientX, clientY);
+    const slot = under?.closest<HTMLElement>('[data-slot]')?.dataset['slot'];
+    if (slot !== undefined) items.put(Number(slot), id, from);
+    else if (from !== undefined && !under?.closest('.quick')) items.assign(from);
+  };
+  const { signal } = over;
+  addEventListener('pointermove', move, { signal });
+  addEventListener('pointerup', drop, { signal });
+  addEventListener('pointercancel', stop, { signal });
+  addEventListener('blur', stop, { signal });
+}

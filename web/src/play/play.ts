@@ -11,7 +11,8 @@ import { around, Combat } from './combat.ts';
 import { Dressing } from './equipment.ts';
 import { Effects } from './effects.ts';
 import { Exploration } from './exploration.ts';
-import { Items, Type } from './items.ts';
+import { Firing, type Cooldown } from './firing.ts';
+import { Items, Type, waits, type Item } from './items.ts';
 import { plain } from './markup.ts';
 import { Party } from './party.ts';
 import { Talk } from './talk.ts';
@@ -34,8 +35,6 @@ export interface WorldView {
   stop(): void;
 }
 
-/** The time after an attack, a shot or a spell in which the server drops the next. */
-export interface Cooldown { readonly since: number; readonly seconds: number }
 
 export interface Line extends Message { readonly id: number }
 
@@ -58,6 +57,7 @@ export class Play {
   readonly clock = new Clock();
   readonly combat: Combat;
   readonly items: Items;
+  readonly firing: Firing;
   readonly exploration: Exploration;
   /** The world as the server last told it. */
   readonly map = signal<MapState | undefined>(undefined);
@@ -72,7 +72,13 @@ export class Play {
     this.session = session;
     this.character = character;
     this.combat = new Combat(session, () => this.world?.state);
-    this.items = new Items(session, () => this.self.value?.id, (text) => this.note(text));
+    this.items = new Items(session, () => this.self.value?.id, (text) => this.note(text), (item) => this.firing.press(item.id, item.type === Type.SKILL));
+    this.firing = new Firing({
+      fire: (id) => { if (session.phase === 'playing') session.command(new PacketWriter(Send.FIRE).u8(0).u32(id).u32(0)); },
+      cooldown: () => this.cooldown.value, stats: () => this.stats.value, fighting: () => this.combat.fighting.value,
+      target: () => this.combat.target.value?.id, delay: () => session.delay, now: () => performance.now(),
+      later: (run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer); },
+    });
     this.exploration = new Exploration(session);
     this.dressing = new Dressing(this.items, () => this.stats.value);
     this.party = new Party(session, () => this.self.value?.name ?? character);
@@ -82,6 +88,7 @@ export class Play {
   message(message: Message): void {
     if (message.text.trim() === '') return;
     if (message.kind === GAME) {
+      if (message.text === 'You are still recovering.' && this.firing.early()) return;
       this.items.told(message.text);
       this.party.told(message.text);
     }
@@ -92,7 +99,8 @@ export class Play {
   }
 
   /** Continues the messages and the party of the game before the connection was lost. */
-  resume({ lines: { value: lines }, party }: Play): void {
+  resume({ lines: { value: lines }, party, items }: Play): void {
+    this.items.row.value = items.row.value;
     this.party.resume(party.ticket);
     this.#next = (lines.at(-1)?.id ?? 0) + 1;
     this.lines.value = lines;
@@ -103,7 +111,7 @@ export class Play {
       case Receive.STATS: this.#stats(packet.body); this.dressing.moved(); return;
       case Receive.PLAYER_STATUS: this.effects.receive(packet.body, performance.now()); return;
       case Receive.PARTY: this.party.receive(packet.body); return;
-      case Receive.TARGET: this.combat.receive(packet.body); return;
+      case Receive.TARGET: this.combat.receive(packet.body); this.firing.aimed(); return;
       case Receive.ITEM: this.items.receive(packet.body); this.dressing.moved(); return;
       case Receive.ITEM_UPDATE: this.items.update(packet.body); this.dressing.moved(); return;
       case Receive.ITEM_DELETE: this.items.delete(packet.body); this.dressing.moved(); return;
@@ -169,6 +177,15 @@ export class Play {
     return item !== undefined;
   }
 
+  /** Uses what is in a quick slot. The first press makes a bow, rod or wand ready, and the next ones fire it. */
+  quick(item: Item): void {
+    if (this.fires(item)) this.firing.press(item.id, item.type === Type.SKILL);
+    else this.items.use(item);
+  }
+
+  /** Whether a press on a quick slot casts or shoots. */
+  fires(item: Item): boolean { return waits(item) || this.stats.value.get(Stat.RANGED_WEAPON) === item.id; }
+
   /** Someone in the world was clicked. */
   creature({ object, x, y, level }: Placed): void {
     if (!object.target) return;
@@ -186,9 +203,14 @@ export class Play {
   }
 
   #stats(body: Uint8Array): void {
-    this.stats.value = readStats(body, this.stats.value, (id, seconds) => {
-      if (id === Stat.COOLDOWN) this.cooldown.value = seconds > 0 ? { since: performance.now(), seconds } : undefined;
-    });
+    const before = this.stats.value;
+    let started: number | undefined;
+    const stats = readStats(body, before, (id, seconds) => { if (id === Stat.COOLDOWN) started = seconds; });
+    this.stats.value = stats;
+    if ((stats.get(Stat.HEALTH) ?? 1) <= 0) this.firing.cancel();
+    if (started === undefined) return;
+    this.cooldown.value = started > 0 ? { since: performance.now(), seconds: started } : undefined;
+    this.firing.started(started, (stats.get(Stat.MANA) ?? 0) < (before.get(Stat.MANA) ?? 0));
   }
 
   #mapStats(body: Uint8Array): void {
@@ -208,6 +230,7 @@ export class Play {
   stop(): void {
     this.exploration.stop();
     this.dressing.stop();
+    this.firing.cancel();
     this.world?.stop();
   }
 }
