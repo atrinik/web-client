@@ -130,6 +130,9 @@ try {
   await page.getByText(/^Town folk\. .*CC/).waitFor();
   await shot('music');
   await page.getByRole('checkbox', { name: 'Music' }).tap();
+  await page.locator('.news summary').tap();
+  await page.locator('.news h3').first().waitFor();
+  assert.ok(await page.locator('.news li').count() > 0, 'nothing is new');
   await page.getByRole('button', { name: 'Close Settings' }).tap();
   ok('music that has to wait begins with the next tap');
 
