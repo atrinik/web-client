@@ -27,14 +27,15 @@ later one.
 
 ## When a release fails
 
-The site is not affected.
+The site stays as it is, and is still deployed.
 
 - **No tag:** the next merge gets a version that covers this one too. To do it
   sooner, run **Semantic Release** again under Actions (Run workflow).
 - **A tag, but no GitHub release:** the workflow has nothing left to do.
   `gh release create vVERSION --verify-tag --generate-notes` makes the release.
 - **No run at all:** the description contains `[skip ci]` or a variant of it,
-  perhaps quoted by Dependabot, and GitHub starts nothing. Run the workflow by hand.
+  perhaps quoted by Dependabot, and GitHub starts nothing. Run the workflow by hand, and look whether Cloudflare
+  deployed the site.
 - **A run that releases nothing:** with `[skip release]` or `[release skip]` in
   the description, the merge has no version until the next one.
 

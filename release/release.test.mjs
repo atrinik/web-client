@@ -63,6 +63,8 @@ test('an exclamation mark in the title is a breaking change, words in the descri
     // As Dependabot quotes it from the release notes of others.
     'BREAKING CHANGE: drop Node 24\n\nBREAKING-CHANGE: and more',
     '(?!): of the setting itself\n\nFixes #77, closes other/project#78 and #79',
+    ':bookmark: chore(release): v1',
+    '-notes-\nabc\n-type-\nabc',
     '| Place | Frame |\n|---|---|\n| Inn | 3 ms |\n\n* a point\n\n  indented: text',
   ]) {
     const { version, notes } = await planned('chore(deps): Bump vite', body);
