@@ -1,0 +1,41 @@
+name: Semantic Release
+
+on:
+  push:
+    branches: [main]
+  # Tries again after a failure; it does nothing if the newest commit has its version.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: semantic-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Semantic release
+    if: github.repository == 'atrinik/web-client' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # the tag and the release
+    defaults:
+      run:
+        working-directory: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: web/.nvmrc
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Tag and publish the version of this commit
+        env:
+          # Under the name GH_TOKEN, the engine logs in to Git in a way that GitHub refuses.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: npm run release

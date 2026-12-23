@@ -53,6 +53,16 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 .about { display: grid; grid-template-columns: 96px 1fr; gap: 1rem; align-items: center; }
 .settings { display: grid; gap: 0.85rem; }
 .credit { overflow-wrap: anywhere; }
+footer.entrance { padding-top: 0; }
+.news { padding-top: 0.85rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.news summary { color: var(--quiet); cursor: pointer; list-style: none; }
+.news summary::-webkit-details-marker { display: none; }
+.news summary .link { margin-left: 0.5rem; color: var(--text); }
+.news > :not(summary) { margin-top: 0.9rem; }
+.news section h3 { margin: 0; font-size: 1rem; font-weight: 600; }
+.news h4 { margin: 0.45rem 0 0.15rem; font-size: 0.86em; font-weight: 600; color: var(--good); }
+.news li { margin-left: 1.3em; list-style: disc; }
+.news li::marker { color: var(--quiet); }
 
 /* In the game. */
 .game { position: fixed; inset: 0; overflow: hidden; background: #000; touch-action: manipulation; }
