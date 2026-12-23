@@ -25,6 +25,8 @@ const ANSWER_MS = 2000;
 const SOON_MS = 200;
 /** How often one press may come too early. */
 const EARLY = 3;
+/** How long to wait for word that the striking has stopped. */
+const HOLD_MS = 2000;
 
 interface Press { readonly id: number; readonly target: number | undefined; readonly at: number }
 
@@ -94,16 +96,20 @@ export class Firing {
   #wait(press: Press, least = 0): void {
     [this.#press, this.#held] = [press, false];
     this.waiting.value = press.id;
-    this.#field.hold(() => {
+    const go = () => {
       if (this.#press !== press) return;
       this.#held = true;
       this.#plan(least);
-    });
+    };
+    this.#stop();
+    this.#stop = this.#field.later(go, HOLD_MS);
+    this.#field.hold(go);
   }
 
   #plan(least = 0): void {
+    if (!this.#held) return;
     this.#stop();
-    if (this.#held) this.#stop = this.#field.later(() => this.#go(), Math.max(least, this.#left()));
+    this.#stop = this.#field.later(() => this.#go(), Math.max(least, this.#left()));
   }
 
   #go(): void {

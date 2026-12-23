@@ -251,6 +251,16 @@ test('a slot knows the same thing in another number, and what is taken out stays
   assert.deepEqual([...items.quick.value], [[1, 5]], 'what is gone since the drag began takes no place');
 });
 
+test('a slot finds the plural of its item', () => {
+  for (const [one, more] of [['cookie', 'cookies'], ['berry', 'berries'], ['olive', 'olives'], ['staff of fire', 'staves of fire'], ['knife', 'knives'], ['axe', 'axes'], ['torch', 'torches'], ['glass of water', 'glasses of water']] as const) {
+    const { items } = belongings();
+    items.receive(list(ME, [[1, { name: one }]]));
+    items.assign(0, 1);
+    items.receive(list(ME, [[2, { name: more, count: 3 }]]));
+    assert.equal(items.inSlot(0)?.id, 2, more);
+  }
+});
+
 test('what is dragged onto a full slot changes places with it', () => {
   const { items } = belongings();
   items.receive(list(ME, [[1], [2], [3]]));

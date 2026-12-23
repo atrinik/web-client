@@ -269,6 +269,21 @@ test('a waiting press holds the fight back unseen, and slots make a wand ready o
   assert.deepEqual(take(), [[Send.FIRE, 6]], 'a fight that the player ended stays ended');
   assert.equal(play.combat.fighting.value, false);
 
+  play.combat.fight(true);
+  target(1);
+  cooldown();
+  play.combat.fight(false);
+  take();
+  play.firing.press(8); // Before the server has answered.
+  context.mock.timers.tick(1100);
+  assert.deepEqual(take(), [[Send.FIRE, 8]], 'nor does a cast start the fight again');
+  target(0);
+
+  cooldown();
+  play.firing.press(7);
+  play.message({ kind: 2, color: 'ffffff', text: 'YOU HAVE DIED.' } as Parameters<Play['message']>[0]);
+  assert.equal(play.firing.waiting.value, undefined);
+
   cooldown();
   play.firing.press(7);
   stats((packet) => packet.u8(1).u32(0));

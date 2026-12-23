@@ -58,11 +58,13 @@ export class Combat {
   /** Who was offered since the choice began afresh, so that asking again goes on to the next. */
   readonly #offered = new Set<number>();
   /** The choice that the server has not answered yet. */
-  #wanted: { id: number; at: number } | undefined;
+  #wanted: { id: number | undefined; at: number } | undefined;
+  /** Whether to strike, as last asked for and not yet answered. */
+  #asked: boolean | undefined;
   /** Set while the striking is held back, with what to do when the server has stopped it. */
   #held: { then: (() => void) | undefined } | undefined;
   #kind: boolean | undefined;
-  #asked = -Infinity;
+  #offeredAt = -Infinity;
   /** The one being walked after, and where it was when the way was last asked for. */
   #chased: { id: number; x: number; y: number; asked: number; seen: number; chosen: number; again: number; answered: boolean; arrive: ((someone: Someone) => void) | undefined; stood: string; since: number } | undefined;
 
@@ -82,7 +84,8 @@ export class Combat {
     reader.u8(); // whether friends count as enemies too
     const target = kind === undefined || kind === 'self' ? undefined : { id, kind, name, level, color: /^[0-9a-f]{6}$/i.test(color) ? color : 'ffffff' };
     this.target.value = target;
-    if (target && target.id === this.#wanted?.id) this.#wanted = undefined;
+    if (this.#wanted && target?.id === this.#wanted.id) this.#wanted = undefined;
+    if (strikes === this.#asked) this.#asked = undefined;
     if (this.#held && !strikes) {
       const { then } = this.#held;
       this.#held.then = undefined;
@@ -104,7 +107,8 @@ export class Combat {
   /** Holds back the character from striking by itself, and tells when the server has stopped it. */
   hold(then: () => void): void {
     if (this.#held) return void (this.#held.then = then);
-    if (!this.fighting.value) return then();
+    // The player may have ended the fight a moment ago.
+    if (!(this.#asked ?? this.fighting.value)) return then();
     this.#held = { then };
     this.#strike(false);
   }
@@ -113,6 +117,7 @@ export class Combat {
   release(): void {
     if (!this.#held) return;
     this.#held = undefined;
+    this.#asked = true;
     this.#strike(true);
   }
 
@@ -156,7 +161,7 @@ export class Combat {
   clear(): void {
     this.stop();
     this.#offered.clear();
-    this.#wanted = undefined;
+    this.#wanted = { id: undefined, at: performance.now() };
     if (this.#session.phase === 'playing') this.#session.command(new PacketWriter(Send.TARGET).u8(2));
   }
 
@@ -165,6 +170,7 @@ export class Combat {
     if (!on) this.stop();
     const held = this.#held;
     this.#held = undefined;
+    this.#asked = on;
     this.#strike(on);
     // What waited for the striking to stop goes on when the player stopped it.
     if (!on) held?.then?.();
@@ -174,8 +180,8 @@ export class Combat {
   next(friend: boolean, now = performance.now()): void {
     const state = this.#state();
     if (!state) return;
-    if (this.#kind !== friend || now - this.#asked > AFRESH_MS) this.#offered.clear();
-    [this.#kind, this.#asked] = [friend, now];
+    if (this.#kind !== friend || now - this.#offeredAt > AFRESH_MS) this.#offered.clear();
+    [this.#kind, this.#offeredAt] = [friend, now];
     const all = around(state).filter((someone) => someone.friend === friend);
     let found = all.find(({ id }) => !this.#offered.has(id) && id !== this.target.value?.id);
     if (!found) {

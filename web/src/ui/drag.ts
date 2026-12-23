@@ -4,6 +4,8 @@ import type { Items } from '../play/items.ts';
 const FAR = 6;
 /** How far something is dragged out of its slot to empty it. */
 const AWAY = 60;
+/** An unsteady click goes no further than this. */
+const CLICK = 16;
 
 /** Lets the mouse carry something into a quick slot, or out of one: `from` is the slot it is in. Fingers scroll instead. */
 export function carry(event: PointerEvent, items: Items, id: number, from?: number): void {
@@ -12,13 +14,15 @@ export function carry(event: PointerEvent, items: Items, id: number, from?: numb
   const [x, y] = [event.clientX, event.clientY];
   const over = new AbortController();
   let shown: HTMLElement | undefined;
+  let farthest = 0;
   const stop = () => {
     over.abort();
     shown?.remove();
   };
   const move = ({ clientX, clientY, buttons }: PointerEvent) => {
     if (buttons === 0) return stop();
-    if (!shown && Math.hypot(clientX - x, clientY - y) < FAR) return;
+    farthest = Math.max(farthest, Math.hypot(clientX - x, clientY - y));
+    if (farthest < FAR) return;
     if (!shown) {
       shown = document.createElement('div');
       shown.className = 'carried';
@@ -33,7 +37,7 @@ export function carry(event: PointerEvent, items: Items, id: number, from?: numb
     const under = document.elementFromPoint(clientX, clientY);
     const slot = under?.closest<HTMLElement>('[data-slot]')?.dataset['slot'];
     // Back where it began it was only an unsteady click.
-    if (from !== undefined && slot === String(from)) return;
+    if (from !== undefined && slot === String(from) && farthest <= CLICK) return;
     // The click that ends it is no click.
     const click = (one: Event) => { one.stopPropagation(); one.preventDefault(); };
     addEventListener('click', click, { capture: true, once: true });

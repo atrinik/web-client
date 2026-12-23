@@ -26,6 +26,8 @@ const GAME = 2;
 const PARTY = 7;
 /** Rods, bows and wands: the types that are made ready before they fire. */
 const RANGED = [3, 14, 109];
+/** Arrows and thrown weapons. */
+const AMMUNITION = 13;
 /** A second press this soon is the haste of a double click. */
 const HASTE_MS = 400;
 /** How long the server may take to tell that something is ready. */
@@ -96,6 +98,7 @@ export class Play {
     if (message.text.trim() === '') return;
     if (message.kind === GAME) {
       if (message.text === 'You are still recovering.' && this.firing.early()) return;
+      if (message.text === 'YOU HAVE DIED.') this.firing.cancel();
       this.items.told(message.text);
       this.party.told(message.text);
     }
@@ -190,8 +193,8 @@ export class Play {
     const readied = this.#readied?.id === item.id ? now - this.#readied.at : Infinity;
     if (readied < HASTE_MS) return;
     // Making ready what is about to be ready would put it away again.
-    if (this.fires(item) || readied < READY_MS) return this.firing.press(item.id);
-    if (RANGED.includes(item.type)) this.#readied = { id: item.id, at: now };
+    if (this.fires(item) || (readied < READY_MS && item.type !== AMMUNITION)) return this.firing.press(item.id);
+    if (item.type === AMMUNITION || RANGED.includes(item.type)) this.#readied = { id: item.id, at: now };
     this.items.use(item);
   }
 

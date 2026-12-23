@@ -98,6 +98,17 @@ test('in a fight the striking stops for one press, and the press goes once', () 
   assert.deepEqual(take(), [], 'what was taken back stays so when the hold comes');
 });
 
+test('without word that the striking has stopped, the press goes all the same', () => {
+  const { state, firing, pass, start, take } = range();
+  state.fighting = true;
+  start(1);
+  firing.press(5);
+  pass(1900);
+  assert.deepEqual(take(), ['hold']);
+  pass(200);
+  assert.deepEqual(take(), [[5, 2000], 'release']);
+});
+
 test('a press that the server found too early waits, but not for ever', () => {
   const { state, firing, pass, start, take } = range();
   assert.equal(firing.early(), false, 'nothing was pressed');

@@ -330,6 +330,16 @@ try {
   await quick.getByRole('button', { name: 'Row before' }).click();
   await heal.dragTo(quick.getByRole('button', { name: 'Empty quick slot 5' }));
   await quick.getByRole('button', { name: 'minor healing, quick slot 5' }).waitFor();
+  // Taken out and put back: that is not a click.
+  const box = (await quick.getByRole('button', { name: 'minor healing, quick slot 5' }).boundingBox())!;
+  const [x5, y5] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x5, y5);
+  await page.mouse.down();
+  await page.mouse.move(x5, y5 - 120, { steps: 4 });
+  await page.mouse.move(x5, y5, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  assert.equal(await cast(), third, 'putting it back does not cast');
   ok('a spell is dragged into a quick slot, and an early press waits or is taken back');
 
   // A creature appears where the player stands. From three squares away there is time to choose it before it bites,

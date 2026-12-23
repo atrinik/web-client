@@ -325,7 +325,12 @@ export class Items {
 }
 
 /** A name without what more than one of it changes: "potions of healing" and "potion of healing". */
-const single = (name: string): string => name.split(' ').map((word) => word.replace(/ies$/, 'y').replace(/ves$/, 'f').replace(/s$/, '').replace(/e$/, '')).join(' ');
+const single = (name: string): string => name.split(' ').map((word) => {
+  for (const [end, stem] of ENDS) if (end.test(word)) return word.replace(end, stem);
+  return word;
+}).join(' ');
+/** Endings of one and of more, and what they have in common: berry and berries, cookies, staves, glasses, axes. */
+const ENDS = [[/(ies|ie|y)$/, 'i'], [/(ves|ve|ffs?|fes?|f)$/, 'v'], [/ss(es)?$/, 'ss'], [/(es|s|e)$/, '']] as const;
 
 /** Whether two piles are of the same thing. */
 const alike = (one: Item, other: Item): boolean => one.type === other.type && one.face === other.face && single(one.name) === single(other.name);
