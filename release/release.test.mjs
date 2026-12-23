@@ -6,10 +6,10 @@ import { join } from 'node:path';
 import { Writable } from 'node:stream';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import config from './release.config.mjs';
 import { semanticRelease } from './semantic.mjs';
 
 const read = (file) => JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8'));
-const config = read('.releaserc.json');
 
 /** What a merge with this title and body on top of v1.4.0, or of nothing, would release. */
 async function planned(title, body = '', { tagged = true } = {}) {
@@ -58,10 +58,15 @@ test('an exclamation mark in the title is a breaking change, words in the descri
   const breaking = await planned('feat(gateway)!: need the new mux version');
   assert.equal(breaking.version, '2.0.0');
   assert.match(breaking.notes, /BREAKING CHANGES/);
-  // Dependabot quotes the release notes of others there.
-  const quoted = await planned('chore(deps): Bump vite', 'BREAKING CHANGE: drop Node 24\n\nBREAKING-CHANGE: and more');
-  assert.equal(quoted.version, '1.5.0');
-  assert.doesNotMatch(quoted.notes, /drop Node 24/);
+  for (const body of [
+    // As Dependabot quotes it from the release notes of others.
+    'BREAKING CHANGE: drop Node 24\n\nBREAKING-CHANGE: and more',
+    '| Place | Frame |\n|---|---|\n| Inn | 3 ms |\n\n* a point\n\n  indented: text',
+  ]) {
+    const { version, notes } = await planned('chore(deps): Bump vite', body);
+    assert.equal(version, '1.5.0', body);
+    assert.doesNotMatch(notes, /BREAKING/, body);
+  }
 });
 
 test('a release writes no comments, issues or labels, for which the workflow has no permission', () => {

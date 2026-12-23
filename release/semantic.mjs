@@ -1,4 +1,4 @@
-// Runs the semantic-release engine with only the plugins named in .releaserc.json,
+// Runs the semantic-release engine with only the plugins named in release.config.mjs,
 // as the other Atrinik repositories do. The `semantic-release` package itself also
 // installs a plugin for npm, which brings the whole npm CLI and its bundled
 // dependencies; nothing here uses them.
