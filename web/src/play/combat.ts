@@ -20,6 +20,8 @@ const AGAIN_MS = 500;
 const AGAIN = 6;
 /** After this long the choice of a target begins with the nearest again. */
 const AFRESH_MS = 5000;
+/** How long the server may take to answer the choice of a target. */
+const ANSWER_MS = 1500;
 /** How long to wait on the way to a friend without moving, and how long the way may take. */
 const STUCK_MS = 5000;
 const WAY_MS = 60_000;
@@ -55,8 +57,14 @@ export class Combat {
   readonly #state: () => MapState | undefined;
   /** Who was offered since the choice began afresh, so that asking again goes on to the next. */
   readonly #offered = new Set<number>();
+  /** The choice that the server has not answered yet. */
+  #wanted: { id: number | undefined; at: number } | undefined;
+  /** Whether to strike, as last asked for and not yet answered. */
+  #asked: boolean | undefined;
+  /** Set while the striking is held back, with what to do when the server has stopped it. */
+  #held: { then: (() => void) | undefined } | undefined;
   #kind: boolean | undefined;
-  #asked = -Infinity;
+  #offeredAt = -Infinity;
   /** The one being walked after, and where it was when the way was last asked for. */
   #chased: { id: number; x: number; y: number; asked: number; seen: number; chosen: number; again: number; answered: boolean; arrive: ((someone: Someone) => void) | undefined; stood: string; since: number } | undefined;
 
@@ -70,10 +78,19 @@ export class Combat {
     const kind = KINDS[reader.u8()];
     const [color, name, level, id] = [reader.string(64), reader.string(), reader.u8(), reader.u32()];
     reader.i8(); // level of the map, relative to the player's
-    this.fighting.value = reader.u8() !== 0;
+    const strikes = reader.u8() !== 0;
+    // To the player, a fight that is held back goes on.
+    if (!this.#held) this.fighting.value = strikes;
     reader.u8(); // whether friends count as enemies too
     const target = kind === undefined || kind === 'self' ? undefined : { id, kind, name, level, color: /^[0-9a-f]{6}$/i.test(color) ? color : 'ffffff' };
     this.target.value = target;
+    if (this.#wanted && target?.id === this.#wanted.id) this.#wanted = undefined;
+    if (strikes === this.#asked) this.#asked = undefined;
+    if (this.#held && !strikes) {
+      const { then } = this.#held;
+      this.#held.then = undefined;
+      then?.();
+    }
     const chased = this.#chased;
     if (!chased || !target || chased.arrive) return; // Without a target, `moved` chooses it again.
     if (target.id === chased.id && target.kind !== 'friend') Object.assign(chased, { again: 0, answered: true });
@@ -81,11 +98,39 @@ export class Combat {
     else if (target.id === chased.id || chased.answered) this.stop();
   }
 
+  /** Whom the player has chosen last, also before the server has answered. */
+  get aim(): number | undefined {
+    if (this.#wanted && performance.now() - this.#wanted.at < ANSWER_MS) return this.#wanted.id;
+    return this.target.value?.id;
+  }
+
+  /** Holds back the character from striking by itself, and tells when the server has stopped it. */
+  hold(then: () => void): void {
+    if (this.#held) return void (this.#held.then = then);
+    // The player may have ended the fight a moment ago.
+    if (!(this.#asked ?? this.fighting.value)) return then();
+    this.#held = { then };
+    this.#strike(false);
+  }
+
+  /** Lets the character strike again. */
+  release(): void {
+    if (!this.#held) return;
+    this.#held = undefined;
+    this.#asked = true;
+    this.#strike(true);
+  }
+
+  #strike(on: boolean): void {
+    if (this.#session.phase === 'playing') this.#session.command(new PacketWriter(Send.COMBAT).u8(on ? 1 : 0).u8(0));
+  }
+
   /** Makes someone the target. */
   select(someone: Someone): void {
     const state = this.#state();
     const cell = state && cellOf(state, someone.x, someone.y);
     if (!cell || this.#session.phase !== 'playing') return;
+    this.#wanted = { id: someone.id, at: performance.now() };
     this.#session.command(new PacketWriter(Send.TARGET).u8(1).u8(cell[0]).u8(cell[1]).u8(someone.level - state.player.level).u32(someone.id));
   }
 
@@ -116,25 +161,27 @@ export class Combat {
   clear(): void {
     this.stop();
     this.#offered.clear();
+    this.#wanted = { id: undefined, at: performance.now() };
     if (this.#session.phase === 'playing') this.#session.command(new PacketWriter(Send.TARGET).u8(2));
   }
 
   fight(on: boolean): void {
+    if (on && this.#held) return; // It goes on by itself.
     if (!on) this.stop();
-    if (this.#session.phase === 'playing') this.#session.command(new PacketWriter(Send.COMBAT).u8(on ? 1 : 0).u8(0));
-  }
-
-  /** Shoots with the readied weapon: at the target, or ahead without one. */
-  shoot(): void {
-    if (this.#session.phase === 'playing') this.#session.command(new PacketWriter(Send.FIRE).u8(0).u32(0).u32(0));
+    const held = this.#held;
+    this.#held = undefined;
+    this.#asked = on;
+    this.#strike(on);
+    // What waited for the striking to stop goes on when the player stopped it.
+    if (!on) held?.then?.();
   }
 
   /** Targets the nearest friend or anyone else; asked again, the next. */
   next(friend: boolean, now = performance.now()): void {
     const state = this.#state();
     if (!state) return;
-    if (this.#kind !== friend || now - this.#asked > AFRESH_MS) this.#offered.clear();
-    [this.#kind, this.#asked] = [friend, now];
+    if (this.#kind !== friend || now - this.#offeredAt > AFRESH_MS) this.#offered.clear();
+    [this.#kind, this.#offeredAt] = [friend, now];
     const all = around(state).filter((someone) => someone.friend === friend);
     let found = all.find(({ id }) => !this.#offered.has(id) && id !== this.target.value?.id);
     if (!found) {

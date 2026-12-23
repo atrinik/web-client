@@ -1,6 +1,6 @@
 /**
  * Plays as somebody new would, in one browser: makes an account and a
- * character, walks, talks, joins a party, picks up, dresses, casts, fights, and survives a lost connection.
+ * character, walks, talks, joins a party, picks up, dresses, fills quick slots, casts, fights, and survives a lost connection.
  * Needs the same local server, gateway and page as `world.ts`. The server has the maps of regions only if
  * their files were put into its `assets/client-maps` before it started; docs/wire/regions.md says how to make them.
  *
@@ -194,14 +194,22 @@ try {
   await page.waitForFunction(() => !document.querySelector('.region [role=status]')?.textContent?.startsWith('Loading'));
   if (await missing.isVisible()) console.warn(`${name}: the server has no maps of regions, so only the notice was tested`);
   else {
-    await page.waitForTimeout(500);
-    const part = await shown();
+    let part = 0;
+    for (const until = Date.now() + 8000; part === 0 && Date.now() < until;) {
+      await page.waitForTimeout(250);
+      part = await shown();
+    }
     assert.ok(part > 0.005 && part < 0.3, `${part} of the map shows, for one place seen`);
     assert.doesNotMatch((await sheet.getAttribute('aria-label'))!, /Fort Ghzal/, 'a place never seen');
     await shot('map');
     await command(page, '/create region_map name strakewood_island');
     await page.waitForFunction(() => document.querySelector('.region canvas')!.getAttribute('aria-label')!.includes('Fort Ghzal'));
-    assert.ok(await shown() > 0.6, 'the item shows all of the region');
+    let all = 0;
+    for (const until = Date.now() + 8000; all <= 0.6 && Date.now() < until;) {
+      await page.waitForTimeout(100);
+      all = await shown();
+    }
+    assert.ok(all > 0.6, `the item shows all of the region, not ${all}`);
   }
   await page.keyboard.press('m');
   await region.waitFor({ state: 'detached' });
@@ -280,7 +288,7 @@ try {
   await page.keyboard.press('k');
   await page.getByRole('button', { name: 'strength self' }).click();
   await page.getByRole('button', { name: 'Cast', exact: true }).click();
-  await page.locator('.slots .cooling').first().waitFor();
+  await page.locator('.skills .cooling').first().waitFor();
   await effects.getByRole('button', { name: 'strength self' }).waitFor();
   const waiting = await page.evaluate(() => window.atrinik.app.play.value!.cooldown.value!.seconds);
   assert.ok(waiting > 1 && waiting < 2, `a spell makes the player wait ${waiting} s`);
@@ -289,6 +297,59 @@ try {
   await page.keyboard.press('k');
   await effects.getByRole('button', { name: 'slowness' }).waitFor({ state: 'detached', timeout: 15_000 });
   ok('effects come with their time and go, and a spell starts the cooldown');
+
+  // Two presses in a row: the second waits for the first, and can be taken back. The town allows no harmful magic.
+  await command(page, '/create spell_minor_healing');
+  await page.keyboard.press('k');
+  const spells = page.getByRole('region', { name: 'Skills and spells' });
+  await spells.getByRole('button', { name: /^Minor healing ?\d+ mana ?Restoration$/ }).click();
+  await spells.getByText('on a friend you have targeted, or yourself').waitFor();
+  const quick = page.getByRole('group', { name: 'Quick slots' });
+  await spells.getByRole('button', { name: 'minor healing' }).dragTo(quick.getByRole('button', { name: 'Empty quick slot 3' }));
+  const heal = quick.getByRole('button', { name: 'minor healing, quick slot 3', exact: true });
+  await heal.waitFor();
+  await shot('spells');
+  await spells.getByRole('button', { name: 'Skills', exact: true }).click();
+  await spells.getByRole('list', { name: 'Skills to use' }).getByRole('button', { name: /^Find traps/i }).click();
+  await spells.getByRole('button', { name: 'Use', exact: true }).waitFor();
+  await shot('skills');
+  await page.keyboard.press('k');
+  const cast = () => page.evaluate(() => window.atrinik.app.play.value!.cooldown.value?.since ?? 0);
+  const once = await cast();
+  await page.keyboard.press('3');
+  await page.waitForFunction((since) => (window.atrinik.app.play.value!.cooldown.value?.since ?? 0) > since, once);
+  const twice = await cast();
+  await page.waitForTimeout(300); // Sooner would be a double tap.
+  await page.keyboard.press('3');
+  await quick.getByRole('button', { name: 'minor healing, quick slot 3, waiting' }).waitFor();
+  await shot('waiting');
+  await page.waitForFunction((since) => (window.atrinik.app.play.value!.cooldown.value?.since ?? 0) > since, twice);
+  await heal.waitFor();
+  const third = await cast();
+  await page.waitForTimeout(300);
+  await page.keyboard.press('3');
+  await quick.getByRole('button', { name: /slot 3, waiting$/ }).waitFor();
+  await page.keyboard.press('Escape');
+  await heal.waitFor();
+  await page.waitForTimeout(1500);
+  assert.equal(await cast(), third, 'what was taken back is not cast');
+  // Another row and back, and into another slot.
+  await page.keyboard.press('Shift+Digit2');
+  await quick.getByRole('button', { name: 'Empty quick slot 9' }).waitFor();
+  await quick.getByRole('button', { name: 'Row before' }).click();
+  await heal.dragTo(quick.getByRole('button', { name: 'Empty quick slot 5' }));
+  await quick.getByRole('button', { name: 'minor healing, quick slot 5' }).waitFor();
+  // Taken out and put back: that is not a click.
+  const box = (await quick.getByRole('button', { name: 'minor healing, quick slot 5' }).boundingBox())!;
+  const [x5, y5] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x5, y5);
+  await page.mouse.down();
+  await page.mouse.move(x5, y5 - 120, { steps: 4 });
+  await page.mouse.move(x5, y5, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  assert.equal(await cast(), third, 'putting it back does not cast');
+  ok('a spell is dragged into a quick slot, and an early press waits or is taken back');
 
   // A creature appears where the player stands. From three squares away there is time to choose it before it bites,
   // which would make the server start the fight by itself.

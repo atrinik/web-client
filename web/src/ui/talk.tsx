@@ -58,7 +58,7 @@ function Conversation({ play, library, context, dialogue }: { play: Play; librar
 const KEYS = [
   ['Arrows, W A S D', 'walk'], ['Enter, /', 'type a message or a command'], ['T', 'talk to your target, or to whoever is near'], ['C', 'fight or stop fighting'],
   ['X, Y', 'target the nearest enemy or friend; again for the next'], ['R', 'shoot'], ['F', 'use what you stand on'], ['G', 'take everything you stand on'],
-  ['1 to 8', 'use what is in a quick slot'], ['I, K, V, M', 'inventory, skills, character, map'], ['P, Q, H', 'party, quests, help'], ['Esc', 'close a window, or drop the target'],
+  ['1 to 8', 'use what is in a quick slot'], ['Shift and 1 to 4', 'show another row of quick slots'], ['I, K, V, M', 'inventory, skills, character, map'], ['P, Q, H', 'party, quests, help'], ['Esc', 'close a window, or drop the target'],
 ] as const;
 
 /** A book, the quests or a help page. */

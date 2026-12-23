@@ -3,12 +3,14 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 import type { Library } from '../assets/library.ts';
 import { PLACES, type Place } from '../play/equipment.ts';
-import { called, facts, Flag, GROUND, kilograms, onShelf, QUICK_SLOTS, Type, verb, waits, weigh, type Item, type Shelf } from '../play/items.ts';
+import type { Rules } from '../assets/rules.ts';
+import { aim, called, facts, Flag, GROUND, hindered, isUsable, kilograms, onShelf, price, QUICK_ROWS, QUICK_SLOTS, Type, verb, waits, weigh, type Item, type Shelf } from '../play/items.ts';
 import type { Play } from '../play/play.ts';
-import { Stat } from '../play/stats.ts';
+import { progress, Stat } from '../play/stats.ts';
+import { carry } from './drag.ts';
 import { Cooling } from './effects.tsx';
 import { Icon } from './icon.tsx';
-import { Window } from './parts.tsx';
+import { Bar, Window } from './parts.tsx';
 import { onSecond } from './twice.ts';
 
 interface Around { readonly play: Play; readonly library: Library | undefined }
@@ -27,9 +29,11 @@ function Slots({ play, items, library, chosen, choose, act, label }: {
   return (
     <div class="slots" role="group" aria-label={label}>
       {items.map((item) => {
-        const { id, count, face, flags } = item;
+        const { id, count, face, flags, place } = item;
+        const why = hindered(item, play.stats.value);
         return (
-          <button key={id} class={look(item)} title={called(item)} aria-pressed={chosen === id}
+          <button key={id} class={`${look(item)}${why ? ' hindered' : ''}`} title={why ? `${called(item)}: ${why}` : called(item)}
+            onPointerDown={(event) => { if (place !== GROUND && place !== play.items.open?.id) carry(event, play.items, id); }} aria-pressed={chosen === id}
             aria-label={`${called(item)}${flags & Flag.WORN ? ', in use' : ''}`} onClick={(event) => { choose(id); onSecond(event, () => { leaveField(); act(item); }); }}>
             <Icon library={library} face={face} size={40} />
             {waits(item) && <Cooling play={play} />}
@@ -65,24 +69,25 @@ function Amount({ item, children }: { item: Item; children: (count: number, wron
 }
 
 function QuickChoice({ play, item }: { play: Play; item: Item }) {
-  const { quick } = play.items;
+  const { quick, row } = play.items;
   return (
     <div class="row choice" role="group" aria-label="Quick slot">
-      <small>Quick slot</small>
+      <small>Slot, row {row.value + 1}</small>
       {Array.from({ length: QUICK_SLOTS }, (_, at) => {
-        const chosen = quick.value.get(at) === item.id;
-        return <button key={at} aria-pressed={chosen} aria-label={`Quick slot ${at + 1}`} onClick={() => play.items.assign(at, chosen ? 0 : item.id)}>{at + 1}</button>;
+        const slot = row.value * QUICK_SLOTS + at;
+        const chosen = quick.value.get(slot) === item.id;
+        return <button key={at} aria-pressed={chosen} aria-label={`Quick slot ${slot + 1}`} onClick={() => play.items.assign(slot, chosen ? 0 : item.id)}>{at + 1}</button>;
       })}
     </div>
   );
 }
 
-function Details({ item, children }: { item: Item; children: ComponentChildren }) {
+function Details({ item, more = [], children }: { item: Item; more?: readonly string[]; children: ComponentChildren }) {
   return (
     <div class="details" role="group" aria-label={called(item)} onClick={(event) => { if ((event.target as Element).closest('button')) leaveField(); }}>
       <div>
         <strong>{called(item)}</strong>
-        <br /><small>{facts(item).join(' · ')}</small>
+        <br /><small>{[...(item.type === Type.SPELL ? [] : facts(item)), ...more].join(' · ')}</small>
         {item.text && <p>{item.text}</p>}
       </div>
       {children}
@@ -244,31 +249,63 @@ export function InventoryWindow({ play, library, close }: Around & { close: () =
   );
 }
 
-export function SkillsWindow({ play, library, close }: Around & { close: () => void }) {
+/** How far a skill is within its level. The server keeps some skills at level 0, which cannot grow. */
+function Growth({ item, rules }: { item: Item; rules: Rules | undefined }) {
+  const { gained, needed } = progress(item.level, item.experience, rules?.levels ?? []);
+  return item.level > 0 && needed > 0 ? <Bar label={`Progress of ${item.name}`} value={gained} maximum={needed} fill="food" thin /> : null;
+}
+
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+const pathOf = ({ path }: Item, rules: Rules | undefined): string => (path === 0 ? '' : (rules?.paths[31 - Math.clz32(path)] ?? ''));
+
+export function SkillsWindow({ play, library, rules, close }: Around & { rules: Rules | undefined; close: () => void }) {
   const chosen = useSignal<number | undefined>(undefined);
+  const tab = useSignal<'spells' | 'skills'>('spells');
   const { items } = play;
-  const own = items.own;
-  const item = own.find(({ id }) => id === chosen.value);
-  const part = (label: string, type: number, none: string) => {
-    const known = own.filter((one) => one.type === type).sort((a, b) => a.name.localeCompare(b.name));
-    return (
-      <>
-        <h3>{label}</h3>
-        {known.length === 0 ? <p class="quiet">{none}</p>
-          : <Slots play={play} label={label} items={known} library={library} chosen={chosen.value} choose={(id) => (chosen.value = id)} act={(one) => items.use(one)} />}
-      </>
-    );
-  };
+  const stats = play.stats.value;
+  const type = tab.value === 'spells' ? Type.SPELL : Type.SKILL;
+  const known = items.own.filter((one) => one.type === type).sort((a, b) => a.name.localeCompare(b.name));
+  const item = known.find(({ id }) => id === chosen.value);
+  const why = item ? hindered(item, stats) : '';
+  const list = (label: string, some: readonly Item[]) => some.length > 0 && (
+    <ul class="skills" aria-label={label}>{some.map((one) => (
+      <li key={one.id}>
+        <button class={hindered(one, stats) && 'hindered'} aria-pressed={chosen.value === one.id} onPointerDown={(event) => { if (isUsable(one)) carry(event, items, one.id); }}
+          onClick={(event) => { chosen.value = one.id; if (isUsable(one)) onSecond(event, () => items.use(one)); }}>
+          <span class="face"><Icon library={library} face={one.face} size={32} />{isUsable(one) && <Cooling play={play} />}</span>
+          <span>
+            <span>{capital(one.name)}<small>{one.type === Type.SPELL ? `${price(one, stats)} mana` : one.level > 0 && `level ${one.level}`}</small></span>
+            {one.type === Type.SPELL ? <small>{pathOf(one, rules)}</small> : <Growth item={one} rules={rules} />}
+          </span>
+        </button>
+      </li>
+    ))}</ul>
+  );
   return (
     <Window title="Skills and spells" close={close}>
-      {part('Spells', Type.SPELL, 'You know no spells yet.')}
-      {part('Skills', Type.SKILL, 'You have no skills yet.')}
+      <div class="tabs" role="group" aria-label="What to show">
+        {(['spells', 'skills'] as const).map((name) => <button key={name} aria-pressed={tab.value === name} onClick={() => { tab.value = name; chosen.value = undefined; }}>{capital(name)}</button>)}
+      </div>
+      {known.length === 0 && <p class="quiet">{type === Type.SPELL ? 'You know no spells yet. Spell books teach them.' : 'You have no skills yet.'}</p>}
+      {type === Type.SPELL ? list('Spells', known) : (
+        <>
+          <h3>To use</h3>
+          {list('Skills to use', known.filter(isUsable))}
+          <h3>At work by themselves</h3>
+          {list('Skills at work by themselves', known.filter((one) => !isUsable(one)))}
+        </>
+      )}
       {item && (
-        <Details key={item.id} item={item}>
-          <div class="row">
-            <button class="primary" title="At the target, or ahead without one" onClick={() => items.use(item)}>{verb(item)}</button>
-          </div>
-          <QuickChoice play={play} item={item} />
+        <Details key={item.id} item={item} more={type === Type.SPELL ? [aim(item)].filter(Boolean) : []}>
+          {isUsable(item) && (
+            <>
+              <div class="row">
+                <button class="primary" onClick={() => items.use(item)}>{play.firing.waiting.value === item.id ? 'Waiting' : verb(item)}</button>
+                {why && <small role="status">{capital(why)}</small>}
+              </div>
+              <QuickChoice play={play} item={item} />
+            </>
+          )}
         </Details>
       )}
     </Window>
@@ -333,20 +370,32 @@ export function Nearby({ play, library }: Around) {
 
 export function QuickSlots({ play, library }: Around) {
   const { items } = play;
+  const [row, waiting, stats] = [items.row.value, play.firing.waiting.value, play.stats.value];
+  const turn = (by: number) => (items.row.value = (row + by + QUICK_ROWS) % QUICK_ROWS);
   return (
     <div class="quick panel" role="group" aria-label="Quick slots">
       {Array.from({ length: QUICK_SLOTS }, (_, at) => {
-        const item = items.inSlot(at);
+        const slot = row * QUICK_SLOTS + at;
+        const item = items.inSlot(slot);
+        const [waits, why] = item ? [waiting === item.id, hindered(item, stats)] : [false, ''];
+        const does = item && (play.fires(item) && item.type !== Type.SKILL && item.type !== Type.SPELL ? 'Fire' : verb(item));
         return (
-          <button key={at} class={item ? look(item) : 'slot'} disabled={!item} title={item ? `${called(item)} (${at + 1})` : `Quick slot ${at + 1}: choose an item in the inventory to fill it`}
-            aria-label={item ? `${called(item)}, quick slot ${at + 1}` : `Empty quick slot ${at + 1}`} onClick={() => item && items.use(item)}>
+          <button key={at} data-slot={slot} class={`${item ? look(item) : 'slot'}${waits ? ' waiting' : ''}${why ? ' hindered' : ''}`} aria-disabled={!item}
+            title={item ? `${called(item)} (${at + 1}): ${waits ? 'waits until you can act. Press again to take it back' : why || does}` : `Quick slot ${at + 1}: drag something here, or choose it in a window`}
+            aria-label={item ? `${called(item)}, quick slot ${slot + 1}${waits ? ', waiting' : why && `, ${why}`}` : `Empty quick slot ${slot + 1}`}
+            onPointerDown={(event) => { if (item) carry(event, items, item.id, slot); }} onClick={() => item && play.quick(item)}>
             {item && <Icon library={library} face={item.face} size={36} />}
-            {item && waits(item) && <Cooling play={play} />}
+            {item && play.fires(item) && <Cooling play={play} />}
             <kbd aria-hidden="true">{at + 1}</kbd>
             {item && item.count > 1 && <b aria-hidden="true">{amount(item.count)}</b>}
           </button>
         );
       })}
+      <div class="turn" role="group" aria-label={`Row ${row + 1} of ${QUICK_ROWS}`}>
+        <button aria-label="Row before" title="Row before" onClick={() => turn(-1)}>▴</button>
+        <span title={`Row ${row + 1} of ${QUICK_ROWS} (Shift and 1 to ${QUICK_ROWS})`} role="status">{row + 1}</span>
+        <button aria-label="Next row" title="Next row" onClick={() => turn(1)}>▾</button>
+      </div>
     </div>
   );
 }

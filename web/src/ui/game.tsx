@@ -8,6 +8,7 @@ import type { Play } from '../play/play.ts';
 import { Stat } from '../play/stats.ts';
 import { CharacterWindow, Companions, Me } from './character.tsx';
 import { Cooling, EffectsBar } from './effects.tsx';
+import { QUICK_ROWS, QUICK_SLOTS } from '../play/items.ts';
 import { InventoryWindow, Nearby, QuickSlots, SkillsWindow } from './items.tsx';
 import { Log } from './log.tsx';
 import { MapWindow, MiniMap } from './map.tsx';
@@ -76,6 +77,7 @@ function Announcement({ play }: { play: Play }) {
 function Actions({ play }: { play: Play }) {
   const { combat } = play;
   const [fighting, target, stats] = [combat.fighting.value, combat.target.value, play.stats.value];
+  const waits = play.firing.waiting.value !== undefined && play.firing.waiting.value === play.ranged;
   const ranged = (stats.get(Stat.RANGED_WEAPON) ?? 0) !== 0 || (stats.get(Stat.AMMUNITION) ?? 0) !== 0;
   return (
     <div class="actions panel" role="toolbar" aria-label="Actions">
@@ -83,7 +85,7 @@ function Actions({ play }: { play: Play }) {
       <button title="Target the nearest enemy (X)" onClick={() => combat.next(false)}>Next enemy</button>
       {target && target.kind !== 'enemy' && <button title="Walk there and talk (T)" onClick={() => play.greet()}>Talk</button>}
       {target && target.kind !== 'friend' && <button onClick={() => combat.attackTarget()}>Attack</button>}
-      {ranged && <button title="Shoot at the target (R)" onClick={() => combat.shoot()}>Shoot<Cooling play={play} /></button>}
+      {ranged && <button class={waits ? 'waiting' : ''} title={waits ? 'Shoots as soon as you can. Press again to take it back' : 'Shoot at the target (R)'} onClick={() => play.shoot()}>Shoot<Cooling play={play} /></button>}
       <button title="Use what you stand on (F)" onClick={() => play.say('/apply')}>Use</button>
     </div>
   );
@@ -136,16 +138,19 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
       else if (key === 'c') play.combat.fight(!play.combat.fighting.value);
       else if (key === 'x') play.combat.next(false);
       else if (key === 'y') play.combat.next(true);
-      else if (key === 'r') play.combat.shoot();
+      else if (key === 'r') play.shoot();
       else if (key === 'f') play.say('/apply');
       else if (key === 't') play.greet();
       else if (key === 'g') play.say('/take all');
-      else if (/^Digit[1-8]$/.test(event.code) && !event.shiftKey) {
-        const item = play.items.inSlot(Number(event.code.slice(5)) - 1);
-        if (item) play.items.use(item);
+      else if (/^Digit[1-8]$/.test(event.code)) {
+        const number = Number(event.code.slice(5)) - 1;
+        const item = play.items.inSlot(play.items.row.value * QUICK_SLOTS + number);
+        if (!event.shiftKey) { if (item) play.quick(item); }
+        else if (number < QUICK_ROWS) play.items.row.value = number;
       }
       else if (event.code === 'Escape') {
-        if (dialogue.value) play.talk.close();
+        if (play.firing.waiting.value !== undefined) play.firing.cancel();
+        else if (dialogue.value) play.talk.close();
         else if (page.value || open.value === 'quests') closePage();
         else if (open.value) close();
         else if (play.combat.target.value || play.combat.chasing) play.combat.clear();
@@ -198,7 +203,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
       <Notice play={play} context={context} />
       <div class={open.value === 'inventory' ? 'windows with-ground' : 'windows'}>
         {open.value === 'inventory' && <InventoryWindow key={keyOf(play)} play={play} library={library} close={close} />}
-        {open.value === 'skills' && <SkillsWindow key={keyOf(play)} play={play} library={library} close={close} />}
+        {open.value === 'skills' && <SkillsWindow key={keyOf(play)} play={play} library={library} rules={app.rules.value} close={close} />}
         {open.value === 'character' && <CharacterWindow play={play} rules={app.rules.value} close={close} />}
         {open.value === 'party' && <PartyWindow key={keyOf(play)} play={play} type={type} close={close} />}
         {open.value === 'settings' && <SettingsWindow app={app} close={close} />}
