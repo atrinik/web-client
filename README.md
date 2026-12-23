@@ -11,6 +11,8 @@ Places have their music when it is turned on in the settings; there are no other
 | `gateway/` | WebSocket-to-QUIC gateway that runs beside a Classic server, Go |
 | `docs/GATEWAY.md` | The contract between them |
 | `docs/DEPLOYMENT.md` | How play.atrinik.com is built and deployed |
+| `docs/RELEASES.md` | How a merge becomes a version |
+| `release/` | The tools for that |
 | `docs/wire/` | Facts about the game's packets |
 
 ## Try it locally
@@ -85,6 +87,7 @@ yet; only the build for play.atrinik.com has it ([docs/DEPLOYMENT.md](docs/DEPLO
 ```sh
 cd gateway && go vet ./... && go test -race ./...
 cd web && npm ci && npm test && npm run build
+cd release && npm ci --ignore-scripts && npm test
 
 # As play.atrinik.com, without deploying; needs Docker
 cd web && npm run build:site && npm run deploy -- --dry-run
