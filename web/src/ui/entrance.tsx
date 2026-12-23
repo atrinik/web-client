@@ -2,13 +2,13 @@ import type { App } from '../app.ts';
 import type { ServerEntry } from '../net/directory.ts';
 import { settings } from '../settings.ts';
 import { useSignal } from '@preact/signals';
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { Icon } from './icon.tsx';
 
-/** Puts the keyboard where the screen begins. */
+/** Puts the keyboard where the screen begins, before anyone can type: later it could take a password away from its field. */
 function useFirst<T extends HTMLElement>() {
   const first = useRef<T>(null);
-  useEffect(() => first.current?.focus(), []);
+  useLayoutEffect(() => first.current?.focus(), []);
   return first;
 }
 
