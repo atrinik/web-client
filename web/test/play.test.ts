@@ -121,6 +121,9 @@ test('while striking is held back, another enemy that hits the player does not b
   answer(1, 2, 1);
   assert.equal(combat.aim, 1);
   assert.deepEqual(take(), [[Send.TARGET, 1, 9, 8, 0, 0, 0, 0, 1], [Send.COMBAT, 0, 0]]);
+  answer(0, 9, 0); // The server did not find it where it was,
+  answer(1, 2, 1); // and the other hits again.
+  assert.deepEqual(take(), [[Send.TARGET, 1, 9, 8, 0, 0, 0, 0, 1], [Send.COMBAT, 0, 0]]);
   answer(1, 1, 1);
   answer(1, 1, 0);
   assert.deepEqual([take(), combat.aim], [[], 1]);

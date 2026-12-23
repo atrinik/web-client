@@ -93,7 +93,7 @@ export class Combat {
       then?.();
     } else if (this.#held?.stopped) { // Whoever hits the player becomes the target, and the striking starts again.
       const meant = this.#held.target;
-      const someone = this.aim === meant ? undefined : this.#find(meant);
+      const someone = target?.id === meant ? undefined : this.#find(meant);
       if (someone) this.select(someone);
       this.#held.stopped = false;
       this.#strike(false);
