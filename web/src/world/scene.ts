@@ -143,6 +143,8 @@ export class Scene {
       if (everything && this.#tiles.has(level)) mark(level, this.#tiles.get(level)!.keys());
       if (!everything && level > state.player.level) mark(level, update.changed.get(state.player.level) ?? []);
     }
+    // A tab in the background draws no frames, but what went meanwhile is gone.
+    this.#fades.frame(now);
     this.#draw(dirty, now, false, before === undefined || update.reset);
     this.#fades.drop((level) => !state.levels.has(level));
     this.#grid.follow(state);
@@ -326,7 +328,7 @@ export class Scene {
     if (known) loose.delete(who!);
     const id = known?.id ?? this.#next++;
     const drawn = ready && this.#input(level, x, y, z, object, frames, shown, footprint, key, id);
-    if (drawn) this.#fades.put(who ?? '', drawn, this.#shows(level, key, object, who, known !== undefined || atOnce, lost), now);
+    if (drawn) this.#fades.put(who ?? '', drawn, this.#shows(level, key, tile!, object, who, known !== undefined || atOnce, lost), now);
     const placed = { id, level, x: tileX(key), y: tileY(key), object };
     this.#placed.set(id, placed);
     if (drawn && object.double && drawn.anchor === 'standing' && !living) {
@@ -343,7 +345,7 @@ export class Scene {
   }
 
   /** How much of an object shows at first: all of it, unless it has just come into sight. */
-  #shows(level: number, key: number, object: MapObject, who: string | undefined, atOnce: boolean, lost: Lost[]): number {
+  #shows(level: number, key: number, tile: Tile, object: MapObject, who: string | undefined, atOnce: boolean, lost: Lost[]): number {
     if (who !== undefined) {
       const part = this.#fades.recall(who);
       return atOnce || who === 'self' ? 1 : part;
@@ -352,7 +354,8 @@ export class Scene {
     // The server names things by their place only, so what lies where something lay takes its place.
     const spot = spotOf(level, key, object);
     const same = lost.findIndex((each) => each.spot === spot && each.object.face === object.face);
-    const at = same >= 0 ? same : lost.findIndex((each) => each.spot === spot && each.object.layer === object.layer);
+    const moved = (face: number) => [...tile.objects.values()].some((each) => each.face === face && isItem(each));
+    const at = same >= 0 ? same : lost.findIndex((each) => each.spot === spot && each.object.layer === object.layer && !moved(each.object.face));
     const [before] = at >= 0 ? lost.splice(at, 1) : [];
     const ghost = this.#fades.recall(`${spot} ${object.face}`);
     if (!before) return atOnce ? 1 : ghost;

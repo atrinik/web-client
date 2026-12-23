@@ -155,6 +155,22 @@ test('creatures and items fade in and out, and what is going cannot be picked or
   assert.deepEqual([drawn(7).length, drawn(8).length, world.objects.size], [0, 0, 1]);
 });
 
+test('an item that makes room for another on its tile does not blink', () => {
+  const { show, drawn } = start();
+  const on = (...objects: MapObject[]) => state(0, 0, { 0: { '0,0': tile([me]), '3,3': tile(objects) } });
+  show(on(object(ITEM, 8)), 0);
+  show(on(object(ITEM, 7), object(ITEM + 7, 8)), 1000);
+  assert.deepEqual([7, 8].map((face) => drawn(face).map((each) => each['alpha'])), [[0], [undefined]]);
+});
+
+test('without frames, as in a background tab, what went is gone with the next update', () => {
+  const { show, world } = start();
+  for (let id = 1; id < 20; id += 1) {
+    show(state(0, 0, { 0: { '0,0': tile([me]), '3,3': tile([object(LIVING, 7, { target: { id, friend: false } })]) } }), id * 1000);
+    assert.ok(world.objects.size <= 3);
+  }
+});
+
 test('nothing fades on a new map, and nothing of the last one or of a level that is gone stays', () => {
   const { show, drawn, world } = start();
   const wolf = object(LIVING, 7, { target: { id: 42, friend: false } });
