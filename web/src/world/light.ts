@@ -115,7 +115,7 @@ export class Lighting {
     const outdoors = above === 0 ? undefined : this.#outdoors;
     // Under a roof the server takes the storeys above out of the view, but outside they still cast their shadows.
     const levels = new Set([...state.levels.keys(), ...[...(outdoors?.levels.keys() ?? [])].filter((level) => level > player.level)]);
-    this.#roofs = new Map([...levels].map((level) => [level, this.#cover.spread(level, grid, player.level)]));
+    this.#roofs = new Map([...levels].map((level) => [level, this.#cover.spread(level, grid, player.level, this.#shapes(state, grid, level))]));
     const sky = this.#cover.open(player.level);
     if (sky !== this.#sky) {
       this.#sky = sky;
@@ -139,6 +139,13 @@ export class Lighting {
       if (state.levels.has(level)) this.#ambient(state, grid, level, lamps, sky);
       this.#walled.add(level);
     }
+  }
+
+  /** The cells of the grid with walls that are shapes. */
+  #shapes(state: MapState, grid: Grid, level: number): Set<number> {
+    const found = new Set<number>();
+    for (const [key, tile] of state.levels.get(level) ?? []) if (this.#pieces(tile)) found.add(grid.at(key));
+    return found;
   }
 
   /** Follows the player with their own light, and eases into another mood. */
@@ -278,6 +285,16 @@ export class Lighting {
     }
     const shares = new Uint8Array(grid.size * 3);
     const roof = this.#roofs.get(level)!;
+    const share = (at: number) => (sky ? 1 - (1 - INDOORS) * (roof[at]! / 255) : 0);
+    const put = (at: number, light: number) => {
+      for (let c = 0; c < 3; c += 1) {
+        const value = Math.sqrt(Math.max(0, light) / DAYLIGHT + (this.#daylight.ambient[c]! * share(at)) ** 2);
+        // Nothing at all marks tiles that are not known.
+        shares[at * 3 + c] = Math.max(1, Math.round(clamp(value / AMBIENT) * 255));
+      }
+    };
+    // A wall shows the light before it, also where the player never saw the ground.
+    for (const at of this.#shapes(state, grid, level)) for (const front of [at + 1, at + grid.place.width]) if (at >= 0 && front < grid.size) put(front, 0);
     for (const [key, tile] of state.levels.get(level) ?? []) {
       const at = grid.at(key);
       if (at < 0) continue;
@@ -288,12 +305,7 @@ export class Lighting {
       if (byte & Bit.OVERRIDE) light += DAYLIGHT;
       if (byte & Bit.VISION) light = Math.max(light, VISION_FLOOR);
       if (isPast(state, key, tile)) light = Math.max(light, FOG_FLOOR);
-      const share = sky ? 1 - (1 - INDOORS) * (roof[at]! / 255) : 0;
-      for (let c = 0; c < 3; c += 1) {
-        const value = Math.sqrt(Math.max(0, light) / DAYLIGHT + (this.#daylight.ambient[c]! * share) ** 2);
-        // Nothing at all marks tiles that are not known.
-        shares[at * 3 + c] = Math.max(1, Math.round(clamp(value / AMBIENT) * 255));
-      }
+      put(at, light);
     }
     if (this.#sent.changed(`ambient ${level}`, grid.place.origin, shares)) this.#world.setAmbient(level, { ...grid.place, tiles: grid.spread(shares, 3) });
   }

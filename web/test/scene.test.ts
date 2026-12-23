@@ -632,3 +632,19 @@ test('the ambient light is counted from a lamp\'s own tile, though it hangs befo
 });
 
 test('light may come from one side of a wall only', () => assert.equal(LIGHTING.facing, true));
+
+test('ground never seen before a wall is as open as the place beside it, not as the wall below its roof', () => {
+  const { world, cover, show } = masonry();
+  // A house with its east wall at x = 2, seen from the south; nobody was east of it.
+  const now = state(0, 1, { 0: {
+    '1,0': tile([wall(SOUTH)]), '2,0': tile([wall(CORNER)]), '2,-1': tile([wall(EAST)]), '2,-2': tile([wall(EAST)]), '1,-1': tile([object(FLOOR, 1)]),
+    '1,1': tile([object(FLOOR, 1)]), '2,1': tile([object(FLOOR, 1)]),
+  } });
+  const cells = (stops: number, ...at: [number, number][]) => at.map(([x, y]) => ({ x: x + 8, y: y + 7, stops }));
+  cover.apply({ skies: new Map(), levels: [{ depth: 0, cells: [...cells(0, [0, 1], [1, 1], [2, 1]), ...cells(255, [1, 0], [2, 0], [1, -1], [2, -1], [2, -2])] }] }, now);
+  show(now);
+  const { tiles, origin, width } = world.set['setAmbient']!.get(0);
+  const at = (x: number, y: number) => tiles[((y - origin[1]) * width + x - origin[0]) * 3];
+  assert.ok(at(1, -1) < at(2, 1), 'darker in the house than before it');
+  assert.deepEqual([at(3, -1), at(3, -2)], [at(2, 1), at(2, 1)]);
+});
