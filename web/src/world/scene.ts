@@ -9,6 +9,7 @@ import { Lighting } from './light.ts';
 import type { SkyTime } from './sky.ts';
 import { Grid, Sent, STOREY, TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
 import { heightOfRoof, isRoof, Roofer, roofOf, type Fall, type Roof } from './roofs.ts';
+import { Quarry, rockOf, type Rock } from './rocks.ts';
 import { hang, heightOf, isDoor, isPlain, LINTEL, pieceOf, type Joins, type Mason, type Piece } from './walls.ts';
 import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Tile } from './map.ts';
 
@@ -91,6 +92,13 @@ interface Roofed {
 }
 /** Pieces of roof whose feet differ by no more art pixels than this belong together. */
 const UNEVEN = 8;
+/** A piece of rock that is drawn as a shape. */
+interface Rocky {
+  readonly rock: Rock;
+  readonly foot: number;
+  readonly rest: WorldObjectInput;
+  around?: string;
+}
 const AROUND = [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] as const;
 
 type Loose = Map<string, { actor: Actor; object: MapObject }>;
@@ -109,6 +117,7 @@ export class Scene {
   readonly #lighting: Lighting;
   readonly #mason: Mason;
   readonly #roofer: Roofer;
+  readonly #quarry: Quarry;
   readonly #grid = new Grid();
   readonly #tiles = new Map<number, Map<number, Map<number, number>>>();
   readonly #placed = new Map<number, Placed>();
@@ -118,6 +127,8 @@ export class Scene {
   readonly #built = new Map<number, Built>();
   /** The pieces of roof that are shapes, by their objects. */
   readonly #roofed = new Map<number, Roofed>();
+  /** The pieces of rock that are shapes, by their objects. */
+  readonly #rocky = new Map<number, Rocky>();
   /** What walls were found on a tile. */
   readonly #known = new WeakMap<Tile, readonly Piece[] | undefined>();
   /** Pictures that may hang on walls, as they look anywhere else, and whether they do. */
@@ -145,6 +156,7 @@ export class Scene {
     this.#cover = cover;
     this.#mason = mason;
     this.#roofer = new Roofer((name, make) => mason.texture(name, make));
+    this.#quarry = new Quarry((name, make) => mason.texture(name, make));
     this.#lighting = new Lighting(world, cover);
   }
 
@@ -251,7 +263,7 @@ export class Scene {
       this.#world.setFog(level, null);
       if (level !== 0) this.#world.setLevel(level, null);
     }
-    for (const map of [this.#tiles, this.#placed, this.#upper, this.#built, this.#roofed, this.#frames, this.#hung, this.#actors, this.#waiting, this.#ground]) map.clear();
+    for (const map of [this.#tiles, this.#placed, this.#upper, this.#built, this.#roofed, this.#rocky, this.#frames, this.#hung, this.#actors, this.#waiting, this.#ground]) map.clear();
     this.#levels.clear();
     this.#sent.forget();
   }
@@ -382,7 +394,8 @@ export class Scene {
   #build(level: number, key: number, tile: Tile, object: MapObject): boolean {
     const piece = this.#piece(object);
     const roof = isRoof(object) ? roofOf(this.#art.name(object.face)) : undefined;
-    if (!piece && !roof) return false;
+    const rock = !piece && !roof && isPlain(object) ? rockOf(this.#art.name(object.face)) : undefined;
+    if (!piece && !roof && !rock) return false;
     this.#art.get(object.face); // The small map takes its colour from the picture.
     const subLayer = Math.floor(object.layer / LAYER_KINDS);
     const up = this.#rest(level, key) + (floorOf(tile, subLayer, false) ?? 0) + (object.height ?? 0);
@@ -390,6 +403,7 @@ export class Scene {
     const id = this.#next++;
     const rest: WorldObjectInput = { id, level, tile: [tileX(key), tileY(key)], anchor: 'standing', rank: LayerKind.WALL, subLayer: subLayer * 2, z: up - this.#terrain(level, key) };
     if (piece) this.#built.set(id, { piece, foot, top: foot + heightOf(piece, object), rest });
+    else if (rock) this.#rocky.set(id, { rock, foot, rest });
     else this.#roofed.set(id, { roof: roof!, foot, rest: { ...rest, overhead: true } });
     this.#placed.set(id, { id, level, x: tileX(key), y: tileY(key), object });
     const layers = this.#tiles.get(level) ?? new Map<number, Map<number, number>>();
@@ -451,6 +465,8 @@ export class Scene {
         for (const id of this.#tiles.get(level)?.get(key)?.values() ?? []) {
           const roofed = this.#roofed.get(id);
           if (roofed) this.#roofOver(roofed, level, x, y);
+          const rocky = this.#rocky.get(id);
+          if (rocky) this.#carve(rocky, level, x, y);
           const { object } = this.#placed.get(id)!;
           if (object.door && isDoor(this.#name(object))) this.#frame(id, x, y);
           const hung = this.#hung.get(id);
@@ -458,6 +474,24 @@ export class Scene {
         }
       }
     }
+  }
+
+  /** The rock that stands on the same foot on a tile. */
+  #rockAt({ foot }: Rocky, level: number, x: number, y: number): Rock | undefined {
+    for (const id of this.#tiles.get(level)?.get(tileKey(x, y))?.values() ?? []) {
+      const found = this.#rocky.get(id);
+      if (found && found.foot === foot) return found.rock;
+    }
+    return undefined;
+  }
+
+  /** Draws a piece of rock as it goes on around it. */
+  #carve(rocky: Rocky, level: number, x: number, y: number): void {
+    const rocks = AROUND.map(([dx, dy]) => this.#rockAt(rocky, level, x + dx, y + dy));
+    const around = rocks.map((rock) => rock?.join('') ?? '').join();
+    if (rocky.around === around) return;
+    rocky.around = around;
+    this.#world.put({ ...rocky.rest, ...this.#quarry.rock(rocky.rock, x, y, (dx, dy) => rocks[(dy + 1) * 3 + dx + 1]) });
   }
 
   /** Draws a piece of roof as it goes on around it. */
@@ -628,6 +662,7 @@ export class Scene {
     this.#world.remove(id);
     this.#built.delete(id);
     this.#roofed.delete(id);
+    this.#rocky.delete(id);
     this.#hung.delete(id);
     this.#unframe(id);
     const upper = this.#upper.get(id);
