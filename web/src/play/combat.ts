@@ -62,7 +62,7 @@ export class Combat {
   /** Whether to strike, as last asked for and not yet answered. */
   #asked: boolean | undefined;
   /** Set while the striking is held back, with whom it was for and what to do when the server has stopped it. */
-  #held: { then: (() => void) | undefined; stopped: boolean; readonly target: number | undefined } | undefined;
+  #held: { then: (() => void) | undefined; stopped: boolean; target: number | undefined } | undefined;
   #kind: boolean | undefined;
   #offeredAt = -Infinity;
   /** The one being walked after, and where it was when the way was last asked for. */
@@ -144,6 +144,7 @@ export class Combat {
     const cell = state && cellOf(state, someone.x, someone.y);
     if (!cell || this.#session.phase !== 'playing') return;
     this.#wanted = { id: someone.id, at: performance.now() };
+    if (this.#held) this.#held.target = someone.id;
     this.#session.command(new PacketWriter(Send.TARGET).u8(1).u8(cell[0]).u8(cell[1]).u8(someone.level - state.player.level).u32(someone.id));
   }
 
@@ -175,6 +176,7 @@ export class Combat {
     this.stop();
     this.#offered.clear();
     this.#wanted = { id: undefined, at: performance.now() };
+    if (this.#held) this.#held.target = undefined;
     if (this.#session.phase === 'playing') this.#session.command(new PacketWriter(Send.TARGET).u8(2));
   }
 

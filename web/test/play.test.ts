@@ -124,9 +124,19 @@ test('while striking is held back, another enemy that hits the player does not b
   answer(1, 1, 1);
   answer(1, 1, 0);
   assert.deepEqual([take(), combat.aim], [[], 1]);
-  now.state = world([[2, 99, 50]]);
+  combat.select(around(now.state).find(({ id }) => id === 2)!);
+  take();
   answer(1, 2, 1);
-  assert.equal(combat.aim, 2, 'the first is gone');
+  assert.deepEqual([take(), combat.aim], [[[Send.COMBAT, 0, 0]], 2], 'what the player chooses stays');
+  answer(1, 2, 0);
+  now.state = world([[1, 101, 50]]);
+  answer(1, 1, 1);
+  assert.equal(combat.aim, 1, 'the chosen one is gone');
+  combat.clear();
+  answer(1, 1, 0);
+  take();
+  answer(1, 1, 1);
+  assert.deepEqual(take(), [[Send.COMBAT, 0, 0]], 'nobody is chosen again');
 });
 
 test('an attack walks after the enemy until it is beside the player', () => {
