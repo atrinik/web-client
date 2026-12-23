@@ -31,6 +31,10 @@ client is not a source for this repository.
   There are no image files, and nothing of Atrinik's art is in them. The stones'
   colours and sizes in `web/src/world/walls.ts` were chosen to resemble
   Atrinik's walls, with the average colours of those pictures as a guide.
+- The music that play.atrinik.com serves comes from releases of `atrinik/sound`,
+  only tracks that its licence review allows, with their credits. The format of
+  the release's manifests is documented there. How music changes from place to
+  place was made up here, not taken from Classic's client.
 - **Known exposure:** during planning, agents surveyed Classic's client,
   including its drawing code, and the planning session read parts of
   `libatrinik/socket.h`, `libatrinik/socket_asset.c` and

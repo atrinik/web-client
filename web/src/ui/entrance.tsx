@@ -35,7 +35,7 @@ export function Servers({ app }: { app: App }) {
       {app.listError.value && <p class="error" role="alert">{app.listError}</p>}
       <ul class="choices">{app.servers.value.map((server) => <Server key={server.id} app={app} server={server} />)}</ul>
       <div><button onClick={() => void app.loadServers()}>Refresh the list</button></div>
-      {import.meta.env.MODE === 'site' && <p class="quiet"><a href="/art/credits.txt">Credits and licences of the art</a></p>}
+      {import.meta.env.MODE === 'site' && <p class="quiet">Credits and licences of the <a href="/art/credits.txt">art</a> and the <a href="/music/credits.txt">music</a></p>}
     </main>
   );
 }

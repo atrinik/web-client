@@ -52,6 +52,7 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 .icon i { flex: none; image-rendering: pixelated; }
 .about { display: grid; grid-template-columns: 96px 1fr; gap: 1rem; align-items: center; }
 .settings { display: grid; gap: 0.85rem; }
+.credit { overflow-wrap: anywhere; }
 
 /* In the game. */
 .game { position: fixed; inset: 0; overflow: hidden; background: #000; touch-action: manipulation; }

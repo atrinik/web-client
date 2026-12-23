@@ -60,6 +60,8 @@ export class Play {
   /** The last one, which may be over: the server tells only when it starts. All actions share it. */
   readonly cooldown = signal<Cooldown | undefined>(undefined);
   readonly effects = new Effects();
+  /** The file name of the music that belongs here, or nothing. */
+  readonly music = signal('');
   /** Large words the server shows for a moment, such as the name of a place. */
   readonly announcement = signal<{ readonly text: string; readonly color: string } | undefined>(undefined);
   readonly clock = new Clock();
@@ -110,7 +112,8 @@ export class Play {
   }
 
   /** Continues the messages and the party of the game before the connection was lost. */
-  resume({ lines: { value: lines }, party, items }: Play): void {
+  resume({ lines: { value: lines }, party, items, music }: Play): void {
+    this.music.value = music.value;
     this.items.row.value = items.row.value;
     this.party.resume(party.ticket);
     this.#next = (lines.at(-1)?.id ?? 0) + 1;
@@ -152,6 +155,7 @@ export class Play {
     if (info === this.#map) return;
     this.#map = info;
     this.place.value = plain(info.name);
+    this.music.value = info.music;
   }
 
   /** A line of this client's own. */
@@ -239,7 +243,8 @@ export class Play {
     while (reader.remaining > 0) {
       const kind = reader.u8();
       if (kind === 1) this.place.value = plain(reader.string());
-      else if (kind === 2 || kind === 3) reader.string(); // music and weather
+      else if (kind === 2) this.music.value = reader.string();
+      else if (kind === 3) reader.string(); // weather
       else if (kind === 4) {
         const [color, text] = [reader.string(), reader.string()];
         this.announcement.value = { text: plain(text), color: /^[0-9a-f]{6}$/i.test(color) ? color : 'ffffff' };

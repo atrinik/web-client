@@ -1,8 +1,10 @@
 /**
  * Plays as somebody new would, in one browser: makes an account and a
- * character, walks, talks, joins a party, picks up, dresses, fills quick slots, casts, shops, fights, shoots, and survives a lost connection.
+ * character, walks, talks, joins a party, picks up, dresses, fills quick slots, casts, shops, fights, shoots, hears
+ * music, and survives a lost connection.
  * Needs the same local server, gateway and page as `world.ts`. The server has the maps of regions only if
  * their files were put into its `assets/client-maps` before it started; docs/wire/regions.md says how to make them.
+ * The page has music after `npm run fetch-music`.
  *
  *   npm run e2e:play -- chromium|firefox|webkit [directory for screenshots]
  */
@@ -28,6 +30,15 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 page.setDefaultTimeout(12_000);
 const errors: string[] = [];
 page.on('pageerror', (error) => errors.push(error.message));
+// What the page plays is in no document, so the run keeps track of it.
+await page.addInitScript(() => {
+  const all: HTMLAudioElement[] = Object.assign(window, { sounds: [] as HTMLAudioElement[] }).sounds;
+  const { play } = HTMLMediaElement.prototype;
+  HTMLMediaElement.prototype.play = function (this: HTMLAudioElement) {
+    if (!all.includes(this)) all.push(this);
+    return play.call(this);
+  };
+});
 let link: WebSocketRoute | undefined;
 let links = 0;
 await page.routeWebSocket(/\/v1\/connect/, (route) => {
@@ -448,6 +459,26 @@ try {
   ok('a click on a door walks there and opens it');
 
   await go(page, 'world_1_68', 12, 12);
+  const sounds = () => page.evaluate(() => (window as unknown as { sounds: HTMLAudioElement[] }).sounds.map(({ paused, currentTime }) => ({ paused, currentTime })));
+  assert.deepEqual(await sounds(), [], 'nothing is heard before the player asks for it');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('checkbox', { name: 'Music' }).check();
+  await page.getByText(/^Town folk\. .*CC/).waitFor();
+  await page.getByRole('slider', { name: 'Music volume' }).waitFor();
+  await page.waitForFunction(() => (window as unknown as { sounds: HTMLAudioElement[] }).sounds[0]!.currentTime > 0.5);
+  await shot('music');
+  // The music of the forest is not free to share.
+  await go(page, 'world_6_58', 5, 19);
+  await page.getByText('Nothing plays in this place.').waitFor();
+  await page.waitForFunction(() => (window as unknown as { sounds: HTMLAudioElement[] }).sounds[0]!.paused);
+  await go(page, 'world_1_68', 12, 12);
+  await page.waitForFunction(() => !(window as unknown as { sounds: HTMLAudioElement[] }).sounds[0]!.paused);
+  await page.getByRole('checkbox', { name: 'Music' }).uncheck();
+  await page.waitForFunction(() => (window as unknown as { sounds: HTMLAudioElement[] }).sounds.every(({ paused }) => paused));
+  assert.equal((await sounds()).length, 1);
+  await page.keyboard.press('Escape');
+  ok('the music of a place plays when it is turned on, and stops where there is none');
+
   const connections = links;
   // Browsers let a page close with 3000 to 4999 only; another code would leave the real connection open.
   await link!.close({ code: 3001, reason: 'the run cut it' });

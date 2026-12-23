@@ -38,5 +38,8 @@ test('damaged settings fall back one by one', () => {
   assert.deepEqual(parseSettings(null), DEFAULTS);
   assert.deepEqual(parseSettings('{'), DEFAULTS);
   assert.deepEqual(parseSettings('null'), DEFAULTS);
+  assert.deepEqual([DEFAULTS.music, DEFAULTS.volume], [false, 50], 'silent until the player wants music');
+  assert.deepEqual(parseSettings('{"music":true,"volume":0}'), { ...DEFAULTS, music: true, volume: 0 });
+  assert.deepEqual(parseSettings('{"music":"yes","volume":101}'), DEFAULTS);
   assert.deepEqual(parseSettings('{"zoom":3,"textSize":"huge","reconnect":false}'), { ...DEFAULTS, zoom: 3, reconnect: false });
 });

@@ -3,7 +3,7 @@
 Play Atrinik Classic in a browser. **Early development:** you can choose a
 server, make an account and a character, walk around in the world, talk to other
 players and to its inhabitants, carry and use things, read and fight. Day and night follow the server.
-There is no sound yet.
+Places have their music when it is turned on in the settings; there are no other sounds yet.
 
 | Path | What it is |
 |---|---|
@@ -33,6 +33,9 @@ npm ci && npm run pack-art -- path/to/server/lib/atrinik.0
 # In web/
 npm run dev -- --host 127.0.0.1
 ```
+
+For music, run `npm run fetch-music` once in `web/`. It downloads 410 MB and keeps
+the tracks whose licences are cleared, which are never committed.
 
 Open <http://127.0.0.1:5173/>, choose "Local test server" and make a throwaway
 account, such as the one in `web/test/local-account.json`.
@@ -95,15 +98,16 @@ server gives.
 
 `npm run e2e:play -- chromium` plays as somebody new: it makes an account and a
 character, walks across the edge of a map, chats, drops, picks up and wields a
-weapon, beats an enemy, climbs stairs, opens a door, and comes back after a lost
-connection. It takes about a minute, also with `firefox` or `webkit`, which
+weapon, uses a bank and a merchant, beats an enemy, shoots, climbs stairs, opens a door, and comes back after a lost
+connection. The page needs its music (`npm run fetch-music`). The run takes about
+a minute, also with `firefox` or `webkit`, which
 `npx playwright-core install firefox webkit` gets; on Linux WebKit may need more
 system libraries. All three can run at once.
 
 `npm run e2e:phone -- chromium` plays with the fingers on a small screen, upright
 and on its side: it holds to walk, taps, pinches, writes and opens every window.
 Only Chromium lets a test really touch the screen; `firefox` and `webkit` are
-sent the events instead.
+sent the events instead. It needs the music as well.
 
 `npm run e2e:deploy -- chromium` plays through a deployment. It needs the server
 and the gateway, and a page built with `npm run build:site`, which it serves

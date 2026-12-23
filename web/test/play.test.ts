@@ -214,6 +214,7 @@ test('the time the server tells goes on by itself', () => {
   const play = new Play({ phase: 'playing' } as Session, 'Zed');
   const before = performance.now();
   play.receive({ command: Receive.MAPSTATS, body: body(new PacketWriter(Receive.MAPSTATS).u8(2).string('x').u8(5).u32(0).u32(7200).u32(3125)) });
+  assert.equal(play.music.value, 'x');
   const after = performance.now();
   assert.ok(play.clock.read(after)! >= 7200 && play.clock.read(before)! === 7200);
   assert.ok(Math.abs(play.clock.read(after + 3125)! - 7260) < 5);

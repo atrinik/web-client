@@ -1,6 +1,6 @@
 /**
  * Plays with the fingers, upright and with the phone on its side, in one browser: taps, holds to walk, pinches,
- * reads and writes messages, and opens the windows. Needs the same local server, gateway and page as `world.ts`.
+ * reads and writes messages, opens the windows, and hears music. Needs the same local server, gateway and page as `world.ts`.
  *
  *   npm run e2e:phone -- chromium|firefox|webkit [directory for screenshots]
  */
@@ -114,6 +114,24 @@ try {
     await page.locator('.window:visible').first().waitFor({ state: 'detached' });
   }
   ok('every window opens from the menu and closes');
+
+  // As after a reload: the browser lets nothing be heard before the next tap.
+  await page.evaluate(() => {
+    const { play } = HTMLMediaElement.prototype;
+    HTMLMediaElement.prototype.play = function () {
+      HTMLMediaElement.prototype.play = play;
+      return Promise.reject(new DOMException('not yet', 'NotAllowedError'));
+    };
+  });
+  await menu('More').tap();
+  await menu('Settings').tap();
+  await page.getByRole('checkbox', { name: 'Music' }).tap();
+  await page.getByText('The music begins when you next press or tap something.').tap();
+  await page.getByText(/^Town folk\. .*CC/).waitFor();
+  await shot('music');
+  await page.getByRole('checkbox', { name: 'Music' }).tap();
+  await page.getByRole('button', { name: 'Close Settings' }).tap();
+  ok('music that has to wait begins with the next tap');
 
   // A name in a message is written to at once: the messages open with the line in focus.
   await page.evaluate(() => { const play = window.atrinik.app.play.value!; play.message({ kind: 3, color: 'ffffff', text: '[a=#charname]Somebody[/a] waves.' }); });
