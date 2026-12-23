@@ -67,7 +67,8 @@ const surroundings: Surroundings = {
       const used = game.renderer?.backend;
       if (!wanted || !used || used === wanted || told === wanted) return;
       told = wanted;
-      const text = `${NAMES[wanted]} does not work right now. Drawing with ${NAMES[used]}.`;
+      const absent = wanted === 'webgpu' && !(navigator as { gpu?: unknown }).gpu;
+      const text = `${absent ? 'This browser has WebGPU turned off or does not support it' : `${NAMES[wanted]} does not work right now`}. Drawing with ${NAMES[used]} instead.`;
       play.note(text);
       // The welcome of the server soon moves the messages on.
       play.announcement.value = { text, color: 'ffffff' };
