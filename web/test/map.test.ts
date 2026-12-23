@@ -106,6 +106,13 @@ test('walking keeps coordinates and remembers what leaves the view', () => {
   assert.ok(far!.changed.get(0)!.has(tileKey(0, 8)));
 });
 
+test('a lamp on a wall is remembered with it, one on a creature is not', () => {
+  const lamp = (layer: number) => bytes().u8(layer).u16(9).u8(0, 0x80).u32(0x800).u8(5, 0, 255, 128, 0);
+  const { map } = start({ 0: bytes().u16(word(3, 3)).u8(2).add(lamp(4)).add(lamp(5)).u8(0) });
+  const next = map.read(same(10, 10, { 0: clear(3, 3) }));
+  assert.deepEqual([...at(next, 3, 3)!.objects.values()].map(({ layer, emitter }) => [layer, emitter?.radius]), [[4, 5]]);
+});
+
 test('a neighbouring map and another level keep the coordinates running', () => {
   const { map } = start({ 0: tile(8, 8), 1: tile(8, 8, { 0: 5 }) });
   const east = map.read(connected(2, [1, 0, 0], 0, 10, { 0: tile(8, 8, { 0: 50 }), 1: bytes() }));

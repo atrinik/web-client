@@ -1,5 +1,6 @@
 import { PacketReader, ProtocolError } from '../protocol/packet.ts';
 import { MAXIMUM_DEPTH, tileKey, tileX, tileY, type MapState } from './map.ts';
+import type { Grid } from './grid.ts';
 import { NO_SKY } from './sky.ts';
 
 const MAXIMUM_FRAGMENTS = 256;
@@ -106,6 +107,43 @@ export class Cover {
   open(level: number): boolean {
     for (const stops of this.#levels.get(level)?.values() ?? []) if (stops < 200) return true;
     return false;
+  }
+
+  /**
+   * What stops the sky above every cell of the grid. The server tells it only of
+   * places the player has seen; the others are like the nearest known one. So a
+   * step through a door changes nothing around the house. `unknown` counts where
+   * nothing of the level is known.
+   */
+  spread(level: number, grid: Grid, unknown: number): Uint8Array {
+    const { width, height } = grid.place;
+    const stops = new Uint8Array(grid.size).fill(unknown);
+    const known = new Uint8Array(grid.size);
+    for (const [key, value] of this.#levels.get(level) ?? []) {
+      const at = grid.at(key);
+      if (at < 0) continue;
+      stops[at] = value;
+      known[at] = 1;
+    }
+    // In row order, so that ties do not depend on the way the player came.
+    const queue = new Uint16Array(grid.size);
+    let end = 0;
+    for (let at = 0; at < known.length; at += 1) if (known[at]) queue[end++] = at;
+    const reach = (near: number, from: number) => {
+      if (known[near]) return;
+      known[near] = 1;
+      stops[near] = stops[from]!;
+      queue[end++] = near;
+    };
+    for (let next = 0; next < end; next += 1) {
+      const at = queue[next]!;
+      const [x, y] = [at % width, Math.floor(at / width)];
+      if (y > 0) reach(at - width, at);
+      if (x > 0) reach(at - 1, at);
+      if (x < width - 1) reach(at + 1, at);
+      if (y < height - 1) reach(at + width, at);
+    }
+    return stops;
   }
 
   /** What stops the sky above a cell, or undefined if nothing is known of it. */
