@@ -2,6 +2,7 @@ import { tileX, tileY, type MapState } from './map.ts';
 
 /** Art pixels from one level to the next. */
 export const STOREY = 50;
+/** Holds all remembered tiles, wherever the player is within the jumps. */
 const SIDE = 80;
 const SNAP = 8;
 

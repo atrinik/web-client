@@ -7,8 +7,8 @@ export const SUB_LAYERS = 7;
 export const LayerKind = { FLOOR: 0, FLOOR_MASK: 1, ITEM: 2, ITEM2: 3, WALL: 4, LIVING: 5, EFFECT: 6 } as const;
 const LAYERS = 49;
 const MAXIMUM_CONTINUATIONS = 4096;
-/** How far outside the view remembered tiles are kept, in views. */
-const MEMORY = 1;
+/** How far outside the view remembered tiles are kept, in tiles; `Grid` must reach that far. */
+const MEMORY = 17;
 
 const Update = { SAME: 0, NEW: 1, CONNECTED: 2, PARTIAL: 3 } as const;
 const Mask = { HEIGHT: 1, CLEAR: 2, LIGHT: 4, LIGHT_MORE: 8, HARD_CLEAR: 16, FOG: 32 } as const;
@@ -223,12 +223,11 @@ class Draft {
     if (dx === 0 && dy === 0) return;
     this.originX += dx;
     this.originY += dy;
-    const [far, away] = [this.width * MEMORY, this.height * MEMORY];
     for (const [level, tiles] of [...this.#levels]) {
       for (const [key, tile] of tiles) {
         const [x, y] = [tileX(key) - this.originX, tileY(key) - this.originY];
         if (x >= 0 && y >= 0 && x < this.width && y < this.height) continue;
-        if (x < -far || y < -away || x >= this.width + far || y >= this.height + away) this.set(level, key, undefined);
+        if (x < -MEMORY || y < -MEMORY || x >= this.width + MEMORY || y >= this.height + MEMORY) this.set(level, key, undefined);
         else if (!tile.stale) this.set(level, key, { ...remember(tile), stale: true });
       }
     }
