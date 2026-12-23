@@ -1,11 +1,12 @@
 import './style.css';
-import { computed, effect } from '@preact/signals';
+import { computed, effect, signal } from '@preact/signals';
 import { render } from 'preact';
 import { App, type Surroundings } from './app.ts';
 import { Game, type GameOptions } from './game.ts';
 import { loadDirectory, type ServerEntry } from './net/directory.ts';
 import { connectGateway } from './net/transport.ts';
 import { loadPage, Version } from './net/version.ts';
+import { music } from './music.ts';
 import { Stat } from './play/stats.ts';
 import { Send } from './protocol/commands.ts';
 import { PacketWriter } from './protocol/packet.ts';
@@ -92,6 +93,15 @@ effect(() => { document.documentElement.dataset['text'] = settings.value.textSiz
 effect(() => {
   const world = app.play.value?.world;
   if (world) world.zoom = settings.value.zoom;
+});
+
+/** Nobody wants to look for the tab that plays. */
+const hidden = signal(document.hidden);
+document.addEventListener('visibilitychange', () => (hidden.value = document.hidden));
+effect(() => { music.volume = settings.value.volume / 100; });
+effect(() => {
+  const place = app.stage.value === 'game' ? app.play.value?.music.value : undefined;
+  music.want(settings.value.music && !hidden.value ? place : undefined);
 });
 
 function Stage() {

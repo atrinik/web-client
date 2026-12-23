@@ -1,4 +1,5 @@
 import type { App } from '../app.ts';
+import { adjustable, music, titleOf } from '../music.ts';
 import { change, settings, type Settings } from '../settings.ts';
 import { Window } from './parts.tsx';
 
@@ -15,6 +16,28 @@ function Choice<K extends 'textSize' | 'drawing'>({ name, label, options }: { na
   );
 }
 
+/** Off until the player turns it on. */
+function MusicChoice() {
+  const { music: on, volume } = settings.value;
+  const playing = music.playing.value;
+  return (
+    <>
+      <label class="check"><input type="checkbox" checked={on} onChange={(event) => change({ music: event.currentTarget.checked })} /> Music</label>
+      {on && (
+        <>
+          {adjustable() && (
+            <label>Music volume
+              <input type="range" min={0} max={100} step={5} value={volume} onInput={(event) => change({ volume: Number(event.currentTarget.value) })} />
+            </label>
+          )}
+          <p class="quiet credit" role="status">{playing ? <>{titleOf(playing.name)}. {playing.by}</>
+            : music.problem.value || 'Nothing plays in this place. Only music that may be shared is included.'}</p>
+        </>
+      )}
+    </>
+  );
+}
+
 export function SettingsWindow({ app, close }: { app: App; close: () => void }) {
   const { zoom, reconnect } = settings.value;
   return (
@@ -25,6 +48,7 @@ export function SettingsWindow({ app, close }: { app: App; close: () => void }) 
         </label>
         <Choice name="textSize" label="Text size" options={SIZES} />
         <Choice name="drawing" label="Drawing (from the next time you enter)" options={DRAWING} />
+        <MusicChoice />
         <label class="check"><input type="checkbox" checked={reconnect} onChange={(event) => change({ reconnect: event.currentTarget.checked })} /> Reconnect by itself</label>
         <button onClick={() => void app.changeCharacter()}>Change character</button>
         <button onClick={() => app.leave()}>Log out</button>
