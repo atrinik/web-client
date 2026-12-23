@@ -532,6 +532,9 @@ What this client does, from looking at the art and at a running server. Nothing 
 | 25 facings | blocks of 8 for standing, moving (+8) and attacking (+16); direction 0 shows direction 4, towards the viewer |
 | "Second pass" | creatures and doors show faintly through what hides them. The client goes by layer and door flag, which is what the server sets this flag for |
 | Draw order | Tilewright's |
+| Stone walls | Tilewright's wall shapes instead of the pictures, chosen by face name: `wall_stone<kind>.d.1<n>1`, where n is 1 for the south edge of the tile, 3 east, 4 both and 8 a post, and `_w`, `_w1` and `_w2` for windows. Only for a wall that has no name, animation, flag or other property. 50 pixels high, or 24 without "double" |
+| Doors in stone walls | the server's picture, with the wall going on over it |
+| Fog on stone walls | the server counts the tile of a wall seen from outside as seen before. The wall is clear while the ground before it is in sight |
 
 **Limit:** only the front one of several things that show through is seen, so a player right behind a closed door does not show through the door.
 

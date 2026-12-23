@@ -3,6 +3,7 @@ import type { Cover } from './cover.ts';
 import { Sent, STOREY, type Grid } from './grid.ts';
 import { AMBIENT, blend, BLOOM, CAVE, clamp, daylight, FOG_STYLE, gradeOf, INDOORS, lamp, LIGHTING, LOOK, OWN_LIGHT, serverLight, type Daylight, type Mood } from './look.ts';
 import { fixed, type SkyTime } from './sky.ts';
+import { stops, type Piece } from './walls.ts';
 import { LayerKind, tileKey, tileX, tileY, type Emitter, type MapState } from './map.ts';
 
 const DAYLIGHT = 2048;
@@ -15,12 +16,17 @@ const FOG_FLOOR = 64;
 /** The renderer allows more, but not at every reach. */
 const MAXIMUM_LIGHTS = 200;
 const OWN = 1;
+/** From the middle of a tile to right before the wall on its edge, in tiles. */
+const FRONT = 0.62;
 const MOOD_MS = 700;
 /** Parts of the sun's hour after which sun and moon move on, and after which the light on every tile follows: about 0.7 and 6 seconds. */
 const FINE = 256;
 const ROUGH = 32;
 /** Parts of an hour by which the moon has to leave its place beside the sun to count by itself. */
 const APART = 8;
+
+/** The walls on a tile that are drawn as shapes, if nothing else there may stop light. */
+export type Pieces = (level: number, key: number) => readonly Piece[] | undefined;
 
 interface Lamp { readonly level: number; x: number; y: number; radius: number; height: number; color: [number, number, number]; flicker: boolean; count: number }
 
@@ -36,6 +42,7 @@ export class Lighting {
   #next = OWN + 1;
   #sky: boolean | undefined;
   #own: Emitter | undefined;
+  #pieces: Pieces = () => undefined;
   #ownAt = '';
   #ownLevel = 0;
   #state: MapState | undefined;
@@ -74,7 +81,7 @@ export class Lighting {
     if (rough === this.#rough) return;
     this.#rough = rough;
     this.#world.setSlopeLight({ strength: this.#daylight.slope });
-    if (this.#state && this.#grid) this.apply(this.#state, this.#grid, this.#own);
+    if (this.#state && this.#grid) this.apply(this.#state, this.#grid, this.#own, this.#pieces);
   }
 
   /** Forgets a map, before its levels go. */
@@ -96,8 +103,9 @@ export class Lighting {
   }
 
   /** Works out the light of every level; only what changed is sent. */
-  apply(state: MapState, grid: Grid, own: Emitter | undefined): void {
+  apply(state: MapState, grid: Grid, own: Emitter | undefined, pieces: Pieces): void {
     this.#state = state;
+    this.#pieces = pieces;
     this.#grid = grid;
     this.#own = own;
     const { player } = state;
@@ -172,7 +180,10 @@ export class Lighting {
         const ground = kind === LayerKind.FLOOR || kind === LayerKind.FLOOR_MASK;
         // Whole fields of lava share a light for every four tiles.
         const [x, y] = ground ? [Math.floor(tileX(key) / 2) * 2, Math.floor(tileY(key) / 2) * 2] : [tileX(key), tileY(key)];
-        const name = `${level} ${x} ${y}${ground ? ' ground' : ''}`;
+        // What is drawn after a wall hangs on its front.
+        const front = kind === LayerKind.EFFECT || kind === LayerKind.WALL ? this.#pieces(level, key) : undefined;
+        const [dx, dy] = front?.some(({ south }) => south) ? [0, FRONT] : front?.some(({ east }) => east) ? [FRONT, 0] : [0, 0];
+        const name = `${level} ${x} ${y}${ground ? ' ground' : dx || dy ? ' front' : ''}`;
         const known = lamps.get(name);
         if (known) {
           if (!ground) known.radius += emitter.radius;
@@ -184,7 +195,7 @@ export class Lighting {
           continue;
         }
         lamps.set(name, {
-          level, x: tileX(key) + 0.5, y: tileY(key) + 0.5, radius: emitter.radius, color: [...emitter.color], count: 1,
+          level, x: tileX(key) + 0.5 + dx, y: tileY(key) + 0.5 + dy, radius: emitter.radius, color: [...emitter.color], count: 1,
           height: (kind === LayerKind.WALL ? 44 : ground ? 6 : 20) + (object.height ?? 0),
           flicker: emitter.flicker || (object.animated !== undefined && emitter.color[0] > emitter.color[1] && emitter.color[1] > emitter.color[2]),
         });
@@ -228,7 +239,10 @@ export class Lighting {
       const at = grid.at(key);
       if (at < 0) continue;
       // The faces the server closes besides follow the player's sight; only what stands there counts.
-      if (occluder.bits & Bit.BLOCKS && occluder.sides === 0xffff) bodies[at] = 255;
+      const pieces = this.#pieces(level, key);
+      // A shape stands on the edges of its tile, and light reaches it there.
+      if (pieces) for (const piece of pieces) stops(piece).forEach((stop, side) => (sides[at * 4 + side] = Math.max(sides[at * 4 + side]!, stop)));
+      else if (occluder.bits & Bit.BLOCKS && occluder.sides === 0xffff) bodies[at] = 255;
       else for (let side = 0; side < 4; side += 1) sides[at * 4 + side] = ((occluder.sides >> (side * 4)) & 15) * 17;
       floors[at] = occluder.down * 17;
     }

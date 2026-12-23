@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { Receive } from '../src/protocol/commands.ts';
+import { Mason } from '../src/world/walls.ts';
 import { Scene, type Sprites } from '../src/world/scene.ts';
 import type { World } from '@seraphinastudios/tilewright-render';
 import { FakeWorld } from './fake-world.ts';
@@ -140,7 +141,7 @@ test('following the walk step by step shows the same as drawing each step afresh
   const map = new MapDecoder(17, 17);
   const cover = new Cover();
   const world = new FakeWorld();
-  const scene = new Scene(world as unknown as World, art, animations, cover);
+  const scene = new Scene(world as unknown as World, art, animations, cover, new Mason((id) => ({ id }) as never));
   let structure: Structure | undefined;
   let now = 0;
   for (const { command, body } of recorded()) {
@@ -153,7 +154,7 @@ test('following the walk step by step shows the same as drawing each step afresh
     scene.apply(update, covered, (now += 10_000));
     scene.frame((now += 10_000));
     const afresh = new FakeWorld();
-    const other = new Scene(afresh as unknown as World, art, animations, cover);
+    const other = new Scene(afresh as unknown as World, art, animations, cover, new Mason((id) => ({ id }) as never));
     other.apply({ ...update, reset: true }, new Set(), now);
     other.frame(now + 10_000);
     const [ours, theirs] = [told(world), told(afresh)];
