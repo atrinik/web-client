@@ -49,7 +49,9 @@ export function describe({ object }: Placed): string {
 export class Game implements WorldView {
   /** What to put on the page: the canvas and the marks over it. */
   readonly view = document.createElement('div');
-  readonly canvas = document.createElement('canvas');
+  canvas = document.createElement('canvas');
+  /** Holds the canvas, which may have to be replaced, and takes the player's input for it. */
+  readonly #surface = document.createElement('div');
   readonly overlay = new Overlay();
   readonly controls: Controls;
   readonly #events: GameEvents;
@@ -70,18 +72,17 @@ export class Game implements WorldView {
   readonly #abort = new AbortController();
 
   constructor(session: Session, options: GameOptions, events: GameEvents) {
-    const { canvas } = this;
-    canvas.id = 'world';
-    canvas.setAttribute('role', 'img');
-    canvas.setAttribute('aria-label', 'The game world. Walk with the arrow keys or W, A, S and D.');
+    const surface = this.#surface;
+    surface.className = 'surface';
+    this.#fresh();
     this.view.className = 'world';
-    this.view.append(canvas, this.overlay.element);
+    this.view.append(surface, this.overlay.element);
     this.#events = events;
     this.#options = options;
-    this.controls = new Controls(canvas, session, () => this.#decoder.state, (x, y) => this.#pick(x, y), events, this.#abort.signal);
-    canvas.addEventListener('pointermove', (event) => events.hover(this.#hover(event)), { signal: this.#abort.signal });
-    canvas.addEventListener('pointerleave', () => events.hover(''), { signal: this.#abort.signal });
-    canvas.addEventListener('wheel', (event) => {
+    this.controls = new Controls(surface, session, () => this.#decoder.state, (x, y) => this.#pick(x, y), events, this.#abort.signal);
+    surface.addEventListener('pointermove', (event) => events.hover(this.#hover(event)), { signal: this.#abort.signal });
+    surface.addEventListener('pointerleave', () => events.hover(''), { signal: this.#abort.signal });
+    surface.addEventListener('wheel', (event) => {
       event.preventDefault();
       const at = ZOOMS.indexOf(this.#zoom) + (event.deltaY < 0 ? 1 : -1);
       this.#zoom = ZOOMS[at] ?? this.#zoom;
@@ -97,9 +98,19 @@ export class Game implements WorldView {
   set zoom(zoom: number) { this.#zoom = zoom; }
   get running(): boolean { return this.#running; }
 
+  /** Puts a new canvas in the place of the one before. */
+  #fresh(): HTMLCanvasElement {
+    const canvas = document.createElement('canvas');
+    canvas.id = 'world';
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', 'The game world. Walk with the arrow keys or W, A, S and D.');
+    this.#surface.replaceChildren(canvas);
+    return (this.canvas = canvas);
+  }
+
   /** Starts drawing with the server's art. */
   async start(loading: Promise<Library>): Promise<void> {
-    const creating = renderers.create(this.canvas, this.#options.backend);
+    const creating = renderers.create(() => this.#fresh(), this.#options.backend);
     const [renderer, { client, faces, animations, index, colors }] = await Promise.all([creating, loading]).catch((error: unknown) => {
       void creating.then((unused) => unused.destroy(), () => {});
       throw error;
@@ -201,6 +212,7 @@ export class Game implements WorldView {
       const spot = target && scene.actor(target.id);
       this.overlay.draw(performance.now(), (at) => this.#place(at, center), spot && { ...target, spot });
     } catch (error) {
+      renderers.broke(renderer.backend);
       this.stop();
       this.#events.failed(error instanceof Error ? error.message : 'drawing failed');
       console.error(error);

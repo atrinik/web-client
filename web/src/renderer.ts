@@ -4,37 +4,65 @@ export type Backend = 'webgpu' | 'webgl2';
 interface Made { readonly backend: Backend; destroy(): void }
 type Create<R> = (canvas: HTMLCanvasElement, options: { backend?: Backend }) => Promise<R>;
 
+/** A canvas nobody has drawn on: one that a renderer failed on may be of no use to another kind. */
+type Fresh = () => HTMLCanvasElement;
+const ALL: readonly Backend[] = ['webgl2', 'webgpu'];
+export const NAMES = { webgpu: 'WebGPU', webgl2: 'WebGL 2' } as const satisfies Record<Backend, string>;
+
 /**
- * Loads the renderer before it is needed. It is in files of its own, one set
- * for each way to draw, which are gone from the site once a new version is
- * there. Then the set that is loaded has to do.
+ * Makes renderers, in another way if the wanted one does not work: a browser may lack it, or only seem to have it.
+ * Also loads one before it is needed. It is in files of its own, one set for each way to draw, which are gone from
+ * the site once a new version is there. Then the set that is loaded has to do.
  */
 export class Renderers<R extends Made> {
   readonly #create: Create<R>;
   /** What was loaded last. */
   #loaded: Promise<Backend | undefined> = Promise.resolve(undefined);
+  /** What stopped drawing since the page was opened. */
+  readonly #broken = new Set<Backend>();
 
   constructor(create: Create<R>) {
     this.#create = create;
   }
 
-  prepare(canvas: HTMLCanvasElement, backend?: Backend): void {
+  prepare(fresh: Fresh, backend?: Backend): void {
     const before = this.#loaded;
-    this.#loaded = this.#create(canvas, backend ? { backend } : {}).then((unused) => {
+    this.#loaded = this.#first(fresh, backend, before).then((unused) => {
       unused.destroy();
       return unused.backend;
     }, () => before); // Entering the game tries again, and reports it.
   }
 
-  /** Draws as asked for, or left to the browser, whose choice may change; otherwise with what is loaded. */
-  async create(canvas: HTMLCanvasElement, backend?: Backend): Promise<R> {
-    try {
-      return await this.#create(canvas, backend ? { backend } : {});
-    } catch (error) {
-      const loaded = await this.#loaded;
-      if (!loaded) throw error;
-      return this.#create(canvas, { backend: loaded }).catch(() => { throw error; });
+  /** Draws as asked for, or left to the browser, whose choice may change; otherwise in any way that works. */
+  create(fresh: Fresh, backend?: Backend): Promise<R> { return this.#first(fresh, backend, this.#loaded); }
+
+  /** Drawing in this way failed, so another is better from now on. */
+  broke(backend: Backend): void { this.#broken.add(backend); }
+
+  async #first(fresh: Fresh, wanted: Backend | undefined, loading: Promise<Backend | undefined>): Promise<R> {
+    let reason: unknown;
+    const tried = new Set<Backend | undefined>();
+    const attempt = async (backend: Backend | undefined): Promise<R | undefined> => {
+      if (tried.has(backend)) return undefined;
+      tried.add(backend);
+      try {
+        return await this.#create(fresh(), backend ? { backend } : {});
+      } catch (error) {
+        reason ??= error;
+        return undefined;
+      }
+    };
+    // Left to the browser, it could choose what is broken.
+    const doubtful = wanted ? this.#broken.has(wanted) : this.#broken.size > 0;
+    const made = doubtful ? undefined : await attempt(wanted);
+    if (made) return made;
+    const loaded = await loading;
+    const others = [...(loaded ? [loaded] : []), ...ALL].sort((a, b) => Number(this.#broken.has(a)) - Number(this.#broken.has(b)));
+    for (const backend of others) {
+      const other = await attempt(backend);
+      if (other) return other;
     }
+    throw reason;
   }
 }
 
