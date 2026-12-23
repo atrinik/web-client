@@ -150,6 +150,16 @@ const DARK: readonly number[] = [0, 0, 0, 0, 0, 0, 0];
 const EMPTY: Tile = { height: 0, fog: false, light: DARK, local: [0], occluder: NO_OCCLUDER, objects: new Map() };
 const REMEMBERED: readonly number[] = [LayerKind.FLOOR, LayerKind.FLOOR_MASK, LayerKind.WALL];
 
+export function readEmitter(reader: PacketReader): Emitter {
+  const [radius, flags] = [reader.i8(), reader.u8()];
+  const color = [reader.u8(), reader.u8(), reader.u8()] as const;
+  // Darkness has no colour and never flickers.
+  if (radius === 0 || flags > 1 || (radius < 0 && (flags !== 0 || color.some((part) => part !== 0)))) {
+    throw new ProtocolError('invalid map light');
+  }
+  return { radius, flicker: flags === 1, color };
+}
+
 /** What stays of a tile out of sight: its ground and walls, with the lamps on them. */
 function remember(tile: Tile): Tile {
   const objects = new Map<number, MapObject>();
@@ -459,13 +469,7 @@ export class MapDecoder {
     if (more & More.DOOR) object.door = true;
     if (more & More.EXIT) object.exit = true;
     if (more & More.EMITTER) {
-      const [radius, flags] = [reader.i8(), reader.u8()];
-      const color = [reader.u8(), reader.u8(), reader.u8()] as const;
-      // Darkness has no colour and never flickers.
-      if (radius === 0 || flags > 1 || (radius < 0 && (flags !== 0 || color.some((part) => part !== 0)))) {
-        throw new ProtocolError('invalid map light');
-      }
-      object.emitter = { radius, flicker: flags === 1, color };
+      object.emitter = readEmitter(reader);
     }
     return object;
   }

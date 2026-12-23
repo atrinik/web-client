@@ -4,7 +4,9 @@ import { decompress, Framer, type Packet } from './protocol/framer.ts';
 import { PacketReader, PacketWriter, ProtocolError } from './protocol/packet.ts';
 
 const Account = { LOGIN: 1, REGISTER: 2, LOGIN_CHARACTER: 3, NEW_CHARACTER: 4 } as const;
-const Setup = { SOUND: 0, MAP_SIZE: 1, DATA_URL: 2 } as const;
+const Setup = { SOUND: 0, MAP_SIZE: 1, DATA_URL: 2, TRANSPORT: 4 } as const;
+/** The bit of the answer to `TRANSPORT` that offers whole maps around the player. */
+const MAP_PIECES = 4;
 /**
  * Tiles along each side of the view asked for; the server allows 13 to 32. At the usual
  * zoom, 25 brings the edge, where things come into sight, about to the edge of the screen.
@@ -63,6 +65,7 @@ export class Session {
   #end: End = 'lost';
   #keepalive: ReturnType<typeof setInterval> | undefined;
   #keepaliveId = 0;
+  #mapPieces = false;
 
   constructor(transport: Transport, events: SessionEvents) {
     this.#transport = transport;
@@ -96,6 +99,11 @@ export class Session {
 
   get phase(): Phase {
     return this.#phase;
+  }
+
+  /** Whether the server gives the maps around the player whole (MAP_GEOMETRY.md). */
+  get mapPieces(): boolean {
+    return this.#mapPieces;
   }
 
   sendAccessCode(code: string): void {
@@ -229,7 +237,8 @@ export class Session {
       new PacketWriter(Send.SETUP)
         .u8(Setup.SOUND).u8(0)
         .u8(Setup.MAP_SIZE).u8(VIEW_SIZE).u8(VIEW_SIZE)
-        .u8(Setup.DATA_URL).string(''),
+        .u8(Setup.DATA_URL).string('')
+        .u8(Setup.TRANSPORT),
     );
     this.#enter('setup');
   }
@@ -240,6 +249,7 @@ export class Session {
       if (field === Setup.SOUND) reader.u8();
       else if (field === Setup.MAP_SIZE) reader.u16();
       else if (field === Setup.DATA_URL) reader.string();
+      else if (field === Setup.TRANSPORT) this.#mapPieces = (reader.u8() & MAP_PIECES) !== 0;
       else throw new ProtocolError(`unknown setup field ${field}`);
     }
   }
