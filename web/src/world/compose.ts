@@ -247,11 +247,13 @@ export class Composer implements Structured {
     return shown;
   }
 
-  /** Whether a tile may show on the screen. Higher levels are drawn further up. */
+  /** Whether a tile may show on the screen, or throw a shadow there. Higher levels are drawn further up. */
   #near(level: number, x: number, y: number, player = this.#live!.player): boolean {
     const [dx, dy] = [x - player.x, y - player.y];
+    const down = dx + dy;
+    // What stands on ground that shows counts too, however high: its shadow falls there.
     return Math.abs(dx) <= REACH && Math.abs(dy) <= REACH && Math.abs(dx - dy) <= this.#across
-      && Math.abs(dx + dy - Math.round((level - player.level) * RISE)) <= this.#down;
+      && (Math.abs(down) <= this.#down || Math.abs(down - Math.round((level - player.level) * RISE)) <= this.#down);
   }
 
   #inside(dirty: ByLevel<Set<number>>, level: number, left: number, top: number, right: number, bottom: number): void {
