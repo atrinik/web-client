@@ -16,7 +16,7 @@ const (
 	// The page runs its own scripts and WebAssembly, and talks to this gateway
 	// and the server directory only.
 	pagePolicy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; " +
-		"img-src 'self' data:; connect-src 'self' https://classic.meta.atrinik.org; " +
+		"img-src 'self' data: blob:; connect-src 'self' https://classic.meta.atrinik.org; " +
 		"object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 	maxPageBytes = 256 << 20
 	// A browser that stops reading must not hold a connection forever.

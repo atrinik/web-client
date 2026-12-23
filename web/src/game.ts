@@ -35,6 +35,31 @@ export interface GameEvents extends Actions {
   failed(reason: string): void;
 }
 
+/** What the renderer was last prepared to draw with. */
+let prepared: GameOptions['backend'];
+
+/**
+ * Loads the renderer before it is needed. It is in files of their own, which
+ * are gone from the site once a new version is there.
+ */
+export function prepare(backend: GameOptions['backend']): void {
+  TilewrightRenderer.create(document.createElement('canvas'), backend ? { backend } : {}).then((unused) => {
+    prepared = unused.backend;
+    unused.destroy();
+  }, () => { /* Entering the game tries again, and reports it. */ });
+}
+
+async function createRenderer(canvas: HTMLCanvasElement, backend: GameOptions['backend']): Promise<TilewrightRenderer> {
+  if (backend) return TilewrightRenderer.create(canvas, { backend });
+  try {
+    return await TilewrightRenderer.create(canvas);
+  } catch (error) {
+    // Chrome may offer WebGPU a moment after it did not. Its renderer is then another one than was prepared.
+    if (!prepared) throw error;
+    return TilewrightRenderer.create(canvas, { backend: prepared });
+  }
+}
+
 /** What to call an object that has no name on the wire. */
 export function describe({ object }: Placed): string {
   if (object.name) return object.name;
@@ -98,8 +123,7 @@ export class Game implements WorldView {
 
   /** Starts drawing with the server's art. */
   async start(loading: Promise<Library>): Promise<void> {
-    const { backend } = this.#options;
-    const creating = TilewrightRenderer.create(this.canvas, backend ? { backend } : {});
+    const creating = createRenderer(this.canvas, this.#options.backend);
     const [renderer, { client, faces, animations, index }] = await Promise.all([creating, loading]).catch((error: unknown) => {
       void creating.then((unused) => unused.destroy(), () => {});
       throw error;

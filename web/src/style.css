@@ -147,6 +147,9 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 .tip { position: absolute; top: 5.6rem; left: 50%; transform: translateX(-50%); padding: 0.2rem 0.7rem; border-radius: 6px; background: var(--panel); pointer-events: none; }
 .tip:empty { display: none; }
 
+.update { position: fixed; z-index: 1; top: var(--gap); left: 50%; display: flex; flex-wrap: wrap; gap: 0.5rem 0.8rem; align-items: center; width: max-content; max-width: min(30rem, calc(100vw - 2 * var(--gap))); padding: 0.6rem 0.95rem; transform: translateX(-50%); }
+.update.playing { top: calc(var(--gap) + 9rem); left: var(--gap); width: 15rem; transform: none; }
+
 @media (max-width: 1220px) {
   .bottom { left: auto; right: var(--gap); bottom: calc(var(--gap) + 3.9rem); justify-items: end; transform: none; }
   .windows { bottom: 13.5rem; }
@@ -172,6 +175,7 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
   .window { background: var(--solid); }
   .dialogue { bottom: 4.2rem; z-index: 1; }
   .hint { top: 9.5rem; }
+  .update.playing { top: 13.7rem; }
   .menu button { font-size: 0.8rem; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

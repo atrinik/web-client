@@ -1,16 +1,18 @@
 import './style.css';
-import { effect } from '@preact/signals';
+import { computed, effect } from '@preact/signals';
 import { render } from 'preact';
 import { App, type Surroundings } from './app.ts';
-import { Game, type GameOptions } from './game.ts';
+import { Game, prepare, type GameOptions } from './game.ts';
 import { loadDirectory, type ServerEntry } from './net/directory.ts';
 import { connectGateway } from './net/transport.ts';
+import { loadPage, Version } from './net/version.ts';
 import { Stat } from './play/stats.ts';
 import { Send } from './protocol/commands.ts';
 import { PacketWriter } from './protocol/packet.ts';
 import { change, settings, type Settings } from './settings.ts';
 import { Characters, Login, Servers } from './ui/entrance.tsx';
 import { GameView } from './ui/game.tsx';
+import { NewVersion } from './ui/version.tsx';
 
 const query = new URLSearchParams(location.search);
 
@@ -66,6 +68,10 @@ const surroundings: Surroundings = {
 };
 
 const app = new App(surroundings);
+const version = new Version(document.head.innerHTML, loadPage, () => performance.now());
+version.watch();
+// A page that is out of date may be why.
+effect(() => { if (app.error.value || app.lost.value) void version.check(); });
 
 effect(() => { document.documentElement.dataset['text'] = settings.value.textSize; });
 effect(() => {
@@ -73,16 +79,22 @@ effect(() => {
   if (world) world.zoom = settings.value.zoom;
 });
 
-function Page() {
+function Stage() {
   const play = app.play.value;
-  if (app.stage.value === 'game' && play) return <GameView key="game" app={app} play={play} />;
+  if (app.stage.value === 'game' && play) return <GameView key="game" app={app} play={play} version={version} />;
   if (app.stage.value === 'characters') return <Characters app={app} />;
   if (app.stage.value === 'login') return <Login app={app} />;
   return <Servers app={app} />;
 }
 
+function Page() {
+  return <><Stage /><NewVersion app={app} version={version} /></>;
+}
+
 render(<Page />, document.body);
 void app.loadServers();
+const backend = computed(() => options().backend);
+effect(() => prepare(backend.value));
 
 // Lets a development page and its tests look inside.
 if (import.meta.env.DEV) Object.defineProperty(window, 'atrinik', {
