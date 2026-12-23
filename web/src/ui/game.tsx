@@ -114,13 +114,21 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
     // The answer is a page to read, which takes the place of the window.
     if (open.value === 'quests') play.talk.quests();
   };
-  // Only a phone has these. The keyboard of a tablet can leave so little room that it becomes one; the line stays.
+  const wasPhone = useRef(phone.value);
   useLayoutEffect(() => {
+    const focus = document.activeElement;
+    const [turned, inUse] = [phone.value !== wasPhone.current, focus !== null && input.current?.closest('.log')?.contains(focus)];
+    wasPhone.current = phone.value;
+    // Only a phone has these.
     if (!phone.value) { if (open.value === 'chat' || open.value === 'more') close(); }
-    else if (input.current && document.activeElement === input.current) open.value = 'chat';
-  }, [phone.value]);
+    // The keyboard of a tablet can leave so little room that it becomes a phone; the line, in use, stays.
+    else if (turned && inUse) open.value = 'chat';
+    // The style sheet shows the messages as long as something there has the focus.
+    else if (inUse && open.value !== 'chat') (focus as HTMLElement).blur();
+  }, [phone.value, open.value]);
   // What the player asked for in the messages, or is told, is not to come up behind them.
-  useEffect(() => { if (page.value || dialogue.value) closeChat(); }, [page.value, dialogue.value]);
+  useEffect(() => { if (page.value) closeChat(); }, [page.value]);
+  useEffect(() => { if (dialogue.value) closeChat(); }, [dialogue.value]);
   useLayoutEffect(() => {
     if (typing.current) input.current?.focus();
     typing.current = false;

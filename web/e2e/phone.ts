@@ -171,9 +171,13 @@ try {
   // The keyboard of a tablet takes so much of the height that the page is laid out for a phone.
   await page.setViewportSize({ width: 900, height: 700 });
   await line.fill('half a sentence');
-  await page.setViewportSize({ width: 900, height: 380 });
-  await page.waitForTimeout(300);
-  assert.ok(await line.isVisible() && await line.evaluate((one) => one === document.activeElement), 'the keyboard closed what is typed in');
+  for (let times = 0; times < 5; times++) {
+    await page.setViewportSize({ width: 900, height: 380 });
+    await page.waitForTimeout(150);
+    assert.ok(await line.isVisible() && await line.evaluate((one) => one === document.activeElement), 'the keyboard closed what is typed in');
+    await page.setViewportSize({ width: 900, height: 700 });
+    await page.waitForTimeout(150);
+  }
   await line.fill('');
   await page.setViewportSize({ width: 390, height: 844 });
   if (!(await line.isVisible())) await menu('Chat').tap();
@@ -190,6 +194,19 @@ try {
     await page.evaluate(() => (window.atrinik.app.lost.value = undefined));
     await menu(which).tap();
   }
+  // During a conversation, with a page that opening the messages closes.
+  await page.evaluate(() => {
+    const { talk } = window.atrinik.app.play.value!;
+    talk.dialogue.value = { title: 'Somebody', text: 'Hello.', answers: [], objects: new Map() } as unknown as NonNullable<typeof talk.dialogue.value>;
+    talk.page.value = { title: 'A page', text: 'Read.' } as NonNullable<typeof talk.page.value>;
+  });
+  await page.getByRole('region', { name: 'A page' }).waitFor();
+  await menu('Chat').tap();
+  await page.waitForTimeout(300);
+  assert.deepEqual([await line.isVisible(), await covered('.log .close')], [true, []], 'the messages do not show over a conversation');
+  await line.focus();
+  await page.getByRole('button', { name: 'Close Messages' }).tap();
+  await line.waitFor({ state: 'hidden' });
   ok('typing, pages and notices are not hidden by each other');
   await browser.close();
 } catch (error) {

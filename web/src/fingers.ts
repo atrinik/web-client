@@ -112,6 +112,9 @@ export function fingers(surface: HTMLElement, touched: Touched, signal: AbortSig
   surface.addEventListener('contextmenu', (event) => { if (doing !== 'nothing' || (event as PointerEvent).pointerType === 'touch') event.preventDefault(); }, { signal });
 }
 
+/** A browser that makes a click of the second finger after all does so within this. */
+const AFTER_MS = 100;
+
 /** Lets a finger press buttons while another one walks: browsers make a click of a finger that is alone only. */
 export function pressBeside(event: PointerEvent): void {
   if (event.pointerType !== 'touch' || event.isPrimary) return;
@@ -122,7 +125,12 @@ export function pressBeside(event: PointerEvent): void {
     if (end.pointerId !== event.pointerId) return;
     over.abort();
     const { left, right, top, bottom } = button.getBoundingClientRect();
-    if (end.type === 'pointerup' && end.clientX >= left && end.clientX <= right && end.clientY >= top && end.clientY <= bottom) button.click();
+    if (end.type === 'pointerup' && end.clientX >= left && end.clientX <= right && end.clientY >= top && end.clientY <= bottom) {
+      button.click();
+      const again = (click: Event) => { if (click.isTrusted) { click.stopPropagation(); click.preventDefault(); } };
+      button.addEventListener('click', again, { capture: true });
+      setTimeout(() => button.removeEventListener('click', again, { capture: true }), AFTER_MS);
+    }
   };
   addEventListener('pointerup', lift, { signal: over.signal });
   addEventListener('pointercancel', lift, { signal: over.signal });
