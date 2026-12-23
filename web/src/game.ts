@@ -3,11 +3,13 @@ import { Art } from './assets/art.ts';
 import { decode } from './assets/pixels.ts';
 import { ART, type Library } from './assets/library.ts';
 import { Controls, type Actions } from './controls.ts';
+import { fingers } from './fingers.ts';
 import type { WorldView } from './play/play.ts';
 import { Receive } from './protocol/commands.ts';
 import type { Packet } from './protocol/framer.ts';
 import { renderers, type Backend } from './renderer.ts';
 import { VIEW_SIZE, type Session } from './session.ts';
+import { ZOOMS } from './settings.ts';
 import { Cover, readCover, type Structure } from './world/cover.ts';
 import { LayerKind, MapDecoder, type MapState, type MapUpdate } from './world/map.ts';
 import { Overlay, type Spot } from './world/overlay.ts';
@@ -15,7 +17,6 @@ import { fixed, Sky, type SkyTime } from './world/sky.ts';
 import { Scene, TILE_HEIGHT, TILE_WIDTH, type Placed } from './world/scene.ts';
 
 const CLIFF = 26;
-const ZOOMS = [1, 2, 3, 4];
 
 export interface GameOptions {
   /** A time of day to stay at, instead of the server's. */
@@ -31,7 +32,7 @@ export interface GameEvents extends Actions {
   place(state: MapState): void;
   /** The game's time in seconds, once it is known. */
   time(): number | undefined;
-  /** The player chose another size with the wheel. */
+  /** The player chose another size with the wheel or two fingers. */
   zoomed(zoom: number): void;
   failed(reason: string): void;
 }
@@ -68,7 +69,7 @@ export class Game implements WorldView {
   #artReady = false;
   /** Something was drawn, so there is something to point at. */
   #drawn = false;
-  #zoom = 2;
+  #zoom: number = 2;
   readonly #abort = new AbortController();
 
   constructor(session: Session, options: GameOptions, events: GameEvents) {
@@ -80,14 +81,21 @@ export class Game implements WorldView {
     this.#events = events;
     this.#options = options;
     this.controls = new Controls(surface, session, () => this.#decoder.state, (x, y) => this.#pick(x, y), events, this.#abort.signal);
-    surface.addEventListener('pointermove', (event) => events.hover(this.#hover(event)), { signal: this.#abort.signal });
+    surface.addEventListener('pointermove', (event) => { if (event.pointerType !== 'touch') events.hover(this.#hover(event)); }, { signal: this.#abort.signal });
     surface.addEventListener('pointerleave', () => events.hover(''), { signal: this.#abort.signal });
     surface.addEventListener('wheel', (event) => {
       event.preventDefault();
-      const at = ZOOMS.indexOf(this.#zoom) + (event.deltaY < 0 ? 1 : -1);
-      this.#zoom = ZOOMS[at] ?? this.#zoom;
-      events.zoomed(this.#zoom);
+      this.#resize(event.deltaY < 0 ? 1 : -1);
     }, { signal: this.#abort.signal, passive: false });
+    fingers(surface, {
+      tap: (x, y) => this.controls.click(this.#pick(x, y)),
+      steer: (right, down) => this.controls.steer(right, down),
+      resize: (step) => this.#resize(step),
+      middle: () => {
+        const { left, top, width, height } = surface.getBoundingClientRect();
+        return [left + width / 2, top + height / 2];
+      },
+    }, this.#abort.signal);
   }
 
   get scene(): Scene | undefined { return this.#scene; }
@@ -97,6 +105,11 @@ export class Game implements WorldView {
   get zoom(): number { return this.#zoom; }
   set zoom(zoom: number) { this.#zoom = zoom; }
   get running(): boolean { return this.#running; }
+
+  #resize(step: 1 | -1): void {
+    this.#zoom = ZOOMS[(ZOOMS as readonly number[]).indexOf(this.#zoom) + step] ?? this.#zoom;
+    this.#events.zoomed(this.#zoom);
+  }
 
   /** Puts a new canvas in the place of the one before. */
   #fresh(): HTMLCanvasElement {

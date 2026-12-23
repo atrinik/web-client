@@ -15,7 +15,9 @@ body { min-height: 100dvh; }
 [hidden] { display: none !important; }
 button, input, select { font: inherit; color: inherit; }
 button { padding: 0.5rem 0.85rem; border: 0; border-radius: 7px; background: var(--raised); cursor: pointer; }
-button:hover:not(:disabled), button[aria-pressed=true], button[aria-selected=true] { background: var(--hover); }
+button[aria-pressed=true], button[aria-selected=true] { background: var(--hover); }
+/* A finger leaves the last thing it touched hovered, as if it were pressed. */
+@media (hover: hover) { button:hover:not(:disabled) { background: var(--hover); } }
 button:disabled, button[aria-disabled=true] { opacity: 0.45; cursor: default; }
 button.primary { background: #dfe5ea; color: #14181c; font-weight: 600; }
 button.primary:hover:not(:disabled) { background: #fff; }
@@ -52,10 +54,10 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 .settings { display: grid; gap: 0.85rem; }
 
 /* In the game. */
-.game { position: fixed; inset: 0; overflow: hidden; background: #000; }
+.game { position: fixed; inset: 0; overflow: hidden; background: #000; touch-action: manipulation; }
 .world { position: absolute; inset: 0; }
 /* Takes the input. Without a box of its own, Chromium would send it no wheel events. */
-.surface { position: absolute; inset: 0; }
+.surface { position: absolute; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .game canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
 .panel { background: var(--panel); border-radius: 10px; }
 .corner { position: absolute; top: var(--gap); left: var(--gap); width: 15rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; pointer-events: none; }
@@ -97,10 +99,12 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .centre { position: absolute; top: var(--gap); left: 50%; width: 17rem; padding: 0.55rem 1rem; transform: translateX(-50%); text-align: center; }
 .log { position: absolute; bottom: var(--gap); left: var(--gap); width: 24rem; padding: 0.6rem 0.9rem; border-radius: 10px; background: linear-gradient(rgb(16 19 23 / 0%), rgb(16 19 23 / 80%) 35%); }
 .log ol { max-height: 11rem; overflow: auto; overflow-wrap: anywhere; text-shadow: 0 1px 2px #000; scrollbar-width: thin; }
+.log .close { display: none; }
 .log form { display: flex; gap: 0.4rem; margin-top: 0.5rem; }
 .menu { position: absolute; right: var(--gap); bottom: var(--gap); display: flex; gap: 2px; padding: 6px; }
 .menu button { padding-inline: 0.4rem; background: none; font-size: 0.93em; }
-.menu button:hover, .menu button[aria-pressed=true] { background: var(--hover); }
+.menu button[aria-pressed=true] { background: var(--hover); }
+@media (hover: hover) { .menu button:hover { background: var(--hover); } }
 .bottom { position: absolute; bottom: var(--gap); left: 50%; display: grid; gap: 8px; justify-items: center; transform: translateX(-50%); pointer-events: none; }
 .bottom > * { display: flex; gap: 6px; padding: 6px; pointer-events: auto; }
 .quick .slot { width: 44px; height: 44px; }
@@ -113,7 +117,8 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .carried { position: fixed; z-index: 2; top: -18px; left: -18px; pointer-events: none; }
 .skills { display: grid; gap: 2px; }
 .skills button { display: flex; gap: 0.6rem; align-items: center; width: 100%; padding: 0.2rem 0.4rem; text-align: left; background: none; }
-.skills button:hover, .skills button[aria-pressed=true] { background: var(--hover); }
+.skills button[aria-pressed=true] { background: var(--hover); }
+@media (hover: hover) { .skills button:hover { background: var(--hover); } }
 .skills button > span:last-child { flex: 1; min-width: 0; }
 .skills .face { position: relative; flex: none; }
 .skills small { color: var(--quiet); }
@@ -200,7 +205,7 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .tabs button[aria-pressed=true] { color: var(--text); background: var(--raised); }
 .log li { white-space: pre-wrap; }
 .link { display: inline; padding: 0; border-radius: 3px; background: none; color: inherit; text-align: inherit; text-decoration: underline; text-underline-offset: 2px; }
-.link:hover:not(:disabled) { background: var(--hover); }
+@media (hover: hover) { .link:hover:not(:disabled) { background: var(--hover); } }
 .title { display: block; font-size: 1.08em; }
 .centred { display: block; text-align: center; }
 .padded { padding-left: 0.8em; }
@@ -250,42 +255,78 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 @media (min-width: 701px) and (max-width: 1270px) {
   .hint { top: 13rem; left: calc(var(--gap) + 15.6rem); max-width: min(28rem, calc(100vw - 15.6rem - 2 * var(--gap))); transform: none; }
 }
-/* A phone: the windows become sheets over the lower part of the screen. */
-@media (max-width: 700px) {
-  :root { --gap: 8px; --menu: 4.2rem; }
+/* A phone, upright or on its side: `phone.ts` says the same. The windows become sheets over the world. */
+@media (max-width: 700px), (max-width: 1000px) and (max-height: 560px) {
+  :root { --solid: #101317; --gap: 8px; --menu: calc(3.6rem + 2 * var(--gap)); }
   /* Smaller text makes phones zoom in when typing. */
   input, select { font-size: 16px; }
   .corner { width: 9.5rem; }
   .me { padding: 0.45rem 0.6rem; }
-  .companions, body:has(.update.playing) .companions { max-height: min(8rem, calc(100dvh - var(--menu) - 22rem)); margin: 0; padding: 0.4rem 0.6rem; }
-  .effects { left: calc(var(--gap) + 10rem); width: calc(100vw - 10rem - 2 * var(--gap)); }
+  .companions, body:has(.update.playing) .companions { max-height: 8rem; margin: 0; padding: 0.4rem 0.6rem; }
+  .effects { top: calc(var(--gap) + 5rem); left: calc(var(--gap) + 10rem); width: calc(100vw - 10rem - 2 * var(--gap)); }
   .effects .slot { width: 36px; height: 36px; }
   .centre { left: auto; right: var(--gap); width: calc(100vw - 10.5rem - 2 * var(--gap)); max-width: 14rem; transform: none; }
-  .log { bottom: var(--menu); width: calc(100vw - 2 * var(--gap)); }
-  .log ol { max-height: 5.5rem; }
-  .menu { left: var(--gap); justify-content: space-between; }
-  .menu button { flex: auto; padding: 0.5rem 0.1rem; }
-  .bottom { inset: auto var(--gap) calc(var(--menu) + 11.3rem) auto; }
-  .bottom .actions { flex-direction: column; }
-  .quick { display: none !important; }
+
+  .menu { left: var(--gap); height: 3.6rem; padding: 4px; }
+  .menu > button { display: grid; flex: 1 1 0; gap: 2px; place-content: center; justify-items: center; min-width: 0; padding: 0; font-size: 0.76rem; line-height: 1.2; }
+  .menu svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .menu .on { background: var(--hover); }
+  .more { position: absolute; right: 0; bottom: calc(100% + var(--gap)); z-index: 1; display: grid; gap: 4px; width: 12rem; padding: 6px; border-radius: 10px; background: var(--solid); }
+  .more button { padding: 0.75rem 0.9rem; text-align: left; font-size: 1rem; }
+
+  .bottom { inset: auto var(--gap) var(--menu) var(--gap); display: grid; grid-template: "fresh" auto "actions" auto "quick" auto / minmax(0, 1fr); gap: 8px; justify-items: stretch; transform: none; }
+  .actions { grid-area: actions; }
+  .actions button { flex: 1 1 auto; min-height: 42px; padding: 0.3rem 0.5rem; white-space: nowrap; }
+  .actions { flex-wrap: wrap; }
+  .quick { grid-area: quick; justify-self: center; }
+  .bottom .quick { display: grid; grid-template-columns: repeat(4, 50px) 40px; }
+  .quick .slot { width: 50px; height: 50px; }
+  .quick .slot kbd { display: none; }
+  .quick .turn { grid-area: 1 / 5 / span 2; width: 40px; align-items: center; }
+  .quick .turn button { width: 40px; height: 42px; background: var(--raised); font-size: 1.1rem; }
+  .quick .turn span { font-size: 0.9rem; }
+
+  .fresh { grid-area: fresh; justify-self: start; max-width: 100%; padding: 0; }
+  .bottom .fresh { display: block; }
+  .fresh ol { display: grid; gap: 2px; justify-items: start; }
+  .fresh li { display: -webkit-box; max-width: 100%; padding: 0.1rem 0.5rem; overflow: hidden; border-radius: 6px; background: rgb(16 19 23 / 60%); overflow-wrap: anywhere; text-shadow: 0 1px 2px #000; -webkit-box-orient: vertical; -webkit-line-clamp: 2; animation: fade 8s linear forwards; }
+  .log { display: none; }
+  .log.open, .region { z-index: 1; }
+  .log.open { inset: auto var(--gap) var(--menu); display: flex; flex-direction: column; width: auto; height: min(30rem, calc(100% - var(--menu) - var(--gap))); background: var(--solid); }
+  .log.open > [role=log] { flex: 1; min-height: 0; }
+  .log.open ol { max-height: 100%; }
+  .log .tabs button { padding: 0.45rem 0.8rem; font-size: 1rem; }
+  .log .close { display: block; margin-left: auto; }
+  .game:has(.log.open) .bottom { visibility: hidden; }
+
   /* What lies on the ground is part of the inventory's sheet. */
   .windows:not(.with-ground) .ground, .minimap { display: none; }
   .windows > .window, .nearby { flex: 0 1 auto; }
-  .region { height: min(40rem, calc(100dvh - var(--menu) - 2.3rem - var(--gap))); }
   .windows { top: auto; left: var(--gap); bottom: var(--menu); width: auto; max-height: 62dvh; }
   .window { background: var(--solid); }
-  .dialogue { bottom: var(--menu); z-index: 1; }
-  .hint { top: 9.5rem; }
+  .window .close { padding: 0.5rem 0.9rem; }
+  .region { height: min(40rem, calc(100dvh - var(--menu) - var(--gap))); }
+  .dialogue { bottom: var(--menu); z-index: 1; max-height: calc(100dvh - var(--menu) - var(--gap)); }
+  .hint { top: 10.2rem; left: 50%; max-width: min(28rem, calc(100vw - 2 * var(--gap))); transform: translateX(-50%); }
   .update.playing { top: 13.7rem; }
-  .menu button { font-size: 0.8rem; }
 }
+/* On its side: the messages and what to do on the left, the quick slots above the menu on the right. */
+@media (min-width: 561px) and (max-width: 1000px) and (max-height: 560px) {
+  .companions { display: none; }
+  .menu { left: auto; width: 20rem; }
+  .bottom { bottom: var(--gap); grid-template: "fresh quick" minmax(0, auto) "actions menu" minmax(3.6rem, auto) / minmax(0, 1fr) 20rem; }
+  .bottom > .fresh, .actions { align-self: end; }
+  .actions { justify-self: start; }
+  .quick { justify-self: end; }
+  .log.open { right: auto; bottom: var(--gap); width: calc(100vw - 20rem - 3 * var(--gap)); height: calc(100% - 2 * var(--gap)); }
+  .windows { top: var(--gap); left: auto; width: min(24rem, calc(100vw - 2 * var(--gap))); max-height: none; justify-content: end; }
+  .effects { top: var(--gap); width: calc(100vw - 25rem - 3 * var(--gap)); }
+  .hint { top: 5.5rem; }
+  .update.playing { top: 8rem; }
+}
+/* Too low for more, which would cover the character. */
+@media (max-width: 560px) and (max-height: 700px) { .fresh li { -webkit-line-clamp: 1; } .fresh li:not(:nth-last-child(-n+2)) { display: none; } }
+@media (max-width: 560px) and (max-height: 600px) { .fresh li:not(:last-child) { display: none; } }
+@keyframes fade { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
 @media (max-width: 700px) and (min-height: 700px) { body:has(.companions) .hint { top: 19.5rem; } }
-@media (max-width: 375px) {
-  :root { --menu: 6.4rem; }
-  .menu { display: grid; grid-template-columns: repeat(4, 1fr); }
-}
-@media (max-width: 450px) {
-  :root[data-text=large] { --menu: 6.4rem; }
-  :root[data-text=large] .menu { display: grid; grid-template-columns: repeat(4, 1fr); }
-}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } .cooling { animation: none; } }

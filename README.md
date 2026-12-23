@@ -63,6 +63,11 @@ goes to the chat line first, to be looked at and sent with Enter.
 | H | help |
 | Esc | close the window, or drop the target |
 
+On a phone, tap instead of clicking. A finger held on the world walks that way
+until it is lifted, and sliding it turns; two fingers change the size of the world.
+New messages show for a few seconds over the world, and a tap on them, or on
+Chat, opens them all with the line for typing. More holds the other windows.
+
 `?hour=22` stops the time of day there and `?backend=webgl2` avoids WebGPU. On a
 local server `/settime 22` and `/celestial phase full` change the server's own.
 
@@ -93,6 +98,11 @@ weapon, beats an enemy, climbs stairs, opens a door, and comes back after a lost
 connection. It takes about a minute, also with `firefox` or `webkit`, which
 `npx playwright-core install firefox webkit` gets; on Linux WebKit may need more
 system libraries. All three can run at once.
+
+`npm run e2e:phone -- chromium` plays with the fingers on a small screen, upright
+and on its side: it holds to walk, taps, pinches, writes and opens every window.
+Only Chromium lets a test really touch the screen; `firefox` and `webkit` are
+sent the events instead.
 
 `npm run e2e:deploy -- chromium` plays through a deployment. It needs the server
 and the gateway, and a page built with `npm run build:site`, which it serves

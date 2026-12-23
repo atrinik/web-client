@@ -14,6 +14,7 @@
     "generate": "node tools/generate-commands.mjs",
     "e2e": "node e2e/world.ts",
     "e2e:play": "node e2e/play.ts",
+    "e2e:phone": "node e2e/phone.ts",
     "e2e:deploy": "node e2e/deploy.ts",
     "pack-art": "node tools/pack-art.mjs"
   },
