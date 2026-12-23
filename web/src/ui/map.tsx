@@ -85,8 +85,8 @@ export function MiniMap({ play, library, open }: { play: Play; library: Library 
 
 /** Screen pixels per pixel of the picture. */
 const ZOOMS = [0.5, 1, 2, 3, 4, 6] as const;
-/** Pixels to scroll for a step of these; a mouse wheel does about 100 at once, a trackpad a few at a time. */
-const SCROLL = 80;
+/** Pixels to scroll for a step of these; a notch of a mouse wheel is 50 to 100, a trackpad sends a few at a time. */
+const SCROLL = 40;
 const LINE = 33;
 /** Tiles to the middle of a map. */
 const HALF_MAP = 12;
