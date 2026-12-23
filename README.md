@@ -99,14 +99,15 @@ server gives.
 `npm run e2e:play -- chromium` plays as somebody new: it makes an account and a
 character, walks across the edge of a map, chats, drops, picks up and wields a
 weapon, beats an enemy, climbs stairs, opens a door, and comes back after a lost
-connection. The page needs its music (`npm run fetch-music`). It takes about a minute, also with `firefox` or `webkit`, which
+connection. The page needs its music (`npm run fetch-music`). The run takes about
+a minute, also with `firefox` or `webkit`, which
 `npx playwright-core install firefox webkit` gets; on Linux WebKit may need more
 system libraries. All three can run at once.
 
 `npm run e2e:phone -- chromium` plays with the fingers on a small screen, upright
 and on its side: it holds to walk, taps, pinches, writes and opens every window.
 Only Chromium lets a test really touch the screen; `firefox` and `webkit` are
-sent the events instead.
+sent the events instead. It needs the music as well.
 
 `npm run e2e:deploy -- chromium` plays through a deployment. It needs the server
 and the gateway, and a page built with `npm run build:site`, which it serves
