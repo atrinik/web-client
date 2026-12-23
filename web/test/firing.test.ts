@@ -192,3 +192,15 @@ test('after the last try, word that one has worked still counts', () => {
   pass(5000);
   assert.deepEqual(take(), []);
 });
+
+test('what was meant for nobody goes on when somebody attacks the player', () => {
+  const { state, firing, pass, start, take } = range();
+  state.target = undefined;
+  start(1);
+  firing.press(5);
+  state.target = 7;
+  firing.aimed();
+  assert.equal(firing.waiting.value, 5);
+  pass(1000);
+  assert.deepEqual(take(), [[5, 1000]]);
+});

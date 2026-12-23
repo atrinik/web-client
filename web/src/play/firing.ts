@@ -75,11 +75,14 @@ export class Firing {
     if (this.#press) this.#end();
   }
 
-  /** Another target, or none, is not the one that was meant. */
+  /** The target may have changed. */
   aimed(): void {
     const press = this.#press ?? this.#sent;
-    if (press && press.target !== this.#field.target()) this.cancel();
+    if (press && this.#astray(press)) this.cancel();
   }
+
+  /** Whether it was meant for another. What was meant for nobody goes on when somebody attacks the player. */
+  #astray({ target }: Press): boolean { return target !== undefined && target !== this.#field.target(); }
 
   /** The server told of a new cooldown. */
   started(): void {
@@ -129,7 +132,7 @@ export class Firing {
 
   #go(): void {
     const press = this.#press!;
-    if (press.target !== this.#field.target()) return this.cancel();
+    if (this.#astray(press)) return this.cancel();
     this.#fire({ ...press, at: this.#field.now() });
     if (this.#early === 0 || this.#early >= EARLY || !this.#field.spell(press.id)) return this.#end();
     this.#early += 1;
