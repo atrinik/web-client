@@ -532,9 +532,11 @@ What this client does, from looking at the art and at a running server. Nothing 
 | 25 facings | blocks of 8 for standing, moving (+8) and attacking (+16); direction 0 shows direction 4, towards the viewer |
 | "Second pass" | creatures and doors show faintly through what hides them. The client goes by layer and door flag, which is what the server sets this flag for |
 | Draw order | Tilewright's |
-| Levels above the player | not drawn with a roof or the ground over the player, wherever they are and whether remembered or still sent (from the sewers the server goes on sending parts of the town above). CELESTIAL_STRUCTURE tells what is over the player; a hole of one cell does not count as open |
+| Levels above the player | not drawn with a roof or the ground over the player, wherever they are and whether remembered or still sent (from caves the server goes on sending roofs of the town above). CELESTIAL_STRUCTURE tells what is right above the player's cell, and only that: in a cave two levels high it says open. There the client goes by a floor it knows higher up over the player, or by a level missing between two others, because the server cut away the ground over the player and nothing of that level was left. A hole of one cell does not count as open |
 
 **Limit:** only the front one of several things that show through is seen, so a player right behind a closed door does not show through the door.
+
+**Limit:** in a cave two levels high, parts of the ground that do not connect to the ground over the player are still sent, and then the level above that is not missing. The town can still show there, unless its ground over the player is known.
 
 **Open:** the infravision look and the unit of the glow speed (ticks are assumed) are not settled. Neither is whether a tile that comes back into view with fog byte 1 lists its floor; the client adds what it lists to what it remembers.
 

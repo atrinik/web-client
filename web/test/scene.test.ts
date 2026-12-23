@@ -173,10 +173,10 @@ test('an upper wall stands on the ground below, with or without a floor of its o
   cover.apply(over(0), state(0, 0, { 0: {} }));
   const ground = tile([object(FLOOR, 1, { height: 50 })], { height: 50 });
   const above = (own: boolean) => tile([...(own ? [object(FLOOR, 1)] : []), object(WALL, own ? 2 : 3)]);
-  show(state(0, 0, { 0: { '0,0': ground, '1,0': ground }, 1: { '0,0': above(true), '1,0': above(false) } }));
+  show(state(4, 4, { 0: { '0,0': ground, '1,0': ground }, 1: { '0,0': above(true), '1,0': above(false) } }));
   // Tilewright adds the 50 where there is a floor.
   assert.deepEqual([drawn(2)[0]!['z'], drawn(3)[0]!['z']], [0, 50]);
-  show(state(0, 0, { 0: { '0,0': ground, '1,0': ground }, 1: { '0,0': above(true), '1,0': tile([object(FLOOR, 1), object(WALL, 3)]) } }));
+  show(state(4, 4, { 0: { '0,0': ground, '1,0': ground }, 1: { '0,0': above(true), '1,0': tile([object(FLOOR, 1), object(WALL, 3)]) } }));
   assert.equal(drawn(3)[0]!['z'], 0);
 });
 
@@ -218,6 +218,22 @@ test('nothing of the levels above shows from underground, and all of it again ou
   assert.deepEqual(houses(), [0, 0]);
   go(outside, over(0));
   assert.deepEqual([houses(), lamps()], [[2, 2], 1]);
+});
+
+test('the ground two levels up still hides the town on it', () => {
+  // The level right above is empty here, so the structure calls the player's cell open.
+  const hall = { 0: { '0,0': tile([object(FLOOR, 1)]) }, 1: {} };
+  const house = { 3: { '4,4': tile([object(WALL, 3)]) } };
+  const houses = (levels: Record<number, Tiles>) => {
+    const { show, drawn, cover } = start();
+    const to = state(0, 0, levels);
+    cover.apply(over(0), to);
+    show(to);
+    return drawn(3).length;
+  };
+  assert.equal(houses({ ...hall, ...house }), 0, 'the ground was cut away, and with it its level');
+  assert.equal(houses({ ...hall, 2: { '0,0': tile([object(FLOOR, 1)]) }, ...house }), 0, 'the ground is still known');
+  assert.equal(houses({ ...hall, 2: { '4,4': tile([object(FLOOR, 1)]) }, ...house }), 1, 'a tower beside the player');
 });
 
 test('knows when a roof or the ground is over the player', () => {

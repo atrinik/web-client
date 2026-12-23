@@ -119,6 +119,19 @@ export class Scene {
   /** Whether a level is drawn at all. */
   shows(level: number): boolean { return level <= this.#top; }
 
+  /** The highest level to draw: the player's own under a roof or the ground, however many levels up that is. */
+  #highest({ player, levels }: MapState): number {
+    const key = tileKey(player.x, player.y);
+    if (this.#cover.over(player.level, key)) return player.level;
+    // A cave may be higher than one level. What covers the player is mostly cut away from the view, which can leave a level out.
+    for (let level = player.level + 1; level <= Math.max(...levels.keys()); level += 1) {
+      const tiles = levels.get(level);
+      const tile = tiles?.get(key);
+      if (!tiles || (this.#cover.get(level, key) ?? 0) > 0 || (tile && floorOf(tile, 0, true) !== undefined)) return player.level;
+    }
+    return Infinity;
+  }
+
   /** Shows an update. `covered` are the levels whose roofs changed with it. */
   apply(update: MapUpdate, covered: ReadonlySet<number>, now: number): void {
     const before = this.#state;
@@ -126,7 +139,7 @@ export class Scene {
     if (update.reset) this.#clear();
     this.#state = state;
     const { player } = state;
-    const top = this.#cover.over(player.level, tileKey(player.x, player.y)) ? player.level : Infinity;
+    const top = this.#highest(state);
     const moved = before?.player.level !== player.level || top !== this.#top;
     this.#top = top;
     const still = !update.reset && before && before.player.x === state.player.x && before.player.y === state.player.y;
