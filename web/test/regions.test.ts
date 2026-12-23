@@ -38,6 +38,15 @@ test('what was seen adds up, bit by bit', () => {
   assert.equal(exploration.get('/a'), undefined);
 });
 
+test('a map of another size starts afresh, and there is an end to maps', () => {
+  const { exploration } = explorer();
+  exploration.receive(body(record(Op.BITMAP, '/0').u16(2).u16(1).u8(0b10)));
+  exploration.receive(body(record(Op.PATCH, '/0').u16(20).u16(1).u16(1).u16(2).u8(1)));
+  assert.deepEqual([exploration.get('/0')!.width, ...exploration.get('/0')!.bits], [20, 0, 0, 1]);
+  for (let i = 1; i < 10_000; i += 1) exploration.receive(body(record(Op.BITMAP, `/${i}`).u16(1).u16(1).u8(1)));
+  assert.throws(() => exploration.receive(body(record(Op.BITMAP, '/more').u16(1).u16(1).u8(1))), /too many/);
+});
+
 test('exploration that cannot be is refused', () => {
   const { exploration } = explorer();
   assert.throws(() => exploration.receive(body(record(9, '/a'))), /unknown/);
@@ -56,7 +65,7 @@ test('history is asked for a few maps at a time, and again if no answer comes', 
   exploration.want(['/1', '/2', '/3', '/4', '/5']);
   assert.deepEqual(take(), ['/1', '/2', '/3', '/4']);
   tick();
-  assert.deepEqual(take(), ['/5']);
+  assert.deepEqual([take(), exploration.asking.value], [['/5'], true]);
   for (const path of ['/1', '/3', '/4', '/5']) exploration.receive(body(record(Op.EMPTY, path)));
   tick();
   assert.deepEqual(take(), []);
@@ -67,6 +76,11 @@ test('history is asked for a few maps at a time, and again if no answer comes', 
   exploration.receive(body(record(Op.BITMAP, '/6').u16(2).u16(1).u8(1)));
   exploration.want(['/2', '/6']);
   assert.deepEqual(take(), ['/6']);
+  exploration.receive(body(record(Op.EMPTY, '/6')));
+  tick();
+  assert.equal(exploration.asking.value, false);
+  exploration.want(['/7']);
+  assert.deepEqual(take(), ['/7']);
   exploration.stop();
   for (let i = 0; i < 50; i += 1) tick();
   assert.deepEqual(take(), []);

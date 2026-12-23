@@ -24,6 +24,8 @@ export const isSeen = ({ width, height, bits }: Seen, x: number, y: number): boo
 export class Exploration {
   /** Changes with every news. */
   readonly changed = signal(0);
+  /** Answers about earlier games are still to come. */
+  readonly asking = signal(false);
   readonly #session: Session;
   readonly #maps = new Map<string, Seen>();
   readonly #answered = new Set<string>();
@@ -42,6 +44,7 @@ export class Exploration {
     this.#wanted = paths.filter((path) => !this.#answered.has(path));
     this.stop();
     if (this.#wanted.length === 0) return;
+    this.asking.value = true;
     this.#timer = setInterval(() => this.#ask(), TICK_MS);
     this.#ask();
   }
@@ -49,6 +52,7 @@ export class Exploration {
   stop(): void {
     clearInterval(this.#timer);
     this.#timer = undefined;
+    this.asking.value = false;
   }
 
   #ask(): void {

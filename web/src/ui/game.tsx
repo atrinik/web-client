@@ -188,7 +188,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
         {open.value === 'settings' && <SettingsWindow app={app} close={close} />}
         {page.value ? <PageWindow key={keyOf(page.value)} page={page.value} context={context} close={closePage} />
           : open.value === 'help' && <HelpWindow more={() => void play.talk.help()} close={close} />}
-        {(open.value === '' || open.value === 'map') && !page.value && <MiniMap play={play} library={library} open={() => toggle('map')} />}
+        {open.value === '' && !page.value && <MiniMap play={play} library={library} open={() => toggle('map')} />}
         <Nearby key={keyOf(play)} play={play} library={library} />
       </div>
       <nav class="menu panel" aria-label="Windows">

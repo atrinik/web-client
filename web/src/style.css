@@ -16,7 +16,7 @@ body { min-height: 100dvh; }
 button, input, select { font: inherit; color: inherit; }
 button { padding: 0.5rem 0.85rem; border: 0; border-radius: 7px; background: var(--raised); cursor: pointer; }
 button:hover:not(:disabled), button[aria-pressed=true], button[aria-selected=true] { background: var(--hover); }
-button:disabled { opacity: 0.45; cursor: default; }
+button:disabled, button[aria-disabled=true] { opacity: 0.45; cursor: default; }
 button.primary { background: #dfe5ea; color: #14181c; font-weight: 600; }
 button.primary:hover:not(:disabled) { background: #fff; }
 input, select { width: 100%; padding: 0.5rem 0.7rem; border: 1px solid var(--line); border-radius: 7px; background: rgb(0 0 0 / 35%); }
@@ -91,7 +91,7 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 .window .body { overflow: auto; scrollbar-width: thin; }
 .minimap { flex: none; align-self: end; position: relative; width: 11rem; height: 11rem; padding: 0; overflow: hidden; border: 2px solid var(--line); border-radius: 50%; background: rgb(8 10 12 / 85%); pointer-events: auto; }
 .minimap:hover:not(:disabled) { background: rgb(8 10 12 / 85%); border-color: var(--quiet); }
-.region { position: absolute; top: var(--gap); left: 50%; width: min(48rem, calc(100vw - 2 * var(--gap))); height: min(40rem, calc(100dvh - 6.5rem - var(--gap))); transform: translateX(-50%); }
+.region { position: absolute; top: var(--gap); left: 50%; width: min(48rem, calc(100vw - 2 * var(--gap))); height: min(40rem, max(17rem, calc(100dvh - 10.5rem - var(--gap)))); transform: translateX(-50%); }
 .region > .window { height: 100%; background: var(--solid); }
 .region .body { display: flex; flex: 1; flex-direction: column; gap: 0.6rem; min-height: 0; }
 .region .sheet { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: 7px; background: #07090b; }
@@ -174,6 +174,7 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 @media (max-width: 1220px) {
   .bottom { left: auto; right: var(--gap); bottom: calc(var(--gap) + 3.9rem); justify-items: end; transform: none; }
   .windows { bottom: 13.5rem; }
+  .region { height: min(40rem, max(17rem, calc(100dvh - 14rem - var(--gap)))); }
   /* Too narrow for both side by side: under the target. */
   .effects { top: calc(var(--gap) + 5rem); width: 14rem; }
 }
@@ -199,6 +200,7 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
   /* What lies on the ground is part of the inventory's sheet. */
   .windows:not(.with-ground) .ground, .minimap { display: none; }
   .windows > .window, .nearby { flex: 0 1 auto; }
+  .region { height: min(40rem, calc(100dvh - 4.2rem - 2 * var(--gap))); }
   .windows { top: auto; left: var(--gap); bottom: 4.2rem; width: auto; max-height: 62dvh; }
   .window { background: var(--solid); }
   .dialogue { bottom: 4.2rem; z-index: 1; }

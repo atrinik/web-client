@@ -85,13 +85,30 @@ export function MiniMap({ play, library, open }: { play: Play; library: Library 
 
 /** Screen pixels per pixel of the picture. */
 const ZOOMS = [0.5, 1, 2, 3, 4, 6] as const;
+/** Pixels to scroll for a step of these; a mouse wheel does about 100 at once, a trackpad a few at a time. */
+const SCROLL = 80;
+const LINE = 33;
+/** Tiles to the middle of a map. */
+const HALF_MAP = 12;
 
-/** The map of the region, north up: what the account has seen of it, or all with the item that shows it. */
+/** The map of the region that the player is in. */
 export function MapWindow({ play, library, close }: { play: Play; library: Library | undefined; close: () => void }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
   const id = useComputed(() => play.map.value?.info.regionId ?? '');
   const name = useComputed(() => play.map.value?.info.region ?? '');
-  const whole = useComputed(() => play.items.own.some(({ type, name: its }) => type === Type.REGION_MAP && its === id.value));
+  return (
+    <div class="region">
+      <Window title={name.value || 'Map'} close={close}>
+        {/* Another region starts afresh, so that nothing of one shows by the rules of the other. */}
+        <RegionSheet key={id.value} id={id.value} name={name.value} play={play} library={library} />
+      </Window>
+    </div>
+  );
+}
+
+/** One region, north up: what the account has seen of it, or all with the item that shows it. */
+function RegionSheet({ id, name, play, library }: { id: string; name: string; play: Play; library: Library | undefined }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const whole = useComputed(() => play.items.own.some(({ type, name: its }) => type === Type.REGION_MAP && its === id));
   const region = useSignal<RegionMap | undefined>(undefined);
   const problem = useSignal('');
   const zoom = useSignal(2);
@@ -120,21 +137,24 @@ export function MapWindow({ play, library, close }: { play: Play; library: Libra
       region.value = seen.value = center.value = undefined;
       problem.value = pointed.value = '';
     });
-    if (id.value === '') problem.value = 'There is no map of this place.';
-    else library?.region(id.value).then((loaded) => { if (!gone) region.value = loaded; }, (error: unknown) => {
+    if (id === '') problem.value = 'There is no map of this place.';
+    else library?.region(id).then((loaded) => { if (!gone) region.value = loaded; }, (error: unknown) => {
       if (gone) return;
-      problem.value = error instanceof Missing ? `This server has no map of ${name.value}.` : 'The map could not be loaded. Open it again to try once more.';
+      problem.value = error instanceof Missing ? `This server has no map of ${name}.` : 'The map could not be loaded. Open it again to try once more.';
       console.warn('no region map:', error);
     });
     return () => { gone = true; };
-  }, [library, id.value]);
+  }, [library]);
 
   // Asks for what was seen in earlier games, the nearest first.
   useEffect(() => {
     const map = region.value;
     if (!map || whole.value) return;
     const from = self.peek() ?? { x: 0, y: 0 };
-    const far = (path: string) => Math.hypot(map.maps.get(path)!.x - from.x, map.maps.get(path)!.y - from.y);
+    const far = (path: string) => {
+      const { x, y } = map.maps.get(path)!;
+      return Math.hypot(x + HALF_MAP * map.pixel - from.x, y + HALF_MAP * map.pixel - from.y);
+    };
     play.exploration.want([...map.ground].sort((a, b) => far(a) - far(b)));
     return () => play.exploration.stop();
   }, [region.value, whole.value]);
@@ -206,24 +226,32 @@ export function MapWindow({ play, library, close }: { play: Play; library: Libra
     held.current = { x: event.clientX, y: event.clientY };
     center.value = { x: middle.value.x - across / zoom.value, y: middle.value.y - down / zoom.value };
   };
+  const scrolled = useRef(0);
+  const scroll = (event: WheelEvent) => {
+    event.preventDefault();
+    const by = event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 1 : LINE);
+    scrolled.current = Math.sign(by) === -Math.sign(scrolled.current) ? by : scrolled.current + by;
+    if (Math.abs(scrolled.current) < SCROLL) return;
+    nearer(-Math.sign(scrolled.current));
+    scrolled.current = 0;
+  };
   const names = [...new Set([...seen.value?.labels ?? [], ...seen.value?.places ?? []].map(({ text }) => text.replaceAll('\n', ' ')))];
-  const said = problem.value || (!region.value ? 'Loading the map…' : seen.value && !seen.value.box ? 'You have not seen any of it yet.' : '');
+  const said = problem.value || (!region.value ? 'Loading the map…' : !seen.value || seen.value.box ? '' : play.exploration.asking.value ? 'Loading what you have seen…' : 'You have not seen any of it yet.');
   return (
-    <div class="region">
-      <Window title={name.value || 'Map'} close={close}>
-        <div class="sheet">
-          <canvas ref={canvas} role="img" aria-label={`Map of ${name.value || 'this place'}. ${names.length > 0 ? `Places seen: ${names.join(', ')}` : ''}`}
-            onPointerDown={(event) => { point(event); held.current = { x: event.clientX, y: event.clientY }; canvas.current!.setPointerCapture(event.pointerId); }} onPointerMove={drag} onPointerLeave={() => (pointed.value = '')}
-            onWheel={(event) => { event.preventDefault(); nearer(event.deltaY < 0 ? 1 : -1); }} />
-          <p role="status">{said}</p>
-        </div>
-        <div class="row">
-          <p>{pointed.value || <span class="quiet">{region.value && !self.value ? 'You are at a place that this map does not show.' : 'Point at a building for its name.'}</span>}</p>
-          <button aria-label="Smaller" title="Smaller" disabled={zoom.value === ZOOMS[0]} onClick={() => nearer(-1)}>−</button>
-          <button aria-label="Larger" title="Larger" disabled={zoom.value === ZOOMS.at(-1)} onClick={() => nearer(1)}>+</button>
-          <button disabled={!self.value || !center.value} onClick={() => (center.value = undefined)}>Find me</button>
-        </div>
-      </Window>
-    </div>
+    <>
+      <div class="sheet">
+        <canvas ref={canvas} role="img" aria-label={`Map of ${name || 'this place'}. ${names.length > 0 ? `Places seen: ${names.join(', ')}` : ''}`}
+          onPointerDown={(event) => { point(event); held.current = { x: event.clientX, y: event.clientY }; canvas.current!.setPointerCapture(event.pointerId); }} onPointerMove={drag} onPointerLeave={({ pointerType }) => { if (pointerType !== 'touch') pointed.value = ''; }}
+          onWheel={scroll} />
+        <p role="status">{said}</p>
+      </div>
+      <div class="row">
+        <p>{pointed.value || <span class="quiet">{region.value && !self.value ? 'You are at a place that this map does not show.' : 'Point at a building, or touch it, for its name.'}</span>}</p>
+        {/* Not truly disabled, which would take the focus away. */}
+        <button aria-label="Smaller" title="Smaller" aria-disabled={zoom.value === ZOOMS[0]} onClick={() => nearer(-1)}>−</button>
+        <button aria-label="Larger" title="Larger" aria-disabled={zoom.value === ZOOMS.at(-1)} onClick={() => nearer(1)}>+</button>
+        <button aria-disabled={!self.value || !center.value} onClick={() => (center.value = undefined)}>Find me</button>
+      </div>
+    </>
   );
 }
