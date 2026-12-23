@@ -67,7 +67,7 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .companions .bar, .party .bar { margin-top: 3px; }
 .companions .link { display: block; max-width: 100%; overflow: hidden; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
 .party { display: grid; gap: 0.9rem; }
-.party li, .party p { overflow-wrap: anywhere; }
+.party li, .party p, .party label { overflow-wrap: anywhere; }
 .party .row { flex-wrap: nowrap; }
 .party .row > :first-child { flex: 1; min-width: 0; }
 /* The buttons go under a name that leaves no room for them. */
@@ -106,7 +106,7 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .windows { position: absolute; top: var(--gap); right: var(--gap); bottom: 5.5rem; width: 21.5rem; display: flex; flex-direction: column; gap: 12px; pointer-events: none; }
 .window { display: flex; flex-direction: column; min-height: 0; padding: 0.85rem 1rem; pointer-events: auto; background: var(--panel); border-radius: 10px; }
 .window > header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem; }
-.window h2 { font-size: 1.05rem; font-weight: 600; }
+.window h2 { min-width: 0; overflow-wrap: anywhere; font-size: 1.05rem; font-weight: 600; }
 .window .close { margin: -0.3rem -0.4rem -0.3rem 0; padding: 0.2rem 0.6rem; background: none; font-size: 1.15rem; line-height: 1; }
 .window .body { overflow: auto; scrollbar-width: thin; }
 .minimap { flex: none; align-self: end; position: relative; width: 11rem; height: 11rem; padding: 0; overflow: hidden; border: 2px solid var(--line); border-radius: 50%; background: rgb(8 10 12 / 85%); pointer-events: auto; }
@@ -218,6 +218,16 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 }
 /* Too low for more than the character above the messages; the window tells the same. */
 @media (max-height: 480px) { .companions { display: none; } }
+@media (max-height: 560px) { :root[data-text=large] .companions { display: none; } }
+/* The menu needs the width: the messages go above it, beside the quick slots. */
+@media (min-width: 701px) and (max-width: 800px) and (min-height: 600px) {
+  .log { bottom: calc(var(--gap) + 3.9rem); width: min(24rem, calc(100vw - 410px - 3 * var(--gap))); }
+  .companions { max-height: max(5.5rem, calc(100dvh - 32.5rem - 2 * var(--gap))); }
+}
+@media (min-width: 701px) and (max-width: 1010px) and (min-height: 600px) {
+  :root[data-text=large] .log { bottom: calc(var(--gap) + 3.9rem); width: min(24rem, calc(100vw - 410px - 3 * var(--gap))); }
+  :root[data-text=large] .companions { max-height: max(5.5rem, calc(100dvh - 32.5rem - 2 * var(--gap))); }
+}
 @media (min-width: 701px) and (max-width: 1250px) {
   .hint { top: 13rem; left: calc(var(--gap) + 15.6rem); max-width: min(28rem, calc(100vw - 15.6rem - 2 * var(--gap))); transform: none; }
 }

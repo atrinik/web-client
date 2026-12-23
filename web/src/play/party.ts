@@ -49,10 +49,17 @@ export class Party {
   readonly all = signal<readonly Listed[] | undefined>(undefined);
   /** The party that wants a password. */
   readonly locked = signal<string | undefined>(undefined);
+  /** The password last tried for it was wrong. */
+  readonly refused = signal(false);
   /** Changes when the player should see the window. */
   readonly called = signal(0);
-  #password = '';
+  /** What the player last joined with, or was told since. */
+  #last: Ticket = { name: '', password: '' };
+  /** The party to go back to, while the server has not let the character in again. */
   #ticket: Ticket | undefined;
+  #leaving = false;
+  /** The party was formed again by this client, not joined. */
+  #remade = false;
   readonly #session: Session;
   readonly #self: () => string;
 
@@ -69,12 +76,12 @@ export class Party {
   /** Losing the connection ends a membership; this brings it back in the next game. */
   get ticket(): Ticket | undefined {
     const name = this.name.value;
-    return name === undefined ? this.#ticket : this.others.length > 0 ? { name, password: this.#password } : undefined;
+    return name === undefined ? this.#ticket : this.#leaving ? undefined : { name, password: this.#last.password };
   }
 
   /** Goes back into the party of the game before, once this one has begun. */
   resume(ticket: Ticket | undefined): void { this.#ticket = ticket; }
-  begin(): void { if (this.#ticket) this.join(this.#ticket.name, this.#ticket.password); }
+  begin(): void { if (this.#ticket) this.#enter(this.#ticket); }
 
   receive(body: Uint8Array): void {
     const reader = new PacketReader(body);
@@ -95,18 +102,27 @@ export class Party {
           this.members.value = all;
           return;
         }
-        case Kind.JOINED:
+        case Kind.JOINED: {
+          const before = this.#ticket;
           this.#leave();
           this.name.value = reader.string(255);
           reader.end();
           // Who else is in it follows by itself, but not who leads it and what the rule for loot is.
           this.look();
           this.#send('loot');
+          // Formed again, it has no password. In a party that somebody else leads this is refused.
+          if (before && this.#remade && before.password !== '') this.lock(before.password);
+          this.#remade = false;
           return;
+        }
         case Kind.PASSWORD:
           this.locked.value = reader.string(255);
-          this.called.value += 1;
-          return reader.end();
+          this.refused.value = false;
+          reader.end();
+          // Nobody asked just now if this was the way back: it waits until the player looks.
+          if (this.#ticket) this.#ticket = undefined;
+          else this.called.value += 1;
+          return;
         case Kind.LEFT:
           this.#leave();
           reader.end();
@@ -137,14 +153,15 @@ export class Party {
 
   /** Some news comes as a message of the game only. */
   told(text: string): void {
-    if (this.name.value === undefined) return;
     const words = plain(text);
+    if (this.name.value === undefined) return this.#answered(words);
     const loot = /^Current looting mode: (\w+)\.$/.exec(words) ?? /^Party looting mode changed to '(\w+)'\.$/.exec(words);
     if (loot) this.loot.value = Object.hasOwn(LOOT, loot[1]!) ? loot[1] as Loot : undefined;
-    const password = /^The password for party .* changed to '(.*)'\.$/.exec(words);
-    if (password) this.#password = password[1]!;
+    const password = /^The password for party .* changed to '(.*)'\.$/.exec(text);
+    if (password) this.#last = { name: this.name.value, password: password[1]! };
     const other = /^(.+) is the new leader of your party\.$/.exec(words);
-    if (other) this.leader.value = other[1]!;
+    // The name of a party or a thing can make other messages end like this.
+    if (other && this.members.value.some(({ name }) => name === other[1])) this.leader.value = other[1]!;
     else if (words.startsWith('You are the new leader of party ')) this.leader.value = this.#self();
   }
 
@@ -152,26 +169,52 @@ export class Party {
   look(): void { this.#send('list'); }
 
   form(name: string): void {
-    this.#password = '';
+    this.#ticket = undefined;
+    this.#last = { name: name.trim(), password: '' };
     if (name.trim() !== '') this.#send(`form ${name.trim()}`);
   }
 
   /** The name goes out as the server gave it, to the byte. */
   join(name: string, password = ''): void {
-    this.locked.value = undefined;
-    const word = this.#password = fit(password);
-    this.#send(`join ${name}${word === '' ? '' : `\t${word}`}`);
+    this.locked.value = this.#ticket = undefined;
+    this.#enter({ name, password: fit(password) });
   }
 
-  leave(): void { this.#send('leave'); }
+  leave(): void {
+    this.#leaving = true;
+    this.#send('leave');
+  }
   remove(name: string): void { this.#send(`kick ${name}`); }
   promote(name: string): void { this.#send(`leader ${name}`); }
   share(loot: Loot): void { this.#send(`loot ${loot}`); }
   /** Without a password anyone may join. */
   lock(password: string): void { this.#send(`password ${fit(password) || ' '}`.replace(/ +$/, ' ')); }
 
+  #enter(ticket: Ticket): void {
+    this.#last = ticket;
+    this.#send(`join ${ticket.name}${ticket.password === '' ? '' : `\t${ticket.password}`}`);
+  }
+
+  /** What the server says to somebody who wants to join. */
+  #answered(words: string): void {
+    const ticket = this.#ticket;
+    if (words === 'Incorrect party password.') {
+      if (!ticket) this.refused.value = true;
+      this.locked.value = this.#last.name || undefined;
+      this.#ticket = undefined;
+    } else if (ticket && words === 'No such party.') {
+      // A deployment cuts off everybody at once, and the party ends with its last member. The first one back forms it again.
+      this.#remade = true;
+      this.#send(`form ${ticket.name}`);
+    } else if (ticket && words === `The party ${ticket.name} already exists, pick another name.`) {
+      this.#remade = false;
+      this.#enter(ticket);
+    }
+  }
+
   #leave(): void {
     this.#ticket = undefined;
+    this.#leaving = this.refused.value = false;
     this.name.value = this.loot.value = this.locked.value = undefined;
     this.members.value = [];
     this.leader.value = '';

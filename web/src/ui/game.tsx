@@ -108,7 +108,6 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
     open.value = open.value === name ? '' : name;
     // The answer is a page to read, which takes the place of the window.
     if (open.value === 'quests') play.talk.quests();
-    if (open.value === 'party') play.party.look();
   };
   // The list went with the game that it came from.
   useEffect(() => { if (open.value === 'quests') close(); }, [play]);
@@ -123,6 +122,8 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
   }, [play]);
   const type = (text: string) => {
     draft.value = text;
+    // There windows lie over the line for typing.
+    if (matchMedia('(max-width: 700px)').matches) close();
     input.current?.focus();
   };
   useEffect(() => {

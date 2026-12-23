@@ -14,7 +14,7 @@ import { atMost, BROWSERS, command, go, local, pageWith, point, screenshots } fr
 const name = (process.argv[2] ?? 'chromium') as keyof typeof BROWSERS;
 assert.ok(Object.hasOwn(BROWSERS, name), `no such browser: ${name}`);
 const out = screenshots(process.argv[3] ?? 'e2e/screenshots');
-atMost(120_000, name);
+atMost(150_000, name);
 
 const letters = Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => String.fromCharCode(97 + (byte % 26))).join('');
 const [account, password, character] = [`e2e${letters}`, crypto.randomUUID().slice(0, 18), `E${letters}`];
@@ -119,14 +119,31 @@ try {
   await beside.waitFor({ state: 'detached' });
   await beside.getByRole('button', { name: friend }).waitFor();
   await its.getByRole('button', { name: `Write to ${character}` }).waitFor();
+  // A deployment cuts off everybody, and so ends the party.
+  await Promise.all([link!, otherLink!].map((one) => one.close({ code: 3001, reason: 'the run cut it' })));
+  // The second cut so soon is not mended by itself.
+  await other.getByRole('button', { name: 'Reconnect now' }).click();
+  // The server lets only a few log in at once, so coming back can take more than one try.
+  const slowly = { timeout: 40_000 };
+  await other.getByRole('button', { name: 'Reconnect now' }).waitFor({ ...slowly, state: 'detached' });
+  await Promise.all([beside.getByRole('button', { name: friend }).waitFor(slowly), besideOther.getByRole('button', { name: character }).waitFor(slowly)]);
+  // Whoever was back first leads now.
+  if (await its.getByRole('button', { name: `Let ${character} lead` }).isVisible()) await its.getByRole('button', { name: `Let ${character} lead` }).click();
   await mine.getByRole('button', { name: `Remove ${friend}` }).click();
   await mine.getByRole('button', { name: `Really remove ${friend}` }).click();
   await other.getByLabel('Name of a new party').waitFor();
+  // It has its password again.
+  await other.getByRole('button', { name: `Join ${party}` }).click();
+  await other.getByLabel(`Password of ${party}`).waitFor();
+  for (const one of [page, other]) {
+    const behind = await one.getByRole('log').locator('ol').evaluate((list) => list.scrollHeight - list.scrollTop - list.clientHeight);
+    assert.ok(behind < 24, `the messages stopped ${behind} pixels before the last one`);
+  }
   await other.close();
   await mine.getByRole('button', { name: 'Leave the party' }).click();
   await page.getByLabel('Name of a new party').waitFor();
   await page.keyboard.press('p');
-  ok('a party is formed, joined with a password, found again after a cut, and left');
+  ok('a party is formed, joined with a password, found again after cuts, and left');
 
   await go(page, 'world_1_68', 12, 12);
   // The middle of the round map is the player.
@@ -312,6 +329,9 @@ try {
   await browser.close();
 } catch (error) {
   await shot('failed').catch(() => {});
+  // The second player, while there is one.
+  await browser.contexts()[1]?.pages()[0]?.screenshot({ path: `${out}/${name}-failed-other.png` }).catch(() => {});
+  console.error(errors);
   await browser.close();
   // The browser's own messages can quote what was typed.
   throw new Error(`${name}: ${String((error as Error).stack ?? error).replaceAll(password, '(password)')}`);

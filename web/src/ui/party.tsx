@@ -1,6 +1,6 @@
 import { useSignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useId, useRef } from 'preact/hooks';
 import { tellTo } from '../play/chat.ts';
 import { LOOT, type Loot, type Party } from '../play/party.ts';
 import type { Play } from '../play/play.ts';
@@ -12,29 +12,34 @@ function Ask({ label, button, maximum, empty = false, focus = false, send, child
 }) {
   const typed = useSignal('');
   const field = useRef<HTMLInputElement>(null);
+  const id = useId();
   useEffect(() => { if (focus) field.current?.focus(); }, []);
   return (
     <form onSubmit={(event) => { event.preventDefault(); if (typed.value.trim() === '' && !empty) return; send(typed.value); typed.value = ''; field.current?.blur(); }}>
-      <label>{label}
-        <span class="row">
-          <input ref={field} value={typed.value} maxLength={maximum} autocomplete="off" onInput={(event) => (typed.value = event.currentTarget.value)}
-            onKeyDown={(event) => { if (event.key === 'Escape') field.current?.blur(); }} />
-          <button>{button}</button>
-        </span>
-      </label>
+      <label for={id}>{label}</label>
+      <div class="row">
+        <input ref={field} id={id} value={typed.value} maxLength={maximum} autocomplete="off" onInput={(event) => (typed.value = event.currentTarget.value)}
+          onKeyDown={(event) => { if (event.key === 'Escape') field.current?.blur(); }} />
+        <button>{button}</button>
+      </div>
       {children}
     </form>
   );
 }
 
 function Alone({ party }: { party: Party }) {
-  const [all, locked] = [party.all.value, party.locked.value];
+  const [all, locked, refused] = [party.all.value, party.locked.value, party.refused.value];
   return (
     <div class="party">
       <p>In a party you see how the others are, talk among yourselves, share the experience of a kill and cannot hurt each other.</p>
       {locked !== undefined && (
-        <Ask key={locked} label={`Password of ${locked}`} button="Join" maximum={64} focus send={(password) => party.join(locked, password)} />
+        <Ask key={locked} label={`Password of ${locked}`} button="Join" maximum={64} focus send={(password) => party.join(locked, password)}>
+          {refused && <small role="alert">That was not the password.</small>}
+          <button type="button" class="link" onClick={() => (party.locked.value = undefined)}>Do not join</button>
+        </Ask>
       )}
+      {/* Above the list, which would push it away when it comes. */}
+      <Ask label="Name of a new party" button="Form" maximum={40} send={(name) => party.form(name)} />
       <div>
         <h3>Parties to join</h3>
         {all === undefined ? <p class="quiet">Asking the server…</p> : all.length === 0 ? <p class="quiet">There are none at the moment.</p> : (
@@ -44,7 +49,6 @@ function Alone({ party }: { party: Party }) {
         )}
       </div>
       <button onClick={() => party.look()}>Look again</button>
-      <Ask label="Name of a new party" button="Form" maximum={40} send={(name) => party.form(name)} />
     </div>
   );
 }
@@ -92,6 +96,9 @@ function Together({ party, self, type }: { party: Party; self: string; type: (te
 export function PartyWindow({ play, type, close }: { play: Play; type: (text: string) => void; close: () => void }) {
   const { party } = play;
   const name = party.name.value;
+  // Also after a lost connection, once the character is back.
+  const playing = play.self.value !== undefined;
+  useEffect(() => party.look(), [playing]);
   return (
     <Window title={name ?? 'Party'} close={close}>
       {name === undefined ? <Alone party={party} /> : <Together party={party} self={play.self.value?.name ?? play.character} type={type} />}

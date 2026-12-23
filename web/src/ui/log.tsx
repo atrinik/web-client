@@ -29,6 +29,13 @@ export function Log({ play, context, draft, input }: {
   const lines = play.lines.value;
   // Follows the newest message, unless the player scrolled up to read.
   const atEnd = useRef(true);
+  const top = useRef(0);
+  /** More messages can have come before the browser tells of scrolling to the last one, so only going up counts as reading. */
+  const scrolled = ({ currentTarget: at }: { currentTarget: HTMLElement }) => {
+    if (at.scrollHeight - at.scrollTop - at.clientHeight < 24) atEnd.current = true;
+    else if (at.scrollTop < top.current) atEnd.current = false;
+    top.current = at.scrollTop;
+  };
   useEffect(() => {
     if (atEnd.current) list.current!.scrollTop = list.current!.scrollHeight;
   }, [lines, tab.value]);
@@ -56,7 +63,7 @@ export function Log({ play, context, draft, input }: {
         {TABS.map(([name, label]) => <button key={name} aria-pressed={tab.value === name} onClick={() => { atEnd.current = true; tab.value = name; }}>{label}</button>)}
       </div>
       <div role="log">
-        <ol ref={list} tabIndex={0} onClick={letGo} aria-label="Messages" onScroll={({ currentTarget: at }) => (atEnd.current = at.scrollHeight - at.scrollTop - at.clientHeight < 24)}>
+        <ol ref={list} tabIndex={0} onClick={letGo} aria-label="Messages" onScroll={scrolled}>
           {lines.filter(({ kind }) => shows(tab.value, kind)).map(({ id, color, text }) => (
             <Entry key={id} text={text} color={color} context={context} />
           ))}

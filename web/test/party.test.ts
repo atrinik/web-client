@@ -48,6 +48,8 @@ test('texts of the game tell who leads and the rule for loot', () => {
   party.told('You are the new leader of party X!');
   assert.equal(party.leader.value, '', 'without a party they mean nothing');
   get(record(3).string('X'));
+  get(update('Mira'));
+  get(update('Zed'));
   party.told('Current looting mode: [green]split[/green].');
   assert.equal(party.loot.value, 'split');
   party.told("Party looting mode changed to 'owner'.");
@@ -58,6 +60,8 @@ test('texts of the game tell who leads and the rule for loot', () => {
   assert.equal(party.leads, true);
   party.told('Mira is the new leader of your party.');
   assert.deepEqual([party.leader.value, party.leads], ['Mira', false]);
+  party.told('Tom joined party Y is the new leader of your party.');
+  assert.equal(party.leader.value, 'Mira', 'only somebody who is in the party');
 });
 
 test('commands have the bytes that the server compares', () => {
@@ -83,7 +87,6 @@ test('after a lost connection the character goes back into its party', () => {
   const first = start();
   first.party.join('Friends', 'old');
   first.get(record(3).string('Friends'));
-  assert.equal(first.party.ticket, undefined, 'a party of one has gone with the connection');
   first.get(update('Mira'));
   first.party.told("The password for party Friends changed to 'new'.");
   assert.deepEqual(first.party.ticket, { name: 'Friends', password: 'new' });
@@ -97,6 +100,40 @@ test('after a lost connection the character goes back into its party', () => {
   second.get(update('Mira'));
   second.get(record(5));
   assert.equal(second.party.ticket, undefined, 'who left stays away');
+});
+
+test('a party that ended while everybody was cut off is formed again', () => {
+  const [first, second] = [start('Zed'), start('Mira')];
+  for (const { party, take } of [first, second]) {
+    party.resume({ name: 'Friends', password: 'a&lsqb;b' });
+    party.begin();
+    party.told('No such party.');
+    assert.deepEqual(take(), ['/party join Friends\ta&lsqb;b', '/party form Friends']);
+  }
+  first.get(record(3).string('Friends'));
+  assert.deepEqual(first.take(), ['/party list', '/party loot', '/party password a&lsqb;b']);
+  second.party.told('The party Friends already exists, pick another name.');
+  assert.deepEqual(second.take(), ['/party join Friends\ta&lsqb;b']);
+  second.get(record(3).string('Friends'));
+  assert.deepEqual(second.take(), ['/party list', '/party loot']);
+  second.party.told("The password for party Friends changed to 'a&lsqb;b'.");
+  assert.equal(second.party.ticket?.password, 'a&lsqb;b');
+  second.party.leave();
+  assert.equal(second.party.ticket, undefined, 'cut off before the answer, who left stays away');
+});
+
+test('a wrong password asks again, but the way back asks for nothing', () => {
+  const { party, get, take } = start();
+  party.told('No such party.');
+  party.join('Shut', 'x');
+  party.told('Incorrect party password.');
+  assert.deepEqual([party.locked.value, party.refused.value], ['Shut', true]);
+  party.resume({ name: 'Friends', password: '' });
+  party.begin();
+  get(record(4).string('Friends'));
+  assert.deepEqual([party.called.value, party.locked.value, party.refused.value, party.ticket], [0, 'Friends', false, undefined]);
+  party.told('No such party.');
+  assert.deepEqual(take(), ['/party join Shut\tx', '/party join Friends']);
 });
 
 test('a list or members asked for by command call for the window', () => {
