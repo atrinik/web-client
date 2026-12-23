@@ -11,6 +11,9 @@ export interface Settings {
   readonly drawing: 'auto' | 'webgpu' | 'webgl2';
   /** Log in again by itself when the connection is lost. */
   readonly reconnect: boolean;
+  /** Whether to play the music of places, and how loud, 0 to 100. */
+  readonly music: boolean;
+  readonly volume: number;
   /** The account name used last. */
   readonly account: string;
 }
@@ -22,7 +25,7 @@ export function firstZoom(ratio: number, side: number): Settings['zoom'] {
 
 export const DEFAULTS: Settings = {
   zoom: typeof screen === 'undefined' ? 2 : firstZoom(devicePixelRatio, Math.min(screen.width, screen.height)),
-  textSize: 'medium', drawing: 'auto', reconnect: true, account: '',
+  textSize: 'medium', drawing: 'auto', reconnect: true, music: false, volume: 50, account: '',
 };
 const KEY = 'atrinik.settings.v1';
 
@@ -39,6 +42,8 @@ export function parseSettings(stored: string | null): Settings {
     textSize: one(data.textSize, ['small', 'medium', 'large'], DEFAULTS.textSize),
     drawing: one(data.drawing, ['auto', 'webgpu', 'webgl2'], DEFAULTS.drawing),
     reconnect: one(data.reconnect, [true, false], DEFAULTS.reconnect),
+    music: one(data.music, [true, false], DEFAULTS.music),
+    volume: typeof data.volume === 'number' && data.volume >= 0 && data.volume <= 100 ? data.volume : DEFAULTS.volume,
     account: typeof data.account === 'string' ? data.account.slice(0, 64) : '',
   };
 }

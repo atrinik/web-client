@@ -45,7 +45,17 @@ The API token of the build needs, besides what Cloudflare gives it by default,
 `npm run build:site` gets the art from the content release pinned in
 `web/tools/fetch-art.mjs`, checks its SHA-256, packs it and writes the credits
 beside it. Raise the version and the hash there for new art; the page asks the
-server for pictures it does not have. If a build fails, the deployment before it
+server for pictures it does not have.
+
+It gets the music the same way with `web/tools/fetch-music.mjs`, from a pinned
+release of [`atrinik/sound`](https://github.com/atrinik/sound). Only tracks whose
+licence review there says `allowed` are put on the site, with the release's notice
+for each and the licences in `/music/credits.txt`; the build fails when a notice
+is missing. Places with other music stay silent. When a
+review is withdrawn, raise the pin to a release that says so and merge: the next
+deployment takes the track away.
+
+If a build fails, the deployment before it
 stays; after a failed deploy step, look at what is live.
 
 The page changes at once. The gateway changes a few minutes after nobody is
