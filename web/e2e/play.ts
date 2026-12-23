@@ -1,6 +1,6 @@
 /**
  * Plays as somebody new would, in one browser: makes an account and a
- * character, walks, talks, picks up, fights, and survives a lost connection.
+ * character, walks, talks, picks up, casts, fights, and survives a lost connection.
  * Needs the same local server, gateway and page as `world.ts`.
  *
  *   npm run e2e:play -- chromium|firefox|webkit [directory for screenshots]
@@ -94,6 +94,25 @@ try {
   await page.getByRole('button', { name: /sword.*in use/ }).first().waitFor();
   await page.keyboard.press('i');
   ok('an item is dropped, picked up again and wielded');
+
+  const effects = page.getByRole('region', { name: 'Effects' });
+  await command(page, '/create slowness applied 1');
+  await effects.getByRole('button', { name: 'slowness' }).click();
+  await effects.getByText(/^\d+ s left$/).waitFor();
+  await effects.getByText('Your movement speed is decreased.').waitFor();
+  await command(page, '/create spell_strength_self');
+  await page.keyboard.press('k');
+  await page.getByRole('button', { name: 'strength self' }).click();
+  await page.getByRole('button', { name: 'Cast', exact: true }).click();
+  await page.locator('.slots .cooling').first().waitFor();
+  await effects.getByRole('button', { name: 'strength self' }).waitFor();
+  const waiting = await page.evaluate(() => window.atrinik.app.play.value!.cooldown.value!.seconds);
+  assert.ok(waiting > 1 && waiting < 2, `a spell makes the player wait ${waiting} s`);
+  await shot('effects');
+  await page.waitForFunction(() => !document.querySelector('.cooling'));
+  await page.keyboard.press('k');
+  await effects.getByRole('button', { name: 'slowness' }).waitFor({ state: 'detached', timeout: 15_000 });
+  ok('effects come with their time and go, and a spell starts the cooldown');
 
   // A creature appears where the player stands. From three squares away there is time to choose it before it bites,
   // which would make the server start the fight by itself.

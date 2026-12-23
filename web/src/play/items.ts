@@ -8,7 +8,7 @@ export const GROUND = 0;
 /** Quick slots shown; the server keeps more. */
 export const QUICK_SLOTS = 8;
 export const Flag = { WORN: 1, UNPAID: 2, MAGICAL: 4, CURSED: 8, DAMNED: 16, LOCKED: 64, TRAPPED: 128, TWO_HANDED: 256 } as const;
-export const Type = { SPELL: 29, SKILL: 43, FORCE: 114, CONTAINER: 122 } as const;
+export const Type = { SPELL: 29, SKILL: 43, POISON: 105, FORCE: 114, CONTAINER: 122 } as const;
 /** Bits of the fields in an ITEM_UPDATE. */
 const Field = { PLACE: 1, FLAGS: 2, WEIGHT: 4, FACE: 8, NAME: 16, ANIMATION: 32, SPEED: 64, COUNT: 128, DIRECTION: 256, TYPE: 512, EXTRA: 1024, GLOW: 2048 } as const;
 const ON_GROUND = Field.FLAGS | Field.WEIGHT | Field.FACE | Field.DIRECTION | Field.NAME | Field.ANIMATION | Field.SPEED | Field.COUNT | Field.GLOW;
@@ -225,7 +225,7 @@ export class Items {
 
   /** Casts a spell or uses a skill at the target; uses, wears, takes off, reads or opens anything else. */
   use(item: Item): void {
-    if (item.type === Type.SPELL || item.type === Type.SKILL) this.#send(new PacketWriter(Send.FIRE).u8(0).u32(item.id).u32(0));
+    if (waits(item)) this.#send(new PacketWriter(Send.FIRE).u8(0).u32(item.id).u32(0));
     else this.#send(new PacketWriter(Send.ITEM_APPLY).u32(item.id));
   }
 
@@ -290,11 +290,15 @@ const WEARABLE = [16, 33, 34, 35, 39, 70, 87, 99, 100, 104, 113];
 export type Shelf = 'all' | 'worn' | 'food' | 'magic';
 /** Whether an item belongs to a part of the inventory. */
 export function onShelf(shelf: Shelf, { type, flags }: Item): boolean {
-  if (type === Type.SPELL || type === Type.SKILL || type === Type.FORCE) return false;
+  // Effects are shown elsewhere.
+  if (([Type.SPELL, Type.SKILL, Type.POISON, Type.FORCE] as number[]).includes(type)) return false;
   if (shelf === 'worn') return (flags & Flag.WORN) !== 0;
   if (shelf === 'food') return FOOD.includes(type);
   return shelf === 'all' || MAGIC.includes(type) || (flags & Flag.MAGICAL) !== 0;
 }
+
+/** Whether using an item has to wait until the player can act again. */
+export const waits = ({ type }: Item): boolean => type === Type.SPELL || type === Type.SKILL;
 
 /** What using an item is called. Whether a container is open is known by its contents: its flag lags behind. */
 export function verb({ type, flags }: Item, open = false): string {
