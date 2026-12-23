@@ -235,11 +235,11 @@ export class App {
           this.busy.value = '';
           this.error.value = '';
           if (back !== undefined && characters.some(({ name }) => name === back)) {
-            const lines = this.play.value?.lines.value ?? [];
-            this.play.value?.stop();
+            const before = this.play.value;
+            before?.stop();
             this.enter(back);
             // What was said before stays readable.
-            if (this.play.value) this.play.value.resume(lines);
+            if (before) this.play.value?.resume(before);
             return;
           }
           if (back !== undefined) {
@@ -254,7 +254,7 @@ export class App {
         playing: (self) => {
           if (stale()) return;
           refusal = '';
-          this.play.value!.self.value = self;
+          this.play.value!.begin(self);
           this.busy.value = '';
           this.lost.value = undefined;
           this.#entered = this.#around.now();

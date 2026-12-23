@@ -309,7 +309,7 @@ There is **no name field**. A speaker is part of the text: `[a=#charname]NAME[/a
 
 - Plain typed text must be sent as `/say TEXT`. Without the slash the answer is an error.
 - Anything unknown: "'/X' is not a valid command."; operator commands: "You do not have sufficient permissions for that command."
-- `[` and `]` in the arguments become spaces, so **a player cannot send markup**. Unprintable characters and bad UTF-8 become spaces; runs of spaces shrink to one; empty messages are dropped.
+- `[` and `]` in the arguments become spaces, so a player cannot send markup, **except by the name of a party** ([party.md](party.md) section 4). Unprintable characters and bad UTF-8 become spaces; runs of spaces shrink to one; empty messages are dropped.
 - Most commands cost one step's worth of time; `/hiscore` two.
 
 | Command | Meaning |
@@ -326,7 +326,7 @@ There is **no name field**. A speaker is part of the text: `[a=#charname]NAME[/a
 | `/take X`, `/drop X` | by name, count or word such as `all`; `/drop` skips locked and god-given items |
 | `/rename [NAME]` | custom name for the marked item; none = remove |
 | `/push`, `/left`, `/right` | push the thing in front; turn |
-| `/party ...` | `help`, `form NAME`, `join NAME`, `list`, `leave`, `password P` (8 characters), `say`, `who`, `loot [MODE]`, `kick NAME`, `leader NAME` |
+| `/party ...` | `help`, `form NAME`, `join NAME`, `list`, `leave`, `password P` (8 bytes), `say`, `who`, `loot [MODE]`, `kick NAME`, `leader NAME` |
 | `/who`, `/whereami`, `/time`, `/stime`, `/version`, `/motd` | information as text |
 | `/hiscore [NAME]`, `/statistics` | information as text |
 | `/roll NdM` | dice, seen by players near |
@@ -355,7 +355,7 @@ Chat ban: "You are no longer allowed to chat."
 | 6 update | member cstr, u8 HP %, u8 mana % |
 | 7 member gone | member cstr |
 
-After "joined", ask `/party who` for the members. Loot modes: normal, leader, owner, random, split.
+"Joined" also follows forming a party. "Update" comes for every member, yourself too, eight times a second, changed or not. More in [party.md](party.md).
 
 ## 6. Markup
 

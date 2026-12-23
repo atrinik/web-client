@@ -13,6 +13,7 @@ import { Effects } from './effects.ts';
 import { Exploration } from './exploration.ts';
 import { Items, Type } from './items.ts';
 import { plain } from './markup.ts';
+import { Party } from './party.ts';
 import { Talk } from './talk.ts';
 import { readStats, Stat, type Stats } from './stats.ts';
 
@@ -61,6 +62,7 @@ export class Play {
   /** The world as the server last told it. */
   readonly map = signal<MapState | undefined>(undefined);
   readonly dressing: Dressing;
+  readonly party: Party;
   readonly talk: Talk;
   world: WorldView | undefined;
   #next = 1;
@@ -73,20 +75,25 @@ export class Play {
     this.items = new Items(session, () => this.self.value?.id, (text) => this.note(text));
     this.exploration = new Exploration(session);
     this.dressing = new Dressing(this.items, () => this.stats.value);
+    this.party = new Party(session, () => this.self.value?.name ?? character);
     this.talk = new Talk(session, () => this.world?.state, { say: (text) => this.say(text), note: (text) => this.note(text), help });
   }
 
   message(message: Message): void {
     if (message.text.trim() === '') return;
-    if (message.kind === GAME) this.items.told(message.text);
+    if (message.kind === GAME) {
+      this.items.told(message.text);
+      this.party.told(message.text);
+    }
     let text = message.text.slice(0, LONGEST);
     // The party's name in brackets is no markup.
     if (message.kind === PARTY) text = text.replace(/\[\/a\]: \[([^[\]]*)\]/, '[/a]: []$1&rsqb;');
     this.lines.value = [...this.lines.value.slice(1 - MESSAGES), { ...message, text, id: this.#next++ }];
   }
 
-  /** Continues the messages of the game before the connection was lost. */
-  resume(lines: readonly Line[]): void {
+  /** Continues the messages and the party of the game before the connection was lost. */
+  resume({ lines: { value: lines }, party }: Play): void {
+    this.party.resume(party.ticket);
     this.#next = (lines.at(-1)?.id ?? 0) + 1;
     this.lines.value = lines;
   }
@@ -95,6 +102,7 @@ export class Play {
     switch (packet.command) {
       case Receive.STATS: this.#stats(packet.body); this.dressing.moved(); return;
       case Receive.PLAYER_STATUS: this.effects.receive(packet.body, performance.now()); return;
+      case Receive.PARTY: this.party.receive(packet.body); return;
       case Receive.TARGET: this.combat.receive(packet.body); return;
       case Receive.ITEM: this.items.receive(packet.body); this.dressing.moved(); return;
       case Receive.ITEM_UPDATE: this.items.update(packet.body); this.dressing.moved(); return;
@@ -112,6 +120,12 @@ export class Play {
         this.combat.moved();
         this.talk.moved();
     }
+  }
+
+  /** The character is in the game. */
+  begin(self: Self): void {
+    this.self.value = self;
+    this.party.begin();
   }
 
   /** The map the player is on; the name of a place within it may have come since. */
@@ -134,6 +148,8 @@ export class Play {
       this.note(command.refuse);
       return false;
     }
+    // The answer is not a message.
+    if (/^\/party (list|who)$/.test(command.send)) this.party.called.value += 1;
     // The server has no command for these.
     if (/^\/(help|talk)(?=\s|$)/.test(command.send)) {
       this.talk.answer(command.send);

@@ -6,12 +6,13 @@ import { tellTo } from '../play/chat.ts';
 import type { Version } from '../net/version.ts';
 import type { Play } from '../play/play.ts';
 import { Stat } from '../play/stats.ts';
-import { CharacterWindow, Me } from './character.tsx';
+import { CharacterWindow, Companions, Me } from './character.tsx';
 import { Cooling, EffectsBar } from './effects.tsx';
 import { InventoryWindow, Nearby, QuickSlots, SkillsWindow } from './items.tsx';
 import { Log } from './log.tsx';
 import { MapWindow, MiniMap } from './map.tsx';
 import { Bar, keyOf } from './parts.tsx';
+import { PartyWindow } from './party.tsx';
 import type { RichContext } from './rich.tsx';
 import { DialogueWindow, HelpWindow, Notice, PageWindow } from './talk.tsx';
 import { SettingsWindow } from './settings.tsx';
@@ -88,7 +89,7 @@ function Actions({ play }: { play: Play }) {
   );
 }
 
-const WINDOWS = [['inventory', 'Inventory', 'i'], ['skills', 'Skills', 'k'], ['character', 'Character', 'v'], ['map', 'Map', 'm'], ['quests', 'Quests', 'q'], ['help', 'Help', 'h'], ['settings', 'Settings', '']] as const;
+const WINDOWS = [['inventory', 'Inventory', 'i'], ['skills', 'Skills', 'k'], ['character', 'Character', 'v'], ['map', 'Map', 'm'], ['party', 'Party', 'p'], ['quests', 'Quests', 'q'], ['help', 'Help', 'h'], ['settings', 'Settings', '']] as const;
 type WindowName = (typeof WINDOWS)[number][0];
 
 export function GameView({ app, play, version }: { app: App; play: Play; version: Version }) {
@@ -110,8 +111,19 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
   };
   // The list went with the game that it came from.
   useEffect(() => { if (open.value === 'quests') close(); }, [play]);
+  // A list or a password was asked for by a command.
+  useEffect(() => {
+    const before = play.party.called.peek();
+    return play.party.called.subscribe((now) => {
+      if (now === before) return;
+      play.talk.closePage();
+      open.value = 'party';
+    });
+  }, [play]);
   const type = (text: string) => {
     draft.value = text;
+    // There windows lie over the line for typing.
+    if (matchMedia('(max-width: 700px)').matches) close();
     input.current?.focus();
   };
   useEffect(() => {
@@ -167,7 +179,10 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
     // Clicking a button leaves the keys with the game.
     <div class="game" onMouseDown={(event) => { if ((event.target as Element).closest('button')) event.preventDefault(); }}>
       <World play={play} />
-      <Me play={play} rules={app.rules.value} />
+      <div class="corner">
+        <Me play={play} rules={app.rules.value} />
+        <Companions play={play} type={type} />
+      </div>
       <TargetPanel play={play} />
       <EffectsBar key={keyOf(play)} play={play} library={library} />
       <p class="tip" id="hover">{play.hover}</p>
@@ -185,6 +200,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
         {open.value === 'inventory' && <InventoryWindow key={keyOf(play)} play={play} library={library} close={close} />}
         {open.value === 'skills' && <SkillsWindow key={keyOf(play)} play={play} library={library} close={close} />}
         {open.value === 'character' && <CharacterWindow play={play} rules={app.rules.value} close={close} />}
+        {open.value === 'party' && <PartyWindow key={keyOf(play)} play={play} type={type} close={close} />}
         {open.value === 'settings' && <SettingsWindow app={app} close={close} />}
         {page.value ? <PageWindow key={keyOf(page.value)} page={page.value} context={context} close={closePage} />
           : open.value === 'help' && <HelpWindow more={() => void play.talk.help()} close={close} />}
