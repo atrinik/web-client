@@ -532,8 +532,11 @@ What this client does, from looking at the art and at a running server. Nothing 
 | 25 facings | blocks of 8 for standing, moving (+8) and attacking (+16); direction 0 shows direction 4, towards the viewer |
 | "Second pass" | creatures and doors show faintly through what hides them. The client goes by layer and door flag, which is what the server sets this flag for |
 | Draw order | Tilewright's |
+| Coming and going | creatures, players and items fade in and out within 250 ms; what fades out is only a picture that cannot be clicked. Ground, walls, spells, the own figure and everything on a new map come at once, unless their pictures are still loading |
 
 **Limit:** only the front one of several things that show through is seen, so a player right behind a closed door does not show through the door.
+
+**Sight:** what the client remembers of ground and walls looks the same as what is in sight, for as long as it is inside the view, and lamps on remembered walls go on shining, even if they were put out or taken away meanwhile. Only outside the view it is drawn as seen before. So the look of a place does not change with every step. While a roof is over the player, the storeys above cast the shadows they had when the player was last under the open sky, because the server takes them out of the view.
 
 **Open:** the infravision look and the unit of the glow speed (ticks are assumed) are not settled. Neither is whether a tile that comes back into view with fog byte 1 lists its floor; the client adds what it lists to what it remembers.
 
