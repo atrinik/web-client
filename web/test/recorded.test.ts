@@ -13,7 +13,8 @@ import { MapDecoder, tileKey, tileX, tileY } from '../src/world/map.ts';
 function told(world: FakeWorld): Record<string, unknown> {
   const settings = Object.entries(world.set).filter(([name]) => name !== 'setLight' && name !== 'setGrade')
     .map(([name, values]) => [name, [...values].filter(([key]) => name !== 'setLevel' || key !== 0).sort(([a], [b]) => Number(a) - Number(b))]);
-  const plain = (all: Iterable<Record<string, unknown>>) => [...all].map(({ id: _, flicker: __, ...rest }) => JSON.stringify(rest)).sort();
+  const plain = (all: Iterable<Record<string, unknown>>) => [...all].map(({ id: _, flicker: __, alpha = 1, shadow, ...rest }) =>
+    JSON.stringify({ ...rest, alpha, shadow: shadow && { strength: 1, ...shadow } })).sort();
   return { ...Object.fromEntries(settings), objects: plain(world.objects.values()), lights: plain(world.set['setLight']!.values()) };
 }
 
