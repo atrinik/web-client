@@ -152,7 +152,7 @@ const front = (around: string) => new Set(covers(piece(around)).flatMap(({ corne
 
 test('the front corner is up only where the pieces beside it have it up', () => {
   for (const [around, up] of [
-    ['... .77 .77', 24], ['... .77 .7.', 3], ['... .11 .1.', 3], ['... .11 .11', 24],
+    ['... .77 .77', 24], ['... .77 ...', 24], ['... .1. .1.', 24], ['... .77 .7.', 3], ['... .11 .1.', 3], ['... .11 .11', 24],
     ['... .87 .1.', 24], ['... .18 .1.', 3], ['... .77 .2.', 3], ['... .16 .1.', 3], ['... .87 .8.', 3], ['... .81 .1.', 3], ['... .87 .11', 24],
     ['... .47 .1.', 3], ['... .47 .1p', 24], ['... .6. .1.', 24], ['... .2. ...', 24],
   ] as const) assert.deepEqual(front(around), new Set([up]), around);
