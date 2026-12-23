@@ -36,5 +36,6 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Tag and publish the version of this commit
         env:
-          GH_TOKEN: ${{ github.token }}
+          # Under the name GH_TOKEN, the engine logs in to Git in a way that GitHub refuses.
+          GITHUB_TOKEN: ${{ github.token }}
         run: npm run release

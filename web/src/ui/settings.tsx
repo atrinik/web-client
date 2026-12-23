@@ -1,6 +1,7 @@
 import type { App } from '../app.ts';
 import { adjustable, music } from '../music.ts';
 import { change, settings, ZOOMS, type Settings } from '../settings.ts';
+import { News } from './news.tsx';
 import { Window } from './parts.tsx';
 
 const SIZES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']] as const;
@@ -52,6 +53,7 @@ export function SettingsWindow({ app, close }: { app: App; close: () => void }) 
         <label class="check"><input type="checkbox" checked={reconnect} onChange={(event) => change({ reconnect: event.currentTarget.checked })} /> Reconnect by itself</label>
         <button onClick={() => void app.changeCharacter()}>Change character</button>
         <button onClick={() => app.leave()}>Log out</button>
+        <News />
       </div>
     </Window>
   );
