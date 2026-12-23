@@ -24,6 +24,12 @@ const MESSAGES = 300;
 const LONGEST = 8000;
 const GAME = 2;
 const PARTY = 7;
+/** Rods, bows and wands: the types that are made ready before they fire. */
+const RANGED = [3, 14, 109];
+/** A second press this soon is the haste of a double click. */
+const HASTE_MS = 400;
+/** How long the server may take to tell that something is ready. */
+const READY_MS = 1500;
 
 /** What the world view tells and is told. `Game` is the real one; tests have their own. */
 export interface WorldView {
@@ -66,17 +72,18 @@ export class Play {
   readonly talk: Talk;
   world: WorldView | undefined;
   #next = 1;
+  #readied: { id: number; at: number } | undefined;
   #map: MapInfo | undefined;
 
   constructor(session: Session, character: string, help: () => Promise<string> = () => Promise.reject(new Error('no help'))) {
     this.session = session;
     this.character = character;
     this.combat = new Combat(session, () => this.world?.state);
-    this.items = new Items(session, () => this.self.value?.id, (text) => this.note(text), (item) => this.firing.press(item.id, item.type === Type.SKILL));
+    this.items = new Items(session, () => this.self.value?.id, (text) => this.note(text), (item) => this.firing.press(item.id));
     this.firing = new Firing({
       fire: (id) => { if (session.phase === 'playing') session.command(new PacketWriter(Send.FIRE).u8(0).u32(id).u32(0)); },
-      cooldown: () => this.cooldown.value, stats: () => this.stats.value, fighting: () => this.combat.fighting.value,
-      target: () => this.combat.target.value?.id, delay: () => session.delay, now: () => performance.now(),
+      hold: (held) => this.combat.hold(held), release: () => this.combat.release(),
+      cooldown: () => this.cooldown.value, target: () => this.combat.aim, now: () => performance.now(),
       later: (run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer); },
     });
     this.exploration = new Exploration(session);
@@ -179,12 +186,23 @@ export class Play {
 
   /** Uses what is in a quick slot. The first press makes a bow, rod or wand ready, and the next ones fire it. */
   quick(item: Item): void {
-    if (this.fires(item)) this.firing.press(item.id, item.type === Type.SKILL);
-    else this.items.use(item);
+    const now = performance.now();
+    const readied = this.#readied?.id === item.id ? now - this.#readied.at : Infinity;
+    if (readied < HASTE_MS) return;
+    // Making ready what is about to be ready would put it away again.
+    if (this.fires(item) || readied < READY_MS) return this.firing.press(item.id);
+    if (RANGED.includes(item.type)) this.#readied = { id: item.id, at: now };
+    this.items.use(item);
   }
 
   /** Whether a press on a quick slot casts or shoots. */
-  fires(item: Item): boolean { return waits(item) || this.stats.value.get(Stat.RANGED_WEAPON) === item.id; }
+  fires(item: Item): boolean { return waits(item) || this.ranged === item.id; }
+
+  /** The readied bow, rod, wand or thrown weapon, or 0. */
+  get ranged(): number { return this.stats.value.get(Stat.RANGED_WEAPON) ?? 0; }
+
+  /** Shoots with it: at the target, or ahead without one. */
+  shoot(): void { this.firing.press(this.ranged); }
 
   /** Someone in the world was clicked. */
   creature({ object, x, y, level }: Placed): void {
@@ -203,14 +221,13 @@ export class Play {
   }
 
   #stats(body: Uint8Array): void {
-    const before = this.stats.value;
     let started: number | undefined;
-    const stats = readStats(body, before, (id, seconds) => { if (id === Stat.COOLDOWN) started = seconds; });
+    const stats = readStats(body, this.stats.value, (id, seconds) => { if (id === Stat.COOLDOWN) started = seconds; });
     this.stats.value = stats;
     if ((stats.get(Stat.HEALTH) ?? 1) <= 0) this.firing.cancel();
     if (started === undefined) return;
     this.cooldown.value = started > 0 ? { since: performance.now(), seconds: started } : undefined;
-    this.firing.started(started, (stats.get(Stat.MANA) ?? 0) < (before.get(Stat.MANA) ?? 0));
+    this.firing.started();
   }
 
   #mapStats(body: Uint8Array): void {

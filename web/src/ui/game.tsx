@@ -77,7 +77,7 @@ function Announcement({ play }: { play: Play }) {
 function Actions({ play }: { play: Play }) {
   const { combat } = play;
   const [fighting, target, stats] = [combat.fighting.value, combat.target.value, play.stats.value];
-  const waits = play.firing.waiting.value === 0;
+  const waits = play.firing.waiting.value !== undefined && play.firing.waiting.value === play.ranged;
   const ranged = (stats.get(Stat.RANGED_WEAPON) ?? 0) !== 0 || (stats.get(Stat.AMMUNITION) ?? 0) !== 0;
   return (
     <div class="actions panel" role="toolbar" aria-label="Actions">
@@ -85,7 +85,7 @@ function Actions({ play }: { play: Play }) {
       <button title="Target the nearest enemy (X)" onClick={() => combat.next(false)}>Next enemy</button>
       {target && target.kind !== 'enemy' && <button title="Walk there and talk (T)" onClick={() => play.greet()}>Talk</button>}
       {target && target.kind !== 'friend' && <button onClick={() => combat.attackTarget()}>Attack</button>}
-      {ranged && <button class={waits ? 'waiting' : ''} title={waits ? 'Shoots as soon as you can. Press again to take it back' : 'Shoot at the target (R)'} onClick={() => play.firing.press(0)}>Shoot<Cooling play={play} /></button>}
+      {ranged && <button class={waits ? 'waiting' : ''} title={waits ? 'Shoots as soon as you can. Press again to take it back' : 'Shoot at the target (R)'} onClick={() => play.shoot()}>Shoot<Cooling play={play} /></button>}
       <button title="Use what you stand on (F)" onClick={() => play.say('/apply')}>Use</button>
     </div>
   );
@@ -138,7 +138,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
       else if (key === 'c') play.combat.fight(!play.combat.fighting.value);
       else if (key === 'x') play.combat.next(false);
       else if (key === 'y') play.combat.next(true);
-      else if (key === 'r') play.firing.press(0);
+      else if (key === 'r') play.shoot();
       else if (key === 'f') play.say('/apply');
       else if (key === 't') play.greet();
       else if (key === 'g') play.say('/take all');

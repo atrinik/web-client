@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { commandOf, shows, tellTo } from '../src/play/chat.ts';
 import { around, Combat } from '../src/play/combat.ts';
+import { blank } from '../src/play/items.ts';
 import { parseLink, parseMarkup, plain, type Tag } from '../src/play/markup.ts';
 import { Play } from '../src/play/play.ts';
 import { progress, readStats } from '../src/play/stats.ts';
@@ -237,4 +238,48 @@ test('a friend, or another target, is not walked after', () => {
     now.state = world([[1, 104, 50]]);
   }
   assert.equal(combat.target.value?.kind, 'friend');
+});
+
+test('a waiting press holds the fight back unseen, and slots make a wand ready once', (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const sent: number[][] = [];
+  const session = { phase: 'playing', command: (packet: PacketWriter) => sent.push([...packet.frame().subarray(2)]) };
+  const play = new Play(session as unknown as Session, 'Zed');
+  const target = (fighting: number, id = 9) => play.receive({ command: Receive.TARGET, body: body(new PacketWriter(Receive.TARGET).u8(1).string('ff0000').string('Rat').u8(3).u32(id).u8(0).u8(fighting).u8(0)) });
+  const stats = (write: (packet: PacketWriter) => PacketWriter) => play.receive({ command: Receive.STATS, body: body(write(new PacketWriter(Receive.STATS))) });
+  const take = () => sent.splice(0).map(([command, ...rest]) => [command, command === Send.FIRE ? rest[4] : rest[0]]);
+  const cooldown = () => stats((packet) => packet.u8(36).u8(0x3f).u8(0x80).u8(0).u8(0)); // 1 s
+  target(1);
+  cooldown();
+  play.firing.press(5);
+  assert.deepEqual(take(), [[Send.COMBAT, 0]]);
+  target(0);
+  assert.equal(play.combat.fighting.value, true);
+  context.mock.timers.tick(1100);
+  assert.deepEqual(take(), [[Send.FIRE, 5], [Send.COMBAT, 1]]);
+  target(1);
+  assert.deepEqual([play.combat.fighting.value, play.firing.waiting.value], [true, undefined]);
+
+  cooldown();
+  play.firing.press(6);
+  play.combat.fight(false);
+  assert.deepEqual(take(), [[Send.COMBAT, 0], [Send.COMBAT, 0]]);
+  target(0);
+  context.mock.timers.tick(1100);
+  assert.deepEqual(take(), [[Send.FIRE, 6]], 'a fight that the player ended stays ended');
+  assert.equal(play.combat.fighting.value, false);
+
+  cooldown();
+  play.firing.press(7);
+  stats((packet) => packet.u8(1).u32(0));
+  assert.equal(play.firing.waiting.value, undefined, 'the dead do not cast');
+  take();
+
+  const wand = { ...blank(4, 1), type: 109, name: 'wand' };
+  play.quick(wand);
+  play.quick(wand);
+  assert.deepEqual(take().length, 1, 'a double click makes it ready and does not put it away');
+  assert.equal(play.fires(wand), false);
+  stats((packet) => packet.u8(113).u32(4));
+  assert.equal(play.fires(wand), true);
 });

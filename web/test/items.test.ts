@@ -222,6 +222,35 @@ test('a slot empties with its item, and takes the same again', () => {
   assert.deepEqual([[...items.quick.value], take()], [[[9, 2]], []], 'a slot that the player emptied stays empty');
 });
 
+test('a slot knows the same thing in another number, and what is taken out stays out', () => {
+  const { items } = belongings();
+  const pile = (id: number, count: number, name: string) => items.receive(list(ME, [[id, { type: 5, name, count }]], 999));
+  const gone = (id: number) => items.delete(body(new PacketWriter(Receive.ITEM_DELETE).u32(id)));
+  pile(1, 1, 'potion of healing');
+  items.assign(2, 1);
+  gone(1);
+  pile(2, 3, 'potions of healing');
+  assert.deepEqual([...items.quick.value], [[2, 2]]);
+  gone(2);
+  pile(3, 1, 'potion of healing');
+  assert.deepEqual([...items.quick.value], [[2, 3]]);
+  // The same in two slots: one runs out, and the player empties the other.
+  gone(3);
+  items.quick.value = new Map();
+  items.assign(6, 0);
+  pile(4, 1, 'potion of cure');
+  pile(5, 1, 'potion of cure');
+  items.assign(4, 4);
+  items.assign(5, 5);
+  gone(4);
+  items.assign(5);
+  pile(6, 1, 'potion of cure');
+  assert.deepEqual([...items.quick.value], []);
+  items.assign(1, 5);
+  items.put(1, 4);
+  assert.deepEqual([...items.quick.value], [[1, 5]], 'what is gone since the drag began takes no place');
+});
+
 test('what is dragged onto a full slot changes places with it', () => {
   const { items } = belongings();
   items.receive(list(ME, [[1], [2], [3]]));

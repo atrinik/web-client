@@ -297,7 +297,7 @@ try {
   await spells.getByText('at your target, or ahead').waitFor();
   const quick = page.getByRole('group', { name: 'Quick slots' });
   await spells.getByRole('button', { name: 'magic bullet' }).dragTo(quick.getByRole('button', { name: 'Empty quick slot 3' }));
-  const bullet = quick.getByRole('button', { name: 'magic bullet, quick slot 3' });
+  const bullet = quick.getByRole('button', { name: 'magic bullet, quick slot 3', exact: true });
   await bullet.waitFor();
   await shot('spells');
   await spells.getByRole('button', { name: 'Skills', exact: true }).click();

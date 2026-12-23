@@ -2,6 +2,8 @@ import type { Items } from '../play/items.ts';
 
 /** How far the pointer goes before a press becomes a drag. */
 const FAR = 6;
+/** How far something is dragged out of its slot to empty it. */
+const AWAY = 60;
 
 /** Lets the mouse carry something into a quick slot, or out of one: `from` is the slot it is in. Fingers scroll instead. */
 export function carry(event: PointerEvent, items: Items, id: number, from?: number): void {
@@ -28,14 +30,16 @@ export function carry(event: PointerEvent, items: Items, id: number, from?: numb
   const drop = ({ clientX, clientY }: PointerEvent) => {
     if (!shown) return stop();
     stop();
+    const under = document.elementFromPoint(clientX, clientY);
+    const slot = under?.closest<HTMLElement>('[data-slot]')?.dataset['slot'];
+    // Back where it began it was only an unsteady click.
+    if (from !== undefined && slot === String(from)) return;
     // The click that ends it is no click.
     const click = (one: Event) => { one.stopPropagation(); one.preventDefault(); };
     addEventListener('click', click, { capture: true, once: true });
     setTimeout(() => removeEventListener('click', click, { capture: true }), 0);
-    const under = document.elementFromPoint(clientX, clientY);
-    const slot = under?.closest<HTMLElement>('[data-slot]')?.dataset['slot'];
     if (slot !== undefined) items.put(Number(slot), id, from);
-    else if (from !== undefined && !under?.closest('.quick')) items.assign(from);
+    else if (from !== undefined && !under?.closest('.quick') && Math.hypot(clientX - x, clientY - y) > AWAY) items.assign(from);
   };
   const { signal } = over;
   addEventListener('pointermove', move, { signal });

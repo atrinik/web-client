@@ -1,16 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Firing, type Cooldown } from '../src/play/firing.ts';
-import { Stat } from '../src/play/stats.ts';
 
 /** A clock that is turned by hand. */
 function range() {
   const state = { now: 10_000, cooldown: undefined as Cooldown | undefined, fighting: false, target: 7 as number | undefined };
-  const stats = new Map<number, number>([[Stat.WEAPON_SPEED, 1.5], [Stat.RANGED_SPEED, 1]]);
-  const [fired, timers]: [[number, number][], Set<{ at: number; run: () => void }>] = [[], new Set()];
+  const timers = new Set<{ at: number; run: () => void }>();
+  const did: unknown[] = [];
+  let held = (): void => {};
+  let holds = false;
   const firing = new Firing({
-    fire: (id) => fired.push([id, state.now - 10_000]),
-    cooldown: () => state.cooldown, stats: () => stats, fighting: () => state.fighting, target: () => state.target, delay: () => 40, now: () => state.now,
+    fire: (id) => did.push([id, state.now - 10_000]),
+    hold: (then) => {
+      if (!state.fighting) return then();
+      [held, holds] = [then, true];
+      did.push('hold');
+    },
+    release: () => { if (holds) did.push('release'); holds = false; },
+    cooldown: () => state.cooldown, target: () => state.target, now: () => state.now,
     later: (run, ms) => { const timer = { at: state.now + ms, run }; timers.add(timer); return () => timers.delete(timer); },
   });
   const pass = (ms: number) => {
@@ -24,11 +31,11 @@ function range() {
     }
     state.now = end;
   };
-  const start = (seconds: number, paid = false) => {
+  const start = (seconds: number) => {
     state.cooldown = { since: state.now, seconds };
-    firing.started(seconds, paid);
+    firing.started();
   };
-  return { state, firing, pass, start, take: () => fired.splice(0) };
+  return { state, firing, pass, start, held: () => held(), take: () => did.splice(0) };
 }
 
 test('a press goes at once, or when the time is over', () => {
@@ -36,13 +43,12 @@ test('a press goes at once, or when the time is over', () => {
   firing.press(5);
   assert.deepEqual([take(), firing.waiting.value], [[[5, 0]], undefined]);
   start(1);
-  pass(300);
+  pass(500);
   firing.press(5);
   assert.deepEqual([take(), firing.waiting.value], [[], 5]);
-  pass(700);
-  assert.deepEqual(take(), [[5, 1000]]);
-  start(1, true);
-  assert.equal(firing.waiting.value, undefined);
+  pass(500);
+  assert.deepEqual([take(), firing.waiting.value], [[[5, 1000]], undefined]);
+  start(1);
   pass(5000);
   assert.deepEqual(take(), []);
 });
@@ -57,59 +63,61 @@ test('only the last press waits, and it can be taken back', () => {
   pass(500);
   firing.press(6);
   assert.equal(firing.waiting.value, undefined);
-  firing.press(0);
+  firing.press(9);
   firing.aimed();
-  assert.equal(firing.waiting.value, 0);
+  assert.equal(firing.waiting.value, 9);
   state.target = 8;
   firing.aimed();
   assert.equal(firing.waiting.value, undefined);
+  firing.press(9);
+  state.target = undefined;
   pass(5000);
-  assert.deepEqual(take(), []);
+  assert.deepEqual([take(), firing.waiting.value], [[], undefined], 'nor does it go at nobody');
 });
 
-test('in a fight the press comes before the next swing, and again if the swing was first', () => {
-  const { state, firing, pass, start, take } = range();
+test('in a fight the striking stops for one press, and the press goes once', () => {
+  const { state, firing, pass, start, held, take } = range();
   state.fighting = true;
   start(1.5);
   firing.press(5);
-  pass(1450);
-  assert.deepEqual(take(), [[5, 1400]]);
-  pass(40);
-  start(1.5);
-  assert.equal(firing.waiting.value, 5, 'that was the swing');
-  pass(1450);
-  assert.deepEqual(take(), [[5, 2890]]);
-  start(1.125, true);
-  assert.equal(firing.waiting.value, undefined);
-  assert.equal(firing.early(), true, 'a spare try was too early, which is no news');
-  pass(1000);
-  assert.equal(firing.early(), false);
-});
-
-test('a press is forgotten when nothing answers, or after too many swings', () => {
-  const { state, firing, pass, start, take } = range();
-  start(1);
-  firing.press(9, true);
-  pass(3000);
-  assert.deepEqual([take(), firing.waiting.value], [[[9, 1000]], undefined]);
-  state.fighting = true;
+  pass(1490);
+  start(1.5); // One more swing, before the server heard of it.
+  held();
+  pass(1490);
+  assert.deepEqual(take(), ['hold']);
+  pass(10);
+  assert.deepEqual(take(), [[5, 2990], 'release']);
+  for (let swing = 0; swing < 4; swing += 1) { start(1.5); pass(1500); }
+  assert.deepEqual(take(), [], 'swings as long as the cooldown bring no second one');
   start(1.5);
   firing.press(5);
-  for (let swing = 0; swing < 5; swing += 1) { pass(1500); start(1.5); }
-  assert.equal(firing.waiting.value, 5);
-  pass(1500);
-  start(1.5);
-  assert.equal(firing.waiting.value, undefined);
+  firing.cancel();
+  assert.deepEqual(take(), ['hold', 'release']);
+  held();
+  pass(5000);
+  assert.deepEqual(take(), [], 'what was taken back stays so when the hold comes');
 });
 
 test('a press that the server found too early waits, but not for ever', () => {
-  const { firing, pass, take } = range();
+  const { state, firing, pass, start, take } = range();
   assert.equal(firing.early(), false, 'nothing was pressed');
   firing.press(5);
-  assert.equal(firing.early(), true);
-  for (let time = 0; time < 6; time += 1) { pass(125); assert.equal(firing.early(), true); }
-  pass(125);
+  start(1);
+  assert.equal(firing.early(), true, 'the cooldown of something else came first');
+  assert.equal(firing.waiting.value, 5);
+  pass(1000);
+  assert.deepEqual(take(), [[5, 0], [5, 1000]]);
+  for (let time = 0; time < 2; time += 1) { assert.equal(firing.early(), true); pass(200); }
   assert.equal(firing.early(), false);
-  assert.equal(firing.waiting.value, undefined);
-  assert.equal(take().length, 8);
+  take();
+  pass(1000);
+  firing.press(5);
+  firing.press(5);
+  assert.deepEqual(take().length, 1, 'a double tap is one press');
+  firing.cancel();
+  assert.equal(firing.early(), false);
+  firing.press(6);
+  state.target = 9;
+  firing.aimed();
+  assert.equal(firing.early(), false, 'it was meant for another');
 });

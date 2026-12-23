@@ -246,9 +246,9 @@ export class Items {
       if (item) this.#gone.set(slot, item);
     }
     if (quick.size !== this.quick.value.size) this.quick.value = quick;
-    for (const [slot, { type, face, name }] of [...this.#gone]) {
+    for (const [slot, gone] of [...this.#gone]) {
       const used = new Set(this.quick.value.values());
-      const same = own.find((item) => item.type === type && item.face === face && item.name === name && !used.has(item.id));
+      const same = own.find((item) => alike(item, gone) && !used.has(item.id));
       if (same) this.assign(slot, same.id);
     }
   }
@@ -300,6 +300,9 @@ export class Items {
 
   /** Puts an item into a quick slot, or empties the slot. An item has one slot. */
   assign(slot: number, id = 0): void {
+    // What the player takes out of a slot does not come back by itself into another one.
+    const out = id === 0 ? this.get(this.quick.value.get(slot) ?? 0) : undefined;
+    if (out) for (const [at, gone] of [...this.#gone]) if (alike(out, gone)) this.#gone.delete(at);
     const quick = new Map(this.quick.value);
     const set = (at: number, to: number) => {
       this.#gone.delete(at);
@@ -314,12 +317,18 @@ export class Items {
 
   /** Puts an item into a slot. What was there goes to the slot that the item came from. */
   put(slot: number, id: number, from?: number): void {
-    if (slot === from) return;
+    if (slot === from || this.get(id)?.place !== this.#player()) return;
     const other = this.inSlot(slot);
     this.assign(slot, id);
     if (from !== undefined && other) this.assign(from, other.id);
   }
 }
+
+/** A name without what more than one of it changes: "potions of healing" and "potion of healing". */
+const single = (name: string): string => name.split(' ').map((word) => word.replace(/ies$/, 'y').replace(/ves$/, 'f').replace(/s$/, '').replace(/e$/, '')).join(' ');
+
+/** Whether two piles are of the same thing. */
+const alike = (one: Item, other: Item): boolean => one.type === other.type && one.face === other.face && single(one.name) === single(other.name);
 
 /** Removes an item from wherever it is shown. */
 function take(items: Map<number, Item>, lists: Map<number, readonly number[]>, id: number): void {

@@ -188,4 +188,5 @@ Every character is an operator there (world.md). There is no `/learn`. Sources: 
 - play.md 3: an unknown id in QUICKSLOT is not ignored as a whole: the slot is emptied. effects.md 5: compare mana with the cost **after** the path factor.
 - play.md 8: a direction other than 0 does **not** override a selected target. Id 0 fires slot 113 only; the "throwing ammunition" case cannot occur, thrown weapons are in 113. "You can't fire that at yourself!" cannot occur for players: direction 0 becomes the facing.
 - world.md 8: CLEAR for FIRE cancels only shots with id 0.
-- **[OBS]**: how well a kept press beats the melee swing under real delay; duplicate login slots; real ranges on screen; how the desktop client groups skills or marks unaffordable spells (not looked at, on purpose).
+- Tried: COMBAT 0, wait for its TARGET, FIRE when the timer is over, COMBAT 1 at once: one FIRE per press, also with 240 ms more delay. Aiming ahead of the swing instead depends on knowing the delay.
+- **[OBS]**: duplicate login slots; real ranges on screen; how the desktop client groups skills or marks unaffordable spells (not looked at, on purpose).
