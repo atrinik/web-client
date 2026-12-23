@@ -8,6 +8,7 @@ import type { Placed } from '../world/scene.ts';
 import { Clock } from '../world/sky.ts';
 import { commandOf } from './chat.ts';
 import { around, Combat } from './combat.ts';
+import { Dressing } from './equipment.ts';
 import { Effects } from './effects.ts';
 import { Items, Type } from './items.ts';
 import { plain } from './markup.ts';
@@ -55,6 +56,7 @@ export class Play {
   readonly clock = new Clock();
   readonly combat: Combat;
   readonly items: Items;
+  readonly dressing: Dressing;
   readonly talk: Talk;
   world: WorldView | undefined;
   #next = 1;
@@ -65,6 +67,7 @@ export class Play {
     this.character = character;
     this.combat = new Combat(session, () => this.world?.state);
     this.items = new Items(session, () => this.self.value?.id, (text) => this.note(text));
+    this.dressing = new Dressing(this.items, () => this.stats.value);
     this.talk = new Talk(session, () => this.world?.state, { say: (text) => this.say(text), note: (text) => this.note(text), help });
   }
 
@@ -85,12 +88,12 @@ export class Play {
 
   receive(packet: Packet): void {
     switch (packet.command) {
-      case Receive.STATS: this.#stats(packet.body); return;
+      case Receive.STATS: this.#stats(packet.body); this.dressing.moved(); return;
       case Receive.PLAYER_STATUS: this.effects.receive(packet.body, performance.now()); return;
       case Receive.TARGET: this.combat.receive(packet.body); return;
-      case Receive.ITEM: this.items.receive(packet.body); return;
-      case Receive.ITEM_UPDATE: this.items.update(packet.body); return;
-      case Receive.ITEM_DELETE: this.items.delete(packet.body); return;
+      case Receive.ITEM: this.items.receive(packet.body); this.dressing.moved(); return;
+      case Receive.ITEM_UPDATE: this.items.update(packet.body); this.dressing.moved(); return;
+      case Receive.ITEM_DELETE: this.items.delete(packet.body); this.dressing.moved(); return;
       case Receive.QUICKSLOT: this.items.receiveQuick(packet.body); return;
       case Receive.INTERFACE: this.talk.receive(packet.body); return;
       case Receive.BOOK: this.talk.book(packet.body); return;
@@ -180,6 +183,7 @@ export class Play {
   }
 
   stop(): void {
+    this.dressing.stop();
     this.world?.stop();
   }
 }

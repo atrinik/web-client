@@ -1,8 +1,8 @@
 import { useSignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
-import { useEffect } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import type { Library } from '../assets/library.ts';
-import { Equipment, PLACES, type Place } from '../play/equipment.ts';
+import { PLACES, type Place } from '../play/equipment.ts';
 import { called, facts, Flag, GROUND, kilograms, onShelf, QUICK_SLOTS, Type, verb, waits, weigh, type Item, type Shelf } from '../play/items.ts';
 import type { Play } from '../play/play.ts';
 import { Stat } from '../play/stats.ts';
@@ -91,23 +91,25 @@ function Details({ item, children }: { item: Item; children: ComponentChildren }
 }
 
 /** Everything to do with something the player carries. */
-function OwnDetails({ play, item, act, does }: { play: Play; item: Item; act?: () => void; does?: string | undefined }) {
+function OwnDetails({ play, item, act, does, busy = false }: { play: Play; item: Item; act?: (event: MouseEvent) => void; does?: string | undefined; busy?: boolean }) {
   const { items } = play;
   const open = items.open;
   return (
     <Details item={item}>
       <div class="row">
-        <button class="primary" onClick={act ?? (() => items.use(item))}>{does ?? verb(item, open?.id === item.id)}</button>
-        <button onClick={() => items.examine(item)}>Examine</button>
-        <button aria-pressed={(item.flags & Flag.LOCKED) !== 0} title="A locked item cannot be dropped by mistake" onClick={() => items.lock(item)}>{item.flags & Flag.LOCKED ? 'Unlock' : 'Lock'}</button>
-        <button aria-pressed={items.marked.value === item.id} title="Some scrolls and tools work on the marked item" onClick={() => items.mark(item)}>{items.marked.value === item.id ? 'Unmark' : 'Mark'}</button>
+        <button class="primary" aria-disabled={busy} onClick={act ?? (() => items.use(item))}>{does ?? verb(item, open?.id === item.id)}</button>
+        {!waits(item) && <>
+          <button onClick={() => items.examine(item)}>Examine</button>
+          <button aria-pressed={(item.flags & Flag.LOCKED) !== 0} title="A locked item cannot be dropped by mistake" onClick={() => items.lock(item)}>{item.flags & Flag.LOCKED ? 'Unlock' : 'Lock'}</button>
+          <button aria-pressed={items.marked.value === item.id} title="Some scrolls and tools work on the marked item" onClick={() => items.mark(item)}>{items.marked.value === item.id ? 'Unmark' : 'Mark'}</button>
+        </>}
       </div>
-      <Amount item={item}>{(count, wrong) => (
+      {!waits(item) && <Amount item={item}>{(count, wrong) => (
         <>
           <button disabled={wrong} onClick={() => items.move(item, GROUND, count)}>Drop</button>
           {open && open.id !== item.id && <button disabled={wrong} onClick={() => items.move(item, open.id, count)}>Put into {open.name}</button>}
         </>
-      )}</Amount>
+      )}</Amount>}
       <QuickChoice play={play} item={item} />
     </Details>
   );
@@ -119,39 +121,55 @@ const SHELVES = [['all', 'All'], ['worn', 'Worn'], ['food', 'Food'], ['magic', '
 function Worn({ play, library }: Around) {
   const at = useSignal<Place | undefined>(undefined);
   const chosen = useSignal<number | undefined>(undefined);
-  const { items } = play;
-  const worn = new Equipment(items.own, play.stats.value);
-  const place = at.value;
+  const byKey = useRef(false);
+  /** Whether to show what is being changed, and not something chosen since. */
+  const follows = useSignal(false);
+  const places = useRef<HTMLDivElement>(null);
+  const { items, dressing } = play;
+  const worn = dressing.equipment;
+  const [place, change] = [at.value, dressing.change.value];
   const fitting = place ? worn.fitting(place) : [];
-  const others = worn.others;
+  const others = worn.others.filter(({ id }) => id !== change?.item.id);
   const other = [...fitting, ...others].find(({ id }) => id === chosen.value);
-  const item = other ?? (place && worn.in(place));
+  // While something is changed the same thing stays in view, so that nothing else comes under the pointer.
+  const item = (change && follows.value && items.get(change.item.id)) ?? other ?? (place && worn.in(place));
   const hindering = place && !other && worn.hinders(place);
-  // The server decides where a thing goes: daggers to throw are no ammunition, and rings change sides.
-  const going = useSignal<number | undefined>(undefined);
-  const landed = going.value === undefined ? undefined : PLACES.find((one) => worn.in(one)?.id === going.value);
   useEffect(() => {
-    if (!landed) return;
-    at.value = landed;
-    going.value = undefined;
-  }, [landed]);
-  const wear = (one: Item) => {
-    const fits = place && fitting.includes(one);
-    for (const step of fits ? worn.steps(place, one) : [one]) items.apply(step);
-    going.value = fits ? one.id : undefined;
-    chosen.value = undefined;
+    if (change) return;
+    if (follows.value) {
+      if (dressing.landed.value) at.value = dressing.landed.value;
+      chosen.value = undefined;
+    }
+    dressing.landed.value = undefined;
+    follows.value = false;
+    // The button that was pressed may be gone.
+    if (byKey.current && document.activeElement === document.body) places.current?.querySelector<HTMLElement>('[aria-pressed=true]')?.focus();
+    byKey.current = false;
+  }, [change === undefined]);
+  const act = (one: Item, event?: MouseEvent) => {
+    if (change) return;
+    byKey.current = event?.detail === 0;
+    follows.value = true;
+    if (place && fitting.includes(one)) dressing.putOn(place, one);
+    else if (PLACES.some((its) => worn.in(its)?.id === one.id) && one.type !== Type.CONTAINER) dressing.takeOff(one);
+    else items.use(one);
   };
+  const told = (one: Place, its: Item) => [`${one.name}: ${called(its)}`, ...(its.flags & Flag.DAMNED ? ['damned'] : its.flags & Flag.CURSED ? ['cursed'] : []), ...(worn.hinders(one) ? ['gives nothing now'] : [])].join(', ');
   return (
-    <>
-      <div class="body-places" role="group" aria-label="What you wear">
+    <div class="worn-tab">
+      <div class="body-places" role="group" aria-label="What you wear" ref={places}>
         {PLACES.map((one) => {
           const its = worn.in(one);
-          const idle = worn.hinders(one);
           return (
-            <button key={one.stat} class={`${its ? look(its).replace(' worn', '') : 'slot'}${idle ? ' idle' : ''}`} aria-pressed={place === one} title={its && called(its)}
-              aria-label={`${one.name}: ${its ? called(its) : 'empty'}`}
-              onClick={(event) => { at.value = one; going.value = chosen.value = undefined; if (its) onSecond(event, () => { leaveField(); items.apply(its); }); }}>
-              <Icon library={library} face={its?.face} size={36} />
+            <button key={one.stat} class={`${its ? look(its).replace(' worn', '') : 'slot'}${worn.hinders(one) ? ' idle' : ''}`} aria-pressed={place === one} title={its && told(one, its)}
+              aria-label={its ? told(one, its) : `${one.name}: empty`}
+              onClick={(event) => {
+                at.value = one;
+                follows.value = false;
+                chosen.value = undefined;
+                if (its) onSecond(event, () => { leaveField(); act(its); });
+              }}>
+              <Icon library={library} face={its?.face} size={32} />
               <small>{one.name}</small>
               {its && its.count > 1 && <b aria-hidden="true">{amount(its.count)}</b>}
             </button>
@@ -161,20 +179,20 @@ function Worn({ play, library }: Around) {
       {place && fitting.length > 0 && (
         <>
           <h3>You carry</h3>
-          <Slots play={play} label={`For ${place.name}`} items={fitting} library={library} chosen={chosen.value} choose={(id) => (chosen.value = id)} act={wear} />
-        </>
-      )}
-      {others.length > 0 && (
-        <>
-          <h3>Also in use</h3>
-          <Slots play={play} label="Also in use" items={others} library={library} chosen={chosen.value} choose={(id) => { at.value = undefined; chosen.value = id; }} act={(one) => items.use(one)} />
+          <Slots play={play} label={`For ${place.name}`} items={fitting} library={library} chosen={chosen.value} choose={(id) => { chosen.value = id; follows.value = false; }} act={act} />
         </>
       )}
       {place && !item && <p class="quiet">{place.name}: empty.{fitting.length === 0 && ' You carry nothing for it.'}</p>}
-      {hindering && <p class="hinders">The {item!.name} gives nothing while you have the {hindering.name} ready, which takes both hands.</p>}
-      {item && <OwnDetails key={item.id} play={play} item={item} does={waits(item) ? 'Put away' : undefined}
-        act={() => (item.type === Type.CONTAINER && item.flags & Flag.WORN ? items.use(item) : wear(item))} />}
-    </>
+      {/* Always there, so that what appears inside is read out. */}
+      <div role="status">{hindering && <p class="hinders">The {worn.in(place)!.name} gives nothing while you have the {hindering.name} ready, which takes both hands.</p>}</div>
+      {item && <OwnDetails key={item.id} play={play} item={item} busy={change !== undefined} does={waits(item) ? 'Put away' : undefined} act={(event) => act(item, event)} />}
+      {others.length > 0 && (
+        <>
+          <h3>Also in use</h3>
+          <Slots play={play} label="Also in use" items={others} library={library} chosen={chosen.value} choose={(id) => { at.value = undefined; chosen.value = id; follows.value = false; }} act={act} />
+        </>
+      )}
+    </div>
   );
 }
 

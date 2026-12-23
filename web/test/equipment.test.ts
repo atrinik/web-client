@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Equipment, PLACES } from '../src/play/equipment.ts';
-import { blank, Flag, type Item } from '../src/play/items.ts';
+import { Dressing, Equipment, PLACES } from '../src/play/equipment.ts';
+import { blank, Flag, verb, type Item, type Items } from '../src/play/items.ts';
 import { EQUIPMENT_SLOTS, Stat } from '../src/play/stats.ts';
 
 const place = (name: string) => PLACES.find((one) => one.name === name)!;
@@ -29,11 +29,65 @@ test('something for both hands makes the shield useless', () => {
   assert.equal(new Equipment(own, new Map([[113, 3]])).hinders(place('Shield')), undefined, 'no shield');
 });
 
-test('the left ring goes off first when it is to be replaced', () => {
-  const next = item(3, 70);
-  const steps = (left: Item, stats: [number, number][], name = 'Left ring') => ids(new Equipment([left, worn(2, 70), next], new Map(stats)).steps(place(name), next));
-  assert.deepEqual(steps(worn(1, 70), [[115, 1], [105, 2]]), [1, 3]);
-  assert.deepEqual(steps(worn(1, 70), [[115, 1], [105, 2]], 'Right ring'), [3]);
-  assert.deepEqual(steps(worn(1, 70), [[115, 1], [105, 0]]), [3], 'there is room');
-  assert.deepEqual(steps(worn(1, 70, Flag.CURSED), [[115, 1], [105, 2]]), [1], 'the right ring stays');
+/** A character with two rings on and more to put on, and what is sent to the server. */
+function dresser(rest: Partial<Item> = {}, level = 5) {
+  const sent: number[] = [];
+  const all = new Map([worn(1, 70), worn(2, 70), item(3, 70, rest), item(4, 34)].map((one) => [one.id, one]));
+  const stats = new Map([[Stat.LEVEL, level], [115, 1], [105, 2]]);
+  const items = { get own() { return [...all.values()]; }, get: (id: number) => all.get(id), apply: ({ id }: Item) => sent.push(id) };
+  const dressing = new Dressing(items as unknown as Items, () => stats);
+  const flag = (id: number, flags: number) => { all.set(id, { ...all.get(id)!, flags }); dressing.moved(); };
+  const put = (stat: number, id: number) => { stats.set(stat, id); dressing.moved(); };
+  return { sent, dressing, flag, put, get: (id: number) => all.get(id)! };
+}
+
+test('the left ring is off before another is put on, so that the right one stays', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { sent, dressing, flag, put, get } = dresser();
+  const landed = () => dressing.landed.value;
+  dressing.putOn(place('Left ring'), get(3));
+  dressing.moved();
+  assert.deepEqual(sent, [1], 'not before the server took it off');
+  flag(1, 0);
+  assert.deepEqual(sent, [1, 3]);
+  put(115, 2);
+  put(105, 0);
+  flag(3, Flag.WORN);
+  assert.equal(landed(), undefined);
+  put(115, 3);
+  assert.equal(landed()?.name, 'Left ring');
+  dressing.takeOff(get(3));
+  assert.deepEqual(sent, [1, 3], 'a quick second click does nothing');
+  t.mock.timers.tick(500);
+  dressing.takeOff(get(3));
+  assert.deepEqual(sent, [1, 3, 3]);
+});
+
+test('a ring that stays on keeps the other from being replaced', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { sent, dressing, flag, get } = dresser();
+  dressing.putOn(place('Left ring'), get(3));
+  t.mock.timers.tick(3000);
+  assert.equal(dressing.change.value, undefined);
+  flag(1, 0);
+  assert.deepEqual(sent, [1]);
+});
+
+test('what the server would refuse takes nothing off', () => {
+  for (const rest of [{ flags: Flag.UNPAID }, { level: 6 }]) {
+    const { sent, dressing, get } = dresser(rest);
+    dressing.putOn(place('Left ring'), get(3));
+    assert.deepEqual(sent, [3]);
+    dressing.stop();
+  }
+  const { sent, dressing, get } = dresser();
+  dressing.putOn(place('Right ring'), get(3));
+  assert.deepEqual(sent, [3], 'the server replaces the right one by itself');
+  dressing.stop();
+});
+
+test('the pen is used and has no place', () => {
+  const [pen, tool] = [item(1, 52), item(2, 52, { subtype: 1 })];
+  assert.deepEqual([verb(pen), verb(tool)], ['Use', 'Ready']);
+  assert.deepEqual(ids(new Equipment([pen, tool], new Map()).fitting(place('Skill item'))), [2]);
 });

@@ -1,4 +1,5 @@
-import { Flag, onShelf, Type, type Item } from './items.ts';
+import { signal } from '@preact/signals';
+import { Flag, isPen, onShelf, Type, type Item, type Items } from './items.ts';
 import { Stat, type Stats } from './stats.ts';
 
 /** A place on the body, by the STATS number that names the item in it. */
@@ -27,7 +28,7 @@ export const PLACES: readonly Place[] = [
   place(12, 'Bracers', 104), place(8, 'Belt', 113), place(4, 'Gauntlets', 100),
   RIGHT_RING, place(9, 'Trousers', 35), LEFT_RING,
   RANGED, place(10, 'Boots', 99), AMMUNITION,
-  place(14, 'Light', 74), place(16, 'Skill item', 52),
+  place(14, 'Light', 74), place(16, 'Skill item', Type.SKILL_ITEM),
 ];
 
 export class Equipment {
@@ -47,7 +48,7 @@ export class Equipment {
 
   /** What the player carries and could put there. */
   fitting({ types }: Place): Item[] {
-    return this.#own.filter((item) => types.includes(item.type) && !(item.flags & Flag.WORN) && (item.type !== Type.CONTAINER || item.subtype === QUIVER));
+    return this.#own.filter((item) => types.includes(item.type) && !(item.flags & Flag.WORN) && (item.type !== Type.CONTAINER || item.subtype === QUIVER) && !isPen(item));
   }
 
   /** Things in use that have no place, such as talismans and bags. */
@@ -62,11 +63,83 @@ export class Equipment {
     return [WEAPON, RANGED].map((one) => this.in(one)).find((item) => item && item.flags & Flag.TWO_HANDED);
   }
 
-  /** What to use, in order, to put an item into a place. With two rings on, the server would always replace the right one. */
-  steps(at: Place, item: Item): Item[] {
-    const [left, right] = [this.in(LEFT_RING), this.in(RIGHT_RING)];
-    if (at !== LEFT_RING || !left || !right) return [item];
-    // One that cannot be taken off stays; then the server says so, and the right ring must stay too.
-    return left.flags & (Flag.CURSED | Flag.DAMNED) ? [left] : [left, item];
+  /** What has to come off first: with two rings on, the server would always replace the right one. */
+  before(at: Place, item: Item): Item | undefined {
+    if (at !== LEFT_RING || !this.in(RIGHT_RING)) return undefined;
+    // Refused for sure. Asking for the item alone changes nothing, and the server says why.
+    if (item.flags & Flag.UNPAID || item.level > (this.#stats.get(Stat.LEVEL) ?? Infinity)) return undefined;
+    return this.in(LEFT_RING);
   }
+}
+
+interface Change {
+  readonly item: Item;
+  readonly on: boolean;
+  /** Has to be off before the item is asked for. */
+  readonly after: Item | undefined;
+  readonly since: number;
+}
+
+/** How long the server may take; it does not say in a way to rely on that it refuses something. */
+const PATIENCE_MS = 3000;
+/** A second click within this time belongs to the first. */
+const LEAST_MS = 500;
+
+/** Puts one thing on or takes one off at a time, and waits for the server to do it. */
+export class Dressing {
+  /** What is being done. */
+  readonly change = signal<Change | undefined>(undefined);
+  /** The place where the last thing went, which the server decides: daggers to throw are no ammunition, and rings change sides. */
+  readonly landed = signal<Place | undefined>(undefined);
+  readonly #items: Items;
+  readonly #stats: () => Stats;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(items: Items, stats: () => Stats) {
+    this.#items = items;
+    this.#stats = stats;
+  }
+
+  get equipment(): Equipment { return new Equipment(this.#items.own, this.#stats()); }
+
+  putOn(at: Place, item: Item): void {
+    const after = this.equipment.before(at, item);
+    this.#start({ item, on: true, after, since: performance.now() }, after ?? item);
+  }
+
+  takeOff(item: Item): void { this.#start({ item, on: false, after: undefined, since: performance.now() }, item); }
+
+  #start(change: Change, first: Item): void {
+    if (this.change.value) return;
+    this.landed.value = undefined;
+    this.change.value = change;
+    this.#end(PATIENCE_MS);
+    this.#items.apply(first);
+  }
+
+  #end(ms: number): void {
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => (this.change.value = undefined), ms);
+  }
+
+  /** Items or places have changed. */
+  moved(): void {
+    const change = this.change.value;
+    if (!change || this.landed.value) return;
+    const { item, on, after, since } = change;
+    const worn = (one: Item) => ((this.#items.get(one.id)?.flags ?? 0) & Flag.WORN) !== 0;
+    if (after) {
+      if (worn(after)) return;
+      this.change.value = { ...change, after: undefined };
+      this.#items.apply(item);
+      return;
+    }
+    const { equipment } = this;
+    const place = PLACES.find((one) => equipment.in(one)?.id === item.id);
+    if (on ? !place : place || worn(item)) return;
+    this.landed.value = place;
+    this.#end(Math.max(0, since + LEAST_MS - performance.now()));
+  }
+
+  stop(): void { clearTimeout(this.#timer); }
 }

@@ -8,7 +8,7 @@ export const GROUND = 0;
 /** Quick slots shown; the server keeps more. */
 export const QUICK_SLOTS = 8;
 export const Flag = { WORN: 1, UNPAID: 2, MAGICAL: 4, CURSED: 8, DAMNED: 16, LOCKED: 64, TRAPPED: 128, TWO_HANDED: 256 } as const;
-export const Type = { SPELL: 29, SKILL: 43, POISON: 105, FORCE: 114, CONTAINER: 122 } as const;
+export const Type = { SPELL: 29, SKILL: 43, SKILL_ITEM: 52, POISON: 105, FORCE: 114, CONTAINER: 122 } as const;
 /** Bits of the fields in an ITEM_UPDATE. */
 const Field = { PLACE: 1, FLAGS: 2, WEIGHT: 4, FACE: 8, NAME: 16, ANIMATION: 32, SPEED: 64, COUNT: 128, DIRECTION: 256, TYPE: 512, EXTRA: 1024, GLOW: 2048 } as const;
 const ON_GROUND = Field.FLAGS | Field.WEIGHT | Field.FACE | Field.DIRECTION | Field.NAME | Field.ANIMATION | Field.SPEED | Field.COUNT | Field.GLOW;
@@ -303,8 +303,12 @@ export function onShelf(shelf: Shelf, { type, flags }: Item): boolean {
 /** Whether using an item has to wait until the player can act again. */
 export const waits = ({ type }: Item): boolean => type === Type.SPELL || type === Type.SKILL;
 
+/** The pen for writing is the one skill item that is used and not made ready. */
+export const isPen = ({ type, subtype }: Item): boolean => type === Type.SKILL_ITEM && subtype === 0;
+
 /** What using an item is called. Whether a container is open is known by its contents: its flag lags behind. */
-export function verb({ type, flags }: Item, open = false): string {
+export function verb(item: Item, open = false): string {
+  const { type, flags } = item;
   if (type === Type.SPELL) return 'Cast';
   if (type === Type.CONTAINER) return open ? 'Close' : flags & Flag.WORN ? 'Open' : 'Ready';
   if (type === 6) return 'Eat';
@@ -312,7 +316,8 @@ export function verb({ type, flags }: Item, open = false): string {
   if ([8, 85, 111].includes(type)) return 'Read';
   if (WEARABLE.includes(type)) return flags & Flag.WORN ? 'Take off' : 'Wear';
   if (type === 74) return flags & Flag.WORN ? 'Put out' : 'Light';
-  if ([3, 13, 14, 15, 52, 109].includes(type)) return flags & Flag.WORN ? 'Put away' : 'Ready';
+  if (isPen(item)) return 'Use';
+  if (([3, 13, 14, 15, Type.SKILL_ITEM, 109] as number[]).includes(type)) return flags & Flag.WORN ? 'Put away' : 'Ready';
   return 'Use';
 }
 
