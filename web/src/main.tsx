@@ -14,6 +14,7 @@ import { NAMES, renderers, type Backend } from './renderer.ts';
 import { change, settings, type Settings } from './settings.ts';
 import { Characters, Login, Servers } from './ui/entrance.tsx';
 import { GameView } from './ui/game.tsx';
+import { News } from './ui/news.tsx';
 import { NewVersion } from './ui/version.tsx';
 
 const query = new URLSearchParams(location.search);
@@ -57,6 +58,7 @@ const surroundings: Surroundings = {
         return target && { ...target, health: play.stats.value.get(Stat.TARGET_HEALTH) };
       },
       place: ({ info }) => play.entered(info),
+      filled: () => (play.map.value = play.world?.state),
       time: () => play.clock.read(performance.now()),
       zoomed: (zoom) => change({ zoom: zoom as Settings['zoom'] }),
       failed,
@@ -113,7 +115,7 @@ function Stage() {
 }
 
 function Page() {
-  return <><Stage /><NewVersion app={app} version={version} /></>;
+  return <><Stage />{app.stage.value !== 'game' && <footer class="entrance"><News /></footer>}<NewVersion app={app} version={version} /></>;
 }
 
 render(<Page />, document.body);

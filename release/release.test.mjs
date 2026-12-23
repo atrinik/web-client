@@ -83,6 +83,17 @@ test('a release runs with this configuration, and with the pinned plugins', asyn
   assert.deepEqual(nested, [], 'pin the versions that @semantic-release/core uses');
 });
 
+test('the token of the workflow gets a login that GitHub takes from it', async () => {
+  const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
+  const names = [...workflow.matchAll(/(\w+): \$\{\{ github\.token \}\}/g)].map(([, name]) => name);
+  assert.equal(names.length, 1);
+  const { default: address } = await import('./node_modules/@semantic-release/core/lib/get-git-auth-url.js');
+  const env = { PATH: process.env.PATH, GITHUB_ACTION: 'run', GIT_TERMINAL_PROMPT: '0', [names[0]]: 'token' };
+  // Nobody answers there, as GitHub takes no push without a login.
+  const context = { cwd: import.meta.dirname, env, branch: { name: 'main' }, options: { repositoryUrl: 'https://127.0.0.1:1/atrinik/web-client.git' } };
+  assert.equal(await address(context), 'https://x-access-token:token@127.0.0.1:1/atrinik/web-client.git');
+});
+
 test('a release writes no comments, issues or labels, for which the workflow has no permission', () => {
   const [name, options] = config.plugins.at(-1);
   assert.equal(name, '@semantic-release/github');

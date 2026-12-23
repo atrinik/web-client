@@ -10,14 +10,23 @@ import type { Packet } from './protocol/framer.ts';
 import { renderers, type Backend } from './renderer.ts';
 import { VIEW_SIZE, type Session } from './session.ts';
 import { ZOOMS } from './settings.ts';
+import { Area, canCheck } from './world/area.ts';
+import { Composer, REACH } from './world/compose.ts';
 import { Cover, readCover, type Structure } from './world/cover.ts';
 import { LayerKind, MapDecoder, type MapState, type MapUpdate } from './world/map.ts';
 import { Overlay, type Spot } from './world/overlay.ts';
 import { Mason } from './world/walls.ts';
+import { BrowserStore } from './world/store.ts';
 import { fixed, Sky, type SkyTime } from './world/sky.ts';
 import { Scene, TILE_HEIGHT, TILE_WIDTH, type Placed } from './world/scene.ts';
 
 const CLIFF = 26;
+/** How much further than it shows the maps are asked for: the length of a map, since a new list comes with each. */
+const AHEAD = 26;
+/** Milliseconds between two takings-up of pieces, which cast the shadows anew. */
+const FILL_MS = 100;
+/** The pieces that this browser keeps, for all characters. */
+const pieces = new BrowserStore();
 
 export interface GameOptions {
   /** A time of day to stay at, instead of the server's. */
@@ -31,6 +40,8 @@ export interface GameEvents extends Actions {
   /** What is under the pointer, or nothing. */
   hover(text: string): void;
   place(state: MapState): void;
+  /** More of the world is known, without a word from the server. */
+  filled(): void;
   /** The game's time in seconds, once it is known. */
   time(): number | undefined;
   /** The player chose another size with the wheel or two fingers. */
@@ -59,7 +70,13 @@ export class Game implements WorldView {
   readonly #events: GameEvents;
   readonly #options: GameOptions;
   readonly #decoder = new MapDecoder(VIEW_SIZE, VIEW_SIZE);
-  readonly #cover = new Cover();
+  /** The maps around the player as a whole, where the server gives them. */
+  readonly #area: Area | undefined;
+  readonly #composer: Composer;
+  readonly #cover: Cover;
+  /** A list of maps that came between the parts of a map update. */
+  #list: Uint8Array | undefined;
+  #filled = 0;
   /** The roofs that belong to the next map update. */
   #structure: Structure | undefined;
   readonly #sky = new Sky();
@@ -74,6 +91,14 @@ export class Game implements WorldView {
   readonly #abort = new AbortController();
 
   constructor(session: Session, options: GameOptions, events: GameEvents) {
+    const area = new Area({
+      send: (packet) => { if (session.phase === 'playing') session.command(packet); },
+      store: pieces,
+      ready: () => this.#composer.changed(),
+    });
+    this.#area = session.mapPieces && canCheck() ? area : undefined;
+    this.#composer = new Composer(this.#area);
+    this.#cover = new Cover(this.#composer);
     const surface = this.#surface;
     surface.className = 'surface';
     this.#fresh();
@@ -81,7 +106,7 @@ export class Game implements WorldView {
     this.view.append(surface, this.overlay.element);
     this.#events = events;
     this.#options = options;
-    this.controls = new Controls(surface, session, () => this.#decoder.state, (x, y) => this.#pick(x, y), events, this.#abort.signal);
+    this.controls = new Controls(surface, session, () => this.state, (x, y) => this.#pick(x, y), events, this.#abort.signal);
     surface.addEventListener('pointermove', (event) => { if (event.pointerType !== 'touch') events.hover(this.#hover(event)); }, { signal: this.#abort.signal });
     surface.addEventListener('pointerleave', () => events.hover(''), { signal: this.#abort.signal });
     surface.addEventListener('wheel', (event) => {
@@ -102,7 +127,7 @@ export class Game implements WorldView {
   get scene(): Scene | undefined { return this.#scene; }
   get renderer(): TilewrightRenderer | undefined { return this.#renderer; }
   get world(): World | undefined { return this.#world; }
-  get state(): MapState | undefined { return this.#decoder.state; }
+  get state(): MapState | undefined { return this.#composer.state; }
   get zoom(): number { return this.#zoom; }
   set zoom(zoom: number) { this.#zoom = zoom; }
   get running(): boolean { return this.#running; }
@@ -149,7 +174,8 @@ export class Game implements WorldView {
     }, () => (this.#artReady = true));
     this.#scene = new Scene(this.#world, art, animations, this.#cover, new Mason(upload));
     this.#scene.time = this.time;
-    const state = this.#decoder.state;
+    while (this.#composer.fill());
+    const { state } = this;
     // Whatever arrived while loading shows at once.
     if (state) this.#show({ state, reset: true, changed: new Map(), hits: [] }, new Set());
     requestAnimationFrame(this.#frame);
@@ -172,9 +198,21 @@ export class Game implements WorldView {
       this.#sky.receive(packet.body);
       return true;
     }
+    if (packet.command === Receive.MAP_AREA) {
+      this.#list = packet.body;
+      this.#take();
+      return true;
+    }
+    if (packet.command === Receive.MAP_PIECE) {
+      void this.#area?.receivePiece(packet.body).catch(() => {}); // Too short to be for anything.
+      return true;
+    }
     if (packet.command !== Receive.MAP) return false;
-    const update = this.#decoder.read(packet.body);
-    if (update === undefined) return true;
+    const read = this.#decoder.read(packet.body);
+    if (read === undefined) return true;
+    this.#area?.reach(REACH + AHEAD);
+    const update = this.#composer.update(read);
+    this.#take();
     const covered = this.#cover.apply(this.#structure, update.state);
     this.#sky.arrive(this.#structure?.skies, update.state);
     this.#structure = undefined;
@@ -183,6 +221,14 @@ export class Game implements WorldView {
     this.#events.place(update.state);
     this.controls.moved(update.state);
     return true;
+  }
+
+  /** Takes the last list of maps once the map it belongs to is known. */
+  #take(): void {
+    const state = this.#decoder.state;
+    if (!this.#list || !state || this.#decoder.unfinished) return;
+    this.#area?.receiveList(this.#list, state);
+    this.#list = undefined;
   }
 
   /** Where sun and moon stand now. */
@@ -202,6 +248,14 @@ export class Game implements WorldView {
   readonly #frame = (now: number): void => {
     if (!this.#running) return;
     requestAnimationFrame(this.#frame);
+    if (now - this.#filled > FILL_MS) {
+      const update = this.#composer.fill();
+      if (update) {
+        this.#filled = now;
+        this.#show(update, new Set(update.state.levels.keys()));
+        this.#events.filled();
+      }
+    }
     this.draw(now);
   };
 
@@ -216,6 +270,7 @@ export class Game implements WorldView {
       const [width, height] = [this.canvas.clientWidth, this.canvas.clientHeight].map((side) => Math.max(1, Math.round(side * scale)));
       rendering = true;
       if (width !== renderer.width || height !== renderer.height) renderer.resize(width!, height!);
+      this.#composer.view(width! / this.#zoom, height! / this.#zoom);
       rendering = false;
       if (this.#artReady) {
         this.#artReady = false;

@@ -11,6 +11,8 @@ export interface Field {
   /** Lets it strike again. */
   release(): void;
   readonly cooldown: () => Cooldown | undefined;
+  /** Whether it is a spell: they always start a cooldown, which tells that it has worked. */
+  readonly spell: (id: number) => boolean;
   /** Whom the player has chosen, also before the server has answered. */
   readonly target: () => number | undefined;
   readonly now: () => number;
@@ -21,10 +23,13 @@ export interface Field {
 const HASTE_MS = 250;
 /** How long the server may take to say that a press came too early. */
 const ANSWER_MS = 2000;
-/** What it was too early for is told within this time after that. */
+/**
+ * A press that came too early goes again after so long. The server refuses aloud only once per cooldown, and on a
+ * busy server that can last much longer than was told, so a spell goes on until a new cooldown starts.
+ */
 const SOON_MS = 200;
-/** How often one press may come too early. */
-const EARLY = 3;
+/** How often it goes again. */
+const EARLY = 5;
 /** How long to wait for word that the striking has stopped. */
 const HOLD_MS = 2000;
 
@@ -42,6 +47,9 @@ export class Firing {
   #sent: Press | undefined;
   #held = false;
   #early = 0;
+  /** Whether the press goes again and again. */
+  #trying = false;
+  #done = -Infinity;
   #stop = (): void => {};
 
   constructor(field: Field) {
@@ -67,15 +75,22 @@ export class Firing {
     if (this.#press) this.#end();
   }
 
-  /** Another target, or none, is not the one that was meant. */
+  /** The target may have changed. */
   aimed(): void {
     const press = this.#press ?? this.#sent;
-    if (press && press.target !== this.#field.target()) this.cancel();
+    if (press && this.#astray(press)) this.cancel();
   }
+
+  /** Whether it was meant for another. What was meant for nobody goes on when somebody attacks the player. */
+  #astray({ target }: Press): boolean { return target !== undefined && target !== this.#field.target(); }
 
   /** The server told of a new cooldown. */
   started(): void {
-    if (this.#press) this.#plan();
+    if (this.#sent && this.#early > 0 && this.#field.spell(this.#sent.id)) {
+      this.#sent = undefined;
+      this.#done = this.#field.now();
+      if (this.#trying) this.#end();
+    } else if (this.#press) this.#plan();
   }
 
   /** The server says that a press was too early. Returns whether that needs no telling, since the press waits. */
@@ -83,7 +98,10 @@ export class Firing {
     if (this.#press) return true;
     const sent = this.#sent;
     this.#sent = undefined;
-    if (!sent || this.#field.now() - sent.at > ANSWER_MS || ++this.#early > EARLY) return false;
+    // One that went after the one that did it.
+    if (!sent) return this.#field.now() - this.#done < ANSWER_MS;
+    if (this.#field.now() - sent.at > ANSWER_MS || this.#early >= EARLY) return false;
+    this.#early += 1;
     this.#wait(sent, SOON_MS);
     return true;
   }
@@ -114,9 +132,13 @@ export class Firing {
 
   #go(): void {
     const press = this.#press!;
-    if (press.target !== this.#field.target()) return this.cancel();
+    if (this.#astray(press)) return this.cancel();
     this.#fire({ ...press, at: this.#field.now() });
-    this.#end();
+    if (this.#early === 0 || this.#early >= EARLY || !this.#field.spell(press.id)) return this.#end();
+    this.#early += 1;
+    this.#trying = true;
+    this.#stop();
+    this.#stop = this.#field.later(() => this.#go(), SOON_MS);
   }
 
   #fire(press: Press): void {
@@ -127,6 +149,7 @@ export class Firing {
   #end(): void {
     this.#stop();
     this.#press = undefined;
+    this.#trying = false;
     this.waiting.value = undefined;
     this.#field.release();
   }

@@ -157,7 +157,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || takesKeys(event.target)) return;
       const key = letter(event);
       // Enter presses a button or a link in focus.
-      if (event.code === 'Enter' && !(event.target as Element).closest?.('a, button')) type(draft.value);
+      if (event.code === 'Enter' && !(event.target as Element).closest?.('a, button, summary')) type(draft.value);
       else if (event.key === '/') type('/');
       else if (key === 'c') play.combat.fight(!play.combat.fighting.value);
       else if (key === 'x') play.combat.next(false);
@@ -206,7 +206,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
   const spoken = useMemo<RichContext>(() => ({ ...context, follows: () => true }), [context]);
   return (
     // Clicking a button leaves the keys with the game.
-    <div class="game" onMouseDown={(event) => { if ((event.target as Element).closest('button')) event.preventDefault(); }}
+    <div class="game" onMouseDown={(event) => { if ((event.target as Element).closest('button, summary')) event.preventDefault(); }}
       onPointerDown={(event) => {
         pressBeside(event);
         if (open.value === 'more' && (event.target as Element).closest('.world')) close();

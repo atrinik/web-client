@@ -101,7 +101,7 @@ server gives.
 
 `npm run e2e:play -- chromium` plays as somebody new: it makes an account and a
 character, walks across the edge of a map, chats, drops, picks up and wields a
-weapon, beats an enemy, climbs stairs, opens a door, and comes back after a lost
+weapon, uses a bank and a merchant, beats an enemy, shoots, climbs stairs, opens a door, and comes back after a lost
 connection. The page needs its music (`npm run fetch-music`). The run takes about
 a minute, also with `firefox` or `webkit`, which
 `npx playwright-core install firefox webkit` gets; on Linux WebKit may need more

@@ -814,3 +814,172 @@ test('unseen ground before a wall is never darker than the wall, and not only to
     assert.equal(street.front, street.street);
   }
 });
+
+const [SLOPE, FALLING, CHIMNEY, HIP, THATCH] = [30, 31, 32, 33, 34];
+const roofed = () => {
+  const started = start(new Set(), { [SLOPE]: 'roof_brick.111', [FALLING]: 'roof_brick.171', [CHIMNEY]: 'chimney.101', [HIP]: 'roof_brick.181', [THATCH]: 'roof_thatch.111' });
+  const on = (x: number, y: number, level = 1) => [...started.world.objects.values()].filter((each) => each['level'] === level && each['tile'][0] === x && each['tile'][1] === y);
+  const top = (x: number, y: number) => Math.min(...on(x, y)[0]!['faces'].filter(({ normal }: { normal: number[] }) => normal[2] === 1).flatMap(({ corners }: { corners: number[][] }) => corners.map(([, , up]) => up)));
+  return { ...started, on, top };
+};
+const roof = (face: number, more: Partial<MapObject> = {}) => object(WALL, face, { roof: true, ...more });
+
+test('roofs are shapes that a cutaway opens, and go on into their neighbours', () => {
+  const { show, on, top, scene, cover } = roofed();
+  cover.apply(over(0), state(0, 0, { 0: {} }));
+  const row = { '3,3': tile([roof(SLOPE)]) };
+  const street = { '0,0': tile([object(FLOOR, 1)]) };
+  show(state(0, 0, { 0: street, 1: { ...row, '3,4': tile([roof(SLOPE)]) } }));
+  assert.equal(on(3, 3)[0]!['overhead'], true);
+  assert.equal(scene.find(on(3, 3)[0]!['id'])?.object.face, SLOPE);
+  assert.deepEqual([top(3, 3), top(3, 4)], [24, 3]);
+  show(state(0, 0, { 0: street, 1: row }));
+  assert.equal(top(3, 3), 3, 'now it is the edge');
+  show(state(0, 0, { 0: street, 1: { ...row, '3,4': tile([roof(SLOPE, { height: 30 })]) } }));
+  assert.equal(top(3, 3), 3, 'another roof higher up is not its neighbour');
+  show(state(0, 0, { 0: street, 1: { ...row, '3,4': tile([roof(CHIMNEY)]) } }));
+  assert.equal(top(3, 3), 24, 'but a chimney is part of it');
+  assert.equal(on(3, 4)[0]!['faces'], undefined);
+});
+
+test('pieces of roof belong together on uneven ground, but not at other heights or of other kinds', () => {
+  const { show, top, cover } = roofed();
+  cover.apply(over(0), state(0, 0, { 0: {} }));
+  const beside = (next: MapObject) => {
+    show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1)]) }, 1: { '3,3': tile([roof(SLOPE)]), '3,4': tile([next]) } }));
+    return top(3, 3);
+  };
+  assert.equal(beside(roof(SLOPE, { height: 5 })), 24);
+  assert.equal(beside(roof(SLOPE, { height: 9 })), 3);
+  assert.equal(beside(roof(THATCH)), 3);
+});
+
+test('however roofs come and go, they look as if they had always been so', () => {
+  let seed = 7;
+  const chance = (below: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return Math.floor((seed / 2 ** 32) * below); };
+  const pieces = [undefined, SLOPE, SLOPE, FALLING, FALLING, HIP, CHIMNEY];
+  const looks = (scene: ReturnType<typeof roofed>) => JSON.stringify([...scene.world.objects.values()].filter((each) => each['level'] === 1)
+    .map(({ tile: place, faces }) => [place, faces?.map((face: { corners: unknown; uvs: unknown }) => [face.corners, face.uvs])]).sort());
+  const before = roofed();
+  before.cover.apply(over(0), state(0, 0, { 0: {} }));
+  let tiles: Tiles = {};
+  for (let step = 0; step < 120; step += 1) {
+    tiles = { ...tiles };
+    for (let i = 0; i <= chance(3); i += 1) {
+      const [at, face] = [`${2 + chance(4)},${2 + chance(4)}`, pieces[chance(pieces.length)]];
+      if (face === undefined) delete tiles[at];
+      else tiles[at] = tile([roof(face, chance(4) === 0 ? { height: 6 } : {})]);
+    }
+    const next = state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1)]) }, 1: tiles });
+    before.show(next, step, step % 40 === 39);
+    const fresh = roofed();
+    fresh.cover.apply(over(0), state(0, 0, { 0: {} }));
+    fresh.show(next);
+    assert.equal(looks(before), looks(fresh), `step ${step}`);
+  }
+});
+
+test('a roof with anything of its own stays a picture', () => {
+  const { show, on, cover } = roofed();
+  cover.apply(over(0), state(0, 0, { 0: {} }));
+  show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1)]) }, 1: { '3,3': tile([roof(SLOPE, { name: 'x' })]), '3,5': tile([object(WALL, SLOPE)]) } }));
+  assert.deepEqual([on(3, 3)[0]!['faces'], on(3, 5)[0]!['faces']], [undefined, undefined]);
+});
+
+test('roofs are gone the moment one is over the player, and come back whole', () => {
+  const { show, on, top, cover } = roofed();
+  const floor = tile([object(FLOOR, 1)]);
+  const ground = { '0,0': floor, '3,3': floor };
+  const above = { '3,3': tile([roof(SLOPE)]), '3,4': tile([roof(SLOPE)]) };
+  const outside = state(0, 0, { 0: ground, 1: above });
+  cover.apply(over(0), outside);
+  show(outside, 0);
+  assert.equal(on(3, 3).length, 1);
+  // The server goes on sending them, or the client remembers them; nothing of them may fade out.
+  const past = Object.fromEntries(Object.entries(above).map(([at, each]) => [at, { ...each, fog: true }]));
+  const inside = state(3, 3, { 0: ground, 1: past });
+  cover.apply(over(255), inside);
+  show(inside, 1000);
+  assert.deepEqual([on(3, 3), on(3, 4)], [[], []]);
+  cover.apply(over(0), outside);
+  show(state(0, 0, { 0: ground, 1: above }), 2000);
+  assert.deepEqual([top(3, 3), top(3, 4)], [24, 3]);
+  // Underground.
+  show(state(0, 0, { [-1]: ground, 0: ground, 1: above }, -1), 3000);
+  assert.deepEqual([on(3, 3), on(3, 4)], [[], []]);
+});
+
+test('cave rock is shapes that meet, and can be found', () => {
+  const [NORTH, WEST, INNER] = [40, 41, 42];
+  const { world, show, scene } = start(new Set(), { [NORTH]: 'wall_cave1.111', [WEST]: 'wall_cave1.171', [INNER]: 'wall_cave1.181' });
+  const on = (x: number, y: number) => [...world.objects.values()].find((each) => each['tile'][0] === x && each['tile'][1] === y);
+  const edge = (x: number, y: number, column: number) => [1, 2, 3].map((row) => on(x, y)!['shapes'][0].heights[row * 5 + column]);
+  const rock = (face: number, more: Partial<MapObject> = {}) => tile([object(WALL, face, more)]);
+  show(state(0, 0, { 0: { '1,1': rock(INNER), '2,1': rock(NORTH), '1,2': rock(WEST) } }));
+  assert.deepEqual(edge(1, 1, 3), edge(2, 1, 1));
+  assert.equal(on(1, 1)!['shapes'][0].kind, 'mound');
+  assert.equal(on(1, 1)!['faces'].length, 0);
+  assert.equal(scene.find(on(2, 1)!['id'])?.object.face, NORTH);
+  // On ground that is a little uneven they still meet; further apart they do not try.
+  show(state(0, 0, { 0: { '1,1': rock(INNER), '2,1': rock(NORTH, { height: 4 }), '1,2': rock(WEST) } }));
+  assert.deepEqual(edge(1, 1, 3)[0], edge(2, 1, 1)[0] + 4);
+  const joined = edge(1, 1, 3);
+  show(state(0, 0, { 0: { '1,1': rock(INNER), '2,1': rock(NORTH, { height: 40 }), '1,2': rock(WEST) } }));
+  assert.notDeepEqual(edge(1, 1, 3), joined);
+  assert.ok(on(1, 1)!['faces'].length > 0, 'and it has a side again');
+  show(state(0, 0, { 0: { '1,1': rock(INNER), '1,2': tile([object(WALL, WEST, { name: 'x' })]) } }));
+  assert.deepEqual([on(2, 1), on(1, 2)!['shapes']], [undefined, undefined], 'rock with a name of its own stays a picture');
+});
+
+test('cave rock that stays is drawn again as its neighbours come, change and go', () => {
+  const [NORTH, WEST, INNER] = [40, 41, 42];
+  const { world, show, scene } = start(new Set(), { [NORTH]: 'wall_cave1.111', [WEST]: 'wall_cave1.171', [INNER]: 'wall_cave1.181' });
+  const at = () => [...world.objects.values()].find((each) => each['tile'][0] === 1 && each['tile'][1] === 1)!;
+  const seen = () => ({ id: at()['id'], heights: at()['shapes'][0].heights, sides: at()['faces'].length });
+  const [stays, south] = [tile([object(WALL, INNER)]), tile([object(WALL, WEST)])];
+  const east = (height: number) => tile([object(WALL, NORTH, { height })]);
+  show(state(0, 0, { 0: { '1,1': stays } }));
+  const alone = seen();
+  assert.ok(alone.sides > 0);
+  show(state(0, 0, { 0: { '1,1': stays, '2,1': east(0), '1,2': south } }));
+  const joined = seen();
+  assert.deepEqual([joined.id, joined.sides], [alone.id, 0], 'it is the same piece, without its sides');
+  show(state(0, 0, { 0: { '1,1': stays, '2,1': east(6), '1,2': south } }));
+  assert.notDeepEqual(seen().heights, joined.heights);
+  // Of two pieces on a tile, the one whose foot is nearer goes on from it.
+  for (const [lower, upper] of [[7, 0], [0, 7]] as const) {
+    const two = tile([object(WALL, NORTH, { height: lower }), object(WALL + 7, NORTH, { height: upper })]);
+    show(state(0, 0, { 0: { '1,1': stays, '2,1': two, '1,2': south } }));
+    assert.deepEqual(seen().heights, joined.heights);
+  }
+  show(state(0, 0, { 0: { '1,1': stays } }));
+  assert.deepEqual(seen(), alone);
+  assert.equal(scene.find(alone.id)?.object.face, INNER);
+});
+
+test('light: more lamps than the renderer can shade lose the farthest', () => {
+  for (const [radius, low, high, every] of [[14, 0, 0, 2], [14, 0, 1, 2], [5, 0, 1, 2], [14, 0, 2, 2], [14, -6, 6, 3], [3, -2, 2, 2], [5, -1, 4, 2]] as const) {
+    const { world, show } = start();
+    const beacon = { radius, flicker: false, color: [255, 200, 100] as const };
+    const tiles: Tiles = { '0,0': tile([object(FLOOR, 1)]) };
+    for (let y = -20; y <= 20; y += every) for (let x = -20; x <= 20; x += every) if (x || y) tiles[`${x},${y}`] = tile([object(WALL, 2, { emitter: beacon })]);
+    const levels: Record<number, Tiles> = {};
+    for (let at = low; at <= high; at += 1) levels[at] = at === 0 ? tiles : { '0,0': tile([]) };
+    show(state(0, 0, levels));
+    const lights = [...world.set['setLight']!.values()];
+    // As the renderer counts: the square around each, twice for every level it reaches but one.
+    const [unit, elevations] = [29, [...new Set([0, ...world.set['setLevel']!.keys()])].map((at) => Number(at) * 50).sort((a, b) => a - b)];
+    const samples = lights.reduce((sum, { radius: reach, height, level: own, position }) => {
+      const near = elevations.filter((elevation, at) => {
+        const [floor, room] = [(elevation - own * 50) / unit, at + 1 < elevations.length ? 50 / unit : Infinity];
+        return floor + 0.1 - reach < height / unit && height / unit < floor + Math.min(96 / unit, room - 0.1) + reach;
+      }).length;
+      const [wide, deep] = position.map((value: number) => Math.floor(value + reach) - Math.floor(value - reach) + 1);
+      return sum + wide * deep * (2 * near - 1) * 16;
+    }, 0);
+    assert.ok(samples <= 1 << 21, `${samples} samples, radius ${radius}, levels ${low} to ${high}`);
+    assert.ok(samples > 1 << 19, `${samples} samples are too careful`);
+    const far = Math.max(...lights.map(({ position: [x, y] }) => Math.hypot(x, y)));
+    assert.ok(lights.length === 201 || far < 28, `${lights.length} lights, the farthest ${far} away`);
+  }
+});

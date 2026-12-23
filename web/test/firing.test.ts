@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Firing, type Cooldown } from '../src/play/firing.ts';
 
+/** Something that is no spell. */
+const SKILL = 40;
+
 /** A clock that is turned by hand. */
 function range() {
   const state = { now: 10_000, cooldown: undefined as Cooldown | undefined, fighting: false, target: 7 as number | undefined };
@@ -17,6 +20,7 @@ function range() {
       did.push('hold');
     },
     release: () => { if (holds) did.push('release'); holds = false; },
+    spell: (id) => id !== SKILL,
     cooldown: () => state.cooldown, target: () => state.target, now: () => state.now,
     later: (run, ms) => { const timer = { at: state.now + ms, run }; timers.add(timer); return () => timers.delete(timer); },
   });
@@ -118,9 +122,12 @@ test('a press that the server found too early waits, but not for ever', () => {
   assert.equal(firing.waiting.value, 5);
   pass(1000);
   assert.deepEqual(take(), [[5, 0], [5, 1000]]);
-  for (let time = 0; time < 2; time += 1) { assert.equal(firing.early(), true); pass(200); }
-  assert.equal(firing.early(), false);
-  take();
+  // The server refuses aloud only once, and then says nothing.
+  assert.equal(firing.early(), true);
+  assert.equal(firing.waiting.value, 5);
+  pass(5000);
+  assert.deepEqual(take(), [[5, 1200], [5, 1400], [5, 1600], [5, 1800]]);
+  assert.deepEqual([firing.waiting.value, firing.early()], [undefined, false]);
   pass(1000);
   firing.press(5);
   firing.press(5);
@@ -131,4 +138,69 @@ test('a press that the server found too early waits, but not for ever', () => {
   state.target = 9;
   firing.aimed();
   assert.equal(firing.early(), false, 'it was meant for another');
+});
+
+test('a press that came too early goes again until it has worked, and then no more', () => {
+  const { state, firing, pass, start, take } = range();
+  state.fighting = true;
+  firing.press(5);
+  assert.equal(firing.early(), true);
+  assert.deepEqual(take(), [[5, 0], 'hold']);
+  pass(2000);
+  pass(450);
+  assert.deepEqual(take(), [[5, 2200], [5, 2400]]);
+  start(1);
+  assert.deepEqual([take(), firing.waiting.value], [['release'], undefined]);
+  assert.equal(firing.early(), true, 'one that was still on its way needs no telling');
+  pass(5000);
+  assert.deepEqual(take(), []);
+  assert.equal(firing.early(), false);
+});
+
+test('one that goes again can be taken back, and is not for another target', () => {
+  const { state, firing, pass, take } = range();
+  for (const end of [() => firing.press(5), () => { state.target = 8; firing.aimed(); }]) {
+    firing.press(5);
+    firing.early();
+    pass(450);
+    assert.equal(take().length, 3);
+    end();
+    pass(5000);
+    assert.deepEqual([take(), firing.waiting.value], [[], undefined]);
+  }
+});
+
+test('what is no spell goes once more only: nothing may tell that it has worked', () => {
+  const { firing, pass, start, take } = range();
+  firing.press(SKILL);
+  firing.early();
+  pass(1000);
+  assert.deepEqual([take(), firing.waiting.value], [[[SKILL, 0], [SKILL, 200]], undefined]);
+  start(1); // Of a strike, so the refusal of the last try is still news.
+  assert.equal(firing.early(), true);
+  assert.equal(firing.waiting.value, SKILL, 'it waits again');
+});
+
+test('after the last try, word that one has worked still counts', () => {
+  const { firing, pass, start, take } = range();
+  firing.press(5);
+  firing.early();
+  pass(5 * 200 + 50);
+  assert.deepEqual([take().length, firing.waiting.value], [6, undefined]);
+  start(1); // From a try before the last.
+  assert.equal(firing.early(), true, 'the last one was refused, which needs no telling');
+  pass(5000);
+  assert.deepEqual(take(), []);
+});
+
+test('what was meant for nobody goes on when somebody attacks the player', () => {
+  const { state, firing, pass, start, take } = range();
+  state.target = undefined;
+  start(1);
+  firing.press(5);
+  state.target = 7;
+  firing.aimed();
+  assert.equal(firing.waiting.value, 5);
+  pass(1000);
+  assert.deepEqual(take(), [[5, 1000]]);
 });

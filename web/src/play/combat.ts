@@ -61,8 +61,8 @@ export class Combat {
   #wanted: { id: number | undefined; at: number } | undefined;
   /** Whether to strike, as last asked for and not yet answered. */
   #asked: boolean | undefined;
-  /** Set while the striking is held back, with what to do when the server has stopped it. */
-  #held: { then: (() => void) | undefined } | undefined;
+  /** Set while the striking is held back, with whom it was for and what to do when the server has stopped it. */
+  #held: { then: (() => void) | undefined; stopped: boolean; target: number | undefined } | undefined;
   #kind: boolean | undefined;
   #offeredAt = -Infinity;
   /** The one being walked after, and where it was when the way was last asked for. */
@@ -89,7 +89,15 @@ export class Combat {
     if (this.#held && !strikes) {
       const { then } = this.#held;
       this.#held.then = undefined;
+      this.#held.stopped = true;
       then?.();
+    } else if (this.#held?.stopped) { // Whoever hits the player becomes the target, and the striking starts again.
+      const meant = this.#held.target;
+      const someone = target?.id === meant ? undefined : this.#find(meant);
+      if (someone) this.select(someone);
+      this.#held.stopped = false;
+      this.#strike(false);
+      if (someone) return;
     }
     const chased = this.#chased;
     if (!chased || !target || chased.arrive) return; // Without a target, `moved` chooses it again.
@@ -109,7 +117,7 @@ export class Combat {
     if (this.#held) return void (this.#held.then = then);
     // The player may have ended the fight a moment ago.
     if (!(this.#asked ?? this.fighting.value)) return then();
-    this.#held = { then };
+    this.#held = { then, stopped: false, target: this.aim };
     this.#strike(false);
   }
 
@@ -119,6 +127,11 @@ export class Combat {
     this.#held = undefined;
     this.#asked = true;
     this.#strike(true);
+  }
+
+  #find(wanted: number | undefined): Someone | undefined {
+    const state = this.#state();
+    return state && around(state).find(({ id }) => id === wanted);
   }
 
   #strike(on: boolean): void {
@@ -131,6 +144,7 @@ export class Combat {
     const cell = state && cellOf(state, someone.x, someone.y);
     if (!cell || this.#session.phase !== 'playing') return;
     this.#wanted = { id: someone.id, at: performance.now() };
+    if (this.#held) this.#held.target = someone.id;
     this.#session.command(new PacketWriter(Send.TARGET).u8(1).u8(cell[0]).u8(cell[1]).u8(someone.level - state.player.level).u32(someone.id));
   }
 
@@ -152,9 +166,9 @@ export class Combat {
 
   /** Attacks the present target. */
   attackTarget(): void {
-    const [state, target] = [this.#state(), this.target.value];
-    const someone = state && target && around(state).find(({ id }) => id === target.id);
-    if (someone && target.kind !== 'friend') this.attack(someone);
+    const target = this.target.value;
+    const someone = this.#find(target?.id);
+    if (someone && target!.kind !== 'friend') this.attack(someone);
   }
 
   /** Forgets the target, and whom the choice has offered. */
@@ -162,6 +176,7 @@ export class Combat {
     this.stop();
     this.#offered.clear();
     this.#wanted = { id: undefined, at: performance.now() };
+    if (this.#held) this.#held.target = undefined;
     if (this.#session.phase === 'playing') this.#session.command(new PacketWriter(Send.TARGET).u8(2));
   }
 

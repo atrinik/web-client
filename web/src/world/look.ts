@@ -5,26 +5,30 @@ type Three = readonly [number, number, number];
 
 /** The Moody look: very dark away from the lamps, soft shadows, heavy fog. */
 export const LOOK = {
-  night: 0.12, softness: 0.4, strength: 0.95, fade: 0.6, slope: 0.75, fog: 0.35, grey: 0.7, flicker: 0.24, steps: 4,
+  night: 0.12, softness: 0.4, strength: 0.95, fade: 0.6, slope: 0.75, fog: 0.35, grey: 0.7, far: 0.62, farGrey: 0.35, flicker: 0.24, steps: 4,
 } as const;
 /** Art pixels as high as a tile is wide. */
-const TILE_HEIGHT = 29;
+export const LIGHT_TILE = 29;
+/** Above this many art pixels lamps are weakest. */
+export const FADE_HEIGHT = 96;
 /** Ambient light where a tile's share is full; shares carry the rest. */
 export const AMBIENT = 1.25;
 export const BLOOM = { threshold: 0.5, strength: 0.8, radius: 20 } as const;
 /**
  * The fog around the player, for a view of so many tiles. It reaches the nearest edge of the
  * view, so that nothing changes its look when it leaves the view, and begins a few tiles before.
+ * Where whole maps show the world beyond, it is lighter.
  */
-export const fogAround = (center: readonly [number, number], view: number) => {
+export const fogAround = (center: readonly [number, number], view: number, whole = false) => {
   const reach = (view + 1) / 2;
-  return { center, clear: reach - 4, reach, tint: [LOOK.fog, LOOK.fog, LOOK.fog * 1.08] as const, grayscale: LOOK.grey };
+  const [fog, grey] = whole ? [LOOK.far, LOOK.farGrey] : [LOOK.fog, LOOK.grey];
+  return { center, clear: reach - 4, reach, tint: [fog, fog, fog * 1.08] as const, grayscale: grey };
 };
 /** How strongly someone, or a door, shows through what hides them. */
 export const HIDDEN = { living: 0.45, door: 0.35 } as const;
 export const WATER = { size: 1.2, speed: 1, flow: [0.05, 0.12], ripple: 0.6, glint: 0.6 } as const;
 export const LIGHTING: LightingInput = {
-  ambient: [AMBIENT, AMBIENT, AMBIENT], steps: LOOK.steps, fade: LOOK.fade, tileHeight: TILE_HEIGHT, facing: true,
+  ambient: [AMBIENT, AMBIENT, AMBIENT], steps: LOOK.steps, fade: LOOK.fade, fadeHeight: FADE_HEIGHT, tileHeight: LIGHT_TILE, facing: true,
 };
 /** What players see around themselves without a lamp; brighter than the server counts it, so that caves stay playable. */
 export const OWN_LIGHT = { radius: 7, color: [0.62, 0.59, 0.55] } as const;
