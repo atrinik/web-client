@@ -196,6 +196,7 @@ export const music = new Music({
   },
   touched(run) {
     const over = new AbortController();
-    for (const type of ['pointerup', 'keydown']) addEventListener(type, () => { over.abort(); run(); }, { signal: over.signal, capture: true });
+    // What every browser takes for one: Safari on phones is not known to take a pointer's end.
+    for (const type of ['touchend', 'click', 'keydown']) addEventListener(type, () => { over.abort(); run(); }, { signal: over.signal, capture: true });
   },
 });
