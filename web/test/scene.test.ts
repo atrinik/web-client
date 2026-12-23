@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { World } from '@seraphinastudios/tilewright-render';
 import { FakeWorld } from './fake-world.ts';
 import { PacketWriter } from '../src/protocol/packet.ts';
-import { Cover, readCover } from '../src/world/cover.ts';
+import { Cover, readCover, type Structure } from '../src/world/cover.ts';
 import { HIDDEN, lamp, serverLight } from '../src/world/look.ts';
 import { tileKey, type MapObject, type MapState, type MapUpdate, type Tile } from '../src/world/map.ts';
 import { Scene, type Sprites } from '../src/world/scene.ts';
@@ -44,6 +44,11 @@ function start(missing = new Set<number>()) {
   const drawn = (face: number) => [...world.objects.values()].filter((each) => each['texture'].id === face);
   return { world, scene, show, drawn, missing, cover };
 }
+/** The sky over the 17 by 17 cells of the view, or a ceiling with holes in it. */
+const over = (stops: number, holes: readonly (readonly [number, number])[] = []): Structure => ({
+  skies: new Map(), levels: [{ depth: 0, cells: Array.from({ length: 17 * 17 }, (_, at) => [at % 17, Math.floor(at / 17)] as const)
+    .map(([x, y]) => ({ x, y, stops: holes.some(([left, top]) => left === x && top === y) ? 0 : stops })) }],
+});
 const FLOOR = 0, WALL = 4, LIVING = 5;
 const me = object(LIVING, 9);
 
@@ -164,7 +169,8 @@ test('a larger object settles when its first tile appears later', () => {
 });
 
 test('an upper wall stands on the ground below, with or without a floor of its own', () => {
-  const { show, drawn } = start();
+  const { show, drawn, cover } = start();
+  cover.apply(over(0), state(0, 0, { 0: {} }));
   const ground = tile([object(FLOOR, 1, { height: 50 })], { height: 50 });
   const above = (own: boolean) => tile([...(own ? [object(FLOOR, 1)] : []), object(WALL, own ? 2 : 3)]);
   show(state(0, 0, { 0: { '0,0': ground, '1,0': ground }, 1: { '0,0': above(true), '1,0': above(false) } }));
@@ -175,12 +181,56 @@ test('an upper wall stands on the ground below, with or without a floor of its o
 });
 
 test('a level that gives way to an empty one is gone', () => {
-  const { show, drawn } = start();
+  const { show, drawn, cover } = start();
+  cover.apply(over(0), state(0, 0, { 0: {} }));
   const ground = tile([object(FLOOR, 1)]);
   show(state(0, 0, { 0: { '0,0': ground }, 1: { '0,0': tile([object(WALL, 2)]) } }));
+  assert.equal(drawn(2).length, 1);
   const next = state(0, 0, { 0: { '0,0': ground }, 2: {} });
   show(next);
   assert.equal(drawn(2).length, 0);
+});
+
+test('nothing of the levels above shows from underground, and all of it again outdoors', () => {
+  const { world, scene, show, drawn, cover } = start();
+  const lamp = { radius: 5, flicker: false, color: [255, 200, 100] as const };
+  // A house beside the way down, with its roof; one part is only remembered, one the server still sends.
+  const town = {
+    0: { '0,0': tile([object(FLOOR, 1)]), '4,4': tile([object(WALL, 2)], { fog: true, stale: true }), '5,4': tile([object(WALL, 2, { emitter: lamp })]) },
+    1: { '4,4': tile([object(WALL, 3)], { fog: true, stale: true }), '5,4': tile([object(WALL, 3)]) },
+  };
+  const cave = { [-1]: { '0,0': tile([object(FLOOR, 5)]), '1,0': tile([object(WALL, 6)]) } };
+  const [outside, below] = [state(0, 0, { ...town, ...cave }), state(0, 0, { ...town, ...cave }, -1)];
+  const go = (to: MapState, sky: Structure) => {
+    cover.apply(sky, to);
+    show(to);
+  };
+  const houses = () => [drawn(2).length, drawn(3).length];
+  const lamps = () => world.set['setLight']!.size;
+  go(outside, over(0));
+  assert.deepEqual([houses(), lamps()], [[2, 2], 1]);
+  go(below, over(255));
+  assert.deepEqual([houses(), lamps()], [[0, 0], 0]);
+  assert.deepEqual([drawn(5).length, drawn(6).length], [1, 1], 'the cave itself shows');
+  assert.deepEqual([-1, 0, 1].map((level) => scene.shows(level)), [true, false, false]);
+  // Walking under one hole, such as a shaft, does not bring the town back.
+  go(state(0, 0, { ...town, ...cave }, -1), over(255, [[8, 8]]));
+  assert.deepEqual(houses(), [0, 0]);
+  go(outside, over(0));
+  assert.deepEqual([houses(), lamps()], [[2, 2], 1]);
+});
+
+test('knows when a roof or the ground is over the player', () => {
+  const at = state(0, 0, { 0: {} });
+  const covered = (structure: Structure | undefined) => {
+    const cover = new Cover();
+    cover.apply(structure, at);
+    return cover.over(0, tileKey(0, 0));
+  };
+  assert.deepEqual([undefined, over(255), over(70), over(90), over(0)].map(covered), [true, true, true, true, false]);
+  assert.equal(covered(over(255, [[8, 8]])), true, 'a single hole');
+  assert.equal(covered(over(255, [[8, 8], [9, 8]])), false, 'an opening');
+  assert.equal(covered(over(255, [[7, 8], [9, 8]])), true, 'a ceiling between two holes');
 });
 
 test('keeps what the server sends within the renderer\'s limits', () => {

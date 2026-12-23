@@ -532,6 +532,7 @@ What this client does, from looking at the art and at a running server. Nothing 
 | 25 facings | blocks of 8 for standing, moving (+8) and attacking (+16); direction 0 shows direction 4, towards the viewer |
 | "Second pass" | creatures and doors show faintly through what hides them. The client goes by layer and door flag, which is what the server sets this flag for |
 | Draw order | Tilewright's |
+| Levels above the player | not drawn with a roof or the ground over the player, wherever they are and whether remembered or still sent (from the sewers the server goes on sending parts of the town above). CELESTIAL_STRUCTURE tells what is over the player; a hole of one cell does not count as open |
 
 **Limit:** only the front one of several things that show through is seen, so a player right behind a closed door does not show through the door.
 
