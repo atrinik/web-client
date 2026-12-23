@@ -140,12 +140,19 @@ export class BrowserStore implements Store {
     await this.#with(async (database) => {
       const uses = await (this.#uses ??= this.#read(database));
       const day = this.#today();
-      const old = [...found].filter(([key]) => uses.get(key)?.day !== day);
+      const old = [...found].filter(([key]) => uses.has(key) && uses.get(key)!.day !== day);
       if (old.length === 0) return;
-      const change = database.transaction('uses', 'readwrite');
+      const change = database.transaction(['pieces', 'uses'], 'readwrite');
       for (const [key, { length: size }] of old) {
-        change.objectStore('uses').put({ size, day }, key);
-        uses.set(key, { size, day });
+        // Another tab may have dropped it meanwhile.
+        const there = change.objectStore('pieces').getKey(key);
+        there.onsuccess = () => {
+          if (there.result === undefined) uses.delete(key);
+          else {
+            change.objectStore('uses').put({ size, day }, key);
+            uses.set(key, { size, day });
+          }
+        };
       }
       await finished(change);
     });

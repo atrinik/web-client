@@ -138,16 +138,32 @@ test('asks for the area once, and for what is missing, the nearest first', async
 
 test('never leaves more than 256 without an answer', async () => {
   const { it, sent } = area();
-  const all = Array.from({ length: 256 }, (_, id) => ({ id, x: id, data: piece({ cells: [cell([], OPEN, id), cell()] }) }));
+  const all = Array.from({ length: 300 }, (_, id) => ({ id, x: id, data: piece({ cells: [cell([], OPEN, id), cell()] }) }));
   it.receiveList(list(...all.slice(0, 200)), state());
   await settle();
   it.receiveList(list(...all.slice(100)), state());
   await settle();
   assert.deepEqual([sent.flat().length, Math.max(...sent.map(({ length }) => length))], [256, 32]);
-  const asked = sent.flat();
-  await it.receivePiece(answer(asked[0]!, all[asked[0]!]!.data));
-  assert.equal(sent.flat().length, 256, 'all of them have been asked for');
-  assert.equal(new Set(sent.flat()).size, 256);
+  const first = sent.flat()[0]!;
+  const taking = it.receivePiece(answer(first, all[first]!.data));
+  assert.equal(sent.flat().length, 256, 'not before the answer is read');
+  await taking;
+  assert.equal(sent.flat().length, 257);
+  assert.equal(new Set(sent.flat()).size, 257);
+});
+
+test('a list does not ask again for a piece that is being unpacked', async () => {
+  const { it, sent } = area();
+  const map = { id: 1, data: piece() };
+  it.receiveList(list(map), state());
+  await settle();
+  const taking = it.receivePiece(answer(1, map.data));
+  it.receiveList(list(map), state());
+  await taking;
+  await settle();
+  assert.deepEqual(sent, [[1]]);
+  assert.equal(it.maps(state(10, 10, 1, [10, 10], 6)).length, 1);
+  assert.equal(it.maps(state(10, 10, 1, [10, 10], 7)).length, 0, 'too many levels away');
 });
 
 test('stops asking when the server gives no more, until the next list', async () => {
@@ -209,10 +225,32 @@ test('the browser keeps pieces between visits, up to a limit', async () => {
   const second = open();
   const found = (await second.get(['a', 'x'])).get('a')!;
   assert.deepEqual([found.length, found.buffer.byteLength, found[0]], [30, 30, 7]);
+  await second.idle();
   day = 2;
   second.put('c', new Uint8Array(45)); // `b` was used longest ago.
   await second.idle();
   assert.deepEqual([...(await open().get(['a', 'b', 'c'])).keys()], ['a', 'c']);
+});
+
+test('a piece that is dropped after it was read leaves no trace', async () => {
+  const factory = new IDBFactory();
+  let day = 0;
+  const open = () => new BrowserStore(() => factory, 100, () => day * 86_400_000);
+  const [one, two] = [open(), open()];
+  one.put('a', new Uint8Array(60));
+  await one.idle();
+  await two.get(['a']);
+  await two.idle();
+  day = 1;
+  one.put('b', new Uint8Array(60)); // Too much for both.
+  await one.idle();
+  one.put('c', new Uint8Array(30));
+  await one.idle();
+  await Promise.all([one.get(['a', 'b', 'c']), two.get(['a', 'b', 'c'])]);
+  await Promise.all([one.idle(), two.idle()]);
+  const database = await new Promise<IDBDatabase>((resolve) => { const request = factory.open('atrinik.map-pieces', 1); request.onsuccess = () => resolve(request.result); });
+  const keys = (name: string) => new Promise((resolve) => { const request = database.transaction(name).objectStore(name).getAllKeys(); request.onsuccess = () => resolve(request.result); });
+  assert.deepEqual(await keys('uses'), await keys('pieces'));
 });
 
 test('without storage there is nothing, and nothing fails', async () => {
@@ -222,7 +260,16 @@ test('without storage there is nothing, and nothing fails', async () => {
     const factory = new IDBFactory();
     return { open: (name: string, version: number) => {
       const request = factory.open(name, version);
-      request.addEventListener('success', () => { request.result.transaction = () => { throw new DOMException('full', 'QuotaExceededError'); }; });
+      request.addEventListener('success', () => {
+        const { result } = request;
+        const begin = result.transaction.bind(result);
+        // As a browser does it: the change begins, and then all of it is taken back.
+        result.transaction = (...values: Parameters<typeof begin>) => {
+          const change = begin(...values);
+          if (values[1] === 'readwrite') setTimeout(() => change.abort());
+          return change;
+        };
+      });
       return request;
     } } as unknown as IDBFactory;
   };

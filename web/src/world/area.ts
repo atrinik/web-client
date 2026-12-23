@@ -1,7 +1,7 @@
 import { Send } from '../protocol/commands.ts';
 import { inflate } from '../protocol/framer.ts';
 import { PacketReader, PacketWriter } from '../protocol/packet.ts';
-import type { MapState } from './map.ts';
+import { MAXIMUM_DEPTH, type MapState } from './map.ts';
 import { hex, readArea, readPiece, type MapPiece, type Offer } from './piece.ts';
 import type { Store } from './store.ts';
 
@@ -60,10 +60,13 @@ export class Area {
   /** The maps offered for this world, or none. The places are its coordinates. */
   maps(state: MapState): readonly Neighbour[] {
     if (state.generation !== this.#generation) return [];
-    return this.#maps.map((map) => ({ ...map, piece: this.#pieces.get(map.digest) }));
+    return this.#maps.filter(({ level }) => Math.abs(level - state.player.level) <= MAXIMUM_DEPTH).map((map) => ({ ...map, piece: this.#pieces.get(map.digest) }));
   }
 
-  /** Takes a new list, which belongs to the map the player is on. */
+  /**
+   * Takes a new list. It counts from the map of the last MAP packet, so while
+   * parts of that are still to come it has to wait for the state they give.
+   */
   receiveList(body: Uint8Array, state: MapState): void {
     const { maps } = readArea(body);
     // The server counts from the player's map; the world's own coordinates never shift.
@@ -85,9 +88,9 @@ export class Area {
     const reader = new PacketReader(body);
     const [id, status] = [reader.u32(), reader.u8()];
     const offer = this.#asked.get(id);
-    this.#asked.delete(id);
     if (offer === undefined) return;
     if (status !== 0) {
+      this.#asked.delete(id);
       // Still in the newest list, so the server has stopped giving pieces.
       if (this.#maps.some((map) => map.id === id)) {
         this.#off = true;
@@ -99,7 +102,6 @@ export class Area {
       }
       return this.#ask();
     }
-    this.#ask();
     const data = reader.bytes(reader.remaining);
     try {
       const bytes = await inflate(data, offer.size);
@@ -109,6 +111,10 @@ export class Area {
     } catch {
       // The world shows there what the player sees, as it does without pieces.
       this.#bad.add(offer.digest);
+    } finally {
+      // Only now: a list that came meanwhile must not ask for it again.
+      this.#asked.delete(id);
+      this.#ask();
     }
   }
 
