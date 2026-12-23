@@ -58,6 +58,8 @@ export interface MapObject {
   readonly door?: boolean;
   readonly exit?: boolean;
   readonly emitter?: Emitter;
+  /** The emitter is remembered; the server says nothing of it out of sight. */
+  readonly remembered?: boolean;
 }
 
 export interface Occluder {
@@ -410,9 +412,11 @@ export class MapDecoder {
         const object = this.#object(reader, layer);
         // Out of sight the server sends walls without the lamps on them.
         const lamp = fog ? from.objects.get(layer) : undefined;
-        objects.set(layer, lamp?.emitter && !object.emitter && lamp.face === object.face ? { ...object, emitter: lamp.emitter } : object);
+        objects.set(layer, lamp?.emitter && !object.emitter && lamp.face === object.face ? { ...object, emitter: lamp.emitter, remembered: true } : object);
       }
     }
+    // In sight again, the server resends every lamp it had left out, unless it went out meanwhile.
+    if (!fog) for (const [layer, { remembered, emitter: _, ...object }] of objects) if (remembered && !(seen & (1n << BigInt(layer)))) objects.set(layer, object);
     const extra = this.#extra(reader, draft, level, key);
     const tile: Tile = {
       height: height ?? from.height, fog, light, objects,

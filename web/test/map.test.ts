@@ -116,6 +116,10 @@ test('a lamp on a wall is remembered with it, one on a creature is not', () => {
   const covered = (face: number) => bytes().u16(word(3, 3, 32)).u8(1).u8(1).u8(4).u16(face).u8(0, 0).u8(0);
   assert.deepEqual(lamps(map.read(same(10, 10, { 0: covered(9) }))), [[4, 5]]);
   assert.deepEqual(lamps(map.read(same(10, 10, { 0: covered(10) }))), [[4, undefined]]);
+  // It went out meanwhile: the server, which sent no lamp, only says that the wall is in sight again.
+  const relit = start({ 0: bytes().u16(word(3, 3)).u8(1).add(lamp(4)).u8(0) }).map;
+  assert.deepEqual(lamps(relit.read(same(10, 10, { 0: covered(9) }))), [[4, 5]]);
+  assert.deepEqual(lamps(relit.read(same(10, 10, { 0: bytes().u16(word(3, 3, 32)).u8(0).u8(0).u8(0) }))), [[4, undefined]]);
 });
 
 test('a neighbouring map and another level keep the coordinates running', () => {
