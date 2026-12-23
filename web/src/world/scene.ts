@@ -83,12 +83,14 @@ interface Built {
 /** A piece of roof that is drawn as a shape. */
 interface Roofed {
   readonly roof: Roof;
-  /** Its foot above the ground of the map, and how high it stands: only pieces with the same join. */
+  /** Its foot above the ground of the map, and how high it stands: only pieces with about the same join. */
   readonly foot: number;
   readonly rest: WorldObjectInput;
   /** The pieces around it when it was drawn. */
   around?: string;
 }
+/** Pieces of roof whose feet differ by no more art pixels than this belong together. */
+const UNEVEN = 8;
 const AROUND = [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] as const;
 
 type Loose = Map<string, { actor: Actor; object: MapObject }>;
@@ -406,14 +408,19 @@ export class Scene {
     return [...this.#tiles.get(level)?.get(tileKey(x, y))?.values() ?? []].flatMap((id) => this.#built.get(id) ?? []);
   }
 
-  /** The piece of the same roof on a tile, or what else belongs to a roof there. */
-  #roofAt({ foot, roof }: Roofed, level: number, x: number, y: number): Fall | undefined {
+  /** The piece of the same roof on a tile, or what else belongs to a roof there, and how much higher its foot is. */
+  #roofAt({ foot, roof }: Roofed, level: number, x: number, y: number): { readonly fall: Fall; readonly above: number } | undefined {
+    let nearest: { fall: Fall; above: number } | undefined;
+    let picture = false;
     for (const id of this.#tiles.get(level)?.get(tileKey(x, y))?.values() ?? []) {
       const found = this.#roofed.get(id);
-      if (found && found.foot === foot && heightOfRoof(found.roof) === heightOfRoof(roof)) return found.roof.fall;
-      if (!found && this.#placed.get(id)!.object.roof) return 'picture';
+      if (!found) picture ||= this.#placed.get(id)!.object.roof === true;
+      else if (heightOfRoof(found.roof) === heightOfRoof(roof)) {
+        const above = found.foot - foot;
+        if (Math.abs(above) <= UNEVEN && !(nearest && Math.abs(nearest.above) <= Math.abs(above))) nearest = { fall: found.roof.fall, above };
+      }
     }
-    return undefined;
+    return nearest ?? (picture ? { fall: 'picture', above: 0 } : undefined);
   }
 
   /** The pieces of a tile, or nothing if anything else is there that may stop light. */
@@ -455,11 +462,12 @@ export class Scene {
 
   /** Draws a piece of roof as it goes on around it. */
   #roofOver(roofed: Roofed, level: number, x: number, y: number): void {
-    const falls = AROUND.map(([dx, dy]) => this.#roofAt(roofed, level, x + dx, y + dy));
-    const around = falls.join();
+    const near = AROUND.map(([dx, dy]) => this.#roofAt(roofed, level, x + dx, y + dy));
+    const around = near.map((each) => (each ? `${each.fall} ${each.above}` : '')).join();
     if (roofed.around === around) return;
     roofed.around = around;
-    this.#world.put({ ...roofed.rest, faces: this.#roofer.faces(roofed.roof, x, y, (dx, dy) => falls[(dy + 1) * 3 + dx + 1]) });
+    const at = (dx: number, dy: number) => near[(dy + 1) * 3 + dx + 1];
+    this.#world.put({ ...roofed.rest, faces: this.#roofer.faces(roofed.roof, x, y, (dx, dy) => at(dx, dy)?.fall, (dx, dy) => at(dx, dy)?.above ?? 0) });
   }
 
   /** Shows what hangs on a wall in the light before it. */

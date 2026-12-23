@@ -4,7 +4,7 @@ import type { Pixels } from '../src/assets/art.ts';
 import { ACROSS, DOWN, MARGIN, PERIOD, roofing } from '../src/assets/roofing.ts';
 import { isRoof, Roofer, roofOf, type Fall, type Roof } from '../src/world/roofs.ts';
 
-const FALLS: Record<string, Fall> = { 1: 'south', 3: 'west strip', 4: 'valley', 5: 'north strip', 6: 'south end', 7: 'east', 8: 'hip', p: 'picture' };
+const FALLS: Record<string, Fall> = { 1: 'south', 2: 'east end', 3: 'west strip', 4: 'valley', 5: 'north strip', 6: 'south end', 7: 'east', 8: 'hip', p: 'picture' };
 /** An angled house, as the maps lay its roof. */
 const HOUSE = [
   ' 5555555',
@@ -40,7 +40,7 @@ test('only what is nothing but a roof is drawn as a shape', () => {
   const roof = { face: 1, layer: 4, flags: 0, roof: true } as const;
   assert.equal(isRoof(roof), true);
   assert.equal(isRoof({ ...roof, height: 6 }), true);
-  for (const more of [{ roof: false }, { flags: 32 }, { name: 'x' }, { alpha: 100 }, { layer: 5 }, { double: true }, { align: 3 }, { door: true }, { exit: true }]) {
+  for (const more of [{ roof: false }, { flags: 32 }, { name: 'x' }, { alpha: 100 }, { animated: { direction: 0, flags: 0 } }, { part: 1 }, { rotate: 5 }, { zoom: [50, 50] }, { target: {} }, { glow: 'ff0000' }, { emitter: {} }, { layer: 5 }, { double: true }, { align: 3 }, { door: true }, { exit: true }]) {
     assert.equal(isRoof({ ...roof, ...more } as never), false, JSON.stringify(more));
   }
 });
@@ -82,6 +82,10 @@ test('the pattern runs on from piece to piece, and never past the art', () => {
   for (const [key, faces] of drawn(HOUSE)) {
     const [x, y] = key.split(',').map(Number) as [number, number];
     for (const { corners, uvs, normal } of covers(faces)) {
+      // Art that ended too early would be squeezed at its end.
+      if (new Set(corners.map(([, , up]) => up)).size === 1 && corners[2] !== corners[3]) {
+        for (const i of [0, 1] as const) assert.ok(Math.abs(uvs[0]![i] + uvs[2]![i] - uvs[1]![i] - uvs[3]![i]) < 1e-9, key);
+      }
       corners.forEach(([px, py, up], at) => {
         const uv = uvs[at]!.map((value) => value * (PERIOD + MARGIN));
         assert.ok(uv.every((value) => value >= 0 && value <= PERIOD + MARGIN));
@@ -136,4 +140,65 @@ test('what covers a roof looks the same in every browser, and repeats', () => {
     assert.deepEqual(at(5, 7), at(5 + PERIOD * ACROSS, 7 + PERIOD * DOWN));
     for (let each = 3; each < art.rgba.length; each += 4) if (art.rgba[each] !== 255) assert.fail('a hole in the roof');
   }
+});
+
+/** One piece, by its fall and those of the pieces around it, row by row; `.` is none. */
+const piece = (around: string, kind = 'roof_brick', at: readonly [number, number] = [0, 0], above?: (dx: number, dy: number) => number) => {
+  const near = (dx: number, dy: number) => FALLS[around[(dy + 1) * 4 + dx + 1]!];
+  return roofer().faces({ kind, fall: near(0, 0)! }, ...at, near, above);
+};
+/** The heights of a piece at its corner towards higher x and y. */
+const front = (around: string) => new Set(covers(piece(around)).flatMap(({ corners }) => corners.filter(([x, y]) => x >= 1 && y >= 1).map(([, , up]) => up)));
+
+test('the front corner is up only where the pieces beside it have it up', () => {
+  for (const [around, up] of [
+    ['... .77 .77', 24], ['... .77 .7.', 3], ['... .11 .1.', 3], ['... .11 .11', 24],
+    ['... .87 .1.', 24], ['... .18 .1.', 3], ['... .77 .2.', 3], ['... .16 .1.', 3], ['... .87 .8.', 3], ['... .81 .1.', 3], ['... .87 .11', 24],
+    ['... .47 .1.', 3], ['... .47 .1p', 24], ['... .6. .1.', 24], ['... .2. ...', 24],
+  ] as const) assert.deepEqual(front(around), new Set([up]), around);
+});
+
+test('the pattern fits the art wherever a house stands', () => {
+  for (let x = -13; x < 14; x += 1) for (let y = -13; y < 14; y += 1) for (const { uvs } of covers(piece('111 111 111', 'roof_brick', [x, y]))) {
+    assert.ok(uvs.flat().every((value) => value > -1e-9 && value < 1 + 1e-9));
+    // Across a tile it is always as large.
+    assert.ok(Math.abs(Math.abs(uvs[1]![0] - uvs[0]![0]) * (PERIOD + MARGIN) - 1) < 1e-6);
+    assert.ok(Math.abs(Math.abs(uvs[3]![1] - uvs[0]![1]) * (PERIOD + MARGIN) - 0.5) < 1e-6);
+  }
+});
+
+test('lower edges reach over the wall and have a side, and strips cover no more than the wall behind', () => {
+  const sides = (faces: Faces) => faces.filter(({ normal }) => normal![2] === 0).map(({ normal }) => normal!.join());
+  const reach = (faces: Faces) => [0, 1].map((i) => Math.max(...faces.flatMap(({ corners }) => corners.map((point) => point[i]!))));
+  assert.deepEqual(sides(piece('.11 .11 ...')), ['0,1,0']);
+  assert.deepEqual(sides(piece('77. 77. 77.')), ['1,0,0']);
+  assert.deepEqual(sides(piece('... .8. ...')), ['0,1,0', '1,0,0']);
+  assert.deepEqual(sides(piece('111 111 111')), []);
+  assert.deepEqual(reach(piece('.11 .11 ...')), [1, 1.15]);
+  assert.deepEqual(reach(covers(piece('... .8. ...'))), [1.15, 1.15]);
+  for (const [around, i] of [['.31 .31 .31', 0], ['... 555 777', 1]] as const) {
+    assert.ok(Math.abs(Math.min(...piece(around).flatMap(({ corners }) => corners.map((point) => point[i]!))) - 0.68) < 1e-9);
+  }
+});
+
+test('strips follow the roof beside them, and are level without one', () => {
+  const ups = (around: string) => new Set(heights(piece(around)));
+  assert.deepEqual(ups('.31 .31 .31'), new Set([24]));
+  assert.deepEqual(ups('.31 .31 ...'), new Set([24, 3]));
+  assert.deepEqual(ups('... 555 777'), new Set([24]));
+  assert.deepEqual(ups('... 55. 77.'), new Set([24, 3]));
+  assert.deepEqual(ups('.3. .3. .3.'), new Set([24]));
+  assert.deepEqual(ups('... 555 ...'), new Set([24]));
+});
+
+test('pieces meet although the ground below them is uneven', () => {
+  // The tile to the east stands 5 higher, and each is asked how much higher the others are.
+  const own = piece('111 111 111', 'roof_wood', [0, 0], (dx) => (dx === 1 ? 5 : 0));
+  const next = piece('111 111 111', 'roof_wood', [1, 0], (dx) => (dx === 0 ? 0 : -5));
+  const edge = (faces: Faces, x: number, foot: number) => covers(faces).flatMap(({ corners }) => corners.filter((point) => point[0] === x).map(([, y, up]) => [y, up + foot]));
+  assert.deepEqual(edge(own, 1, 0), [[0, 37], [1, 37]]);
+  assert.deepEqual(edge(next, 0, 5).sort(), [[0, 37], [1, 37]]);
+  assert.deepEqual(edge(own, 0, 0).sort(), [[0, 32], [1, 32]]);
+  const sides = piece('... .8. ...', 'roof_wood', [0, 0], () => 5).filter(({ normal }) => normal![2] === 0);
+  assert.deepEqual(sides.map(({ corners }) => corners.map(([, , up]) => up)), [[8, 8, 0, 0], [8, 8, 0, 0]], 'and sides still reach the wall');
 });

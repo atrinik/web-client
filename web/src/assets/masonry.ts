@@ -48,14 +48,20 @@ export function clouds(width: number, height: number, columns: number, rows: num
     const [wide, high] = [columns << octave, rows << octave];
     const grid = Float32Array.from({ length: wide * high }, next);
     const ease = (t: number) => t * t * (3 - 2 * t);
-    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-      const [gx, gy] = [(x / width) * wide, (y / height) * high];
-      const [left, top] = [Math.floor(gx), Math.floor(gy)];
-      const [across, down] = [ease(gx - left), ease(gy - top)];
-      const [right, bottom] = [(left + 1) % wide, (top + 1) % high];
-      const upper = grid[top * wide + left]! * (1 - across) + grid[top * wide + right]! * across;
-      const lower = grid[bottom * wide + left]! * (1 - across) + grid[bottom * wide + right]! * across;
-      out[y * width + x]! += (upper * (1 - down) + lower * down) * weight;
+    const lefts = Uint16Array.from({ length: width }, (_, x) => Math.floor((x / width) * wide));
+    const eased = Float64Array.from({ length: width }, (_, x) => ease((x / width) * wide - lefts[x]!));
+    for (let y = 0; y < height; y += 1) {
+      const gy = (y / height) * high;
+      const top = Math.floor(gy);
+      const down = ease(gy - top);
+      const [above, below] = [top * wide, ((top + 1) % high) * wide];
+      for (let x = 0; x < width; x += 1) {
+        const [left, across] = [lefts[x]!, eased[x]!];
+        const right = left + 1 === wide ? 0 : left + 1;
+        const upper = grid[above + left]! * (1 - across) + grid[above + right]! * across;
+        const lower = grid[below + left]! * (1 - across) + grid[below + right]! * across;
+        out[y * width + x]! += (upper * (1 - down) + lower * down) * weight;
+      }
     }
     total += weight;
     weight /= 2;

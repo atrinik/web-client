@@ -815,9 +815,9 @@ test('unseen ground before a wall is never darker than the wall, and not only to
   }
 });
 
-const [SLOPE, FALLING, CHIMNEY] = [30, 31, 32];
+const [SLOPE, FALLING, CHIMNEY, HIP, THATCH] = [30, 31, 32, 33, 34];
 const roofed = () => {
-  const started = start(new Set(), { [SLOPE]: 'roof_brick.111', [FALLING]: 'roof_brick.171', [CHIMNEY]: 'chimney.101' });
+  const started = start(new Set(), { [SLOPE]: 'roof_brick.111', [FALLING]: 'roof_brick.171', [CHIMNEY]: 'chimney.101', [HIP]: 'roof_brick.181', [THATCH]: 'roof_thatch.111' });
   const on = (x: number, y: number, level = 1) => [...started.world.objects.values()].filter((each) => each['level'] === level && each['tile'][0] === x && each['tile'][1] === y);
   const top = (x: number, y: number) => Math.min(...on(x, y)[0]!['faces'].filter(({ normal }: { normal: number[] }) => normal[2] === 1).flatMap(({ corners }: { corners: number[][] }) => corners.map(([, , up]) => up)));
   return { ...started, on, top };
@@ -840,6 +840,43 @@ test('roofs are shapes that a cutaway opens, and go on into their neighbours', (
   show(state(0, 0, { 0: street, 1: { ...row, '3,4': tile([roof(CHIMNEY)]) } }));
   assert.equal(top(3, 3), 24, 'but a chimney is part of it');
   assert.equal(on(3, 4)[0]!['faces'], undefined);
+});
+
+test('pieces of roof belong together on uneven ground, but not at other heights or of other kinds', () => {
+  const { show, top, cover } = roofed();
+  cover.apply(over(0), state(0, 0, { 0: {} }));
+  const beside = (next: MapObject) => {
+    show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1)]) }, 1: { '3,3': tile([roof(SLOPE)]), '3,4': tile([next]) } }));
+    return top(3, 3);
+  };
+  assert.equal(beside(roof(SLOPE, { height: 5 })), 24);
+  assert.equal(beside(roof(SLOPE, { height: 9 })), 3);
+  assert.equal(beside(roof(THATCH)), 3);
+});
+
+test('however roofs come and go, they look as if they had always been so', () => {
+  let seed = 7;
+  const chance = (below: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return Math.floor((seed / 2 ** 32) * below); };
+  const pieces = [undefined, SLOPE, SLOPE, FALLING, FALLING, HIP, CHIMNEY];
+  const looks = (scene: ReturnType<typeof roofed>) => JSON.stringify([...scene.world.objects.values()].filter((each) => each['level'] === 1)
+    .map(({ tile: place, faces }) => [place, faces?.map((face: { corners: unknown; uvs: unknown }) => [face.corners, face.uvs])]).sort());
+  const before = roofed();
+  before.cover.apply(over(0), state(0, 0, { 0: {} }));
+  let tiles: Tiles = {};
+  for (let step = 0; step < 120; step += 1) {
+    tiles = { ...tiles };
+    for (let i = 0; i <= chance(3); i += 1) {
+      const [at, face] = [`${2 + chance(4)},${2 + chance(4)}`, pieces[chance(pieces.length)]];
+      if (face === undefined) delete tiles[at];
+      else tiles[at] = tile([roof(face, chance(4) === 0 ? { height: 6 } : {})]);
+    }
+    const next = state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1)]) }, 1: tiles });
+    before.show(next, step, step % 40 === 39);
+    const fresh = roofed();
+    fresh.cover.apply(over(0), state(0, 0, { 0: {} }));
+    fresh.show(next);
+    assert.equal(looks(before), looks(fresh), `step ${step}`);
+  }
 });
 
 test('a roof with anything of its own stays a picture', () => {

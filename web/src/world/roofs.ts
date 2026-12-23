@@ -52,6 +52,8 @@ export const isRoof = (object: MapObject): boolean => object.roof === true && ob
 
 /** The piece of the same roof this many tiles away, if there is one. */
 export type Near = (dx: number, dy: number) => Fall | undefined;
+/** How many art pixels higher the foot of that piece is, where the ground below is uneven. */
+export type Above = (dx: number, dy: number) => number;
 
 /** Tiles a roof reaches past the walls at its lower edges, and over them behind it. */
 const OVER = 0.15;
@@ -81,16 +83,28 @@ function corners(near: Near): readonly [boolean, boolean, boolean, boolean] {
   };
   const [own, south, east, both] = [at(0, 0)!, at(0, 1), at(1, 0), at(1, 1) !== undefined];
   const [falls, turns] = [own !== 'south', own !== 'east'];
-  // On a hip or in a valley both sides have to go on.
-  const southUp = south !== undefined && (south !== 'east' && south !== 'hip' && south !== 'east end' || both);
-  const eastUp = east !== undefined && (east !== 'south' && east !== 'hip' && east !== 'south end' || both);
+  // The front corner is up if the pieces to the south and east have it up as well.
+  const southUp = south === undefined ? !turns : (south !== 'east' && south !== 'hip' && south !== 'east end') || both;
+  const eastUp = east === undefined ? !falls : (east !== 'south' && east !== 'hip' && east !== 'south end') || both;
   const ends = own === 'south end' || own === 'east end';
   return [
     true,
     own === 'south' || own === 'valley' || own === 'south end' || east !== undefined,
-    ends || ((!turns || southUp) && (!falls || eastUp) && (own !== 'valley' || both)),
+    ends || (southUp && eastUp && (own !== 'valley' || both)),
     own === 'east' || own === 'valley' || own === 'east end' || south !== undefined,
   ];
+}
+
+/** Raises each corner that pieces share to the highest of them, so that they meet although the ground below is uneven. */
+function even(faces: readonly FaceInput[], above: Above): readonly FaceInput[] {
+  const [back, right, left, front] = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) =>
+    Math.max(0, above(x! - 1, y! - 1), above(x!, y! - 1), above(x! - 1, y!), above(x!, y!))) as [number, number, number, number];
+  if (back + right + left + front === 0) return faces;
+  const raise = ([x, y, up]: Point): Point => {
+    const [u, v] = [Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y))];
+    return [x, y, up === 0 ? 0 : up + (back * (1 - u) + right * u) * (1 - v) + (left * (1 - u) + front * u) * v];
+  };
+  return faces.map((face) => ({ ...face, corners: face.corners.map(raise) as unknown as FaceInput['corners'] }));
 }
 
 /** Makes roofs out of their pieces, and what covers them when it is first seen. */
@@ -105,7 +119,8 @@ export class Roofer {
    * The faces of a piece at a tile of the map. The surface lies where the maps have it, with only the outermost row sloped,
    * but its art lies on it as on a slope that rises all the way: seen from this side, that looks the same.
    */
-  faces(roof: Roof, x: number, y: number, near: Near): readonly FaceInput[] {
+  faces(roof: Roof, x: number, y: number, beside: Near, above: Above = () => 0): readonly FaceInput[] {
+    const near: Near = (dx, dy) => (dx === 0 && dy === 0 ? roof.fall : beside(dx, dy));
     const kind = KINDS[roof.kind]!;
     const level = kind.low === kind.high;
     const cover = this.#upload(`roof ${roof.kind}`, () => roofing(kind.cover, 11));
@@ -137,7 +152,7 @@ export class Roofer {
     };
     if (isStrip(roof.fall)) this.#strip(roof.fall, kind, near, slope, side);
     else this.#piece(roof, kind, near, slope, side, out);
-    return out;
+    return even(out, above);
   }
 
   #piece(
@@ -186,12 +201,13 @@ export class Roofer {
   /** The strips cover the tops of the walls behind the roof. */
   #strip(fall: Fall, { low, high }: Kind, near: Near, slope: (way: Way, points: readonly [Point, Point, Point, Point]) => void, side: (way: Way, from: Point, to: Point) => void): void {
     const from = 1 - BEHIND;
+    // Without a roof beside them, they are level.
     if (fall === 'corner strip') return slope('south', [[from, from, high], [1, from, high], [1, 1, high], [from, 1, high]]);
     if (fall === 'west strip') {
       const beside = (dx: number, dy: number) => near(dx + 1, dy);
       const roof = beside(0, 0);
       const top = near(0, -1) === undefined ? -BEHIND : 0;
-      const up = roof === undefined || isStrip(roof) ? false : corners(beside)[3];
+      const up = roof === undefined || isStrip(roof) ? true : corners(beside)[3];
       const [end, height] = up ? [1, high] : [1 + OVER, low];
       slope(roof === 'east' ? 'east' : 'south', [[from, top, high], [1, top, high], [1, end, height], [from, end, height]]);
       if (near(0, 1) === undefined) side('south', [from, end, height], [1, end, height]);
@@ -199,7 +215,7 @@ export class Roofer {
     }
     const beside = (dx: number, dy: number) => near(dx, dy + 1);
     const roof = beside(0, 0);
-    const up = roof === undefined || isStrip(roof) ? false : corners(beside)[1];
+    const up = roof === undefined || isStrip(roof) ? true : corners(beside)[1];
     const [end, height] = up ? [1, high] : [1 + OVER, low];
     slope(roof === 'south' ? 'south' : 'east', [[0, from, high], [end, from, height], [end, 1, height], [0, 1, high]]);
     if (near(1, 0) === undefined) side('east', [end, 1, height], [end, from, height]);
