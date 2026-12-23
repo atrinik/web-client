@@ -90,7 +90,7 @@ interface Roofed {
   /** The pieces around it when it was drawn. */
   around?: string;
 }
-/** Pieces of roof whose feet differ by no more art pixels than this belong together. */
+/** Pieces of roof or rock whose feet differ by no more art pixels than this belong together. */
 const UNEVEN = 8;
 /** A piece of rock that is drawn as a shape. */
 interface Rocky {
@@ -476,22 +476,25 @@ export class Scene {
     }
   }
 
-  /** The rock that stands on the same foot on a tile. */
-  #rockAt({ foot }: Rocky, level: number, x: number, y: number): Rock | undefined {
+  /** The rock that stands on about the same foot on a tile, and how much higher that is. */
+  #rockAt({ foot }: Rocky, level: number, x: number, y: number): { readonly rock: Rock; readonly above: number } | undefined {
+    let nearest: { rock: Rock; above: number } | undefined;
     for (const id of this.#tiles.get(level)?.get(tileKey(x, y))?.values() ?? []) {
       const found = this.#rocky.get(id);
-      if (found && found.foot === foot) return found.rock;
+      const above = found ? found.foot - foot : Infinity;
+      if (found && Math.abs(above) <= UNEVEN && !(nearest && Math.abs(nearest.above) <= Math.abs(above))) nearest = { rock: found.rock, above };
     }
-    return undefined;
+    return nearest;
   }
 
   /** Draws a piece of rock as it goes on around it. */
   #carve(rocky: Rocky, level: number, x: number, y: number): void {
-    const rocks = AROUND.map(([dx, dy]) => this.#rockAt(rocky, level, x + dx, y + dy));
-    const around = rocks.map((rock) => rock?.join('') ?? '').join();
+    const near = AROUND.map(([dx, dy]) => this.#rockAt(rocky, level, x + dx, y + dy));
+    const around = near.map((each) => (each ? `${each.rock.join('')} ${each.above}` : '')).join();
     if (rocky.around === around) return;
     rocky.around = around;
-    this.#world.put({ ...rocky.rest, ...this.#quarry.rock(rocky.rock, x, y, (dx, dy) => rocks[(dy + 1) * 3 + dx + 1]) });
+    const at = (dx: number, dy: number) => near[(dy + 1) * 3 + dx + 1];
+    this.#world.put({ ...rocky.rest, ...this.#quarry.rock(rocky.rock, x, y, (dx, dy) => at(dx, dy)?.rock, (dx, dy) => at(dx, dy)?.above ?? 0) });
   }
 
   /** Draws a piece of roof as it goes on around it. */

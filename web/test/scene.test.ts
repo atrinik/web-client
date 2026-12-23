@@ -908,3 +908,25 @@ test('roofs are gone the moment one is over the player, and come back whole', ()
   show(state(0, 0, { [-1]: ground, 0: ground, 1: above }, -1), 3000);
   assert.deepEqual([on(3, 3), on(3, 4)], [[], []]);
 });
+
+test('cave rock is shapes that meet, and can be found', () => {
+  const [NORTH, WEST, INNER] = [40, 41, 42];
+  const { world, show, scene } = start(new Set(), { [NORTH]: 'wall_cave1.111', [WEST]: 'wall_cave1.171', [INNER]: 'wall_cave1.181' });
+  const on = (x: number, y: number) => [...world.objects.values()].find((each) => each['tile'][0] === x && each['tile'][1] === y);
+  const edge = (x: number, y: number, column: number) => [1, 2, 3].map((row) => on(x, y)!['shapes'][0].heights[row * 5 + column]);
+  const rock = (face: number, more: Partial<MapObject> = {}) => tile([object(WALL, face, more)]);
+  show(state(0, 0, { 0: { '1,1': rock(INNER), '2,1': rock(NORTH), '1,2': rock(WEST) } }));
+  assert.deepEqual(edge(1, 1, 3), edge(2, 1, 1));
+  assert.equal(on(1, 1)!['shapes'][0].kind, 'mound');
+  assert.equal(on(1, 1)!['faces'].length, 0);
+  assert.equal(scene.find(on(2, 1)!['id'])?.object.face, NORTH);
+  // On ground that is a little uneven they still meet; further apart they do not try.
+  show(state(0, 0, { 0: { '1,1': rock(INNER), '2,1': rock(NORTH, { height: 4 }), '1,2': rock(WEST) } }));
+  assert.deepEqual(edge(1, 1, 3)[0], edge(2, 1, 1)[0] + 4);
+  const joined = edge(1, 1, 3);
+  show(state(0, 0, { 0: { '1,1': rock(INNER), '2,1': rock(NORTH, { height: 40 }), '1,2': rock(WEST) } }));
+  assert.notDeepEqual(edge(1, 1, 3), joined);
+  assert.ok(on(1, 1)!['faces'].length > 0, 'and it has a side again');
+  show(state(0, 0, { 0: { '1,1': rock(INNER), '1,2': tile([object(WALL, WEST, { name: 'x' })]) } }));
+  assert.deepEqual([on(2, 1), on(1, 2)!['shapes']], [undefined, undefined], 'rock with a name of its own stays a picture');
+});

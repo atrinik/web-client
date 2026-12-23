@@ -20,6 +20,8 @@ export function rockOf(face: string): Rock | undefined {
 
 /** The rock on the same foot this many tiles away, if there is any. */
 export type RockNear = (dx: number, dy: number) => Rock | undefined;
+/** How many art pixels higher the foot of that rock is, where the ground is uneven. */
+export type RockAbove = (dx: number, dy: number) => number;
 
 /** Art pixels from the foot of the rock to its top, which is uneven by some of this. */
 const HIGH = 24;
@@ -38,9 +40,13 @@ function chance(x: number, y: number, salt: number): number {
   return ((hash ^ (hash >>> 16)) >>> 0) / 2 ** 32 - 0.5;
 }
 
+/** Four values at the corners of a tile, between them. */
+const between = ([back, right, front, left]: readonly [number, number, number, number], u: number, v: number): number =>
+  (back * (1 - u) + right * u) * (1 - v) + (left * (1 - u) + front * u) * v;
+
 /** How high rock is within its tile. Pieces beside each other meet, for it depends on nothing but their corners and the place. */
-function rise([back, right, front, left]: Rock, x: number, y: number, u: number, v: number): number {
-  const flat = (back * (1 - u) + right * u) * (1 - v) + (left * (1 - u) + front * u) * v;
+function rise(rock: Rock, x: number, y: number, u: number, v: number): number {
+  const flat = between(rock, u, v);
   if (flat === 0) return 0;
   const [px, py] = [Math.round((x + u) * STEPS), Math.round((y + v) * STEPS)];
   return HIGH * Math.min(1, flat * 1.12) * (1 + ROUGH * chance(px, py, 77));
@@ -55,15 +61,19 @@ export class Quarry {
   }
 
   /** What a piece at a tile of the map looks like: its slopes, and the sides where it ends high towards the viewer. */
-  rock(piece: Rock, x: number, y: number, near: RockNear): { readonly shapes: readonly MoundShapeInput[]; readonly faces: readonly FaceInput[] } {
+  rock(piece: Rock, x: number, y: number, near: RockNear, above: RockAbove = () => 0): { readonly shapes: readonly MoundShapeInput[]; readonly faces: readonly FaceInput[] } {
     const texture = this.#upload('rock', () => rock(8));
+    // On uneven ground, high corners are as high as at the highest of the pieces that share them.
+    const lift = ([[0, 0], [1, 0], [1, 1], [0, 1]] as const).map(([cx, cy], at) =>
+      (piece[at] ? Math.max(0, above(cx - 1, cy - 1), above(cx, cy - 1), above(cx - 1, cy), above(cx, cy)) : 0)) as unknown as readonly [number, number, number, number];
+    const height = (u: number, v: number) => rise(piece, x, y, u, v) + between(lift, u, v);
     const heights: number[] = [];
     const shades: number[] = [];
     for (let j = -1; j <= STEPS + 1; j += 1) for (let i = -1; i <= STEPS + 1; i += 1) {
       const [dx, dy] = [i < 0 ? -1 : i > STEPS ? 1 : 0, j < 0 ? -1 : j > STEPS ? 1 : 0];
       const beside = dx === 0 && dy === 0 ? undefined : near(dx, dy);
       const up = beside ? rise(beside, x + dx, y + dy, i / STEPS - dx, j / STEPS - dy)
-        : rise(piece, x, y, Math.max(0, Math.min(1, i / STEPS)), Math.max(0, Math.min(1, j / STEPS)));
+        : height(Math.max(0, Math.min(1, i / STEPS)), Math.max(0, Math.min(1, j / STEPS)));
       heights.push(up);
       if (dx === 0 && dy === 0) shades.push(FOOT + RISE * Math.min(1.3, up / HIGH));
     }
@@ -71,17 +81,17 @@ export class Quarry {
     const [, right, front, left] = piece;
     // The corners that a neighbour shares, as it has them.
     const [south, east] = [near(0, 1), near(1, 0)];
-    if ((left && !south?.[0]) || (front && !south?.[1])) this.#side(piece, 'south', x, y, texture, faces);
-    if ((front && !east?.[3]) || (right && !east?.[0])) this.#side(piece, 'east', x, y, texture, faces);
+    if ((left && !south?.[0]) || (front && !south?.[1])) this.#side(height, 'south', x, y, texture, faces);
+    if ((front && !east?.[3]) || (right && !east?.[0])) this.#side(height, 'east', x, y, texture, faces);
     return { shapes: [{ kind: 'mound', steps: STEPS, heights, shades, relief: 1.4, texture, repeat: [ROCK.across, ROCK.down] }], faces };
   }
 
-  #side(piece: Rock, way: 'south' | 'east', x: number, y: number, texture: TextureHandle, out: FaceInput[]): void {
-    const [width, height] = [ROCK.across + ROCK.margin[0], ROCK.down + ROCK.margin[1]];
+  #side(height: (u: number, v: number) => number, way: 'south' | 'east', x: number, y: number, texture: TextureHandle, out: FaceInput[]): void {
+    const [wide, high] = [ROCK.across + ROCK.margin[0], ROCK.down + ROCK.margin[1]];
     for (let step = 0; step < STEPS; step += 1) {
       const [from, to] = [step / STEPS, (step + 1) / STEPS].map((along) => {
         const [u, v] = way === 'south' ? [along, 1] : [1, 1 - along];
-        return [u, v, rise(piece, x, y, u, v)] as const;
+        return [u, v, height(u, v)] as const;
       }) as [readonly [number, number, number], readonly [number, number, number]];
       const corners = [from, to, [to[0], to[1], 0], [from[0], from[1], 0]] as const;
       // Its art lies on it as the viewer sees it, like that of the slopes.
@@ -90,7 +100,7 @@ export class Quarry {
       const [startX, startY] = [Math.floor(left / ROCK.across) * ROCK.across, Math.floor(top / ROCK.down) * ROCK.down];
       const light = (up: number) => CUT[way] * (0.55 + 0.45 * Math.min(1, up / HIGH));
       out.push({
-        texture, corners, uvs: seen.map(([a, b]) => [(a - startX) / width, (b - startY) / height]) as unknown as FaceInput['uvs'],
+        texture, corners, uvs: seen.map(([a, b]) => [(a - startX) / wide, (b - startY) / high]) as unknown as FaceInput['uvs'],
         normal: way === 'south' ? [0, 1, 0] : [1, 0, 0], shade: corners.map(([, , up]) => light(up)) as unknown as FaceInput['shade'] & {},
       });
     }

@@ -35,6 +35,8 @@ client is not a source for this repository.
   are drawn the same way, under the same licence, without any of Atrinik's art.
   Their colours, in `web/src/world/roofs.ts`, were chosen by eye to resemble
   Atrinik's roofs.
+- The rock of the caves (`web/src/assets/rock.ts`) is drawn the same way, under
+  the same licence, without any of Atrinik's art.
 - The music that play.atrinik.com serves comes from releases of `atrinik/sound`,
   only tracks that its licence review allows, with their credits. The format of
   the release's manifests is documented there. How music changes from place to
