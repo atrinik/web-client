@@ -4,7 +4,7 @@ import { deflateSync } from 'node:zlib';
 import { connectGateway, type SocketLike } from '../src/net/transport.ts';
 import { Receive } from '../src/protocol/commands.ts';
 import { PacketWriter } from '../src/protocol/packet.ts';
-import { Session } from '../src/session.ts';
+import { Session, VIEW_SIZE } from '../src/session.ts';
 
 class FakeSocket implements SocketLike {
   binaryType = '';
@@ -40,7 +40,7 @@ async function start(t: TestContext) {
 
 const version = () => new PacketWriter(Receive.VERSION).u32(1085);
 const policy = (required: number) => new PacketWriter(Receive.ACCESS_POLICY).u8(1).u8(required);
-const setup = () => new PacketWriter(Receive.SETUP).u8(0).u8(0).u8(1).u8(17).u8(17).u8(2).string('');
+const setup = () => new PacketWriter(Receive.SETUP).u8(0).u8(0).u8(1).u8(VIEW_SIZE).u8(VIEW_SIZE).u8(2).string('');
 const characters = () => {
   const packet = new PacketWriter(Receive.CHARACTERS).string('zed').string('a').string('').u32(0).u32(0);
   return packet.string('half_elf_male').string('Zed').string('Brynknot').u16(7).u8(3);
