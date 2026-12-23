@@ -532,6 +532,7 @@ What this client does, from looking at the art and at a running server. Nothing 
 | 25 facings | blocks of 8 for standing, moving (+8) and attacking (+16); direction 0 shows direction 4, towards the viewer |
 | "Second pass" | creatures and doors show faintly through what hides them. The client goes by layer and door flag, which is what the server sets this flag for |
 | Draw order | Tilewright's |
+| Coming and going | creatures, players and items fade in and out within 250 ms; what fades out is only a picture that cannot be clicked. Ground, walls, spells, the own figure and everything on a new map come at once, unless their pictures are still loading |
 
 **Limit:** only the front one of several things that show through is seen, so a player right behind a closed door does not show through the door.
 
