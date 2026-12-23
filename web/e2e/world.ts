@@ -27,17 +27,19 @@ async function enter(query: Readonly<Record<string, string>>): Promise<Page> {
   };
   await logIn();
   const play = page.getByRole('button', { name: account.character });
-  const unknown = page.getByText('No such account.');
-  const busy = page.getByText('temporarily busy');
+  const refusal = page.getByRole('alert');
+  let unknown = false;
   // The server lets only a few log in at once.
   for (let tries = 1; ; tries += 1) {
     await page.locator('form').getByRole('button', { name: 'Log in' }).click();
-    await play.or(unknown).or(busy).first().waitFor();
-    if (!(await busy.isVisible())) break;
-    assert.ok(tries < 10, 'the server stays busy');
+    await play.or(refusal).first().waitFor();
+    if (await play.isVisible()) break;
+    const text = await refusal.innerText();
+    if ((unknown = text.includes('No such account.'))) break;
+    assert.ok(tries < 10 && text.includes('temporarily busy'), `cannot log in: ${text}`);
     await page.waitForTimeout(1000);
   }
-  if (await unknown.isVisible()) {
+  if (unknown) {
     await page.getByRole('button', { name: 'New account' }).click();
     await logIn();
     await page.fill('[name=again]', account.password);
