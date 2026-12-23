@@ -14,6 +14,8 @@ import { isPast, LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, t
 export { TILE_HEIGHT, TILE_WIDTH };
 const TICK_MS = 125;
 const LAYER_KINDS = 7;
+/** The occluder bits of a floor and a roof. */
+const COVERS = 6;
 /** The second copy of a half-height wall stands this much higher; window walls are as tall as both. */
 const HALF_WALL = 24;
 /** Taller art than this stands on its tile instead of covering it. */
@@ -87,6 +89,7 @@ export class Scene {
   readonly #world: World;
   readonly #art: Sprites;
   readonly #animations: readonly AnimationEntry[];
+  readonly #cover: Cover;
   readonly #lighting: Lighting;
   readonly #mason: Mason;
   readonly #grid = new Grid();
@@ -111,6 +114,8 @@ export class Scene {
   readonly #sent = new Sent();
   readonly #fades: Fades;
   #state: MapState | undefined;
+  /** The highest level that is drawn: with a roof or the ground over the player, their own. */
+  #top = Infinity;
   #next = 1;
 
   constructor(world: World, art: Sprites, animations: readonly AnimationEntry[], cover: Cover, mason: Mason) {
@@ -118,6 +123,7 @@ export class Scene {
     this.#fades = new Fades(world);
     this.#art = art;
     this.#animations = animations;
+    this.#cover = cover;
     this.#mason = mason;
     this.#lighting = new Lighting(world, cover);
   }
@@ -141,16 +147,35 @@ export class Scene {
 
   set time(time: SkyTime) { this.#lighting.setTime(time); }
 
+  /** Whether a level is drawn at all. */
+  shows(level: number): boolean { return level <= this.#top; }
+
+  /** The highest level to draw: the player's own under a roof or the ground, however many levels up that is. */
+  #highest({ player, levels }: MapState): number {
+    const key = tileKey(player.x, player.y);
+    if (this.#cover.over(player.level, key)) return player.level;
+    // A cave or a hall may be higher than one level. What covers the player is mostly cut away from the view, which can leave a level out.
+    for (let level = player.level + 1; level <= Math.max(...levels.keys()); level += 1) {
+      const tiles = levels.get(level);
+      const tile = tiles?.get(key);
+      if (!tiles || (this.#cover.get(level, key) ?? 0) > 0 || (tile && (floorOf(tile, 0, true) !== undefined || tile.occluder.bits & COVERS))) return player.level;
+    }
+    return Infinity;
+  }
+
   /** Shows an update. `covered` are the levels whose roofs changed with it. */
   apply(update: MapUpdate, covered: ReadonlySet<number>, now: number): void {
     const before = this.#state;
     const state = update.state;
     if (update.reset) this.#clear();
     this.#state = state;
-    const moved = before?.player.level !== state.player.level;
+    const { player } = state;
+    const top = this.#highest(state);
+    const moved = before?.player.level !== player.level || top !== this.#top;
+    this.#top = top;
     const still = !update.reset && before && before.player.x === state.player.x && before.player.y === state.player.y;
     if (still && !moved && covered.size === 0 && before.levels.size === state.levels.size && [...before.levels.keys()].every((level) => state.levels.has(level)) && [...update.changed.values()].every((keys) => keys.size === 0)) return;
-    // Upper levels rest on the ground of the player's level, so another level moves them all.
+    // Upper levels rest on the ground of the player's level and show only under the open sky, so either change concerns them all.
     const everything = update.reset || moved || before === undefined;
     const dirty = new Map<number, Set<number>>();
     const mark = (level: number, keys: Iterable<number>) => {
@@ -167,10 +192,10 @@ export class Scene {
     // A tab in the background draws no frames, but what went meanwhile is gone.
     this.#fades.frame(now);
     this.#draw(dirty, now, false, before === undefined || update.reset);
-    this.#fades.drop((level) => !state.levels.has(level));
+    this.#fades.drop((level) => !state.levels.has(level) || !this.shows(level));
     this.#grid.follow(state);
     this.#settings();
-    this.#lighting.apply(state, this.#grid, this.#ownEmitter(), (tile) => this.#pieces(tile));
+    this.#lighting.apply(state, this.#grid, this.#ownEmitter(), top, (tile) => this.#pieces(tile));
     this.#world.setCutaway({ tile: [state.player.x, state.player.y], level: state.player.level });
   }
 
@@ -209,6 +234,11 @@ export class Scene {
     this.#sent.forget();
   }
 
+  /** The tiles to draw of a level. */
+  #shown(level: number): ReadonlyMap<number, Tile> | undefined {
+    return this.shows(level) ? this.#state!.levels.get(level) : undefined;
+  }
+
   /** The height of a tile's lowest floor on its level, in art pixels. */
   #height(level: number, key: number): number {
     const tile = this.#state?.levels.get(level)?.get(key);
@@ -223,7 +253,7 @@ export class Scene {
 
   /** Whatever the height of a tile's objects depends on besides themselves. */
   #footing(level: number, key: number): string | undefined {
-    return this.#state!.levels.get(level)?.has(key) ? `${this.#rest(level, key)} ${this.#terrain(level, key)}` : undefined;
+    return this.#shown(level)?.has(key) ? `${this.#rest(level, key)} ${this.#terrain(level, key)}` : undefined;
   }
 
   /** Levels above the player's rest on the ground there. */
@@ -236,7 +266,7 @@ export class Scene {
   #lifted(dirty: ReadonlyMap<number, ReadonlySet<number>>): Map<number, Set<number>> {
     const all = new Map<number, Set<number>>();
     for (const [level, keys] of dirty) {
-      const [tiles, drawn, found] = [this.#state!.levels.get(level), this.#tiles.get(level), new Set<number>()];
+      const [tiles, drawn, found] = [this.#shown(level), this.#tiles.get(level), new Set<number>()];
       all.set(level, found);
       if (!tiles || !drawn) continue;
       for (const key of keys) {
@@ -258,9 +288,9 @@ export class Scene {
     const lost: Lost[] = [];
     const redraw: [number, number, Tile | undefined][] = [];
     for (const [level, keys] of dirty) {
-      const tiles = state.levels.get(level);
-      if (level !== 0 && tiles && !this.#levels.has(level)) this.#world.setLevel(level, { elevation: level * STOREY });
-      if (tiles) this.#levels.add(level);
+      const tiles = this.#shown(level);
+      if (level !== 0 && state.levels.has(level) && !this.#levels.has(level)) this.#world.setLevel(level, { elevation: level * STOREY });
+      if (state.levels.has(level)) this.#levels.add(level);
       const drawn = this.#tiles.get(level);
       for (const key of keys) {
         const tile = tiles?.get(key);

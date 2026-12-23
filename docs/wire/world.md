@@ -534,7 +534,10 @@ What this client does, from looking at the art and at a running server. Nothing 
 | Draw order | Tilewright's |
 | Stone walls | Tilewright's wall shapes instead of the pictures, chosen by face name: `wall_stone<kind>.d.1<n>1`, where n is 1 for the south edge of the tile, 3 east, 4 both and 8 a post, and `_w`, `_w1` and `_w2` for windows. Only for a wall that has no name, animation, flag or other property. 50 pixels high, or 24 without "double" |
 | Doors in stone walls | the server's picture, with the wall going on over it |
+| Levels above the player | not drawn with a roof or the ground over the player, wherever they are and whether remembered or still sent (from caves the server goes on sending roofs of the town above). CELESTIAL_STRUCTURE tells what is right above the player's cell, and only that: in a cave or hall two levels high it says open. There the client goes by a floor it knows higher up over the player, or by a level missing between two others, because the server cut away the ground over the player and nothing of that level was left. A hole of one cell does not count as open |
 | Coming and going | creatures, players and items fade in and out within 250 ms; what fades out is only a picture that cannot be clicked. Ground, walls, spells, the own figure and everything on a new map come at once, unless their pictures are still loading |
+
+**Limit:** under a floor two or more levels up, parts of that floor's level that do not connect to it are still sent, and then the level is not missing. What is above can still show there, unless the floor over the player is known. An estimate from the maps: about 1 in 100 such places underground, but most of those above ground, such as under the platform of the Wizards' Tower (`world_17_2`).
 
 **Limit:** only the front one of several things that show through is seen, so a player right behind a closed door does not show through the door.
 
