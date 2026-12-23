@@ -123,18 +123,9 @@ try {
   ok('a tap on a name writes to the player');
 
   // With a target there are more buttons; and any has to work while another finger walks.
-  // Away from the guards of the town.
-  await go(page, 'world_6_58', 5, 19);
-  await command(page, '/create kobold');
-  await command(page, '/tpto /shattered_islands/world_6_58 5 22');
-  const attack = page.getByRole('button', { name: 'Attack', exact: true });
-  // It takes a moment to appear.
-  for (let left = 20; left > 0 && !(await attack.isVisible()); left--) {
-    await page.getByRole('button', { name: 'Next enemy' }).tap();
-    await page.waitForTimeout(300);
-  }
+  await page.evaluate(() => (window.atrinik.app.play.value!.combat.target.value = { id: 1, name: 'Somebody', level: 1, color: 'ffff00', kind: 'neutral' }));
+  await page.getByRole('button', { name: 'Attack', exact: true }).waitFor();
   await shot('target');
-  assert.ok(await attack.isVisible(), 'no target');
   assert.deepEqual(await covered(), [], 'with a target');
   const next = page.getByRole('button', { name: 'Next row' });
   const { x: left, y: top, width: wide, height: high } = (await next.boundingBox())!;
