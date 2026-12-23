@@ -47,7 +47,7 @@ test('pieces of rock meet without a gap, and look like one surface', () => {
 test('rock is flat at its foot, and never below it', () => {
   const { shapes: [mound] } = drawn(1, 0);
   assert.deepEqual(along(mound!.heights, 'south'), [0, 0, 0]);
-  assert.ok(along(mound!.heights, 'north').every((up) => up >= 18 && up <= 30));
+  assert.ok(along(mound!.heights, 'north').every((up) => up >= 24 && up <= 30));
   for (const end of Object.values(NAMES)) for (const up of quarry().rock(rockOf(`wall_cave1${end}`)!, 5, -9, () => undefined).shapes[0]!.heights) assert.ok(up >= 0 && up <= 30);
 });
 
@@ -58,6 +58,23 @@ test('rock that ends high towards the viewer has a side there', () => {
   assert.deepEqual(drawn(4, 1, (dx, dy) => (dx === 0 && dy === 0 ? at(4, 1) : dx === 0 && dy === 1 ? [0, 1, 1, 0] : undefined)).faces.length, 2, 'the next piece hides one of them');
   assert.deepEqual(drawn(1, 0).faces, [], 'and slopes towards the viewer have none');
   for (const face of drawn(4, 1).faces) for (const [, , up] of face.corners) assert.ok(up >= 0);
+});
+
+test('no ground shows at the top of rock, or below its sides', () => {
+  let crests = 0;
+  for (let x = -20; x < 20; x += 1) for (const up of along(quarry().rock([1, 1, 0, 0], x, 3, () => undefined).shapes[0]!.heights, 'north')) {
+    assert.ok(up >= 24, 'ground that is a step higher starts behind it');
+    if (up > 25) crests += 1;
+  }
+  assert.ok(crests > 20, 'and it is still uneven');
+  // Both sides of an outer corner stand out from the tile, and meet.
+  const feet = quarry().rock([0, 1, 1, 1], 5, 5, () => undefined).faces.map(({ corners, normal }) => ({ east: normal![0] === 1, low: corners.filter(([, , up]) => up === 0) }));
+  for (const { east, low } of feet) for (const [u, v] of low) assert.ok((east ? u : v) > 1);
+  const [south, east] = [false, true].map((way) => feet.filter((each) => each.east === way).flatMap(({ low }) => low).filter(([u, v]) => u > 1 && v > 1));
+  assert.ok(south!.length > 0);
+  assert.deepEqual(south![0], east![0]);
+  // Alone, a side does not stand out past its end.
+  for (const { corners } of quarry().rock([0, 0, 1, 1], 5, 5, (dx, dy) => (dx === 1 && dy === 0 ? [0, 0, 1, 1] : undefined)).faces) for (const [u] of corners) assert.ok(u <= 1);
 });
 
 test('the art of the sides stays within the rock', () => {

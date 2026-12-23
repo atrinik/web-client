@@ -30,8 +30,10 @@ const ROUGH = 0.5;
 const STEPS = 2;
 /** How much brighter rock is at its top than at its foot. */
 const [FOOT, RISE] = [0.84, 0.34];
-/** The renderer shades upright sides. Where rock is cut off, it is darker than its slopes. */
-const CUT = { south: 0.95, east: 1.05 } as const;
+/** The renderer shades upright sides. These stay a little darker than the slopes. */
+const CUT = { south: 1.2, east: 1.4 } as const;
+/** Tiles by which the foot of such a side stands out, so that nothing of the ground shows below it. */
+const OUT = 0.04;
 
 /** A number from -0.5 to 0.5 for a point of the map. */
 function chance(x: number, y: number, salt: number): number {
@@ -49,7 +51,9 @@ function rise(rock: Rock, x: number, y: number, u: number, v: number): number {
   const flat = between(rock, u, v);
   if (flat === 0) return 0;
   const [px, py] = [Math.round((x + u) * STEPS), Math.round((y + v) * STEPS)];
-  return HIGH * Math.min(1, flat * 1.12) * (1 + ROUGH * chance(px, py, 77));
+  const uneven = ROUGH * chance(px, py, 77);
+  // Where the rock is at its highest, ground or more rock may go on behind it, which must not show through a dip.
+  return HIGH * Math.min(1, flat * 1.12) * (1 + (flat === 1 ? Math.max(0, uneven) : uneven));
 }
 
 /** Makes rock out of its pieces, and its art when it is first seen. */
@@ -81,19 +85,24 @@ export class Quarry {
     const [, right, front, left] = piece;
     // The corners that a neighbour shares, as it has them.
     const [south, east] = [near(0, 1), near(1, 0)];
-    if ((left && !south?.[0]) || (front && !south?.[1])) this.#side(height, 'south', x, y, texture, faces);
-    if ((front && !east?.[3]) || (right && !east?.[0])) this.#side(height, 'east', x, y, texture, faces);
-    return { shapes: [{ kind: 'mound', steps: STEPS, heights, shades, relief: 1.4, texture, repeat: [ROCK.across, ROCK.down] }], faces };
+    const open = { south: (left && !south?.[0]) || (front && !south?.[1]), east: (front && !east?.[3]) || (right && !east?.[0]) };
+    for (const way of ['south', 'east'] as const) if (open[way]) this.#side(height, way, Boolean(open.south && open.east), x, y, texture, faces);
+    return { shapes: [{ kind: 'mound', steps: STEPS, heights, shades, relief: 1.4, texture, frame: { x: 0, y: 0, width: ROCK.across, height: ROCK.down }, repeat: [ROCK.across, ROCK.down] }], faces };
   }
 
-  #side(height: (u: number, v: number) => number, way: 'south' | 'east', x: number, y: number, texture: TextureHandle, out: FaceInput[]): void {
+  #side(height: (u: number, v: number) => number, way: 'south' | 'east', both: boolean, x: number, y: number, texture: TextureHandle, out: FaceInput[]): void {
     const [wide, high] = [ROCK.across + ROCK.margin[0], ROCK.down + ROCK.margin[1]];
     for (let step = 0; step < STEPS; step += 1) {
       const [from, to] = [step / STEPS, (step + 1) / STEPS].map((along) => {
         const [u, v] = way === 'south' ? [along, 1] : [1, 1 - along];
         return [u, v, height(u, v)] as const;
       }) as [readonly [number, number, number], readonly [number, number, number]];
-      const corners = [from, to, [to[0], to[1], 0], [from[0], from[1], 0]] as const;
+      // Where both sides meet, so do their feet.
+      const foot = ([u, v]: readonly [number, number, number]) => {
+        const corner = both && u === 1 && v === 1;
+        return [way === 'east' || corner ? u + OUT : u, way === 'south' || corner ? v + OUT : v, 0] as [number, number, number];
+      };
+      const corners = [from, to, foot(to), foot(from)] as const;
       // Its art lies on it as the viewer sees it, like that of the slopes.
       const seen = corners.map(([u, v, up]) => [(x + u - y - v) * TILE_WIDTH / 2, (x + u + y + v) * TILE_HEIGHT / 2 - up] as const);
       const [left, top] = [Math.min(...seen.map(([a]) => a)), Math.min(...seen.map(([, b]) => b))];
