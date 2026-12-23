@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { VIEW_SIZE } from '../src/session.ts';
+import { Grid } from '../src/world/grid.ts';
 import { MapDecoder, tileKey, tileX, tileY, type MapUpdate, type Tile } from '../src/world/map.ts';
 
 /** Builds packet bytes; unlike PacketWriter it has no frame and no size limit. */
@@ -21,8 +23,8 @@ const levels = (all: Levels) => {
   return out;
 };
 const meta = () => bytes().text('Town').text('song').text('').u8(0, 0).text('r').text('Region').text('/town');
-const fresh = (all: Levels, { at = [10, 10], parts = 0 } = {}) =>
-  bytes().u8(1).add(meta()).u8(24, 24, at[0]!, at[1]!, 0).u16(parts).add(levels(all)).done();
+const fresh = (all: Levels, { at = [10, 10], parts = 0, side = 24 } = {}) =>
+  bytes().u8(1).add(meta()).u8(side, side, at[0]!, at[1]!, 0).u16(parts).add(levels(all)).done();
 const same = (x: number, y: number, all: Levels, parts = 0) => bytes().u8(0, x, y, 0).u16(parts).add(levels(all)).done();
 const connected = (side: number, shift: number[], x: number, y: number, all: Levels) =>
   bytes().u8(2).add(meta()).u8(side, ...shift, x, y, 0).u16(0).add(levels(all)).done();
@@ -225,4 +227,24 @@ test('refuses endless hits', () => {
   const body = bytes();
   for (let i = 0; i < 10_001; i += 1) body.u16(word(8, 8)).u8(0, 1, 1, 0, 1).u16(5);
   assert.throws(() => map.read(same(10, 10, { 0: body })), { name: 'ProtocolError' });
+});
+
+test('everything remembered fits the grid of heights and light, however the player walks', () => {
+  const map = new MapDecoder(VIEW_SIZE, VIEW_SIZE);
+  const grid = new Grid();
+  const rows = Array.from({ length: VIEW_SIZE }, (_, i) => i);
+  const all = rows.flatMap((y) => rows.map((x) => tile(x, y))).reduce((sum, one) => sum.add(one), bytes());
+  let [x, y, most] = [100, 100, 0];
+  map.read(fresh({ 0: all }, { at: [x, y], side: 255 }));
+  for (const [dx, dy, steps] of [[1, 0, 45], [-1, 1, 12], [0, 1, 40], [1, -1, 9], [-1, 0, 50], [1, -1, 45], [-1, -1, 30], [1, 1, 21]] as const) {
+    for (let step = 0; step < steps; step += 1) {
+      const { state } = map.read(same(x += dx, y += dy, { 0: all }))!;
+      grid.follow(state);
+      for (const key of state.levels.get(0)!.keys()) {
+        assert.notEqual(grid.at(key), -1, `${tileX(key) - state.player.x}, ${tileY(key) - state.player.y} from the player`);
+        most = Math.max(most, Math.abs(tileX(key) - state.player.x));
+      }
+    }
+  }
+  assert.equal(most, (VIEW_SIZE >> 1) + 17, 'tiles are remembered as far as they should be');
 });

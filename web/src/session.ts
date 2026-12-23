@@ -5,8 +5,11 @@ import { PacketReader, PacketWriter, ProtocolError } from './protocol/packet.ts'
 
 const Account = { LOGIN: 1, REGISTER: 2, LOGIN_CHARACTER: 3, NEW_CHARACTER: 4 } as const;
 const Setup = { SOUND: 0, MAP_SIZE: 1, DATA_URL: 2 } as const;
-/** Tiles along each side of the view asked for. */
-export const VIEW_SIZE = 17;
+/**
+ * Tiles along each side of the view asked for; the server allows 13 to 32. At the usual
+ * zoom, 25 brings the edge, where things come into sight, about to the edge of the screen.
+ */
+export const VIEW_SIZE = 25;
 const KEEPALIVE_MS = 30_000;
 
 export interface Character {

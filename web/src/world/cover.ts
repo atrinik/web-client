@@ -124,10 +124,11 @@ export class Cover {
   /**
    * What stops the sky above every cell of the grid. On the player's level and
    * below, places not seen yet are like the nearest known one, or covered: so a
-   * step through a door changes nothing around the house. Of the levels above the
+   * step through a door changes nothing around the house. `walls` count last, since
+   * a roof ends with the wall below it. Of the levels above the
    * server tells all there is, so whatever is not known there is open air.
    */
-  spread(level: number, grid: Grid, player: number): Uint8Array {
+  spread(level: number, grid: Grid, player: number, walls: ReadonlySet<number> = new Set()): Uint8Array {
     const { width, height } = grid.place;
     const stops = new Uint8Array(grid.size).fill(level > player ? 0 : 255);
     const known = new Uint8Array(grid.size);
@@ -140,15 +141,20 @@ export class Cover {
     if (level > player) return stops;
     // In row order, so that ties do not depend on the way the player came.
     const queue = new Uint16Array(grid.size);
+    const late: number[] = [];
     let end = 0;
-    for (let at = 0; at < known.length; at += 1) if (known[at]) queue[end++] = at;
+    for (let at = 0; at < known.length; at += 1) if (known[at]) {
+      if (walls.has(at)) late.push(at);
+      else queue[end++] = at;
+    }
     const reach = (near: number, from: number) => {
       if (known[near]) return;
       known[near] = 1;
       stops[near] = stops[from]!;
       queue[end++] = near;
     };
-    for (let next = 0; next < end; next += 1) {
+    for (let next = 0; next < end || late.length > 0; next += 1) {
+      if (next === end) for (const at of late.splice(0)) queue[end++] = at;
       const at = queue[next]!;
       const [x, y] = [at % width, Math.floor(at / width)];
       if (y > 0) reach(at - width, at);
