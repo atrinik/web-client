@@ -165,6 +165,7 @@ export function GameView({ app, play }: { app: App; play: Play }) {
       <World play={play} />
       <Me play={play} rules={app.rules.value} />
       <TargetPanel play={play} />
+      <EffectsBar key={keyOf(play)} play={play} library={library} />
       <p class="tip" id="hover">{play.hover}</p>
       <Announcement play={play} />
       {play.loading.value && <p class="loading" role="status">{play.loading}</p>}
@@ -175,7 +176,6 @@ export function GameView({ app, play }: { app: App; play: Play }) {
       </div>
       <DialogueWindow play={play} library={library} context={spoken} />
       <Notice play={play} context={context} />
-      <EffectsBar key={keyOf(play)} play={play} library={library} />
       <div class={open.value === 'inventory' ? 'windows with-ground' : 'windows'}>
         {open.value === 'inventory' && <InventoryWindow key={keyOf(play)} play={play} library={library} close={close} />}
         {open.value === 'skills' && <SkillsWindow key={keyOf(play)} play={play} library={library} close={close} />}

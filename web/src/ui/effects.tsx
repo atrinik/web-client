@@ -4,6 +4,7 @@ import type { Library } from '../assets/library.ts';
 import { brief, harmful, lasting, left } from '../play/effects.ts';
 import type { Cooldown, Play } from '../play/play.ts';
 import { Icon } from './icon.tsx';
+import { keyOf } from './parts.tsx';
 
 /** What works on the player, with the time left. A click tells more. */
 export function EffectsBar({ play, library }: { play: Play; library: Library | undefined }) {
@@ -16,10 +17,12 @@ export function EffectsBar({ play, library }: { play: Play; library: Library | u
     const timer = setInterval(() => (now.value = performance.now()), 500);
     return () => clearInterval(timer);
   }, [counts]);
+  const shown = effects.find(({ key }) => key === chosen.value);
+  // Another of the same kind does not open by itself later.
+  useEffect(() => { if (!shown) chosen.value = ''; }, [shown === undefined]);
   if (effects.length === 0) return null;
   // One that has just come is newer than the last look at the clock.
   const time = Math.max(now.value, performance.now());
-  const shown = effects.find(({ key }) => key === chosen.value);
   return (
     <section class="effects" aria-label="Effects">
       <div>
@@ -27,32 +30,43 @@ export function EffectsBar({ play, library }: { play: Play; library: Library | u
           const seconds = left(effect, time);
           return (
             <button key={effect.key} class={harmful(effect) ? 'slot bad' : 'slot'} aria-pressed={shown === effect} title={effect.text ? `${effect.name}: ${effect.text}` : effect.name}
-              aria-label={`${effect.name}, ${lasting(seconds)}`} onClick={() => (chosen.value = shown === effect ? '' : effect.key)}>
+              aria-label={effect.name} onClick={() => (chosen.value = shown === effect ? '' : effect.key)}>
               <Icon library={library} face={effect.face} size={32} />
               {seconds !== undefined && <b aria-hidden="true">{brief(seconds)}</b>}
             </button>
           );
         })}
       </div>
-      {shown && (
-        <div class="panel" role="status">
-          <strong>{shown.name}</strong>
-          {shown.text && <p>{shown.text}</p>}
-          <small aria-live="off">{lasting(left(shown, time))}</small>
-        </div>
-      )}
+      {/* Always there, so that what appears inside is read out. */}
+      <div role="status">
+        {shown && (
+          <div class="panel">
+            <strong>{shown.name}</strong>
+            {shown.text && <p>{shown.text}</p>}
+            <small aria-live="off">{lasting(left(shown, time))}</small>
+          </div>
+        )}
+      </div>
     </section>
   );
 }
 
 function Shade({ since, seconds }: Cooldown) {
+  const over = useSignal(false);
   // Only once: a running animation would jump if its delay changed.
-  const style = useMemo(() => `animation-duration:${seconds}s;animation-delay:${((since - performance.now()) / 1000).toFixed(3)}s`, []);
-  return <i class="cooling" style={style} aria-hidden="true" />;
+  const { rest, style } = useMemo(() => {
+    const gone = performance.now() - since;
+    return { rest: seconds * 1000 - gone, style: `animation-duration:${seconds}s;animation-delay:${(-gone / 1000).toFixed(3)}s` };
+  }, []);
+  useEffect(() => {
+    const timer = setTimeout(() => (over.value = true), rest);
+    return () => clearTimeout(timer);
+  }, []);
+  return over.value || rest <= 0 ? null : <i class="cooling" style={style} aria-hidden="true" />;
 }
 
 /** Covers a button until the player can act again. */
 export function Cooling({ play }: { play: Play }) {
   const cooldown = play.cooldown.value;
-  return cooldown ? <Shade key={cooldown.since} {...cooldown} /> : null;
+  return cooldown ? <Shade key={keyOf(cooldown)} {...cooldown} /> : null;
 }

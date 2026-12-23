@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { brief, Effects, harmful, lasting, left } from '../src/play/effects.ts';
-import { onShelf, type Item } from '../src/play/items.ts';
+import { onShelf, waits, type Item } from '../src/play/items.ts';
 import { Play } from '../src/play/play.ts';
-import { Receive } from '../src/protocol/commands.ts';
+import { Receive, Send } from '../src/protocol/commands.ts';
 import { PacketWriter } from '../src/protocol/packet.ts';
 import type { Session } from '../src/session.ts';
 
@@ -32,7 +32,8 @@ test('a broken packet changes no effect', () => {
   const good = body(entry(entry(change(0).u16(2), 'a', 5), 'b', 5));
   effects.receive(good, 0);
   const before = effects.now.value;
-  const broken = [change(3), change(0).u16(49), entry(change(1), '', 5), entry(change(1), 'c', -2), entry(change(1), 'c', 5).u8(0), entry(change(1), 'c'.repeat(65), 5), entry(change(1), 'c', 5, 'x'.repeat(1025))].map(body);
+  const broken = [change(3), change(0).u16(49), entry(change(1), '', 5), entry(change(1), 'c', -2), entry(change(1), 'c', 5).u8(0), entry(change(1), 'c'.repeat(65), 5), entry(change(1), 'c', 5, 'x'.repeat(1025)), change(2).string('a'.repeat(65)),
+    change(1).string('c').u16(7).string('n'.repeat(129)).string('').u32(5)].map(body);
   for (const packet of [...broken, ...Array.from(good, (_, size) => good.subarray(0, size))]) assert.throws(() => effects.receive(packet, 0));
   assert.equal(effects.now.value, before);
 });
@@ -45,6 +46,15 @@ test('the time left is counted, and waits at 0', () => {
   assert.deepEqual([undefined, 0, 42, 120, 125].map(lasting), ['until it is cured or ends', 'about to end', '42 s left', '2 min left', '2 min 5 s left']);
   assert.deepEqual(['poison:1', 'disease:flu', 'condition:jail', 'effect:1', 'my poison:'].map((key) => harmful({ ...effect, key })), [true, true, true, false, false]);
   assert.deepEqual([15, 105, 114].map((type) => onShelf('all', { type, flags: 0 } as Item)), [true, false, false]);
+});
+
+test('spells and skills are used at the target and wait, other things are applied', () => {
+  const sent: number[] = [];
+  const { items } = new Play({ phase: 'playing', command: (packet: PacketWriter) => sent.push(packet.frame()[2]!) } as unknown as Session, 'Zed');
+  const all = [29, 43, 5, 111].map((type) => ({ type, id: 1 }) as Item);
+  for (const item of all) items.use(item);
+  assert.deepEqual(sent, [Send.FIRE, Send.FIRE, Send.ITEM_APPLY, Send.ITEM_APPLY]);
+  assert.deepEqual(all.map(waits), [true, true, false, false]);
 });
 
 test('each start of the cooldown counts, also of the same length', async () => {
@@ -62,6 +72,8 @@ test('each start of the cooldown counts, also of the same length', async () => {
   await new Promise((done) => setTimeout(done, 3));
   start();
   assert.ok(cooldown()!.since > first.since);
+  stats(new PacketWriter(Receive.STATS).u8(36).u32(0));
+  assert.equal(cooldown(), undefined);
   play.receive({ command: Receive.PLAYER_STATUS, body: body(entry(change(1), 'poison:1', 40)) });
   assert.equal(play.effects.now.value.length, 1);
 });

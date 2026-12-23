@@ -106,7 +106,7 @@ Not on the wire. The keys give a safe guess for a colour; everything else should
 
 ### Effects in the inventory
 
-Poison, blindness, confusion, slowness, depletion, soul depletion and spell buffs also arrive as ordinary **ITEM rows** (types 105 and 114). Hide both types from the item list; play.md names only 114. Potion, food, disease and the scripted ones are hidden objects and come only in PLAYER_STATUS, unless `/tsi` is on. **Use PLAYER_STATUS alone for the effects bar.** Paralysis has no object at all.
+Poison, blindness, confusion, slowness, depletion, soul depletion and spell buffs also arrive as ordinary **ITEM rows** (types 105 and 114). Hide both types from the item list. Potion, food, disease and the scripted ones are hidden objects and come only in PLAYER_STATUS, unless `/tsi` is on. **Use PLAYER_STATUS alone for the effects bar.** Paralysis has no object at all.
 
 ## 3. Producing effects on a local server
 
@@ -127,7 +127,7 @@ On a `tools/dev/run-local` server every character is an operator (world.md). Sen
 | `/create 50 force_effect applied 1` | 50 permanent effects: snapshots with 48 |
 | `/stuck` | 10 s; not in combat, and once per 5 minutes |
 
-The keyword `applied 1` matters: without it blindness, slowness, confusion, depletion and `force_effect` are not published. Poison and diseases need no keyword. Potions need the magic devices skill, spells the wizardry skill; whether a new character has them was not checked. The commands were derived from the `/create` script and the loader, not run. **[inf]**
+The keyword `applied 1` matters: without it blindness, slowness, confusion, depletion and `force_effect` are not published. Poison and diseases need no keyword. Potions need the magic devices skill, spells the wizardry skill; whether a new character has them was not checked. The commands were derived from the `/create` script and the loader **[inf]**; the introduction names those that were run.
 
 ## 4. Cooldown
 
@@ -183,5 +183,5 @@ There is no other cooldown entry: no skill delay, no per-spell time, no total.
 
 - **Read in the source**: layout, limits, order of sending, keys, names, texts, start and effect of the cooldown.
 - **Calculated from source and content**: all durations. A content release can change them, so never put them in the client.
-- **Inferred**: everything marked, the test commands and the saving of effect time.
+- **Inferred**: everything marked, the test commands that the introduction does not name, and the saving of effect time.
 - **Unknown**: behaviour under real delay and packet timing; how the desktop client sorts, colours or warns (not looked at, on purpose).

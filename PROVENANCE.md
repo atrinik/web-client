@@ -16,7 +16,8 @@ client is not a source for this repository.
 - `docs/wire/world.md`, `play.md`, `sky.md` and `effects.md` are facts-only notes. Agents that
   wrote no client code made them from Classic's server, shared library, content
   and documents; they did not open `client/`. The agents that wrote the client
-  worked from the notes.
+  worked from the notes, and added to `effects.md` what their own test
+  characters saw on a local server.
 - `web/test/recorded/` holds map packets that a local server sent to a throwaway
   character, recorded with the gateway's `-record`. They describe parts of nine
   Atrinik maps (names, paths, face numbers and heights), which keep the licence
