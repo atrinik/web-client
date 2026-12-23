@@ -541,7 +541,7 @@ What this client does, from looking at the art and at a running server. Nothing 
 
 **Limit:** only the front one of several things that show through is seen, so a player right behind a closed door does not show through the door.
 
-**Sight:** what the client remembers of ground and walls looks the same as what is in sight, for as long as it is inside the view, and lamps on remembered walls go on shining, even if they were put out or taken away meanwhile. Only outside the view it is drawn as seen before. So the look of a place does not change with every step. While a roof is over the player, the storeys above cast the shadows they had when the player was last under the open sky, because the server takes them out of the view.
+**Sight:** what the client remembers of ground and walls looks the same as what is in sight, so the look of a place does not change with every step. Lamps on remembered walls go on shining, even if they were put out or taken away meanwhile. A round fog around the player, dim and grey, covers what is far away: it begins 4 tiles before the nearest edge of the view, is full there, and glides along with the player. Only what was never seen is dark. While a roof is over the player, the storeys above cast the shadows they had when the player was last under the open sky, because the server takes them out of the view.
 
 **Open:** the infravision look and the unit of the glow speed (ticks are assumed) are not settled. Neither is whether a tile that comes back into view with fog byte 1 lists its floor; the client adds what it lists to what it remembers.
 
