@@ -266,7 +266,7 @@ test('without storage there is nothing, and nothing fails', async () => {
         // As a browser does it: the change begins, and then all of it is taken back.
         result.transaction = (...values: Parameters<typeof begin>) => {
           const change = begin(...values);
-          if (values[1] === 'readwrite') setTimeout(() => change.abort());
+          if (values[1] === 'readwrite') queueMicrotask(() => change.abort());
           return change;
         };
       });

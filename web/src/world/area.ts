@@ -136,7 +136,7 @@ export class Area {
     // Maps that are alike share a piece.
     const asked = new Set([...this.#asked.values()].map(({ digest }) => digest));
     for (const offer of missing) {
-      if (this.#pieces.has(offer.digest) || asked.has(offer.digest)) continue;
+      if (this.#pieces.has(offer.digest) || this.#bad.has(offer.digest) || asked.has(offer.digest)) continue;
       asked.add(offer.digest);
       this.#wanted.push(offer);
     }
