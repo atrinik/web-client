@@ -930,3 +930,27 @@ test('cave rock is shapes that meet, and can be found', () => {
   show(state(0, 0, { 0: { '1,1': rock(INNER), '1,2': tile([object(WALL, WEST, { name: 'x' })]) } }));
   assert.deepEqual([on(2, 1), on(1, 2)!['shapes']], [undefined, undefined], 'rock with a name of its own stays a picture');
 });
+
+test('cave rock that stays is drawn again as its neighbours come, change and go', () => {
+  const [NORTH, WEST, INNER] = [40, 41, 42];
+  const { world, show, scene } = start(new Set(), { [NORTH]: 'wall_cave1.111', [WEST]: 'wall_cave1.171', [INNER]: 'wall_cave1.181' });
+  const at = () => [...world.objects.values()].find((each) => each['tile'][0] === 1 && each['tile'][1] === 1)!;
+  const seen = () => ({ id: at()['id'], heights: at()['shapes'][0].heights, sides: at()['faces'].length });
+  const [stays, south] = [tile([object(WALL, INNER)]), tile([object(WALL, WEST)])];
+  const east = (height: number) => tile([object(WALL, NORTH, { height })]);
+  show(state(0, 0, { 0: { '1,1': stays } }));
+  const alone = seen();
+  assert.ok(alone.sides > 0);
+  show(state(0, 0, { 0: { '1,1': stays, '2,1': east(0), '1,2': south } }));
+  const joined = seen();
+  assert.deepEqual([joined.id, joined.sides], [alone.id, 0], 'it is the same piece, without its sides');
+  show(state(0, 0, { 0: { '1,1': stays, '2,1': east(6), '1,2': south } }));
+  assert.notDeepEqual(seen().heights, joined.heights);
+  // Of two pieces on a tile, the one whose foot is nearer goes on from it.
+  const two = tile([object(WALL, NORTH, { height: 7 }), object(WALL + 7, NORTH, { height: 0 })]);
+  show(state(0, 0, { 0: { '1,1': stays, '2,1': two, '1,2': south } }));
+  assert.deepEqual(seen().heights, joined.heights);
+  show(state(0, 0, { 0: { '1,1': stays } }));
+  assert.deepEqual(seen(), alone);
+  assert.equal(scene.find(alone.id)?.object.face, INNER);
+});

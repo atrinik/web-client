@@ -76,7 +76,8 @@ export class Quarry {
     for (let j = -1; j <= STEPS + 1; j += 1) for (let i = -1; i <= STEPS + 1; i += 1) {
       const [dx, dy] = [i < 0 ? -1 : i > STEPS ? 1 : 0, j < 0 ? -1 : j > STEPS ? 1 : 0];
       const beside = dx === 0 && dy === 0 ? undefined : near(dx, dy);
-      const up = beside ? rise(beside, x + dx, y + dy, i / STEPS - dx, j / STEPS - dy)
+      // Light falls on the edge by what goes on beyond it.
+      const up = beside ? rise(beside, x + dx, y + dy, i / STEPS - dx, j / STEPS - dy) + above(dx, dy)
         : height(Math.max(0, Math.min(1, i / STEPS)), Math.max(0, Math.min(1, j / STEPS)));
       heights.push(up);
       if (dx === 0 && dy === 0) shades.push(FOOT + RISE * Math.min(1.3, up / HIGH));
