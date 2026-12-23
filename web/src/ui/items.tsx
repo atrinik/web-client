@@ -77,9 +77,9 @@ function QuickChoice({ play, item }: { play: Play; item: Item }) {
   );
 }
 
-function Details({ item, inert = false, children }: { item: Item; inert?: boolean; children: ComponentChildren }) {
+function Details({ item, children }: { item: Item; children: ComponentChildren }) {
   return (
-    <div class="details" role="group" inert={inert} aria-label={called(item)} onClick={(event) => { if ((event.target as Element).closest('button')) leaveField(); }}>
+    <div class="details" role="group" aria-label={called(item)} onClick={(event) => { if ((event.target as Element).closest('button')) leaveField(); }}>
       <div>
         <strong>{called(item)}</strong>
         <br /><small>{facts(item).join(' · ')}</small>
@@ -91,31 +91,32 @@ function Details({ item, inert = false, children }: { item: Item; inert?: boolea
 }
 
 /** Everything to do with something the player carries. */
-function OwnDetails({ play, item, act, does, busy = false }: { play: Play; item: Item; act?: (event: MouseEvent) => void; does?: string | undefined; busy?: boolean }) {
+function OwnDetails({ play, item }: { play: Play; item: Item }) {
   const { items } = play;
   const open = items.open;
   return (
-    <Details item={item} inert={busy}>
+    <Details item={item}>
       <div class="row">
-        <button class="primary" onClick={act ?? (() => items.use(item))}>{does ?? verb(item, open?.id === item.id)}</button>
-        {!waits(item) && <>
-          <button onClick={() => items.examine(item)}>Examine</button>
-          <button aria-pressed={(item.flags & Flag.LOCKED) !== 0} title="A locked item cannot be dropped by mistake" onClick={() => items.lock(item)}>{item.flags & Flag.LOCKED ? 'Unlock' : 'Lock'}</button>
-          <button aria-pressed={items.marked.value === item.id} title="Some scrolls and tools work on the marked item" onClick={() => items.mark(item)}>{items.marked.value === item.id ? 'Unmark' : 'Mark'}</button>
-        </>}
+        <button class="primary" onClick={() => items.use(item)}>{verb(item, open?.id === item.id)}</button>
+        <button onClick={() => items.examine(item)}>Examine</button>
+        <button aria-pressed={(item.flags & Flag.LOCKED) !== 0} title="A locked item cannot be dropped by mistake" onClick={() => items.lock(item)}>{item.flags & Flag.LOCKED ? 'Unlock' : 'Lock'}</button>
+        <button aria-pressed={items.marked.value === item.id} title="Some scrolls and tools work on the marked item" onClick={() => items.mark(item)}>{items.marked.value === item.id ? 'Unmark' : 'Mark'}</button>
       </div>
-      {!waits(item) && <Amount item={item}>{(count, wrong) => (
+      <Amount item={item}>{(count, wrong) => (
         <>
           <button disabled={wrong} onClick={() => items.move(item, GROUND, count)}>Drop</button>
           {open && open.id !== item.id && <button disabled={wrong} onClick={() => items.move(item, open.id, count)}>Put into {open.name}</button>}
         </>
-      )}</Amount>}
+      )}</Amount>
       <QuickChoice play={play} item={item} />
     </Details>
   );
 }
 
 const SHELVES = [['all', 'All'], ['worn', 'Worn'], ['food', 'Food'], ['magic', 'Magic']] as const;
+
+/** The heading and one row of what a place could hold. */
+const LIST_PX = 90;
 
 /** The places on the body, what is in them and what could be. */
 function Worn({ play, library }: Around) {
@@ -128,14 +129,11 @@ function Worn({ play, library }: Around) {
   const { items, dressing } = play;
   const worn = dressing.equipment;
   const [place, change] = [at.value, dressing.change.value];
-  // While something is changed everything stays where it is, so that a second click cannot hit another button.
-  const still = change && follows.value;
-  const lists = useRef<{ fitting: readonly Item[]; others: readonly Item[] }>({ fitting: [], others: [] });
-  if (!still) lists.current = { fitting: place ? worn.fitting(place) : [], others: worn.others };
-  const { fitting, others } = lists.current;
+  const [fitting, others] = [place ? worn.fitting(place) : [], worn.others];
   const other = [...fitting, ...others].find(({ id }) => id === chosen.value);
-  const item = (still && items.get(change.item.id)) ?? other ?? (place && worn.in(place));
-  const hindering = place && !other && !still && worn.hinders(place);
+  // While something is changed it stays in view.
+  const item = (change && follows.value && items.get(change.item.id)) ?? other ?? (place && worn.in(place));
+  const hindering = place && !other && item && worn.hinders(place);
   useEffect(() => {
     if (change) return;
     if (follows.value) {
@@ -145,7 +143,7 @@ function Worn({ play, library }: Around) {
     dressing.landed.value = undefined;
     follows.value = false;
     // The button that was pressed may be gone.
-    if (byKey.current && document.activeElement === document.body) places.current?.querySelector<HTMLElement>('[aria-pressed=true]')?.focus();
+    if (byKey.current && document.activeElement === document.body) (places.current?.querySelector<HTMLElement>('[aria-pressed=true]') ?? places.current?.querySelector('button'))?.focus();
     byKey.current = false;
   }, [change === undefined]);
   const act = (one: Item, event?: MouseEvent) => {
@@ -156,13 +154,15 @@ function Worn({ play, library }: Around) {
     else if (one.flags & Flag.WORN && one.type !== Type.CONTAINER) dressing.takeOff(one);
     else items.use(one);
   };
-  // In a small window all that a place has to tell may lie below what can be seen.
-  const rest = useRef<HTMLDivElement>(null);
+  // In a small window what a place has to tell may lie below what can be seen.
+  const about = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const body = rest.current?.closest('.body');
-    if (!body || !place) return;
-    const below = rest.current!.getBoundingClientRect().top + 130 - body.getBoundingClientRect().bottom;
-    if (below > 0) body.scrollTop += below;
+    const body = about.current?.closest('.body');
+    const pressed = places.current?.querySelector('[aria-pressed=true]');
+    if (!body || !pressed) return;
+    const seen = body.getBoundingClientRect();
+    const below = about.current!.getBoundingClientRect().bottom + LIST_PX - seen.bottom;
+    body.scrollTop += Math.max(0, Math.min(below, pressed.getBoundingClientRect().top - seen.top));
   }, [place]);
   const told = (one: Place, its: Item) => [`${one.name}: ${called(its)}`, ...(its.flags & Flag.DAMNED ? ['damned'] : its.flags & Flag.CURSED ? ['cursed'] : []), ...(worn.hinders(one) ? ['gives nothing now'] : [])].join(', ');
   return (
@@ -186,17 +186,26 @@ function Worn({ play, library }: Around) {
           );
         })}
       </div>
-      <div ref={rest} />
+      {/* Above the lists, which grow and shrink, so that no button moves from under the pointer. */}
+      <div class={item || place ? 'about-worn' : ''} ref={about}>
+        {item && (
+          <Details key={item.id} item={item}>
+            <div class="row">
+              <button class="primary" aria-disabled={change !== undefined} onClick={(event) => act(item, event)}>{waits(item) ? 'Put away' : verb(item, items.open?.id === item.id)}</button>
+              {!waits(item) && <button onClick={() => items.examine(item)}>Examine</button>}
+            </div>
+          </Details>
+        )}
+        {place && !item && <p class="quiet">{place.name}: empty.{fitting.length === 0 && ' You carry nothing for it.'}</p>}
+        {/* Always there, so that what appears inside is read out. */}
+        <div role="status">{hindering && <p class="hinders">The {item.name} gives nothing while you have the {hindering.name} ready, which takes both hands.</p>}</div>
+      </div>
       {place && fitting.length > 0 && (
         <>
           <h3>You carry</h3>
           <Slots play={play} label={`For ${place.name}`} items={fitting} library={library} chosen={chosen.value} choose={(id) => { chosen.value = id; follows.value = false; }} act={act} />
         </>
       )}
-      {place && !item && <p class="quiet">{place.name}: empty.{fitting.length === 0 && ' You carry nothing for it.'}</p>}
-      {/* Always there, so that what appears inside is read out. */}
-      <div role="status">{hindering && <p class="hinders">The {worn.in(place)!.name} gives nothing while you have the {hindering.name} ready, which takes both hands.</p>}</div>
-      {item && <OwnDetails key={item.id} play={play} item={item} busy={change !== undefined} does={waits(item) ? 'Put away' : undefined} act={(event) => act(item, event)} />}
       {others.length > 0 && (
         <>
           <h3>Also in use</h3>

@@ -108,11 +108,10 @@ try {
     const button = page.getByRole('button', { name: /^(Wear|Ready)$/ });
     await button.scrollIntoViewIfNeeded();
     const { x, y, width, height } = (await button.boundingBox())!;
-    const told = () => page.locator('.details').evaluate((one) => ({ top: one.getBoundingClientRect().top, inert: (one as HTMLElement).inert }));
-    const { top } = await told();
     await page.mouse.click(x + width / 2, y + height / 2);
     await page.waitForTimeout(250);
-    assert.deepEqual(await told(), { top, inert: true }, 'nothing moves or can be hit while the server answers');
+    const now = await page.locator('.details button.primary').boundingBox();
+    assert.deepEqual([now!.x, now!.y], [x, y], 'the button stays where it is when the thing is on');
     await page.mouse.click(x + width / 2, y + height / 2);
   };
   const holds = (place: string, what: string) => places.getByRole('button', { name: new RegExp(`^${place}: .*${what}`) }).waitFor();
