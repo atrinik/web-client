@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import type { WebSocketRoute } from 'playwright-core';
 import { tileKey } from '../src/world/map.ts';
-import { atMost, BROWSERS, command, go, local, pageWith, point, screenshots } from './local.ts';
+import { atMost, begin, BROWSERS, command, go, local, point, screenshots } from './local.ts';
 
 const name = (process.argv[2] ?? 'chromium') as keyof typeof BROWSERS;
 assert.ok(Object.hasOwn(BROWSERS, name), `no such browser: ${name}`);
@@ -38,28 +38,8 @@ await page.routeWebSocket(/\/v1\/connect/, (route) => {
 });
 const shot = (what: string) => page.screenshot({ path: `${out}/${name}-${what}.png` });
 const log = page.getByRole('log');
-async function begin(player: typeof page, its: string, called: string): Promise<void> {
-  await player.goto(pageWith({ backend: 'webgl2' }));
-  await player.getByRole('button', { name: 'Local test server' }).click();
-  await player.getByRole('button', { name: 'New account' }).click();
-  await player.fill('[name=account]', its);
-  await player.fill('[name=password]', password);
-  await player.fill('[name=again]', password);
-  // The server lets only a few log in at once.
-  for (const race = player.getByRole('button', { name: 'Half-elf' }); !(await race.isVisible());) {
-    await player.getByRole('button', { name: 'Create account' }).click();
-    await race.or(player.getByText('temporarily busy')).waitFor();
-    if (!(await race.isVisible())) await player.waitForTimeout(1000);
-  }
-  await player.getByRole('button', { name: 'Half-elf' }).click();
-  await player.getByLabel('Character name').fill(called);
-  await player.getByRole('button', { name: 'Create character' }).click();
-  await player.getByRole('button', { name: called }).click();
-  await player.waitForFunction(() => window.atrinik?.game?.scene?.state !== undefined);
-}
-
 try {
-  await begin(page, account, character);
+  await begin(page, account, password, character);
   await page.waitForTimeout(1500);
   await shot('start');
   ok('a new account and a new character enter the world');
@@ -107,7 +87,7 @@ try {
     otherLink = route;
   });
   const friend = `F${letters}`;
-  await begin(other, `f2e${letters}`, friend);
+  await begin(other, `f2e${letters}`, password, friend);
   const party = `Friends of ${letters}`;
   await page.keyboard.press('p');
   await page.getByLabel('Name of a new party').fill(party);
@@ -176,10 +156,10 @@ try {
   const drawn = () => page.locator('.minimap canvas').evaluate((canvas: HTMLCanvasElement) => {
     const { data, width } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
     const at = (x: number, y: number) => [...data.slice((Math.round(y * width) * width + Math.round(x * width)) * 4).slice(0, 4)];
-    return { self: at(0.5, 0.5), beside: at(0.5, 0.58), rim: at(0.02, 0.5) };
+    return { self: at(0.5, 0.5), beside: at(0.5, 0.58), unseen: at(0.18, 0.18) };
   });
   const small = await drawn();
-  assert.deepEqual([small.self, small.beside[3], small.rim[3]], [[255, 255, 255, 255], 255, 0]);
+  assert.deepEqual([small.self, small.beside[3], small.unseen[3]], [[255, 255, 255, 255], 255, 0]);
   await page.getByRole('button', { name: 'Open the map' }).click();
   const region = page.getByRole('region', { name: 'The Strakewood Island' });
   const sheet = region.getByRole('img');

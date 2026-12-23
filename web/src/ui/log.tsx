@@ -1,6 +1,6 @@
 import { useSignal, type Signal } from '@preact/signals';
 import { Component } from 'preact';
-import { useLayoutEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { shows, type Tab } from '../play/chat.ts';
 import type { Play } from '../play/play.ts';
 import { letGo } from './parts.tsx';
@@ -18,8 +18,30 @@ class Entry extends Component<{ text: string; color: string; context: RichContex
   }
 }
 
-/** The messages, and where the player types. `draft` holds what is being typed. */
-export function Log({ play, context, draft, input }: {
+/** How long a message shows over the world of a phone, and how many. */
+const FRESH_MS = 8000;
+const FRESH = 3;
+
+/** The newest messages for a while, on a phone, where the log itself opens on a tap. */
+export function Fresh({ play, context, open }: { play: Play; context: RichContext; open: () => void }) {
+  const lines = play.lines.value;
+  const last = lines.at(-1)?.id ?? 0;
+  /** The last one whose time is over. */
+  const old = useSignal(0);
+  useEffect(() => {
+    const timer = setTimeout(() => (old.value = Math.max(old.value, last)), FRESH_MS);
+    return () => clearTimeout(timer);
+  }, [last]);
+  return (
+    <div class="fresh" role="log" aria-label="New messages" onClick={({ target }) => { if (!(target as Element).closest('a, button')) open(); }}>
+      <ol>{lines.slice(-FRESH).filter(({ id }) => id > old.value).map(({ id, color, text }) => <Entry key={id} text={text} color={color} context={context} />)}</ol>
+    </div>
+  );
+}
+
+/** The messages, and where the player types. `draft` holds what is being typed. On a phone they show only when `open`. */
+export function Log({ play, context, draft, input, open, close }: {
+  open: boolean; close: () => void;
   play: Play; context: RichContext; draft: Signal<string>; input: { current: HTMLInputElement | null };
 }) {
   const tab = useSignal<Tab>('all');
@@ -39,7 +61,7 @@ export function Log({ play, context, draft, input }: {
   // Before the browser tells of the scrolling that dropping the oldest message causes.
   useLayoutEffect(() => {
     if (atEnd.current) list.current!.scrollTop = list.current!.scrollHeight;
-  }, [lines, tab.value]);
+  }, [lines, tab.value, open]);
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
@@ -51,7 +73,7 @@ export function Log({ play, context, draft, input }: {
     input.current?.blur();
   };
   const keys = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') return input.current?.blur();
+    if (event.key === 'Escape') return void (input.current?.blur(), close());
     const step = { ArrowUp: 1, ArrowDown: -1 }[event.key];
     if (step === undefined || event.isComposing) return;
     event.preventDefault();
@@ -59,9 +81,10 @@ export function Log({ play, context, draft, input }: {
     draft.value = recalled.current === 0 ? '' : typed.current.at(-recalled.current)!;
   };
   return (
-    <section class="log" aria-label="Messages">
+    <section class={open ? 'log open' : 'log'} aria-label="Messages">
       <div class="tabs" role="group" aria-label="Which messages">
         {TABS.map(([name, label]) => <button key={name} aria-pressed={tab.value === name} onClick={() => { atEnd.current = true; tab.value = name; }}>{label}</button>)}
+        <button class="close" aria-label="Close Messages" onClick={close}>×</button>
       </div>
       <div role="log">
         <ol ref={list} tabIndex={0} onClick={letGo} aria-label="Messages" onScroll={scrolled}>
