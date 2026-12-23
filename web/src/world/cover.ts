@@ -89,16 +89,13 @@ export class Cover {
         changed.add(level);
       }
     }
+    // Levels the server leaves out for now, such as storeys over a player who is indoors, are remembered too.
     for (const [level, known] of this.#levels) {
-      if (!state.levels.has(level)) {
-        this.#levels.delete(level);
-        changed.add(level);
-        continue;
-      }
       for (const key of known.keys()) {
         const far = Math.max(Math.abs(tileX(key) - state.player.x) / state.width, Math.abs(tileY(key) - state.player.y) / state.height);
         if (far > 3) known.delete(key);
       }
+      if (known.size === 0) this.#levels.delete(level);
     }
     return changed;
   }
@@ -110,14 +107,14 @@ export class Cover {
   }
 
   /**
-   * What stops the sky above every cell of the grid. The server tells it only of
-   * places the player has seen; the others are like the nearest known one. So a
-   * step through a door changes nothing around the house. `unknown` counts where
-   * nothing of the level is known.
+   * What stops the sky above every cell of the grid. On the player's level and
+   * below, places not seen yet are like the nearest known one, or covered: so a
+   * step through a door changes nothing around the house. Of the levels above the
+   * server tells all there is, so whatever is not known there is open air.
    */
-  spread(level: number, grid: Grid, unknown: number): Uint8Array {
+  spread(level: number, grid: Grid, player: number): Uint8Array {
     const { width, height } = grid.place;
-    const stops = new Uint8Array(grid.size).fill(unknown);
+    const stops = new Uint8Array(grid.size).fill(level > player ? 0 : 255);
     const known = new Uint8Array(grid.size);
     for (const [key, value] of this.#levels.get(level) ?? []) {
       const at = grid.at(key);
@@ -125,6 +122,7 @@ export class Cover {
       stops[at] = value;
       known[at] = 1;
     }
+    if (level > player) return stops;
     // In row order, so that ties do not depend on the way the player came.
     const queue = new Uint16Array(grid.size);
     let end = 0;

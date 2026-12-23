@@ -3,7 +3,7 @@ import type { Cover } from './cover.ts';
 import { Sent, STOREY, type Grid } from './grid.ts';
 import { AMBIENT, blend, BLOOM, CAVE, clamp, daylight, FOG_STYLE, gradeOf, INDOORS, lamp, LIGHTING, LOOK, OWN_LIGHT, serverLight, type Daylight, type Mood } from './look.ts';
 import { fixed, type SkyTime } from './sky.ts';
-import { isPast, LayerKind, tileKey, tileX, tileY, type Emitter, type MapState } from './map.ts';
+import { isPast, LayerKind, tileKey, tileX, tileY, type Emitter, type Level, type MapState } from './map.ts';
 
 const DAYLIGHT = 2048;
 /** Server light in the units of the wire: raw 1280 is daylight there. */
@@ -39,7 +39,7 @@ export class Lighting {
   #ownAt = '';
   #ownLevel = 0;
   #state: MapState | undefined;
-  /** The map when the player was last under the open sky. */
+  /** The map when the player was last under the open sky, while there is a roof over them. */
   #outdoors: MapState | undefined;
   /** What stops the sky over each cell of the grid, by level. */
   #roofs = new Map<number, Uint8Array>();
@@ -103,9 +103,11 @@ export class Lighting {
     const { player } = state;
     // Without a structure the map has no sky at all.
     const above = this.#cover.get(player.level, tileKey(player.x, player.y)) ?? 255;
-    if (above < 200) this.#outdoors = state;
-    // Without any known cell a level above is empty, and one below lies under this one.
-    this.#roofs = new Map([...state.levels.keys()].map((level) => [level, this.#cover.spread(level, grid, level > player.level ? 0 : 255)]));
+    if (above === 0) this.#outdoors = state;
+    const outdoors = above === 0 ? undefined : this.#outdoors;
+    // Under a roof the server takes the storeys above out of the view, but outside they still cast their shadows.
+    const levels = new Set([...state.levels.keys(), ...[...(outdoors?.levels.keys() ?? [])].filter((level) => level > player.level)]);
+    this.#roofs = new Map([...levels].map((level) => [level, this.#cover.spread(level, grid, player.level)]));
     const sky = this.#cover.open(player.level);
     if (sky !== this.#sky) {
       this.#sky = sky;
@@ -115,8 +117,8 @@ export class Lighting {
 
     const lamps = this.#gather(state);
     this.#place(lamps, above < 200);
-    const top = Math.max(...state.levels.keys()) + 1;
-    for (const level of this.#walled) if (level > top || (level < top && !state.levels.has(level))) {
+    const top = Math.max(...levels) + 1;
+    for (const level of this.#walled) if (level > top || (level < top && !levels.has(level))) {
       this.#world.setWalls(level, null).setAmbient(level, null);
       if (!state.levels.has(level) && level !== 0) this.#world.setLevel(level, null);
       this.#walled.delete(level);
@@ -124,9 +126,9 @@ export class Lighting {
       this.#sent.forget(`${level}`);
       this.#sent.forget(`ambient ${level}`);
     }
-    for (const level of [...state.levels.keys(), top]) {
-      this.#walls(state, grid, level);
-      if (level !== top) this.#ambient(state, grid, level, lamps, sky);
+    for (const level of [...levels, top]) {
+      this.#walls(state, grid, level, level > player.level ? outdoors?.levels.get(level) : undefined);
+      if (state.levels.has(level)) this.#ambient(state, grid, level, lamps, sky);
       this.#walled.add(level);
     }
   }
@@ -221,14 +223,13 @@ export class Lighting {
     }
   }
 
-  #walls(state: MapState, grid: Grid, level: number): void {
+  /** `kept` is how a level above the player looked from outdoors. */
+  #walls(state: MapState, grid: Grid, level: number, kept: Level | undefined): void {
     const bodies = new Uint8Array(grid.size);
     const sides = new Uint8Array(grid.size * 4);
     const floors = new Uint8Array(grid.size);
     const tiles = state.levels.get(level);
-    // Under a roof the server takes the storeys above out of the view, but outside they still cast their shadows.
-    const cut = level > state.player.level ? this.#outdoors?.levels.get(level) : undefined;
-    for (const [key, { occluder }] of cut && cut !== tiles ? new Map([...cut, ...(tiles ?? [])]) : tiles ?? []) {
+    for (const [key, { occluder }] of kept ? new Map([...(tiles ?? []), ...kept]) : tiles ?? []) {
       const at = grid.at(key);
       if (at < 0) continue;
       // The faces the server closes besides follow the player's sight; only what stands there counts.

@@ -208,7 +208,8 @@ test('a step into a house changes neither its shadow nor the light around it', (
   const { world, show, cover } = start();
   const wall = { occluder: { bits: 1, sides: 0xffff, down: 0 } };
   const [ground, upper] = [tile([object(FLOOR, 1)]), tile([object(WALL, 2)], wall)];
-  const street = { 0: { '0,0': ground, '1,0': ground }, 1: { '3,3': upper } };
+  const storey = { '3,3': upper };
+  const street = { 0: { '0,0': ground, '1,0': ground }, 1: storey, 2: storey };
   // The house is right of the player. The server says nothing of the cells further away.
   const cells = Array.from({ length: 5 * 5 }, (_, at) => ({ x: 6 + (at % 5), y: 6 + Math.floor(at / 5), stops: at % 5 > 2 ? 255 : 0 }));
   const outside = state(0, 0, street);
@@ -216,15 +217,18 @@ test('a step into a house changes neither its shadow nor the light around it', (
   show(outside);
   const look = () => {
     const at = (name: string, level: number) => world.set[name]!.get(level);
-    return structuredClone([at('setAmbient', 0), at('setWalls', 1), at('setFog', 0)]);
+    return structuredClone([at('setAmbient', 0), at('setWalls', 1), at('setWalls', 2), at('setFog', 0)]);
   };
   const before = look();
-  // Under its roof the server takes the storey above away.
-  show(state(1, 0, { ...street, 1: {} }));
-  assert.deepEqual(look(), before);
+  // Under its roof the server takes the storeys above away, or sends what is left of them without what it stops.
+  for (const rest of [{}, { 1: {} }, { 1: { '3,3': tile([object(WALL, 2)], { fog: true }) } }]) {
+    show(state(1, 0, { 0: street[0], ...rest }));
+    assert.deepEqual(look(), before);
+  }
   // Out in the street again, a storey that is gone is gone.
-  show(state(0, 0, { ...street, 1: {} }));
-  assert.notDeepEqual(look()[1], before[1]);
+  show(state(0, 0, { 0: street[0], 1: {} }));
+  assert.ok(look()[1].bodies.every((value: number) => value === 0));
+  assert.equal(look()[2].bodies?.some((value: number) => value !== 0) ?? false, false);
 });
 
 test('places nobody has seen have the roof of the nearest one that is known', () => {
@@ -233,10 +237,12 @@ test('places nobody has seen have the roof of the nearest one that is known', ()
   const grid = new Grid();
   grid.follow(at);
   cover.apply({ skies: new Map(), levels: [{ depth: 0, cells: [{ x: 4, y: 8, stops: 0 }, { x: 12, y: 8, stops: 255 }] }] }, at);
-  const stops = cover.spread(0, grid, 90);
+  const stops = cover.spread(0, grid, 0);
   const of = (x: number, y: number) => stops[grid.index(x, y)];
   assert.deepEqual([of(-4, 0), of(4, 0), of(-1, 0), of(1, 0), of(-30, 20), of(30, -20)], [0, 255, 0, 255, 0, 255]);
-  assert.ok(cover.spread(1, grid, 90).every((value) => value === 90), 'a level nothing is known of');
+  assert.ok(cover.spread(-1, grid, 0).every((value) => value === 255), 'a level nothing is known of');
+  // Seen from below, that same level has a roof at one cell and open air all around it.
+  assert.equal(cover.spread(0, grid, -1).filter((value) => value !== 0).length, 1);
 });
 
 test('light: walls, lamps and darkness come from the server', () => {

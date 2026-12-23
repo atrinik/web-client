@@ -406,7 +406,12 @@ export class MapDecoder {
       if (layer >= LAYERS || seen & bit) throw new ProtocolError('invalid map layer');
       seen |= bit;
       if (gone) objects.delete(layer);
-      else objects.set(layer, this.#object(reader, layer));
+      else {
+        const object = this.#object(reader, layer);
+        // Out of sight the server sends walls without the lamps on them.
+        const lamp = fog ? from.objects.get(layer) : undefined;
+        objects.set(layer, lamp?.emitter && !object.emitter && lamp.face === object.face ? { ...object, emitter: lamp.emitter } : object);
+      }
     }
     const extra = this.#extra(reader, draft, level, key);
     const tile: Tile = {
