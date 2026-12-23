@@ -13,6 +13,8 @@ export const TILE_WIDTH = 48;
 export const TILE_HEIGHT = 24;
 const TICK_MS = 125;
 const LAYER_KINDS = 7;
+/** The occluder bits of a floor and a roof. */
+const COVERS = 6;
 /** The second copy of a half-height wall stands this much higher; window walls are as tall as both. */
 const HALF_WALL = 24;
 /** Taller art than this stands on its tile instead of covering it. */
@@ -123,11 +125,11 @@ export class Scene {
   #highest({ player, levels }: MapState): number {
     const key = tileKey(player.x, player.y);
     if (this.#cover.over(player.level, key)) return player.level;
-    // A cave may be higher than one level. What covers the player is mostly cut away from the view, which can leave a level out.
+    // A cave or a hall may be higher than one level. What covers the player is mostly cut away from the view, which can leave a level out.
     for (let level = player.level + 1; level <= Math.max(...levels.keys()); level += 1) {
       const tiles = levels.get(level);
       const tile = tiles?.get(key);
-      if (!tiles || (this.#cover.get(level, key) ?? 0) > 0 || (tile && floorOf(tile, 0, true) !== undefined)) return player.level;
+      if (!tiles || (this.#cover.get(level, key) ?? 0) > 0 || (tile && (floorOf(tile, 0, true) !== undefined || tile.occluder.bits & COVERS))) return player.level;
     }
     return Infinity;
   }

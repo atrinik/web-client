@@ -233,6 +233,12 @@ test('the ground two levels up still hides the town on it', () => {
   };
   assert.equal(houses({ ...hall, ...house }), 0, 'the ground was cut away, and with it its level');
   assert.equal(houses({ ...hall, 2: { '0,0': tile([object(FLOOR, 1)]) }, ...house }), 0, 'the ground is still known');
+  assert.equal(houses({ ...hall, 2: { '0,0': tile([object(WALL, 2)], { occluder: { bits: 4, sides: 0, down: 0 } }) }, ...house }), 0, 'so is a roof');
+  const { show, drawn, cover } = start();
+  const under = state(0, 0, { 0: hall[0], 1: { '4,4': tile([object(WALL, 3)]) } });
+  cover.apply({ ...over(0), levels: [...over(0).levels, { depth: 1, cells: [{ x: 8, y: 8, stops: 255 }] }] }, under);
+  show(under);
+  assert.equal(drawn(3).length, 0, 'the structure of the level above tells it');
   assert.equal(houses({ ...hall, 2: { '4,4': tile([object(FLOOR, 1)]) }, ...house }), 1, 'a tower beside the player');
 });
 
