@@ -49,8 +49,10 @@ export class Music {
   #index: Promise<Readonly<Record<string, Track>>> | undefined;
   readonly #kept = new Map<string, Sound>();
   #wanted: string | undefined;
-  /** Ends with every change of mind, and with it what was asked for earlier. */
+  /** Ends when another track or silence takes over, and with it what was asked for earlier. */
   #turn = new AbortController();
+  /** The track on its way. */
+  #loading: string | undefined;
   #volume = 0.5;
   #heard: Sound | undefined;
   #settling: ReturnType<typeof setTimeout> | undefined;
@@ -68,11 +70,11 @@ export class Music {
     if (name === this.#wanted) return;
     const [before, now] = [this.#wanted, name || undefined];
     this.#wanted = now;
-    this.#turn.abort();
-    this.#turn = new AbortController();
-    this.problem.value = '';
     clearTimeout(this.#settling);
     if (now === undefined) {
+      this.#turn.abort();
+      this.#loading = undefined;
+      this.problem.value = '';
       this.#hush();
       for (const sound of [...this.#fading.keys()]) this.#still(sound).pause();
       return;
@@ -83,7 +85,11 @@ export class Music {
 
   async #change(name: string): Promise<void> {
     if (this.#heard && this.#heard === this.#kept.get(name)) return;
+    if (this.#loading === name) return;
+    this.#turn.abort();
+    this.#turn = new AbortController();
     const { signal: turn } = this.#turn;
+    this.#loading = name;
     this.#hush();
     this.problem.value = 'The music is loading.';
     try {
@@ -107,9 +113,11 @@ export class Music {
       await this.#hear(name, track, sound);
     } catch {
       this.#index = undefined;
-      if (turn.aborted) return;
+      if (turn.aborted || this.#wanted !== name) return; // Another place's turn comes by itself.
       this.problem.value = 'The music could not be loaded.';
       this.#settling = setTimeout(() => void this.#change(name), AGAIN_MS);
+    } finally {
+      if (!turn.aborted) this.#loading = undefined;
     }
   }
 

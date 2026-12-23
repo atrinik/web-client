@@ -84,7 +84,7 @@ try {
     `Credits and licences of Atrinik's music, from sound release ${VERSION}`,
     `The sources of all tracks: ${RELEASE}`, '',
     ...tracks.map(({ license, notice, made: { mapping, source_path: source } }) =>
-      `${notice}\n  ${license.notice}\n  ${license.spdx_expression}${mapping === 'copy' ? '' : `; converted to Opus from ${source}`}\n`),
+      `${notice}\n  ${license.notice}\n  ${license.spdx_expression}${mapping === 'copy' ? `; here as the Vorbis file ${source}` : `; converted to Opus from ${source}`}\n`),
     ...texts.map((path) => `\n==== ${path.split('/').at(-1)} ====\n\n${read(path).trim()}`), '',
   ].join('\n'));
   console.log(`${tracks.length} tracks`);
