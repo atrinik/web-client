@@ -8,6 +8,7 @@ import { fogAround, HIDDEN, WATER } from './look.ts';
 import { Lighting } from './light.ts';
 import type { SkyTime } from './sky.ts';
 import { Grid, Sent, STOREY, TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
+import { heightOfRoof, isRoof, Roofer, roofOf, type Fall, type Roof } from './roofs.ts';
 import { hang, heightOf, isDoor, isPlain, LINTEL, pieceOf, type Joins, type Mason, type Piece } from './walls.ts';
 import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Tile } from './map.ts';
 
@@ -79,6 +80,19 @@ interface Built {
   joins?: Joins;
 }
 
+/** A piece of roof that is drawn as a shape. */
+interface Roofed {
+  readonly roof: Roof;
+  /** Its foot above the ground of the map, and how high it stands: only pieces with about the same join. */
+  readonly foot: number;
+  readonly rest: WorldObjectInput;
+  /** The pieces around it when it was drawn. */
+  around?: string;
+}
+/** Pieces of roof whose feet differ by no more art pixels than this belong together. */
+const UNEVEN = 8;
+const AROUND = [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] as const;
+
 type Loose = Map<string, { actor: Actor; object: MapObject }>;
 /** An item that was on a tile before an update. */
 interface Lost { readonly id: number; readonly spot: string; readonly object: MapObject }
@@ -94,6 +108,7 @@ export class Scene {
   readonly #cover: Cover;
   readonly #lighting: Lighting;
   readonly #mason: Mason;
+  readonly #roofer: Roofer;
   readonly #grid = new Grid();
   readonly #tiles = new Map<number, Map<number, Map<number, number>>>();
   readonly #placed = new Map<number, Placed>();
@@ -101,6 +116,8 @@ export class Scene {
   readonly #upper = new Map<number, number>();
   /** The walls that are shapes, by their objects. */
   readonly #built = new Map<number, Built>();
+  /** The pieces of roof that are shapes, by their objects. */
+  readonly #roofed = new Map<number, Roofed>();
   /** What walls were found on a tile. */
   readonly #known = new WeakMap<Tile, readonly Piece[] | undefined>();
   /** Pictures that may hang on walls, as they look anywhere else, and whether they do. */
@@ -127,6 +144,7 @@ export class Scene {
     this.#animations = animations;
     this.#cover = cover;
     this.#mason = mason;
+    this.#roofer = new Roofer((name, make) => mason.texture(name, make));
     this.#lighting = new Lighting(world, cover);
   }
 
@@ -233,7 +251,7 @@ export class Scene {
       this.#world.setFog(level, null);
       if (level !== 0) this.#world.setLevel(level, null);
     }
-    for (const map of [this.#tiles, this.#placed, this.#upper, this.#built, this.#frames, this.#hung, this.#actors, this.#waiting, this.#ground]) map.clear();
+    for (const map of [this.#tiles, this.#placed, this.#upper, this.#built, this.#roofed, this.#frames, this.#hung, this.#actors, this.#waiting, this.#ground]) map.clear();
     this.#levels.clear();
     this.#sent.forget();
   }
@@ -360,19 +378,19 @@ export class Scene {
 
   #piece(object: MapObject): Piece | undefined { return isPlain(object) ? pieceOf(this.#art.name(object.face)) : undefined; }
 
-  /** Prepares a wall whose piece is known; how it looks depends on its neighbours. */
+  /** Prepares a wall or a roof whose piece is known; how it looks depends on its neighbours. */
   #build(level: number, key: number, tile: Tile, object: MapObject): boolean {
     const piece = this.#piece(object);
-    if (!piece) return false;
+    const roof = isRoof(object) ? roofOf(this.#art.name(object.face)) : undefined;
+    if (!piece && !roof) return false;
     this.#art.get(object.face); // The small map takes its colour from the picture.
     const subLayer = Math.floor(object.layer / LAYER_KINDS);
     const up = this.#rest(level, key) + (floorOf(tile, subLayer, false) ?? 0) + (object.height ?? 0);
     const foot = up + level * STOREY;
     const id = this.#next++;
-    this.#built.set(id, {
-      piece, foot, top: foot + heightOf(piece, object),
-      rest: { id, level, tile: [tileX(key), tileY(key)], anchor: 'standing', rank: LayerKind.WALL, subLayer: subLayer * 2, z: up - this.#terrain(level, key) },
-    });
+    const rest: WorldObjectInput = { id, level, tile: [tileX(key), tileY(key)], anchor: 'standing', rank: LayerKind.WALL, subLayer: subLayer * 2, z: up - this.#terrain(level, key) };
+    if (piece) this.#built.set(id, { piece, foot, top: foot + heightOf(piece, object), rest });
+    else this.#roofed.set(id, { roof: roof!, foot, rest: { ...rest, overhead: true } });
     this.#placed.set(id, { id, level, x: tileX(key), y: tileY(key), object });
     const layers = this.#tiles.get(level) ?? new Map<number, Map<number, number>>();
     this.#tiles.set(level, layers);
@@ -390,6 +408,21 @@ export class Scene {
     return [...this.#tiles.get(level)?.get(tileKey(x, y))?.values() ?? []].flatMap((id) => this.#built.get(id) ?? []);
   }
 
+  /** The piece of the same roof on a tile, or what else belongs to a roof there, and how much higher its foot is. */
+  #roofAt({ foot, roof }: Roofed, level: number, x: number, y: number): { readonly fall: Fall; readonly above: number } | undefined {
+    let nearest: { fall: Fall; above: number } | undefined;
+    let picture = false;
+    for (const id of this.#tiles.get(level)?.get(tileKey(x, y))?.values() ?? []) {
+      const found = this.#roofed.get(id);
+      if (!found) picture ||= this.#placed.get(id)!.object.roof === true;
+      else if (heightOfRoof(found.roof) === heightOfRoof(roof)) {
+        const above = found.foot - foot;
+        if (Math.abs(above) <= UNEVEN && !(nearest && Math.abs(nearest.above) <= Math.abs(above))) nearest = { fall: found.roof.fall, above };
+      }
+    }
+    return nearest ?? (picture ? { fall: 'picture', above: 0 } : undefined);
+  }
+
   /** The pieces of a tile, or nothing if anything else is there that may stop light. */
   #pieces(tile: Tile): readonly Piece[] | undefined {
     if (this.#known.has(tile)) return this.#known.get(tile);
@@ -400,11 +433,11 @@ export class Scene {
     return found;
   }
 
-  /** Draws the walls on changed tiles, and those that end there. */
+  /** Draws the walls and roofs on changed tiles, and those that end there. */
   #join(dirty: ReadonlyMap<number, ReadonlySet<number>>): void {
     for (const [level, keys] of dirty) {
       const around = new Set<number>();
-      for (const key of keys) for (const [dx, dy] of [[0, 0], [-1, 0], [0, -1], [1, 0], [0, 1]] as const) around.add(tileKey(tileX(key) + dx, tileY(key) + dy));
+      for (const key of keys) for (const [dx, dy] of AROUND) around.add(tileKey(tileX(key) + dx, tileY(key) + dy));
       for (const key of around) {
         const [x, y] = [tileX(key), tileY(key)];
         const runsOn = (built: Built, dx: number, dy: number, side: 'south' | 'east') =>
@@ -416,6 +449,8 @@ export class Scene {
           this.#world.put({ ...built.rest, shapes: [this.#mason.wall(built.piece, built.top - built.foot, built.foot, joins)] });
         }
         for (const id of this.#tiles.get(level)?.get(key)?.values() ?? []) {
+          const roofed = this.#roofed.get(id);
+          if (roofed) this.#roofOver(roofed, level, x, y);
           const { object } = this.#placed.get(id)!;
           if (object.door && isDoor(this.#name(object))) this.#frame(id, x, y);
           const hung = this.#hung.get(id);
@@ -423,6 +458,16 @@ export class Scene {
         }
       }
     }
+  }
+
+  /** Draws a piece of roof as it goes on around it. */
+  #roofOver(roofed: Roofed, level: number, x: number, y: number): void {
+    const near = AROUND.map(([dx, dy]) => this.#roofAt(roofed, level, x + dx, y + dy));
+    const around = near.map((each) => (each ? `${each.fall} ${each.above}` : '')).join();
+    if (roofed.around === around) return;
+    roofed.around = around;
+    const at = (dx: number, dy: number) => near[(dy + 1) * 3 + dx + 1];
+    this.#world.put({ ...roofed.rest, faces: this.#roofer.faces(roofed.roof, x, y, (dx, dy) => at(dx, dy)?.fall, (dx, dy) => at(dx, dy)?.above ?? 0) });
   }
 
   /** Shows what hangs on a wall in the light before it. */
@@ -582,6 +627,7 @@ export class Scene {
     this.#fades.forget(id);
     this.#world.remove(id);
     this.#built.delete(id);
+    this.#roofed.delete(id);
     this.#hung.delete(id);
     this.#unframe(id);
     const upper = this.#upper.get(id);
