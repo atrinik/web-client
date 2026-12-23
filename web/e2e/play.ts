@@ -223,7 +223,7 @@ try {
   await page.keyboard.press('i');
   ok('an item is dropped, picked up again and wielded');
 
-  for (const what of ['torch', 'buckler', 'bow_short', 'ring_generic title "of One" str 1', 'ring_generic title "of Two" str 1', 'ring_generic title "of Three" con 1']) await command(page, `/create ${what}`);
+  for (const what of ['30 arrow', 'torch', 'buckler', 'bow_short', 'ring_generic title "of One" str 1', 'ring_generic title "of Two" str 1', 'ring_generic title "of Three" con 1']) await command(page, `/create ${what}`);
   await page.keyboard.press('i');
   await page.getByRole('button', { name: 'Worn', exact: true }).click();
   const places = page.getByRole('group', { name: 'What you wear' });
@@ -264,6 +264,8 @@ try {
   await off(`of ${right}`);
   await wear('Ranged', /bow/);
   await holds('Ranged', 'bow');
+  await wear('Ammunition', /arrow/);
+  await holds('Ammunition', 'arrow');
   await places.getByRole('button', { name: 'Shield:' }).click();
   await page.getByText(/buckler gives nothing while you have the .*bow ready/).waitFor();
   await shot('worn');
@@ -408,13 +410,6 @@ try {
   await shot('fight');
   ok('an enemy is targeted, attacked and beaten');
 
-  await command(page, '/create 30 arrow');
-  await page.keyboard.press('i');
-  await page.getByRole('button', { name: 'Worn', exact: true }).click();
-  await wear('Ammunition', /arrow/);
-  await holds('Ammunition', 'arrow');
-  await still();
-  await page.keyboard.press('i');
   const arrows = () => page.evaluate(() => window.atrinik.app.play.value!.items.own.filter(({ name }) => /arrow/.test(name)).reduce((sum, { count }) => sum + count, 0));
   assert.equal(await arrows(), 30);
   // The sword slashes, so a hit that pierces is an arrow's.
@@ -436,7 +431,7 @@ try {
   assert.ok(await pierced.isVisible(), `no arrow hit the ${enemy}`);
   assert.ok((await arrows()) < 30, 'arrows are used up');
   await shot('shooting');
-  ok('arrows are readied, and one hits an enemy');
+  ok('an arrow hits an enemy');
 
   await go(page, 'world_1_67', 16, 18);
   const stairs = await point(page, 'exit');

@@ -62,7 +62,7 @@ export class Combat {
   /** Whether to strike, as last asked for and not yet answered. */
   #asked: boolean | undefined;
   /** Set while the striking is held back, with what to do when the server has stopped it. */
-  #held: { then: (() => void) | undefined } | undefined;
+  #held: { then: (() => void) | undefined; stopped: boolean } | undefined;
   #kind: boolean | undefined;
   #offeredAt = -Infinity;
   /** The one being walked after, and where it was when the way was last asked for. */
@@ -89,7 +89,11 @@ export class Combat {
     if (this.#held && !strikes) {
       const { then } = this.#held;
       this.#held.then = undefined;
+      this.#held.stopped = true;
       then?.();
+    } else if (this.#held?.stopped) { // Whoever hits the player starts the striking again.
+      this.#held.stopped = false;
+      this.#strike(false);
     }
     const chased = this.#chased;
     if (!chased || !target || chased.arrive) return; // Without a target, `moved` chooses it again.
@@ -109,7 +113,7 @@ export class Combat {
     if (this.#held) return void (this.#held.then = then);
     // The player may have ended the fight a moment ago.
     if (!(this.#asked ?? this.fighting.value)) return then();
-    this.#held = { then };
+    this.#held = { then, stopped: false };
     this.#strike(false);
   }
 

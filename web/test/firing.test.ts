@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Firing, type Cooldown } from '../src/play/firing.ts';
 
-/** A thing whose use the server does not confirm. */
+/** Something that is no spell. */
 const SKILL = 40;
 
 /** A clock that is turned by hand. */
@@ -20,7 +20,7 @@ function range() {
       did.push('hold');
     },
     release: () => { if (holds) did.push('release'); holds = false; },
-    tells: (id) => id !== SKILL,
+    spell: (id) => id !== SKILL,
     cooldown: () => state.cooldown, target: () => state.target, now: () => state.now,
     later: (run, ms) => { const timer = { at: state.now + ms, run }; timers.add(timer); return () => timers.delete(timer); },
   });
@@ -170,10 +170,22 @@ test('one that goes again can be taken back, and is not for another target', () 
   }
 });
 
-test('a skill that came too early is used once more only: nothing tells that it worked', () => {
+test('what is no spell goes once more only: nothing may tell that it has worked', () => {
   const { firing, pass, take } = range();
   firing.press(SKILL);
   firing.early();
   pass(5000);
   assert.deepEqual([take(), firing.waiting.value], [[[SKILL, 0], [SKILL, 200]], undefined]);
+});
+
+test('after the last try, word that one has worked still counts', () => {
+  const { firing, pass, start, take } = range();
+  firing.press(5);
+  firing.early();
+  pass(5 * 200 + 50);
+  assert.deepEqual([take().length, firing.waiting.value], [6, undefined]);
+  start(1); // From a try before the last.
+  assert.equal(firing.early(), true, 'the last one was refused, which needs no telling');
+  pass(5000);
+  assert.deepEqual(take(), []);
 });

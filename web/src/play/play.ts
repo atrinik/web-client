@@ -87,7 +87,7 @@ export class Play {
     this.firing = new Firing({
       fire: (id) => { if (session.phase === 'playing') session.command(new PacketWriter(Send.FIRE).u8(0).u32(id).u32(0)); },
       hold: (held) => this.combat.hold(held), release: () => this.combat.release(),
-      tells: (id) => this.items.get(id)?.type !== Type.SKILL,
+      spell: (id) => this.items.get(id)?.type === Type.SPELL,
       cooldown: () => this.cooldown.value, target: () => this.combat.aim, now: () => performance.now(),
       later: (run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer); },
     });

@@ -11,8 +11,8 @@ export interface Field {
   /** Lets it strike again. */
   release(): void;
   readonly cooldown: () => Cooldown | undefined;
-  /** Whether a new cooldown tells that the thing was used. Skills start none. */
-  readonly tells: (id: number) => boolean;
+  /** Whether it is a spell: they always start a cooldown, which tells that it has worked. */
+  readonly spell: (id: number) => boolean;
   /** Whom the player has chosen, also before the server has answered. */
   readonly target: () => number | undefined;
   readonly now: () => number;
@@ -24,8 +24,8 @@ const HASTE_MS = 250;
 /** How long the server may take to say that a press came too early. */
 const ANSWER_MS = 2000;
 /**
- * A press that came too early goes again every so often, until a cooldown starts. The server refuses aloud only
- * once per cooldown, and after a healing spell it holds the character for longer than the cooldown says.
+ * A press that came too early goes again after so long. The server refuses aloud only once per cooldown, and on a
+ * busy server that can last much longer than was told, so a spell goes on until a new cooldown starts.
  */
 const SOON_MS = 200;
 /** How often it goes again. */
@@ -83,10 +83,11 @@ export class Firing {
 
   /** The server told of a new cooldown. */
   started(): void {
-    if (this.#trying) {
+    if (this.#sent && this.#early > 0) {
       this.#sent = undefined;
       this.#done = this.#field.now();
-      this.#end();
+      if (this.#trying) this.#end();
+      else if (this.#press) this.#plan();
     } else if (this.#press) this.#plan();
   }
 
@@ -131,7 +132,7 @@ export class Firing {
     const press = this.#press!;
     if (press.target !== this.#field.target()) return this.cancel();
     this.#fire({ ...press, at: this.#field.now() });
-    if (this.#early === 0 || this.#early >= EARLY || !this.#field.tells(press.id)) return this.#end();
+    if (this.#early === 0 || this.#early >= EARLY || !this.#field.spell(press.id)) return this.#end();
     this.#early += 1;
     this.#trying = true;
     this.#stop();

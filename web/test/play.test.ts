@@ -93,6 +93,25 @@ test('the nearest come first, and asking again goes round', () => {
   assert.deepEqual(asked(), [2, 1, 2, 3]);
 });
 
+test('striking that is held back stays so when an enemy hits the player', () => {
+  const { combat, take, answer } = fight(world([[1, 101, 50]]));
+  answer(1, 1, 1);
+  let held = 0;
+  combat.hold(() => (held += 1));
+  answer(1, 1, 1); // Sent before the server heard of it.
+  assert.deepEqual([take(), held], [[[Send.COMBAT, 0, 0]], 0]);
+  answer(1, 1, 0);
+  answer(1, 1, 1); // The server starts it again with a hit,
+  answer(1, 1, 1);
+  assert.deepEqual([take(), held], [[[Send.COMBAT, 0, 0]], 1]);
+  answer(1, 1, 0);
+  answer(1, 1, 1); // and with the next one.
+  assert.deepEqual([take(), held, combat.fighting.value], [[[Send.COMBAT, 0, 0]], 1, true]);
+  combat.release();
+  answer(1, 1, 1);
+  assert.deepEqual(take(), [[Send.COMBAT, 1, 0]]);
+});
+
 test('an attack walks after the enemy until it is beside the player', () => {
   const { combat, now, take, answer } = fight(world([[1, 104, 50]]));
   combat.attack(around(now.state)[0]!);
