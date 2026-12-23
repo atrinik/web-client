@@ -116,11 +116,13 @@ test('after a deployment the renderer that is loaded has to do', async () => {
 });
 
 test('a renderer still on its way is waited for, and without any the first reason counts', async () => {
-  const first = site('webgl2');
-  first.prepare('webgl2');
-  const entering = first.create('webgpu');
-  await new Promise(setImmediate);
-  assert.equal(await entering, 'webgpu');
+  const slow = new Renderers(async (_, { backend = 'webgl2' }) => {
+    if (backend === 'webgpu') throw new Error('gone');
+    await new Promise((done) => setTimeout(done, 20));
+    return { backend, destroy() {} };
+  });
+  slow.prepare({} as HTMLCanvasElement, 'webgl2');
+  assert.equal((await slow.create({} as HTMLCanvasElement, 'webgpu')).backend, 'webgl2');
   const none = site('webgl2');
   none.state.gone = true;
   none.prepare();
