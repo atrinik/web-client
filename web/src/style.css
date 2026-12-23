@@ -162,6 +162,8 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
   .windows { bottom: 13.5rem; }
   /* Too narrow for both side by side: under the target. */
   .effects { top: calc(var(--gap) + 5rem); width: 14rem; }
+}
+@media (min-width: 701px) and (max-width: 1220px) {
   .hint { top: 13rem; left: calc(var(--gap) + 15.6rem); max-width: min(28rem, calc(100vw - 15.6rem - 2 * var(--gap))); transform: none; }
 }
 /* A phone: the windows become sheets over the lower part of the screen. */
@@ -186,7 +188,7 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
   .windows { top: auto; left: var(--gap); bottom: 4.2rem; width: auto; max-height: 62dvh; }
   .window { background: var(--solid); }
   .dialogue { bottom: 4.2rem; z-index: 1; }
-  .hint { top: 9.5rem; left: 50%; max-width: calc(100vw - 2 * var(--gap)); transform: translateX(-50%); }
+  .hint { top: 9.5rem; }
   .menu button { font-size: 0.8rem; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } .cooling { animation: none; } }
