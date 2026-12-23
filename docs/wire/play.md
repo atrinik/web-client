@@ -189,7 +189,7 @@ Ids 10, 16, 20..24, 27, 30, 32..34 are defined but not sent. An id you do not kn
 | 1 add or replace | one entry, matched by key |
 | 2 remove | cstr key; unknown key is fine |
 
-Entry: key cstr ≤64, face u16, name cstr ≤128, tooltip cstr ≤1024, i32 seconds left (-1 = no end). At most 48. No update is sent per second: count down locally.
+Entry: key cstr ≤64, face u16, name cstr ≤128, tooltip cstr ≤1024, i32 seconds left (-1 = no end). At most 48. No update is sent per second: count down locally. More in [effects.md](effects.md).
 
 ### QUICKSLOT
 
@@ -237,7 +237,7 @@ u8 delete flag; if 1, u32 inventory id to empty first. **The packet may end here
 | glow | colour `RRGGBB` cstr, empty = none; u8 speed |
 | spell text, skill text | ≤255 bytes |
 
-Common type numbers: 3 rod, 5 potion, 6 food, 8 book, 13 arrow, 14 bow, 15 weapon, 16 armour, 21 key, 29 spell, 33 shield, 34 helm, 35 trousers, 36 money, 39 amulet, 43 skill, 52 skill item, 54 drink, 60 gem, 70 ring, 74 light, 85 spell book, 87 cloak, 98 sign, 99 boots, 100 gloves, 104 bracers, 109 wand, 111 scroll, 113 belt, 114 force (effect; do not list as an item), 122 container, 157 corpse.
+Common type numbers: 3 rod, 5 potion, 6 food, 8 book, 13 arrow, 14 bow, 15 weapon, 16 armour, 21 key, 29 spell, 33 shield, 34 helm, 35 trousers, 36 money, 39 amulet, 43 skill, 52 skill item, 54 drink, 60 gem, 70 ring, 74 light, 85 spell book, 87 cloak, 98 sign, 99 boots, 100 gloves, 104 bracers, 109 wand, 111 scroll, 113 belt, 105 poison and 114 force (effects; do not list as items), 122 container, 157 corpse.
 
 Container subtypes: 0 normal, 1 corpse, 2 player's remains, 3 quiver.
 

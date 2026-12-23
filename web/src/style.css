@@ -62,6 +62,16 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 .bar span { position: relative; text-shadow: 0 1px 1px rgb(0 0 0 / 60%); }
 .bar::before { content: ""; position: absolute; inset: 0; width: var(--part); background: var(--fill); transition: width 0.2s; }
 .bar.thin { height: 5px; }
+/* Between the character and the target. */
+.effects { position: absolute; top: var(--gap); left: calc(var(--gap) + 15.6rem); width: min(14rem, calc(50vw - 24.6rem - var(--gap))); display: grid; grid-template-columns: 100%; gap: 6px; pointer-events: none; }
+.effects > div:first-child { display: flex; flex-wrap: wrap; gap: 4px; max-height: 14rem; margin: -2px; padding: 2px; overflow: auto; scrollbar-width: thin; }
+.effects .slot { width: 40px; height: 40px; background: var(--panel); pointer-events: auto; }
+.effects .panel { width: fit-content; max-height: 14rem; padding: 0.5rem 0.8rem; overflow: auto; background: var(--solid); overflow-wrap: anywhere; pointer-events: auto; }
+.effects p { white-space: pre-line; }
+/* Drains while the player cannot act. */
+.actions button { position: relative; overflow: hidden; }
+.cooling { position: absolute; inset: 0; border-radius: inherit; background: rgb(0 0 0 / 60%); transform-origin: bottom; pointer-events: none; animation: drain linear both; }
+@keyframes drain { to { transform: scaleY(0); } }
 .centre { position: absolute; top: var(--gap); left: 50%; width: 17rem; padding: 0.55rem 1rem; transform: translateX(-50%); text-align: center; }
 .log { position: absolute; bottom: var(--gap); left: var(--gap); width: 24rem; padding: 0.6rem 0.9rem; border-radius: 10px; background: linear-gradient(rgb(16 19 23 / 0%), rgb(16 19 23 / 80%) 35%); }
 .log ol { max-height: 11rem; overflow: auto; overflow-wrap: anywhere; text-shadow: 0 1px 2px #000; scrollbar-width: thin; }
@@ -153,6 +163,11 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 @media (max-width: 1220px) {
   .bottom { left: auto; right: var(--gap); bottom: calc(var(--gap) + 3.9rem); justify-items: end; transform: none; }
   .windows { bottom: 13.5rem; }
+  /* Too narrow for both side by side: under the target. */
+  .effects { top: calc(var(--gap) + 5rem); width: 14rem; }
+}
+@media (min-width: 701px) and (max-width: 1220px) {
+  .hint { top: 13rem; left: calc(var(--gap) + 15.6rem); max-width: min(28rem, calc(100vw - 15.6rem - 2 * var(--gap))); transform: none; }
 }
 /* A phone: the windows become sheets over the lower part of the screen. */
 @media (max-width: 700px) {
@@ -160,6 +175,8 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
   /* Smaller text makes phones zoom in when typing. */
   input, select { font-size: 16px; }
   .me { width: 9.5rem; padding: 0.45rem 0.6rem; }
+  .effects { left: calc(var(--gap) + 10rem); width: calc(100vw - 10rem - 2 * var(--gap)); }
+  .effects .slot { width: 36px; height: 36px; }
   .centre { left: auto; right: var(--gap); width: calc(100vw - 10.5rem - 2 * var(--gap)); max-width: 14rem; transform: none; }
   .log { bottom: 4.2rem; width: calc(100vw - 2 * var(--gap)); }
   .log ol { max-height: 5.5rem; }
@@ -178,4 +195,4 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
   .update.playing { top: 13.7rem; }
   .menu button { font-size: 0.8rem; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } .cooling { animation: none; } }

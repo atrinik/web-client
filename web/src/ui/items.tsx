@@ -1,9 +1,10 @@
 import { useSignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import type { Library } from '../assets/library.ts';
-import { called, facts, Flag, GROUND, kilograms, onShelf, QUICK_SLOTS, Type, verb, weigh, type Item, type Shelf } from '../play/items.ts';
+import { called, facts, Flag, GROUND, kilograms, onShelf, QUICK_SLOTS, Type, verb, waits, weigh, type Item, type Shelf } from '../play/items.ts';
 import type { Play } from '../play/play.ts';
 import { Stat } from '../play/stats.ts';
+import { Cooling } from './effects.tsx';
 import { Icon } from './icon.tsx';
 import { Window } from './parts.tsx';
 import { onSecond } from './twice.ts';
@@ -18,8 +19,8 @@ function look({ flags }: Item): string {
 }
 
 /** Items to choose from. A second click on one does what is done most with it. */
-function Slots({ items, library, chosen, choose, act, label }: {
-  items: readonly Item[]; library: Library | undefined; chosen: number | undefined; choose: (id: number) => void; act: (item: Item) => void; label: string;
+function Slots({ play, items, library, chosen, choose, act, label }: {
+  play: Play; items: readonly Item[]; library: Library | undefined; chosen: number | undefined; choose: (id: number) => void; act: (item: Item) => void; label: string;
 }) {
   return (
     <div class="slots" role="group" aria-label={label}>
@@ -29,6 +30,7 @@ function Slots({ items, library, chosen, choose, act, label }: {
           <button key={id} class={look(item)} title={called(item)} aria-pressed={chosen === id}
             aria-label={`${called(item)}${flags & Flag.WORN ? ', in use' : ''}`} onClick={(event) => { choose(id); onSecond(event, () => { leaveField(); act(item); }); }}>
             <Icon library={library} face={face} size={40} />
+            {waits(item) && <Cooling play={play} />}
             {count > 1 && <b aria-hidden="true">{amount(count)}</b>}
           </button>
         );
@@ -102,7 +104,7 @@ export function InventoryWindow({ play, library, close }: Around & { close: () =
       <div class="tabs" role="group" aria-label="Which items">
         {SHELVES.map(([name, label]) => <button key={name} aria-pressed={shelf.value === name} onClick={() => (shelf.value = name)}>{label}</button>)}
       </div>
-      <Slots label="Your items" items={shown} library={library} chosen={chosen.value} choose={(id) => (chosen.value = id)} act={(one) => items.use(one)} />
+      <Slots play={play} label="Your items" items={shown} library={library} chosen={chosen.value} choose={(id) => (chosen.value = id)} act={(one) => items.use(one)} />
       {shown.length === 0 && <p class="quiet">Nothing here.</p>}
       {item && (
         <Details key={item.id} item={item}>
@@ -137,7 +139,7 @@ export function SkillsWindow({ play, library, close }: Around & { close: () => v
       <>
         <h3>{label}</h3>
         {known.length === 0 ? <p class="quiet">{none}</p>
-          : <Slots label={label} items={known} library={library} chosen={chosen.value} choose={(id) => (chosen.value = id)} act={(one) => items.use(one)} />}
+          : <Slots play={play} label={label} items={known} library={library} chosen={chosen.value} choose={(id) => (chosen.value = id)} act={(one) => items.use(one)} />}
       </>
     );
   };
@@ -175,7 +177,7 @@ function Pickings({ play, library, list, label }: Around & { list: readonly Item
           )}</Amount>
         </Details>
       )}
-      <Slots label={label} items={list} library={library} chosen={chosen.value} choose={(id) => (chosen.value = id)} act={(one) => items.take(one)} />
+      <Slots play={play} label={label} items={list} library={library} chosen={chosen.value} choose={(id) => (chosen.value = id)} act={(one) => items.take(one)} />
     </>
   );
 }
@@ -223,6 +225,7 @@ export function QuickSlots({ play, library }: Around) {
           <button key={at} class={item ? look(item) : 'slot'} disabled={!item} title={item ? `${called(item)} (${at + 1})` : `Quick slot ${at + 1}: choose an item in the inventory to fill it`}
             aria-label={item ? `${called(item)}, quick slot ${at + 1}` : `Empty quick slot ${at + 1}`} onClick={() => item && items.use(item)}>
             {item && <Icon library={library} face={item.face} size={36} />}
+            {item && waits(item) && <Cooling play={play} />}
             <kbd aria-hidden="true">{at + 1}</kbd>
             {item && item.count > 1 && <b aria-hidden="true">{amount(item.count)}</b>}
           </button>

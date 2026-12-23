@@ -7,6 +7,7 @@ import type { Version } from '../net/version.ts';
 import type { Play } from '../play/play.ts';
 import { Stat } from '../play/stats.ts';
 import { CharacterWindow, Me } from './character.tsx';
+import { Cooling, EffectsBar } from './effects.tsx';
 import { InventoryWindow, Nearby, QuickSlots, SkillsWindow } from './items.tsx';
 import { Log } from './log.tsx';
 import { Bar, keyOf } from './parts.tsx';
@@ -80,7 +81,7 @@ function Actions({ play }: { play: Play }) {
       <button title="Target the nearest enemy (X)" onClick={() => combat.next(false)}>Next enemy</button>
       {target && target.kind !== 'enemy' && <button title="Walk there and talk (T)" onClick={() => play.greet()}>Talk</button>}
       {target && target.kind !== 'friend' && <button onClick={() => combat.attackTarget()}>Attack</button>}
-      {ranged && <button title="Shoot at the target (R)" onClick={() => combat.shoot()}>Shoot</button>}
+      {ranged && <button title="Shoot at the target (R)" onClick={() => combat.shoot()}>Shoot<Cooling play={play} /></button>}
       <button title="Use what you stand on (F)" onClick={() => play.say('/apply')}>Use</button>
     </div>
   );
@@ -167,6 +168,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
       <World play={play} />
       <Me play={play} rules={app.rules.value} />
       <TargetPanel play={play} />
+      <EffectsBar key={keyOf(play)} play={play} library={library} />
       <p class="tip" id="hover">{play.hover}</p>
       <Announcement play={play} />
       {play.loading.value && <p class="loading" role="status">{play.loading}</p>}
