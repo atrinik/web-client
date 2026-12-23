@@ -68,6 +68,29 @@ place at once, which ends all sessions:
 cd web && npm run build:site && npm run deploy -- --durable-objects-code-update-mode immediate
 ```
 
+### The version it shows
+
+Players see the version, and what changed for them, under the server list and
+the login, and in the settings. `web/tools/history.ts` works both out from the
+tags and the titles on `main` when the site is built; a browser never asks GitHub.
+
+- **The release comes first.** The merge starts the release and this build at the
+  same moment. When the art is packed, the build waits for the tag of its own
+  commit, which is usually there by then. There is one deployment, not two.
+- **A failed release delays a deployment by four minutes, and never stops it.**
+  The page then calls itself after the last release and its commit, such as
+  `1.4.0+39d73ac`. A release made later shows from the next deployment on.
+- The build does not wait when `main` has a newer commit, whose build replaces
+  this one, or before the first release.
+- It uses Git, not GitHub's API, which allows few questions without a token. If
+  Git does not get through either, the page is named after its commit.
+- **What players read are the titles** of merges with `feat`, `fix`, `perf` or
+  `revert`, with the scope `web` or none: `feat(web): show what is worn`. Other
+  types and scopes are only in the GitHub releases, which the page links to.
+- The version is in `index.html` and the list in `changelog.json`, not in the
+  scripts, so that a merge without anything new on the page stays unnoticed by
+  whoever plays (see below).
+
 ### Who plays meanwhile
 
 - **The page** they have keeps working. A deployment takes the files of the
