@@ -3,7 +3,7 @@ import type { Cover } from './cover.ts';
 import { Sent, STOREY, type Grid } from './grid.ts';
 import { AMBIENT, blend, BLOOM, CAVE, clamp, daylight, gradeOf, INDOORS, lamp, LIGHTING, LOOK, OWN_LIGHT, serverLight, type Daylight, type Mood } from './look.ts';
 import { fixed, type SkyTime } from './sky.ts';
-import { isPast, LayerKind, tileKey, tileX, tileY, type Emitter, type Level, type MapState } from './map.ts';
+import { LayerKind, tileKey, tileX, tileY, type Emitter, type Level, type MapState } from './map.ts';
 
 const DAYLIGHT = 2048;
 /** Server light in the units of the wire: raw 1280 is daylight there. */
@@ -11,7 +11,6 @@ const WIRE = DAYLIGHT / 1280;
 const COARSE = 256;
 const Bit = { BLOCKS: 1, OVERRIDE: 32, VISION: 128 } as const;
 const VISION_FLOOR = 160;
-const FOG_FLOOR = 64;
 /** The renderer allows more, but not at every reach. */
 const MAXIMUM_LIGHTS = 200;
 const OWN = 1;
@@ -272,7 +271,6 @@ export class Lighting {
       let light = tile.light[0]! + (coarse > 0 ? Math.max(0, coarse - shown[at]!) : coarse);
       if (byte & Bit.OVERRIDE) light += DAYLIGHT;
       if (byte & Bit.VISION) light = Math.max(light, VISION_FLOOR);
-      if (isPast(state, key, tile)) light = Math.max(light, FOG_FLOOR);
       const share = sky ? 1 - (1 - INDOORS) * (roof[at]! / 255) : 0;
       for (let c = 0; c < 3; c += 1) {
         const value = Math.sqrt(Math.max(0, light) / DAYLIGHT + (this.#daylight.ambient[c]! * share) ** 2);

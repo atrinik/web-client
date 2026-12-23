@@ -274,7 +274,7 @@ test('keeps what the server sends within the renderer\'s limits', () => {
   assert.ok([...world.set['setLight']!.values()].every(({ height }) => height <= 4096));
 });
 
-test('what is remembered looks the same as what is in sight, until it leaves the view', () => {
+test('what is remembered looks the same as what is in sight, in and outside the view', () => {
   const { world, show } = start();
   const past = tile([object(FLOOR, 1)], { fog: true });
   show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1)]), '1,0': past, '8,0': past, '9,0': past } }));
@@ -283,8 +283,7 @@ test('what is remembered looks the same as what is in sight, until it leaves the
   assert.deepEqual([at(0, 0), at(1, 0), at(8, 0), at(9, 0), at(3, 0)], [2, 2, 2, 2, 0], 'only what was never seen is dark');
   const { tiles: shares } = world.set['setAmbient']!.get(0);
   const share = (x: number) => shares[((0 - origin[1]) * width + x - origin[0]) * 3];
-  assert.equal(share(1), share(0));
-  assert.ok(share(9) > share(0), 'far away it stays faintly lit, however dark it was');
+  assert.deepEqual([share(1), share(9)], [share(0), share(0)]);
 });
 
 test('the fog is a circle that follows the player on every frame and covers the edge of the view', () => {

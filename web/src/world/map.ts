@@ -142,12 +142,6 @@ export function cellOf({ player, width, height }: Pick<MapState, 'player' | 'wid
   const [column, row] = [x - player.x + (width >> 1), y - player.y + (height >> 1)];
   return column >= 0 && row >= 0 && column < width && row < height ? [column, row] : undefined;
 }
-/**
- * Whether a tile is drawn as one seen before: only outside the view. Inside it, sight comes and goes with every
- * step, so ground and walls look the same whether the player sees them right now or remembers them.
- */
-export const isPast = (state: Pick<MapState, 'player' | 'width' | 'height'>, key: number, tile: Tile): boolean =>
-  tile.fog && cellOf(state, tileX(key), tileY(key)) === undefined;
 export const tileX = (key: number): number => (key % SPAN) - HALF;
 export const tileY = (key: number): number => Math.floor(key / SPAN) - HALF;
 
