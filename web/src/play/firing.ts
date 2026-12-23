@@ -18,7 +18,7 @@ export interface Field {
 }
 
 /** A second press sooner than this is haste: it neither takes back the first nor uses the thing again. */
-const HASTE_MS = 400;
+const HASTE_MS = 250;
 /** How long the server may take to say that a press came too early. */
 const ANSWER_MS = 2000;
 /** What it was too early for is told within this time after that. */

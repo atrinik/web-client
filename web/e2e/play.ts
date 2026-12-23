@@ -289,16 +289,16 @@ try {
   await effects.getByRole('button', { name: 'slowness' }).waitFor({ state: 'detached', timeout: 15_000 });
   ok('effects come with their time and go, and a spell starts the cooldown');
 
-  // Two presses in a row: the second waits for the first, and can be taken back.
-  await command(page, '/create spell_magic_bullet');
+  // Two presses in a row: the second waits for the first, and can be taken back. The town allows no harmful magic.
+  await command(page, '/create spell_minor_healing');
   await page.keyboard.press('k');
   const spells = page.getByRole('region', { name: 'Skills and spells' });
-  await spells.getByRole('button', { name: /^Magic bullet ?\d+ mana ?Missiles$/ }).click();
-  await spells.getByText('at your target, or ahead').waitFor();
+  await spells.getByRole('button', { name: /^Minor healing ?\d+ mana ?Restoration$/ }).click();
+  await spells.getByText('on a friend you have targeted, or yourself').waitFor();
   const quick = page.getByRole('group', { name: 'Quick slots' });
-  await spells.getByRole('button', { name: 'magic bullet' }).dragTo(quick.getByRole('button', { name: 'Empty quick slot 3' }));
-  const bullet = quick.getByRole('button', { name: 'magic bullet, quick slot 3', exact: true });
-  await bullet.waitFor();
+  await spells.getByRole('button', { name: 'minor healing' }).dragTo(quick.getByRole('button', { name: 'Empty quick slot 3' }));
+  const heal = quick.getByRole('button', { name: 'minor healing, quick slot 3', exact: true });
+  await heal.waitFor();
   await shot('spells');
   await spells.getByRole('button', { name: 'Skills', exact: true }).click();
   await spells.getByRole('list', { name: 'Skills to use' }).getByRole('button', { name: /^Find traps/i }).click();
@@ -310,24 +310,26 @@ try {
   await page.keyboard.press('3');
   await page.waitForFunction((since) => (window.atrinik.app.play.value!.cooldown.value?.since ?? 0) > since, once);
   const twice = await cast();
+  await page.waitForTimeout(300); // Sooner would be a double tap.
   await page.keyboard.press('3');
-  await quick.getByRole('button', { name: 'magic bullet, quick slot 3, waiting' }).waitFor();
+  await quick.getByRole('button', { name: 'minor healing, quick slot 3, waiting' }).waitFor();
   await shot('waiting');
   await page.waitForFunction((since) => (window.atrinik.app.play.value!.cooldown.value?.since ?? 0) > since, twice);
-  await bullet.waitFor();
+  await heal.waitFor();
   const third = await cast();
+  await page.waitForTimeout(300);
   await page.keyboard.press('3');
   await quick.getByRole('button', { name: /slot 3, waiting$/ }).waitFor();
   await page.keyboard.press('Escape');
-  await bullet.waitFor();
+  await heal.waitFor();
   await page.waitForTimeout(1500);
   assert.equal(await cast(), third, 'what was taken back is not cast');
   // Another row and back, and into another slot.
   await page.keyboard.press('Shift+Digit2');
   await quick.getByRole('button', { name: 'Empty quick slot 9' }).waitFor();
   await quick.getByRole('button', { name: 'Row before' }).click();
-  await bullet.dragTo(quick.getByRole('button', { name: 'Empty quick slot 5' }));
-  await quick.getByRole('button', { name: 'magic bullet, quick slot 5' }).waitFor();
+  await heal.dragTo(quick.getByRole('button', { name: 'Empty quick slot 5' }));
+  await quick.getByRole('button', { name: 'minor healing, quick slot 5' }).waitFor();
   ok('a spell is dragged into a quick slot, and an early press waits or is taken back');
 
   // A creature appears where the player stands. From three squares away there is time to choose it before it bites,
