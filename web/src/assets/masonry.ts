@@ -126,7 +126,9 @@ export function masonry({ stone, joint, rows, lengths, vary = 0.07, veins = 0.3,
 
 /** The same art in stronger light, for sides that the renderer shades. */
 export function brighter({ width, height, rgba }: Pixels, by: number): Pixels {
-  return { width, height, rgba: new Uint8ClampedArray(Array.from(rgba, (value, at) => (at % 4 === 3 ? value : value * by))) };
+  const out = new Uint8ClampedArray(rgba);
+  for (let at = 0; at < out.length; at += 1) if (at % 4 !== 3) out[at] = rgba[at]! * by;
+  return { width, height, rgba: out };
 }
 
 /** A square texture drawn point by point; alpha is 0 to 1. */
