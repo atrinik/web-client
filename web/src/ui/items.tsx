@@ -1,6 +1,8 @@
 import { useSignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
+import { useEffect, useRef } from 'preact/hooks';
 import type { Library } from '../assets/library.ts';
+import { PLACES, type Place } from '../play/equipment.ts';
 import { called, facts, Flag, GROUND, kilograms, onShelf, QUICK_SLOTS, Type, verb, waits, weigh, type Item, type Shelf } from '../play/items.ts';
 import type { Play } from '../play/play.ts';
 import { Stat } from '../play/stats.ts';
@@ -88,40 +90,154 @@ function Details({ item, children }: { item: Item; children: ComponentChildren }
   );
 }
 
+/** Everything to do with something the player carries. */
+function OwnDetails({ play, item }: { play: Play; item: Item }) {
+  const { items } = play;
+  const open = items.open;
+  return (
+    <Details item={item}>
+      <div class="row">
+        <button class="primary" onClick={() => items.use(item)}>{verb(item, open?.id === item.id)}</button>
+        <button onClick={() => items.examine(item)}>Examine</button>
+        <button aria-pressed={(item.flags & Flag.LOCKED) !== 0} title="A locked item cannot be dropped by mistake" onClick={() => items.lock(item)}>{item.flags & Flag.LOCKED ? 'Unlock' : 'Lock'}</button>
+        <button aria-pressed={items.marked.value === item.id} title="Some scrolls and tools work on the marked item" onClick={() => items.mark(item)}>{items.marked.value === item.id ? 'Unmark' : 'Mark'}</button>
+      </div>
+      <Amount item={item}>{(count, wrong) => (
+        <>
+          <button disabled={wrong} onClick={() => items.move(item, GROUND, count)}>Drop</button>
+          {open && open.id !== item.id && <button disabled={wrong} onClick={() => items.move(item, open.id, count)}>Put into {open.name}</button>}
+        </>
+      )}</Amount>
+      <QuickChoice play={play} item={item} />
+    </Details>
+  );
+}
+
 const SHELVES = [['all', 'All'], ['worn', 'Worn'], ['food', 'Food'], ['magic', 'Magic']] as const;
 
+/** The heading and one row of what a place could hold. */
+const LIST_PX = 90;
+
+/** The places on the body, what is in them and what could be. */
+function Worn({ play, library }: Around) {
+  const at = useSignal<Place | undefined>(undefined);
+  const chosen = useSignal<number | undefined>(undefined);
+  const byKey = useRef(false);
+  /** Whether to show what is being changed, and not something chosen since. */
+  const follows = useSignal(false);
+  const places = useRef<HTMLDivElement>(null);
+  const { items, dressing } = play;
+  const worn = dressing.equipment;
+  const [place, change] = [at.value, dressing.change.value];
+  const [fitting, others] = [place ? worn.fitting(place) : [], worn.others];
+  const other = [...fitting, ...others].find(({ id }) => id === chosen.value);
+  // While something is changed it stays in view.
+  const item = (change && follows.value && items.get(change.item.id)) ?? other ?? (place && worn.in(place));
+  const hindering = place && !other && item && worn.hinders(place);
+  useEffect(() => {
+    if (change) return;
+    if (follows.value) {
+      if (dressing.landed.value) at.value = dressing.landed.value;
+      chosen.value = undefined;
+    }
+    dressing.landed.value = undefined;
+    follows.value = false;
+    // The button that was pressed may be gone.
+    if (byKey.current && document.activeElement === document.body) (places.current?.querySelector<HTMLElement>('[aria-pressed=true]') ?? places.current?.querySelector('button'))?.focus();
+    byKey.current = false;
+  }, [change === undefined]);
+  const act = (one: Item, event?: MouseEvent) => {
+    if (change) return;
+    byKey.current = event?.detail === 0;
+    follows.value = true;
+    if (place && fitting.includes(one)) dressing.putOn(place, one);
+    else if (one.flags & Flag.WORN && one.type !== Type.CONTAINER) dressing.takeOff(one);
+    else items.use(one);
+  };
+  // In a small window what a place has to tell may lie below what can be seen.
+  const about = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const body = about.current?.closest('.body');
+    const pressed = places.current?.querySelector('[aria-pressed=true]');
+    if (!body || !pressed) return;
+    const seen = body.getBoundingClientRect();
+    const below = about.current!.getBoundingClientRect().bottom + LIST_PX - seen.bottom;
+    body.scrollTop += Math.max(0, Math.min(below, pressed.getBoundingClientRect().top - seen.top));
+  }, [place]);
+  const told = (one: Place, its: Item) => [`${one.name}: ${called(its)}`, ...(its.flags & Flag.DAMNED ? ['damned'] : its.flags & Flag.CURSED ? ['cursed'] : []), ...(worn.hinders(one) ? ['gives nothing now'] : [])].join(', ');
+  return (
+    <div class="worn-tab">
+      <div class="body-places" role="group" aria-label="What you wear" ref={places}>
+        {PLACES.map((one) => {
+          const its = worn.in(one);
+          return (
+            <button key={one.stat} class={`${its ? look(its).replace(' worn', '') : 'slot'}${worn.hinders(one) ? ' idle' : ''}`} aria-pressed={place === one} title={its && told(one, its)}
+              aria-label={its ? told(one, its) : `${one.name}: empty`}
+              onClick={(event) => {
+                at.value = one;
+                follows.value = false;
+                chosen.value = undefined;
+                if (its) onSecond(event, () => { leaveField(); act(its); });
+              }}>
+              <Icon library={library} face={its?.face} size={32} />
+              <small>{one.name}</small>
+              {its && its.count > 1 && <b aria-hidden="true">{amount(its.count)}</b>}
+            </button>
+          );
+        })}
+      </div>
+      {/* Above the lists, which grow and shrink, so that no button moves from under the pointer. */}
+      <div class={item || place ? 'about-worn' : ''} ref={about}>
+        {item && (
+          <Details key={item.id} item={item}>
+            <div class="row">
+              <button class="primary" aria-disabled={change !== undefined} onClick={(event) => act(item, event)}>{waits(item) ? 'Put away' : verb(item, items.open?.id === item.id)}</button>
+              {!waits(item) && <button onClick={() => items.examine(item)}>Examine</button>}
+            </div>
+          </Details>
+        )}
+        {place && !item && <p class="quiet">{place.name}: empty.{fitting.length === 0 && ' You carry nothing for it.'}</p>}
+        {/* Always there, so that what appears inside is read out. */}
+        <div role="status">{hindering && <p class="hinders">The {item.name} gives nothing while you have the {hindering.name} ready, which takes both hands.</p>}</div>
+      </div>
+      {place && fitting.length > 0 && (
+        <>
+          <h3>You carry</h3>
+          <Slots play={play} label={`For ${place.name}`} items={fitting} library={library} chosen={chosen.value} choose={(id) => { chosen.value = id; follows.value = false; }} act={act} />
+        </>
+      )}
+      {others.length > 0 && (
+        <>
+          <h3>Also in use</h3>
+          <Slots play={play} label="Also in use" items={others} library={library} chosen={chosen.value} choose={(id) => { at.value = undefined; chosen.value = id; follows.value = false; }} act={act} />
+        </>
+      )}
+    </div>
+  );
+}
+
 export function InventoryWindow({ play, library, close }: Around & { close: () => void }) {
-  const shelf = useSignal<Shelf>('all');
+  const tab = useSignal<Shelf | 'worn'>('all');
   const chosen = useSignal<number | undefined>(undefined);
   const { items } = play;
   const own = items.own;
-  const shown = own.filter((item) => onShelf(shelf.value, item));
+  const shelf = tab.value;
+  const shown = shelf === 'worn' ? [] : own.filter((item) => onShelf(shelf, item));
   const item = shown.find(({ id }) => id === chosen.value);
-  const open = items.open;
   const limit = play.stats.value.get(Stat.WEIGHT_LIMIT);
   return (
     <Window title="Inventory" close={close}>
       <div class="tabs" role="group" aria-label="Which items">
-        {SHELVES.map(([name, label]) => <button key={name} aria-pressed={shelf.value === name} onClick={() => (shelf.value = name)}>{label}</button>)}
+        {SHELVES.map(([name, label]) => <button key={name} aria-pressed={shelf === name} onClick={() => (tab.value = name)}>{label}</button>)}
       </div>
-      <Slots play={play} label="Your items" items={shown} library={library} chosen={chosen.value} choose={(id) => (chosen.value = id)} act={(one) => items.use(one)} />
-      {shown.length === 0 && <p class="quiet">Nothing here.</p>}
-      {item && (
-        <Details key={item.id} item={item}>
-          <div class="row">
-            <button class="primary" onClick={() => items.use(item)}>{verb(item, open?.id === item.id)}</button>
-            <button onClick={() => items.examine(item)}>Examine</button>
-            <button aria-pressed={(item.flags & Flag.LOCKED) !== 0} title="A locked item cannot be dropped by mistake" onClick={() => items.lock(item)}>{item.flags & Flag.LOCKED ? 'Unlock' : 'Lock'}</button>
-            <button aria-pressed={items.marked.value === item.id} title="Some scrolls and tools work on the marked item" onClick={() => items.mark(item)}>{items.marked.value === item.id ? 'Unmark' : 'Mark'}</button>
-          </div>
-          <Amount item={item}>{(count, wrong) => (
-            <>
-              <button disabled={wrong} onClick={() => items.move(item, GROUND, count)}>Drop</button>
-              {open && open.id !== item.id && <button disabled={wrong} onClick={() => items.move(item, open.id, count)}>Put into {open.name}</button>}
-            </>
-          )}</Amount>
-          <QuickChoice play={play} item={item} />
-        </Details>
+      {shelf === 'worn' ? <Worn play={play} library={library} /> : (
+        <>
+          <Slots play={play} label="Your items" items={shown} library={library} chosen={chosen.value} choose={(id) => (chosen.value = id)} act={(one) => items.use(one)} />
+          {shown.length === 0 && <p class="quiet">Nothing here.</p>}
+          {item && (
+            <OwnDetails key={item.id} play={play} item={item} />
+          )}
+        </>
       )}
       <p class="foot quiet"><span>Carrying {kilograms(weigh(own))}{limit ? ` of ${kilograms(limit)}` : ''}</span></p>
     </Window>

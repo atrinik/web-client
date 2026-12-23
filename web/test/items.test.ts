@@ -203,8 +203,8 @@ test('quick slots count from 0 when read and from 1 when written', () => {
 });
 
 test('items are sorted and described', () => {
-  const item = (rest: Partial<Item>): Item => ({ id: 1, place: ME, flags: 0, weight: 250, face: 0, name: 'x', count: 2, type: 15, level: 0, cost: 0, text: '', ...rest });
-  assert.deepEqual(['all', 'worn', 'food', 'magic'].map((shelf) => onShelf(shelf as 'all', item({ type: 6, flags: Flag.WORN }))), [true, true, true, false]);
+  const item = (rest: Partial<Item>): Item => ({ id: 1, place: ME, flags: 0, weight: 250, face: 0, name: 'x', count: 2, type: 15, subtype: 0, level: 0, cost: 0, text: '', ...rest });
+  assert.deepEqual((['all', 'food', 'magic'] as const).map((shelf) => onShelf(shelf, item({ type: 6 }))), [true, true, false]);
   assert.equal(onShelf('all', item({ type: Type.FORCE })), false);
   assert.equal(verb(item({ type: 16, flags: Flag.WORN })), 'Take off');
   assert.deepEqual([verb(item({ type: Type.CONTAINER })), verb(item({ type: Type.CONTAINER, flags: Flag.WORN })), verb(item({ type: Type.CONTAINER }), true)], ['Ready', 'Open', 'Close']);

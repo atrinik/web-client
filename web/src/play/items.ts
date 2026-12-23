@@ -8,7 +8,7 @@ export const GROUND = 0;
 /** Quick slots shown; the server keeps more. */
 export const QUICK_SLOTS = 8;
 export const Flag = { WORN: 1, UNPAID: 2, MAGICAL: 4, CURSED: 8, DAMNED: 16, LOCKED: 64, TRAPPED: 128, TWO_HANDED: 256 } as const;
-export const Type = { REGION_MAP: 7, SPELL: 29, SKILL: 43, POISON: 105, FORCE: 114, CONTAINER: 122 } as const;
+export const Type = { REGION_MAP: 7, SPELL: 29, SKILL: 43, SKILL_ITEM: 52, POISON: 105, FORCE: 114, CONTAINER: 122 } as const;
 /** Bits of the fields in an ITEM_UPDATE. */
 const Field = { PLACE: 1, FLAGS: 2, WEIGHT: 4, FACE: 8, NAME: 16, ANIMATION: 32, SPEED: 64, COUNT: 128, DIRECTION: 256, TYPE: 512, EXTRA: 1024, GLOW: 2048 } as const;
 const ON_GROUND = Field.FLAGS | Field.WEIGHT | Field.FACE | Field.DIRECTION | Field.NAME | Field.ANIMATION | Field.SPEED | Field.COUNT | Field.GLOW;
@@ -27,6 +27,7 @@ export interface Item {
   readonly count: number;
   /** The server tells this and the rest only of things that are not on the ground. */
   readonly type: number;
+  readonly subtype: number;
   /** Percent; undefined if the item is not identified. */
   readonly quality?: number;
   readonly condition?: number;
@@ -39,7 +40,7 @@ export interface Item {
 }
 
 type Draft = { -readonly [Key in keyof Item]: Item[Key] };
-export const blank = (id: number, place: number): Draft => ({ id, place, flags: 0, weight: 0, face: 0, name: '', count: 1, type: 0, level: 0, cost: 0, text: '' });
+export const blank = (id: number, place: number): Draft => ({ id, place, flags: 0, weight: 0, face: 0, name: '', count: 1, type: 0, subtype: 0, level: 0, cost: 0, text: '' });
 
 /** Reads the fields of an item that a packet flags as present. */
 export function readFields(reader: PacketReader, fields: number, item: Draft): void {
@@ -49,7 +50,7 @@ export function readFields(reader: PacketReader, fields: number, item: Draft): v
   if (fields & Field.FACE) item.face = reader.u16();
   if (fields & Field.DIRECTION) reader.u8();
   if (fields & Field.TYPE) {
-    [item.type] = [reader.u8(), reader.u8()];
+    [item.type, item.subtype] = [reader.u8(), reader.u8()];
     const quality = reader.u8();
     delete item.quality;
     delete item.condition;
@@ -226,8 +227,11 @@ export class Items {
   /** Casts a spell or uses a skill at the target; uses, wears, takes off, reads or opens anything else. */
   use(item: Item): void {
     if (waits(item)) this.#send(new PacketWriter(Send.FIRE).u8(0).u32(item.id).u32(0));
-    else this.#send(new PacketWriter(Send.ITEM_APPLY).u32(item.id));
+    else this.apply(item);
   }
+
+  /** Wears, takes off, reads or opens an item, or makes it ready. */
+  apply(item: Item): void { this.#send(new PacketWriter(Send.ITEM_APPLY).u32(item.id)); }
 
   examine(item: Item): void { this.#send(new PacketWriter(Send.ITEM_EXAMINE).u32(item.id)); }
 
@@ -285,14 +289,13 @@ function take(items: Map<number, Item>, lists: Map<number, readonly number[]>, i
 
 const FOOD = [6, 54];
 const MAGIC = [3, 5, 39, 70, 85, 109, 111];
-const WEARABLE = [16, 33, 34, 35, 39, 70, 87, 99, 100, 104, 113];
+const WEARABLE = [16, 33, 34, 35, 39, 45, 70, 87, 99, 100, 104, 113];
 
-export type Shelf = 'all' | 'worn' | 'food' | 'magic';
+export type Shelf = 'all' | 'food' | 'magic';
 /** Whether an item belongs to a part of the inventory. */
 export function onShelf(shelf: Shelf, { type, flags }: Item): boolean {
   // Effects are shown elsewhere.
   if (([Type.SPELL, Type.SKILL, Type.POISON, Type.FORCE] as number[]).includes(type)) return false;
-  if (shelf === 'worn') return (flags & Flag.WORN) !== 0;
   if (shelf === 'food') return FOOD.includes(type);
   return shelf === 'all' || MAGIC.includes(type) || (flags & Flag.MAGICAL) !== 0;
 }
@@ -300,15 +303,21 @@ export function onShelf(shelf: Shelf, { type, flags }: Item): boolean {
 /** Whether using an item has to wait until the player can act again. */
 export const waits = ({ type }: Item): boolean => type === Type.SPELL || type === Type.SKILL;
 
+/** The pen for writing is the one skill item that is used and not made ready. */
+export const isPen = ({ type, subtype }: Item): boolean => type === Type.SKILL_ITEM && subtype === 0;
+
 /** What using an item is called. Whether a container is open is known by its contents: its flag lags behind. */
-export function verb({ type, flags }: Item, open = false): string {
+export function verb(item: Item, open = false): string {
+  const { type, flags } = item;
   if (type === Type.SPELL) return 'Cast';
   if (type === Type.CONTAINER) return open ? 'Close' : flags & Flag.WORN ? 'Open' : 'Ready';
   if (type === 6) return 'Eat';
   if (type === 5 || type === 54) return 'Drink';
   if ([8, 85, 111].includes(type)) return 'Read';
   if (WEARABLE.includes(type)) return flags & Flag.WORN ? 'Take off' : 'Wear';
-  if ([3, 13, 14, 15, 109].includes(type)) return flags & Flag.WORN ? 'Put away' : 'Ready';
+  if (type === 74) return flags & Flag.WORN ? 'Put out' : 'Light';
+  if (isPen(item)) return 'Use';
+  if (([3, 13, 14, 15, Type.SKILL_ITEM, 109] as number[]).includes(type)) return flags & Flag.WORN ? 'Put away' : 'Ready';
   return 'Use';
 }
 

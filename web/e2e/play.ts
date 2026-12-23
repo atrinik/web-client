@@ -1,6 +1,6 @@
 /**
  * Plays as somebody new would, in one browser: makes an account and a
- * character, walks, talks, picks up, casts, fights, and survives a lost connection.
+ * character, walks, talks, picks up, dresses, casts, fights, and survives a lost connection.
  * Needs the same local server, gateway and page as `world.ts`. The server has the maps of regions only if
  * their files were put into its `assets/client-maps` before it started; docs/wire/regions.md says how to make them.
  *
@@ -131,6 +131,53 @@ try {
   await page.getByRole('button', { name: /sword.*in use/ }).first().waitFor();
   await page.keyboard.press('i');
   ok('an item is dropped, picked up again and wielded');
+
+  for (const what of ['buckler', 'bow_short', 'ring_generic title "of One" str 1', 'ring_generic title "of Two" str 1', 'ring_generic title "of Three" con 1']) await command(page, `/create ${what}`);
+  await page.keyboard.press('i');
+  await page.getByRole('button', { name: 'Worn', exact: true }).click();
+  const places = page.getByRole('group', { name: 'What you wear' });
+  const still = () => page.waitForFunction(() => !window.atrinik.app.play.value!.dressing.change.value);
+  const wear = async (place: string, what: RegExp) => {
+    await places.getByRole('button', { name: `${place}:` }).click();
+    await page.getByRole('group', { name: `For ${place}` }).getByRole('button', { name: what }).first().click();
+    await still();
+    // Clicked twice; the second click comes after the server's answer, and must not hit what is there by then.
+    const button = page.getByRole('button', { name: /^(Wear|Ready)$/ });
+    await button.scrollIntoViewIfNeeded();
+    const { x, y, width, height } = (await button.boundingBox())!;
+    await page.mouse.click(x + width / 2, y + height / 2);
+    await page.waitForTimeout(250);
+    const now = await page.locator('.details button.primary').boundingBox();
+    assert.deepEqual([now!.x, now!.y], [x, y], 'the button stays where it is when the thing is on');
+    await page.mouse.click(x + width / 2, y + height / 2);
+  };
+  const holds = (place: string, what: string) => places.getByRole('button', { name: new RegExp(`^${place}: .*${what}`) }).waitFor();
+  await wear('Shield', /buckler/);
+  await holds('Shield', 'buckler');
+  const rings = () => places.getByRole('button', { name: / ring:/ }).evaluateAll((all) => all.map((one) => /of (\w+)/.exec(one.getAttribute('aria-label')!)?.[1]));
+  const off = (what: string) => page.getByRole('group', { name: /^For .* ring$/ }).getByRole('button', { name: what }).waitFor();
+  await wear('Left ring', /of One/);
+  await holds('Left ring', 'of One');
+  await wear('Right ring', /of Two/);
+  await holds('(Left|Right) ring', 'of Two');
+  const [, left] = await rings();
+  await wear('Left ring', /of Three/);
+  await holds('(Left|Right) ring', 'of Three');
+  await off(`of ${left}`);
+  const [right] = await rings();
+  await wear('Right ring', new RegExp(`of ${left}`));
+  await holds('(Left|Right) ring', `of ${left}`);
+  await off(`of ${right}`);
+  await wear('Ranged', /bow/);
+  await holds('Ranged', 'bow');
+  await places.getByRole('button', { name: 'Shield:' }).click();
+  await page.getByText(/buckler gives nothing while you have the .*bow ready/).waitFor();
+  await shot('worn');
+  await still();
+  await page.getByRole('button', { name: 'Take off' }).click();
+  await places.getByRole('button', { name: 'Shield: empty' }).waitFor();
+  await page.keyboard.press('i');
+  ok('things are worn in their places, and either ring is replaced');
 
   const effects = page.getByRole('region', { name: 'Effects' });
   await command(page, '/create slowness applied 1');
