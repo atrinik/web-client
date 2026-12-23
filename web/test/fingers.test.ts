@@ -25,7 +25,7 @@ function start(context: TestContext) {
     tap: (x, y) => did.push(['tap', x, y]), steer: (right, down) => did.push([right, down]), resize: (step) => did.push(step), middle: () => [200, 200],
   }, stop.signal);
   const send = (type: string, x = 0, y = 0, pointerId = 1, pointerType = 'touch') => surface.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { clientX: x, clientY: y, pointerId, pointerType }));
-  return { send, page, stop, take: () => did.splice(0), tick: (ms: number) => context.mock.timers.tick(ms) };
+  return { send, surface, page, stop, take: () => did.splice(0), tick: (ms: number) => context.mock.timers.tick(ms) };
 }
 
 test('a short touch is a tap where it began; the mouse is left alone', (context) => {
@@ -43,7 +43,7 @@ test('a short touch is a tap where it began; the mouse is left alone', (context)
 });
 
 test('a finger that stays or slides walks until it is lifted', (context) => {
-  const { send, take, tick, page, stop } = start(context);
+  const { send, surface, take, tick, page, stop } = start(context);
   send('pointerdown', 300, 200);
   tick(250);
   send('pointermove', 200, 300);
@@ -60,6 +60,12 @@ test('a finger that stays or slides walks until it is lifted', (context) => {
   page.dispatchEvent(new Event('blur'));
   send('pointermove', 200, 300);
   assert.deepEqual(take(), [[1, 0], [0, 0]]);
+  send('pointerdown', 300, 200);
+  tick(250);
+  surface.dispatchEvent(Object.assign(new Event('pointerdown'), { clientX: 200, clientY: 300, pointerId: 9, pointerType: 'touch', isPrimary: true }));
+  tick(250);
+  send('pointerup', 200, 300, 9);
+  assert.deepEqual(take(), [[1, 0], [0, 0], [0, 1], [0, 0]], 'one that was never seen to lift does not walk on');
   send('pointerdown', 300, 200);
   stop.abort();
   tick(250);

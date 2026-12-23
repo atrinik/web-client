@@ -41,12 +41,12 @@ async function touch(what: 'down' | 'move' | 'up', points: readonly Point[] = []
 }
 const menu = (which: string) => page.getByRole('navigation').getByRole('button', { name: which, exact: true });
 const player = async () => { const { x, y } = await where(page); return [x, y] as const; };
-/** Nothing that can be pressed may lie outside the screen or under another such thing. */
-const covered = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.bottom button, .menu button')].filter((button) => {
+/** Which of the buttons lie outside the screen or under something. */
+const covered = (which = '.actions button, .quick button, .menu button') => page.evaluate((selector) => [...document.querySelectorAll<HTMLElement>(selector)].filter((button) => {
   const { left, top, width, height } = button.getBoundingClientRect();
   const under = document.elementFromPoint(left + width / 2, top + height / 2);
   return left < 0 || top < 0 || left + width > innerWidth || top + height > innerHeight || !under || !button.contains(under);
-}).map((button) => button.textContent || button.ariaLabel));
+}).map((button) => button.textContent || button.ariaLabel), which);
 
 try {
   await begin(page, `p2e${letters}`, password, `P${letters}`);
@@ -103,15 +103,15 @@ try {
 
   for (const which of ['Inventory', 'Skills', 'Map']) {
     await menu(which).tap();
-    await page.locator('.window').first().waitFor();
+    await page.locator('.window:visible').first().waitFor();
     await menu(which).tap();
   }
-  for (const which of ['Character', 'Party', 'Help', 'Settings']) {
+  for (const which of ['Character', 'Party', 'Quests', 'Help', 'Settings']) {
     await menu('More').tap();
     await menu(which).tap();
-    await page.locator('.window').first().waitFor();
+    await page.locator('.window:visible').first().waitFor();
     await page.getByRole('button', { name: /^Close / }).last().tap();
-    await page.locator('.window').first().waitFor({ state: 'detached' });
+    await page.locator('.window:visible').first().waitFor({ state: 'detached' });
   }
   ok('every window opens from the menu and closes');
 
@@ -122,13 +122,75 @@ try {
   await page.getByRole('button', { name: 'Close Messages' }).tap();
   ok('a tap on a name writes to the player');
 
-  for (const [width, height] of [[844, 390], [667, 375], [320, 568], [932, 430]] as const) {
+  // With a target there are more buttons; and any has to work while another finger walks.
+  // Away from the guards of the town.
+  await go(page, 'world_6_58', 5, 19);
+  await command(page, '/create kobold');
+  await command(page, '/tpto /shattered_islands/world_6_58 5 22');
+  const attack = page.getByRole('button', { name: 'Attack', exact: true });
+  // It takes a moment to appear.
+  for (let left = 20; left > 0 && !(await attack.isVisible()); left--) {
+    await page.getByRole('button', { name: 'Next enemy' }).tap();
+    await page.waitForTimeout(300);
+  }
+  await shot('target');
+  assert.ok(await attack.isVisible(), 'no target');
+  assert.deepEqual(await covered(), [], 'with a target');
+  const next = page.getByRole('button', { name: 'Next row' });
+  const { x: left, y: top, width: wide, height: high } = (await next.boundingBox())!;
+  const on = [left + wide / 2, top + high / 2] as const;
+  await touch('down', [[300, 422]]);
+  await page.waitForTimeout(400);
+  if (chrome) {
+    await touch('down', [[300, 422], on]);
+    await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [{ x: on[0], y: on[1], id: 1 }] });
+  } else {
+    await next.evaluate((button, [x, y]) => {
+      for (const type of ['pointerdown', 'pointerup']) button.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, isPrimary: false }));
+    }, on);
+  }
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => window.atrinik.app.play.value!.items.row.value), 1, 'pressed once');
+  await touch('up');
+  ok('a second finger presses a button while the first one walks');
+
+  for (const [width, height] of [[844, 390], [667, 375], [568, 320], [320, 568], [932, 430]] as const) {
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(400);
     await shot(`${width}x${height}`);
     assert.deepEqual(await covered(), [], `${width} x ${height}`);
   }
-  ok('every button stays in reach on its side and on small screens');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => { document.documentElement.dataset['text'] = 'large'; });
+  await page.waitForTimeout(400);
+  assert.deepEqual(await covered(), [], 'large text');
+  await shot('large');
+  await page.evaluate(() => { document.documentElement.dataset['text'] = 'medium'; });
+  ok('every button stays in reach on its side, on small screens and with large text');
+
+  // The keyboard of a tablet takes so much of the height that the page is laid out for a phone.
+  await page.setViewportSize({ width: 900, height: 700 });
+  await line.fill('half a sentence');
+  await page.setViewportSize({ width: 900, height: 380 });
+  await page.waitForTimeout(300);
+  assert.ok(await line.isVisible() && await line.evaluate((one) => one === document.activeElement), 'the keyboard closed what is typed in');
+  await line.fill('');
+  await page.setViewportSize({ width: 390, height: 844 });
+  if (!(await line.isVisible())) await menu('Chat').tap();
+  await line.fill('/help');
+  await line.press('Enter');
+  await page.locator('.windows .window:visible').first().waitFor();
+  assert.deepEqual(await covered('.windows .window .close'), [], 'a page came up behind the messages');
+  await page.locator('.windows .close').first().tap();
+  for (const which of ['Map', 'Chat']) {
+    await menu(which).tap();
+    await page.evaluate(() => (window.atrinik.app.lost.value = { reason: 'a test', retrying: false }));
+    await page.getByRole('alertdialog').waitFor();
+    assert.deepEqual(await covered('.notice button'), [], `the notice of a lost connection lies under ${which}`);
+    await page.evaluate(() => (window.atrinik.app.lost.value = undefined));
+    await menu(which).tap();
+  }
+  ok('typing, pages and notices are not hidden by each other');
   await browser.close();
 } catch (error) {
   await shot('failed').catch(() => {});

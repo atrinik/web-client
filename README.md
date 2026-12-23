@@ -64,7 +64,8 @@ goes to the chat line first, to be looked at and sent with Enter.
 | Esc | close the window, or drop the target |
 
 On a phone, tap instead of clicking. A finger held on the world walks that way
-until it is lifted, and sliding it turns; two fingers change the size of the world.
+until it is lifted, and sliding it turns; meanwhile another finger can press buttons.
+Two fingers on the world change its size.
 New messages show for a few seconds over the world, and a tap on them, or on
 Chat, opens them all with the line for typing. More holds the other windows.
 

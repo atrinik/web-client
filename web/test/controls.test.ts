@@ -73,6 +73,31 @@ test('turns without stopping, and stops when the page loses the keys', (context)
   assert.deepEqual(take().map(([command]) => command), [Send.CLEAR]);
 });
 
+test('a finger walks as the keys do, and together with them', (context) => {
+  const { controls, key, take, tick, canvas, session, calls } = start(context);
+  controls.steer(1, 0);
+  assert.deepEqual(take(), [[Send.MOVE, 2, 0, 0, 0, 0, 0]]);
+  tick(120);
+  const [[, towards, run, ...epoch]] = take() as [number[]];
+  assert.deepEqual([towards, run], [2, 1]);
+  controls.steer(1, 0);
+  assert.deepEqual(take(), [], 'the same again is nothing new');
+  key('keydown', 'ArrowUp');
+  assert.deepEqual(take().map(([command, to]) => [command, to]), [[Send.CLEAR, Send.MOVE], [Send.MOVE, 1]]);
+  key('keyup', 'ArrowUp');
+  const [, [, , , ...again]] = take() as [number[], number[]];
+  controls.steer(0, 0);
+  assert.deepEqual(take(), [[Send.CLEAR, Send.MOVE, ...again]]);
+  assert.notDeepEqual(again, epoch);
+  session.phase = 'closed';
+  controls.steer(1, 0);
+  session.phase = 'playing';
+  calls.splice(0);
+  // A tap is told apart from this elsewhere.
+  canvas.dispatchEvent(Object.assign(new Event('pointerdown'), { button: 0, pointerType: 'touch' }));
+  assert.deepEqual([take(), calls], [[], []]);
+});
+
 test('leaves other keys and shortcuts to the browser', (context) => {
   const { key, sent } = start(context);
   assert.equal(key('keydown', 'KeyR'), true);

@@ -57,6 +57,11 @@ export function fingers(surface: HTMLElement, touched: Touched, signal: AbortSig
     eighth = undefined;
     if (doing === 'walking') touched.steer(0, 0);
   };
+  const forget = () => {
+    halt();
+    down.clear();
+    doing = 'nothing';
+  };
   const distance = () => {
     const [[ax, ay], [bx, by]] = [...down.values()] as unknown as [readonly [number, number], readonly [number, number]];
     return Math.hypot(ax - bx, ay - by);
@@ -65,7 +70,9 @@ export function fingers(surface: HTMLElement, touched: Touched, signal: AbortSig
     if ((event as PointerEvent).pointerType === 'touch') run(event as PointerEvent);
   }, { signal });
 
-  on('pointerdown', ({ pointerId, clientX, clientY }) => {
+  on('pointerdown', ({ pointerId, clientX, clientY, isPrimary }) => {
+    // No other finger is down then, whatever became of the one before.
+    if (isPrimary) forget();
     down.set(pointerId, [clientX, clientY]);
     if (down.size === 1) {
       first = [clientX, clientY];
@@ -99,13 +106,24 @@ export function fingers(surface: HTMLElement, touched: Touched, signal: AbortSig
   };
   on('pointerup', lift(true));
   on('pointercancel', lift(false));
-  const forget = () => {
-    halt();
-    down.clear();
-    doing = 'nothing';
-  };
   addEventListener('blur', forget, { signal });
   signal.addEventListener('abort', () => clearTimeout(hold));
   // A long touch opens the browser's menu on some phones, which would end the walk.
   surface.addEventListener('contextmenu', (event) => { if (doing !== 'nothing' || (event as PointerEvent).pointerType === 'touch') event.preventDefault(); }, { signal });
+}
+
+/** Lets a finger press buttons while another one walks: browsers make a click of a finger that is alone only. */
+export function pressBeside(event: PointerEvent): void {
+  if (event.pointerType !== 'touch' || event.isPrimary) return;
+  const button = (event.target as Element).closest('button');
+  if (!button) return;
+  const over = new AbortController();
+  const lift = (end: PointerEvent) => {
+    if (end.pointerId !== event.pointerId) return;
+    over.abort();
+    const { left, right, top, bottom } = button.getBoundingClientRect();
+    if (end.type === 'pointerup' && end.clientX >= left && end.clientX <= right && end.clientY >= top && end.clientY <= bottom) button.click();
+  };
+  addEventListener('pointerup', lift, { signal: over.signal });
+  addEventListener('pointercancel', lift, { signal: over.signal });
 }

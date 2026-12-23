@@ -2,6 +2,7 @@ import { useSignal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import type { App } from '../app.ts';
 import { letter, takesKeys } from '../controls.ts';
+import { pressBeside } from '../fingers.ts';
 import { tellTo } from '../play/chat.ts';
 import type { Version } from '../net/version.ts';
 import type { Play } from '../play/play.ts';
@@ -113,8 +114,13 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
     // The answer is a page to read, which takes the place of the window.
     if (open.value === 'quests') play.talk.quests();
   };
-  // Only a phone has these.
-  useEffect(() => { if (!phone.value && (open.value === 'chat' || open.value === 'more')) close(); }, [phone.value]);
+  // Only a phone has these. The keyboard of a tablet can leave so little room that it becomes one; the line stays.
+  useLayoutEffect(() => {
+    if (!phone.value) { if (open.value === 'chat' || open.value === 'more') close(); }
+    else if (input.current && document.activeElement === input.current) open.value = 'chat';
+  }, [phone.value]);
+  // What the player asked for in the messages, or is told, is not to come up behind them.
+  useEffect(() => { if (page.value || dialogue.value) closeChat(); }, [page.value, dialogue.value]);
   useLayoutEffect(() => {
     if (typing.current) input.current?.focus();
     typing.current = false;
@@ -192,7 +198,11 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
   const spoken = useMemo<RichContext>(() => ({ ...context, follows: () => true }), [context]);
   return (
     // Clicking a button leaves the keys with the game.
-    <div class="game" onMouseDown={(event) => { if ((event.target as Element).closest('button')) event.preventDefault(); }}>
+    <div class="game" onMouseDown={(event) => { if ((event.target as Element).closest('button')) event.preventDefault(); }}
+      onPointerDown={(event) => {
+        pressBeside(event);
+        if (open.value === 'more' && (event.target as Element).closest('.world')) close();
+      }}>
       <World play={play} />
       <div class="corner">
         <Me play={play} rules={app.rules.value} />

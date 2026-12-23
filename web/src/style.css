@@ -287,11 +287,14 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
   .quick .turn span { font-size: 0.9rem; }
 
   .fresh { grid-area: fresh; justify-self: start; max-width: 100%; padding: 0; }
-  .bottom .fresh { display: block; }
+  .bottom .fresh { display: block; pointer-events: none; }
   .fresh ol { display: grid; gap: 2px; justify-items: start; }
-  .fresh li { display: -webkit-box; max-width: 100%; padding: 0.1rem 0.5rem; overflow: hidden; border-radius: 6px; background: rgb(16 19 23 / 60%); overflow-wrap: anywhere; text-shadow: 0 1px 2px #000; -webkit-box-orient: vertical; -webkit-line-clamp: 2; animation: fade 8s linear forwards; }
+  .fresh li { pointer-events: auto; display: -webkit-box; max-width: 100%; padding: 0.1rem 0.5rem; overflow: hidden; border-radius: 6px; background: rgb(16 19 23 / 60%); overflow-wrap: anywhere; text-shadow: 0 1px 2px #000; -webkit-box-orient: vertical; -webkit-line-clamp: 2; animation: fade 8s linear forwards; }
   .log { display: none; }
-  .log.open, .region { z-index: 1; }
+  .region { z-index: 1; }
+  /* Over a conversation, whose answers can be commands to look at first. */
+  .log.open { z-index: 2; }
+  .notice { z-index: 3; }
   .log.open { inset: auto var(--gap) var(--menu); display: flex; flex-direction: column; width: auto; height: min(30rem, calc(100% - var(--menu) - var(--gap))); background: var(--solid); }
   .log.open > [role=log] { flex: 1; min-height: 0; }
   .log.open ol { max-height: 100%; }
@@ -314,10 +317,10 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 @media (min-width: 561px) and (max-width: 1000px) and (max-height: 560px) {
   .companions { display: none; }
   .menu { left: auto; width: 20rem; }
-  .bottom { bottom: var(--gap); grid-template: "fresh quick" minmax(0, auto) "actions menu" minmax(3.6rem, auto) / minmax(0, 1fr) 20rem; }
+  .bottom { bottom: var(--gap); grid-template: "fresh quick" 1fr "actions quick" auto "actions menu" 3.6rem / minmax(0, 1fr) 20rem; }
   .bottom > .fresh, .actions { align-self: end; }
   .actions { justify-self: start; }
-  .quick { justify-self: end; }
+  .quick { align-self: end; justify-self: end; }
   .log.open { right: auto; bottom: var(--gap); width: calc(100vw - 20rem - 3 * var(--gap)); height: calc(100% - 2 * var(--gap)); }
   .windows { top: var(--gap); left: auto; width: min(24rem, calc(100vw - 2 * var(--gap))); max-height: none; justify-content: end; }
   .effects { top: var(--gap); width: calc(100vw - 25rem - 3 * var(--gap)); }
@@ -325,8 +328,8 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
   .update.playing { top: 8rem; }
 }
 /* Too low for more, which would cover the character. */
-@media (max-width: 560px) and (max-height: 700px) { .fresh li { -webkit-line-clamp: 1; } .fresh li:not(:nth-last-child(-n+2)) { display: none; } }
-@media (max-width: 560px) and (max-height: 600px) { .fresh li:not(:last-child) { display: none; } }
-@keyframes fade { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
+@media (max-width: 560px) and (max-height: 700px), (max-width: 1000px) and (max-height: 400px) { .fresh li { -webkit-line-clamp: 1; } .fresh li:not(:nth-last-child(-n+2)) { display: none; } }
+@media (max-width: 560px) and (max-height: 600px), (max-width: 1000px) and (max-height: 340px) { .fresh li:not(:last-child) { display: none; } }
+@keyframes fade { 0%, 85% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
 @media (max-width: 700px) and (min-height: 700px) { body:has(.companions) .hint { top: 19.5rem; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } .cooling { animation: none; } }
