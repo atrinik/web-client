@@ -180,6 +180,24 @@ test('a track that fails while the player leaves does not come back later', asyn
   assert.deepEqual([heard(), opened.length], [['b1.ogg'], 2]);
 });
 
+test('music turned off stays off, whatever failed at the border before', async (t) => {
+  const { state, opened, pass, want, heard } = speakers(t);
+  state.slow = true;
+  await want('a.mid');
+  await want('b.mid');
+  await want('a.mid');
+  opened[0]!.fail();
+  await pass(2000); // The way back over the border would load it again now.
+  assert.equal(opened.length, 2);
+  opened[1]!.fail();
+  await settled();
+  state.slow = false;
+  await want(undefined);
+  const tries = opened.length;
+  await pass(60_000);
+  assert.deepEqual([heard(), opened.length], [[], tries]);
+});
+
 test('a browser that does not know the format says so', async (t) => {
   const { music, want } = speakers(t, 'NotSupportedError');
   await want('a.mid');

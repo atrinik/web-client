@@ -80,12 +80,18 @@ export class Music {
       return;
     }
     if (before === undefined) void this.#change(now);
-    else this.#settling = setTimeout(() => void this.#change(now), SETTLE_MS);
+    else this.#later(now, SETTLE_MS);
+  }
+
+  /** There is one plan at a time. */
+  #later(name: string, ms: number): void {
+    clearTimeout(this.#settling);
+    this.#settling = setTimeout(() => void this.#change(name), ms);
   }
 
   async #change(name: string): Promise<void> {
     if (this.#heard && this.#heard === this.#kept.get(name)) return;
-    if (this.#loading === name) return;
+    if (this.#loading === name || this.#wanted !== name) return;
     this.#turn.abort();
     this.#turn = new AbortController();
     const { signal: turn } = this.#turn;
@@ -115,7 +121,7 @@ export class Music {
       this.#index = undefined;
       if (turn.aborted || this.#wanted !== name) return; // Another place's turn comes by itself.
       this.problem.value = 'The music could not be loaded.';
-      this.#settling = setTimeout(() => void this.#change(name), AGAIN_MS);
+      this.#later(name, AGAIN_MS);
     } finally {
       if (!turn.aborted) this.#loading = undefined;
     }
