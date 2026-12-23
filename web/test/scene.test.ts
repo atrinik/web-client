@@ -956,3 +956,18 @@ test('cave rock that stays is drawn again as its neighbours come, change and go'
   assert.deepEqual(seen(), alone);
   assert.equal(scene.find(alone.id)?.object.face, INNER);
 });
+
+test('light: more lamps than the renderer can shade lose the farthest', () => {
+  const { world, show } = start();
+  const beacon = { radius: 14, flicker: false, color: [255, 200, 100] as const };
+  const tiles: Tiles = { '0,0': tile([object(FLOOR, 1)]) };
+  for (let i = 0; i < 180; i += 1) tiles[`${(i % 20) * 2 - 20},${Math.floor(i / 20) * 4 - 16}`] = tile([object(WALL, 2, { emitter: beacon })]);
+  show(state(0, 0, { 0: tiles, 1: { '0,0': tile([]) }, 2: { '0,0': tile([]) } }));
+  const lights = [...world.set['setLight']!.values()];
+  // As the renderer counts: the square around each, on every level it reaches and between them.
+  const samples = lights.reduce((sum, { radius }) => sum + (2 * radius + 2) ** 2 * 5 * 16, 0);
+  assert.ok(lights.length > 20 && lights.length < 100, `${lights.length} lights`);
+  assert.ok(samples <= 1 << 21);
+  const far = Math.max(...lights.map(({ position: [x, y] }) => Math.hypot(x, y)));
+  assert.ok(far < 16, `the farthest is ${far} away`);
+});
