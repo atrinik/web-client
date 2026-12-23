@@ -51,6 +51,8 @@ export class Controls {
   readonly #pick: (x: number, y: number) => Target;
   readonly #actions: Actions;
   readonly #held = new Set<string>();
+  /** Where a finger points, as the keys do. */
+  #steered: readonly [number, number] = [0, 0];
   #walking = 0;
   #epoch = 0;
   #hold: ReturnType<typeof setTimeout> | undefined;
@@ -80,7 +82,8 @@ export class Controls {
     typed('keyup', (event) => release(event.code));
     keys.addEventListener('blur', () => release(), { signal });
     canvas.addEventListener('pointerdown', (event) => {
-      if (event.button === 0) this.click(this.#pick(event.clientX, event.clientY));
+      // Fingers do more than that; see `fingers.ts`.
+      if (event.button === 0 && event.pointerType !== 'touch') this.click(this.#pick(event.clientX, event.clientY));
     }, { signal });
     signal.addEventListener('abort', () => {
       clearTimeout(this.#hold);
@@ -134,8 +137,14 @@ export class Controls {
     this.#exit = undefined;
   }
 
+  /** Walks where a finger points, both -1 to 1, until it says otherwise. */
+  steer(right: number, down: number): void {
+    this.#steered = [right, down];
+    this.#turn();
+  }
+
   #turn(): void {
-    let [right, down] = [0, 0];
+    let [right, down] = this.#steered;
     for (const code of this.#held) {
       right += KEYS[code]![0];
       down += KEYS[code]![1];

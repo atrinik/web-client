@@ -71,3 +71,24 @@ export async function point(page: Page, wanted: 'door' | 'creature' | 'item' | '
   assert.ok(found, `no ${wanted} in view`);
   return found;
 }
+
+/** Makes an account and a character, and enters the world. */
+export async function begin(player: Page, its: string, password: string, called: string): Promise<void> {
+  await player.goto(pageWith({ backend: 'webgl2' }));
+  await player.getByRole('button', { name: 'Local test server' }).click();
+  await player.getByRole('button', { name: 'New account' }).click();
+  await player.fill('[name=account]', its);
+  await player.fill('[name=password]', password);
+  await player.fill('[name=again]', password);
+  // The server lets only a few log in at once.
+  for (const race = player.getByRole('button', { name: 'Half-elf' }); !(await race.isVisible());) {
+    await player.getByRole('button', { name: 'Create account' }).click();
+    await race.or(player.getByText('temporarily busy')).waitFor();
+    if (!(await race.isVisible())) await player.waitForTimeout(1000);
+  }
+  await player.getByRole('button', { name: 'Half-elf' }).click();
+  await player.getByLabel('Character name').fill(called);
+  await player.getByRole('button', { name: 'Create character' }).click();
+  await player.getByRole('button', { name: called }).click();
+  await player.waitForFunction(() => window.atrinik?.game?.scene?.state !== undefined);
+}

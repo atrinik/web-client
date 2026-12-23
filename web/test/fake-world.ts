@@ -24,7 +24,7 @@ for (const name of ['setLevel', 'setFog', 'setWalls', 'setAmbient', 'setLight'])
     return this;
   };
 }
-for (const name of ['setHeights', 'setLighting', 'setBloom', 'setFogStyle', 'setGrade', 'setSlopeLight', 'setSky', 'setCutaway']) {
+for (const name of ['setHeights', 'setLighting', 'setBloom', 'setRoundFog', 'setGrade', 'setSlopeLight', 'setSky', 'setCutaway']) {
   (FakeWorld.prototype as Any)[name] = function (this: FakeWorld, value: unknown) {
     (this.set[name] ??= new Map()).set('', value);
     return this;

@@ -12,7 +12,14 @@ const TILE_HEIGHT = 29;
 /** Ambient light where a tile's share is full; shares carry the rest. */
 export const AMBIENT = 1.25;
 export const BLOOM = { threshold: 0.5, strength: 0.8, radius: 20 } as const;
-export const FOG_STYLE = { tint: [LOOK.fog, LOOK.fog, LOOK.fog * 1.08], grayscale: LOOK.grey } as const;
+/**
+ * The fog around the player, for a view of so many tiles. It reaches the nearest edge of the
+ * view, so that nothing changes its look when it leaves the view, and begins a few tiles before.
+ */
+export const fogAround = (center: readonly [number, number], view: number) => {
+  const reach = (view + 1) / 2;
+  return { center, clear: reach - 4, reach, tint: [LOOK.fog, LOOK.fog, LOOK.fog * 1.08] as const, grayscale: LOOK.grey };
+};
 /** How strongly someone, or a door, shows through what hides them. */
 export const HIDDEN = { living: 0.45, door: 0.35 } as const;
 export const WATER = { size: 1.2, speed: 1, flow: [0.05, 0.12], ripple: 0.6, glint: 0.6 } as const;
