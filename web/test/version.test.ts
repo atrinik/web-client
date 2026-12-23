@@ -99,7 +99,7 @@ function site(automatic: Backend) {
     return { backend, destroy: () => { state.destroyed += 1; } };
   });
   const canvas = {} as HTMLCanvasElement;
-  return { state, prepare: (backend?: Backend) => renderers.prepare(canvas, backend), create: async (backend?: Backend) => (await renderers.create(canvas, backend)).backend };
+  return { state, prepare: (backend?: Backend) => renderers.prepare(() => canvas, backend), create: async (backend?: Backend) => (await renderers.create(() => canvas, backend)).backend };
 }
 
 test('after a deployment the renderer that is loaded has to do', async () => {
@@ -121,10 +121,53 @@ test('a renderer still on its way is waited for, and without any the first reaso
     await new Promise((done) => setTimeout(done, 20));
     return { backend, destroy() {} };
   });
-  slow.prepare({} as HTMLCanvasElement, 'webgl2');
-  assert.equal((await slow.create({} as HTMLCanvasElement, 'webgpu')).backend, 'webgl2');
+  slow.prepare(() => ({}) as HTMLCanvasElement, 'webgl2');
+  assert.equal((await slow.create(() => ({}) as HTMLCanvasElement, 'webgpu')).backend, 'webgl2');
   const none = site('webgl2');
   none.state.gone = true;
   none.prepare();
   await assert.rejects(none.create('webgpu'), /no webgpu/);
+});
+
+/** A browser that has only some ways to draw. A canvas that one has begun with is of no use to the other. */
+function browser(works: Backend[], automatic: Backend = 'webgpu') {
+  const begun = new WeakMap<object, Backend>();
+  const renderers = new Renderers(async (canvas, { backend = automatic }) => {
+    if ((begun.get(canvas) ?? backend) !== backend) throw new Error('canvas already in use');
+    begun.set(canvas, backend);
+    await new Promise(setImmediate);
+    if (!works.includes(backend)) throw new Error(`no ${backend}`);
+    return { backend, destroy() {} };
+  });
+  const fresh = () => ({}) as HTMLCanvasElement;
+  return { works, renderers, prepare: (backend?: Backend) => renderers.prepare(fresh, backend), create: async (backend?: Backend) => (await renderers.create(fresh, backend)).backend };
+}
+
+test('a way to draw that does not work gives way to one that does', async () => {
+  for (const wanted of [undefined, 'webgpu', 'webgl2'] as const) for (const only of ['webgpu', 'webgl2'] as const) {
+    const { prepare, create } = browser([only]);
+    assert.equal(await create(wanted), only, 'without anything loaded');
+    prepare(wanted);
+    assert.equal(await create(wanted), only, 'saved, after a reload');
+  }
+  const switched = browser(['webgl2'], 'webgl2');
+  switched.prepare();
+  assert.equal(await switched.create(), 'webgl2');
+  switched.prepare('webgpu');
+  assert.equal(await switched.create('webgpu'), 'webgl2');
+  await assert.rejects(browser([]).create('webgpu'), /no webgpu/);
+});
+
+test('what stopped drawing is the last choice from then on', async () => {
+  const { works, renderers, create } = browser(['webgpu', 'webgl2']);
+  assert.equal(await create('webgpu'), 'webgpu');
+  renderers.broke('webgpu');
+  assert.deepEqual([await create('webgpu'), await create()], ['webgl2', 'webgl2']);
+  works.splice(1);
+  assert.equal(await create(), 'webgpu', 'better than nothing');
+  works.length = 0;
+  await assert.rejects(create(), /no webgpu/);
+  const other = browser([]);
+  other.renderers.broke('webgl2');
+  await assert.rejects(other.create(), /no webgl2/, 'the one that broke says why');
 });

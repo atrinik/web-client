@@ -9,7 +9,7 @@ import { loadPage, Version } from './net/version.ts';
 import { Stat } from './play/stats.ts';
 import { Send } from './protocol/commands.ts';
 import { PacketWriter } from './protocol/packet.ts';
-import { renderers } from './renderer.ts';
+import { NAMES, renderers, type Backend } from './renderer.ts';
 import { change, settings, type Settings } from './settings.ts';
 import { Characters, Login, Servers } from './ui/entrance.tsx';
 import { GameView } from './ui/game.tsx';
@@ -32,6 +32,9 @@ const LOCAL: ServerEntry = {
   id: 'local', name: 'Local test server', players: 0, version: '', comment: 'A gateway on this machine', accessRequired: false,
   gateway: query.get('gateway') ?? 'ws://127.0.0.1:8730/v1/connect',
 };
+
+/** The way to draw that the player has been told does not work. */
+let told: Backend | undefined;
 
 const surroundings: Surroundings = {
   servers: () => loadDirectory(),
@@ -58,7 +61,18 @@ const surroundings: Surroundings = {
       failed,
     });
     game.zoom = settings.value.zoom;
-    game.start(library).then(() => (play.loading.value = ''), (error: unknown) => {
+    const wanted = options().backend;
+    game.start(library).then(() => {
+      play.loading.value = '';
+      const used = game.renderer?.backend;
+      if (!wanted || !used || used === wanted || told === wanted) return;
+      told = wanted;
+      const absent = wanted === 'webgpu' && !(navigator as { gpu?: unknown }).gpu;
+      const text = `${absent ? 'This browser has WebGPU turned off or does not support it' : `${NAMES[wanted]} does not work right now`}. Drawing with ${NAMES[used]} instead.`;
+      play.note(text);
+      // The welcome of the server soon moves the messages on.
+      play.announcement.value = { text, color: 'ffffff' };
+    }, (error: unknown) => {
       // The session tells why the connection was lost.
       if (play.session.phase === 'closed' || !game.running) return;
       failed(error instanceof Error ? error.message : 'unknown error');
@@ -95,7 +109,7 @@ function Page() {
 render(<Page />, document.body);
 void app.loadServers();
 const backend = computed(() => options().backend);
-effect(() => renderers.prepare(document.createElement('canvas'), backend.value));
+effect(() => renderers.prepare(() => document.createElement('canvas'), backend.value));
 
 // Lets a development page and its tests look inside.
 if (import.meta.env.DEV) Object.defineProperty(window, 'atrinik', {
