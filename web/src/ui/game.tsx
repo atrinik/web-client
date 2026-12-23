@@ -10,6 +10,7 @@ import { CharacterWindow, Me } from './character.tsx';
 import { Cooling, EffectsBar } from './effects.tsx';
 import { InventoryWindow, Nearby, QuickSlots, SkillsWindow } from './items.tsx';
 import { Log } from './log.tsx';
+import { MapWindow, MiniMap } from './map.tsx';
 import { Bar, keyOf } from './parts.tsx';
 import type { RichContext } from './rich.tsx';
 import { DialogueWindow, HelpWindow, Notice, PageWindow } from './talk.tsx';
@@ -87,7 +88,7 @@ function Actions({ play }: { play: Play }) {
   );
 }
 
-const WINDOWS = [['inventory', 'Inventory', 'i'], ['skills', 'Skills', 'k'], ['character', 'Character', 'v'], ['quests', 'Quests', 'q'], ['help', 'Help', 'h'], ['settings', 'Settings', '']] as const;
+const WINDOWS = [['inventory', 'Inventory', 'i'], ['skills', 'Skills', 'k'], ['character', 'Character', 'v'], ['map', 'Map', 'm'], ['quests', 'Quests', 'q'], ['help', 'Help', 'h'], ['settings', 'Settings', '']] as const;
 type WindowName = (typeof WINDOWS)[number][0];
 
 export function GameView({ app, play, version }: { app: App; play: Play; version: Version }) {
@@ -177,6 +178,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
         <Actions play={play} />
         <QuickSlots play={play} library={library} />
       </div>
+      {open.value === 'map' && <MapWindow key={keyOf(play)} play={play} library={library} close={close} />}
       <DialogueWindow play={play} library={library} context={spoken} />
       <Notice play={play} context={context} />
       <div class={open.value === 'inventory' ? 'windows with-ground' : 'windows'}>
@@ -186,6 +188,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
         {open.value === 'settings' && <SettingsWindow app={app} close={close} />}
         {page.value ? <PageWindow key={keyOf(page.value)} page={page.value} context={context} close={closePage} />
           : open.value === 'help' && <HelpWindow more={() => void play.talk.help()} close={close} />}
+        {open.value === '' && !page.value && <MiniMap play={play} library={library} open={() => toggle('map')} />}
         <Nearby key={keyOf(play)} play={play} library={library} />
       </div>
       <nav class="menu panel" aria-label="Windows">

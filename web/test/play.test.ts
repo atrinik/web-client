@@ -64,7 +64,7 @@ function world(creatures: Creature[], x = 100, y = 50): MapState {
     level.set(tileKey(cx, cy), { objects: new Map([[5, { layer: 5, face: 1, flags: 0, target: { id, friend } }]]) } as unknown as Tile);
   }
   return {
-    generation: 1, info: { name: '', music: '', weather: '', region: '', path: '' }, width: 17, height: 17,
+    generation: 1, info: { name: '', music: '', weather: '', region: '', regionId: '', path: '' }, width: 17, height: 17,
     player: { x, y, level: 0, subLayer: 0 }, position: [0, 0], levels: new Map([[0, level]]),
   };
 }
@@ -199,7 +199,7 @@ test('messages are kept short and few, and a party name is shown as it is', () =
 
 test('the name of a place within a map stays until the map changes', () => {
   const play = new Play({ phase: 'playing' } as Session, 'Zed');
-  const map = (name: string) => ({ name, music: '', weather: '', region: '', path: '' });
+  const map = (name: string) => ({ name, music: '', weather: '', region: '', regionId: '', path: '' });
   const town = map('Town');
   play.entered(town);
   play.receive({ command: Receive.MAPSTATS, body: body(new PacketWriter(Receive.MAPSTATS).u8(1).string('Market')) });

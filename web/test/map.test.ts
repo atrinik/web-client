@@ -52,7 +52,7 @@ test('tile keys go both ways', () => {
 test('reads a new map', () => {
   const { first } = start({ 0: tile(8, 8, { 0: 7, 5: 9 }), 1: tile(3, 4) });
   assert.equal(first!.reset, true);
-  assert.deepEqual(first!.state.info, { name: 'Town', music: 'song', weather: '', region: 'Region', path: '/town' });
+  assert.deepEqual(first!.state.info, { name: 'Town', music: 'song', weather: '', region: 'Region', regionId: 'r', path: '/town' });
   assert.deepEqual(first!.state.player, { x: 8, y: 8, level: 0, subLayer: 0 });
   assert.deepEqual(first!.state.position, [10, 10]);
   assert.deepEqual(faces(at(first, 8, 8)), { 0: 7, 5: 9 });

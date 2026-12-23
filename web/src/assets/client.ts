@@ -13,6 +13,9 @@ const MAXIMUM_FACE = 50_000;
 const MAXIMUM_DATA = 16 * 1024 * 1024;
 const encoder = new TextEncoder();
 
+/** The server has no such file. */
+export class Missing extends Error {}
+
 /** Unpacks zlib data of at most `maximum` bytes. */
 async function inflate(data: Uint8Array<ArrayBuffer>, maximum: number): Promise<Uint8Array> {
   const reader = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
@@ -93,11 +96,11 @@ export class AssetClient {
       let out: Uint8Array = head;
       let filled = 0;
       let failed = false;
-      const fail = (reason: string) => {
+      const fail = (reason: string, Kind: new (message: string) => Error = Error) => {
         if (failed) return;
         failed = true;
         stream.reset(0);
-        reject(new Error(`${path}: ${reason}`));
+        reject(new Kind(`${path}: ${reason}`));
       };
       // A stream that was given up counts until the gateway has ended it too.
       const done = () => {
@@ -117,7 +120,7 @@ export class AssetClient {
             filled += part.length;
             if (filled < HEAD) return;
             const size = new DataView(head.buffer).getUint32(1);
-            if (head[0] !== 0) return fail(`the server answered ${head[0]}`);
+            if (head[0] !== 0) return fail(`the server answered ${head[0]}`, head[0] === 1 ? Missing : Error);
             if (size > maximum) return fail('too long');
             out = new Uint8Array(HEAD + size);
             out.set(head);
