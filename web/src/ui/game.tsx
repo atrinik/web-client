@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef } from 'preact/hooks';
 import type { App } from '../app.ts';
 import { letter, takesKeys } from '../controls.ts';
 import { tellTo } from '../play/chat.ts';
+import type { Version } from '../net/version.ts';
 import type { Play } from '../play/play.ts';
 import { Stat } from '../play/stats.ts';
 import { CharacterWindow, Me } from './character.tsx';
@@ -13,6 +14,7 @@ import { Bar, keyOf } from './parts.tsx';
 import type { RichContext } from './rich.tsx';
 import { DialogueWindow, HelpWindow, Notice, PageWindow } from './talk.tsx';
 import { SettingsWindow } from './settings.tsx';
+import { reload } from './version.tsx';
 
 /** How long large words stay. */
 const ANNOUNCE_MS = 4000;
@@ -26,7 +28,7 @@ function World({ play }: { play: Play }) {
   return <div ref={place} />;
 }
 
-function Lost({ app }: { app: App }) {
+function Lost({ app, version }: { app: App; version: Version }) {
   const lost = app.lost.value;
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => button.current?.focus(), [lost === undefined]);
@@ -36,6 +38,7 @@ function Lost({ app }: { app: App }) {
       <strong>Connection lost</strong>
       <p>{lost.reason}</p>
       {lost.retrying && <p class="quiet" role="status">{app.busy.value || 'Trying again soon…'}</p>}
+      {version.outdated.value && <p>A new version of the game is ready. <button onClick={reload}>Reload</button></p>}
       <div class="row">
         <button onClick={() => app.leave()}>Log out</button>
         <button ref={button} class="primary" disabled={app.busy.value !== ''} onClick={() => void app.comeBack()}>Reconnect now</button>
@@ -87,7 +90,7 @@ function Actions({ play }: { play: Play }) {
 const WINDOWS = [['inventory', 'Inventory', 'i'], ['skills', 'Skills', 'k'], ['character', 'Character', 'v'], ['quests', 'Quests', 'q'], ['help', 'Help', 'h'], ['settings', 'Settings', '']] as const;
 type WindowName = (typeof WINDOWS)[number][0];
 
-export function GameView({ app, play }: { app: App; play: Play }) {
+export function GameView({ app, play, version }: { app: App; play: Play; version: Version }) {
   const open = useSignal<WindowName | ''>('');
   const draft = useSignal('');
   const input = useRef<HTMLInputElement>(null);
@@ -188,7 +191,7 @@ export function GameView({ app, play }: { app: App; play: Play }) {
       <nav class="menu panel" aria-label="Windows">
         {WINDOWS.map(([name, label]) => <button key={name} aria-pressed={open.value === name} onClick={() => toggle(name)}>{label}</button>)}
       </nav>
-      <Lost app={app} />
+      <Lost app={app} version={version} />
     </div>
   );
 }

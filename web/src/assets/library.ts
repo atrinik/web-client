@@ -9,6 +9,13 @@ export const ART = 'art/';
 /** A face as a part of an image file, for use in a page. */
 export interface Picture { readonly url: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 
+/** Loads an image file into the page, which then has it for good. A browser may ask for a mere link again, after a deployment took the file away. */
+async function own(url: string): Promise<string> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`no atlas ${url}`);
+  return URL.createObjectURL(await response.blob());
+}
+
 async function artIndex(): Promise<ArtIndex> {
   const response = await fetch(`${ART}index.json`).catch(() => undefined);
   if (!response?.ok || !response.headers.get('content-type')?.includes('json')) return NO_ART;
@@ -24,11 +31,15 @@ export class Library {
   readonly index: ArtIndex;
   readonly #numbers = new Map<string, number>();
   readonly #pictures = new Map<number, Picture | undefined>();
+  /** The page's own copies of the atlases that pictures are from. */
+  readonly #atlases = new Map<string, { url?: string; gone?: boolean }>();
+  readonly #own: (url: string) => Promise<string>;
   /** Changes when a picture has arrived, so that components look again. */
   readonly #arrived = signal(0);
   #gone = false;
 
-  constructor(client: AssetClient, faces: readonly FaceEntry[], animations: readonly AnimationEntry[], index: ArtIndex) {
+  constructor(client: AssetClient, faces: readonly FaceEntry[], animations: readonly AnimationEntry[], index: ArtIndex, load = own) {
+    this.#own = load;
     this.client = client;
     this.faces = faces;
     this.animations = animations;
@@ -63,8 +74,13 @@ export class Library {
     if (entry === undefined) return undefined;
     const packed = packedPlace(this.index, entry);
     const file = packed && this.index.atlases[packed[1]]?.file;
-    if (packed && file !== undefined) {
-      const picture = { url: ART + file, x: packed[2], y: packed[3], width: packed[4], height: packed[5] };
+    const atlas = packed && file !== undefined ? this.#atlas(file) : undefined;
+    if (packed && atlas && !atlas.gone) {
+      if (atlas.url === undefined) {
+        void this.#arrived.value;
+        return undefined;
+      }
+      const picture = { url: atlas.url, x: packed[2], y: packed[3], width: packed[4], height: packed[5] };
       this.#pictures.set(face, picture);
       return picture;
     }
@@ -72,6 +88,19 @@ export class Library {
     void this.#arrived.value;
     this.#fetch(face).catch((error: unknown) => console.warn(`no picture for ${entry.name}:`, error));
     return undefined;
+  }
+
+  #atlas(file: string) {
+    let atlas = this.#atlases.get(file);
+    if (atlas === undefined) {
+      const loading = atlas = {} as { url?: string; gone?: boolean };
+      this.#atlases.set(file, atlas);
+      this.#own(ART + file).then((url) => {
+        if (this.#gone) URL.revokeObjectURL(url);
+        else loading.url = url;
+      }, () => (loading.gone = true)).finally(() => (this.#arrived.value += 1)); // Without it, its faces come from the server.
+    }
+    return atlas;
   }
 
   async #fetch(face: number): Promise<void> {
@@ -87,5 +116,8 @@ export class Library {
   }
 
   /** Nothing more is wanted from this server. */
-  release(): void { this.#gone = true; }
+  release(): void {
+    this.#gone = true;
+    for (const { url } of this.#atlases.values()) if (url !== undefined) URL.revokeObjectURL(url);
+  }
 }

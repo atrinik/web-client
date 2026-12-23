@@ -52,11 +52,27 @@ The page changes at once. The gateway changes a few minutes after nobody is
 connected any more, or after four hours at the latest, which ends the sessions
 then. Until then a new page talks to the old gateway, so a change that breaks
 that needs a new mux version (`docs/GATEWAY.md`). To put a changed gateway in
-place at once:
+place at once, which ends all sessions:
 
 ```sh
 cd web && npm run build:site && npm run deploy -- --durable-objects-code-update-mode immediate
 ```
+
+### Who plays meanwhile
+
+- **The page** they have keeps working. A deployment takes the files of the
+  version before away, so a page loads its renderer at the start and keeps the
+  art that it shows in windows. Another way to draw, chosen in the settings after
+  a deployment, has to wait for a reload. Art it still lacks comes from the game server.
+- **It says that there is a new version**, with a button to reload. It looks at
+  the site every ten minutes, when the player comes back to it, and after an
+  error or a lost connection. It knows its own version by the names of its
+  scripts and styles, so a merge that does not change the page says nothing.
+- **When the gateway changes,** every session ends, also after a merge that
+  changed documentation only. Unless the player turned that off, the page tries
+  for about a minute to log in again, and returns to the character.
+
+`npm run e2e:deploy` plays through this ([README](../README.md#checks)).
 
 ## Roll back or switch off
 

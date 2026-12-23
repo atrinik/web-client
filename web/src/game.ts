@@ -1,4 +1,4 @@
-import { TilewrightRenderer, type World } from '@seraphinastudios/tilewright-render';
+import type { TilewrightRenderer, World } from '@seraphinastudios/tilewright-render';
 import { Art } from './assets/art.ts';
 import { decode } from './assets/pixels.ts';
 import { ART, type Library } from './assets/library.ts';
@@ -6,6 +6,7 @@ import { Controls, type Actions } from './controls.ts';
 import type { WorldView } from './play/play.ts';
 import { Receive } from './protocol/commands.ts';
 import type { Packet } from './protocol/framer.ts';
+import { renderers, type Backend } from './renderer.ts';
 import { VIEW_SIZE, type Session } from './session.ts';
 import { Cover, readCover, type Structure } from './world/cover.ts';
 import { LayerKind, MapDecoder, type MapState, type MapUpdate } from './world/map.ts';
@@ -19,7 +20,7 @@ const ZOOMS = [1, 2, 3, 4];
 export interface GameOptions {
   /** A time of day to stay at, instead of the server's. */
   readonly hour?: number;
-  readonly backend?: 'webgpu' | 'webgl2';
+  readonly backend?: Backend;
 }
 
 export interface GameEvents extends Actions {
@@ -98,8 +99,7 @@ export class Game implements WorldView {
 
   /** Starts drawing with the server's art. */
   async start(loading: Promise<Library>): Promise<void> {
-    const { backend } = this.#options;
-    const creating = TilewrightRenderer.create(this.canvas, backend ? { backend } : {});
+    const creating = renderers.create(this.canvas, this.#options.backend);
     const [renderer, { client, faces, animations, index }] = await Promise.all([creating, loading]).catch((error: unknown) => {
       void creating.then((unused) => unused.destroy(), () => {});
       throw error;

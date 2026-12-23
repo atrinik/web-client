@@ -93,6 +93,11 @@ connection. It takes about a minute, also with `firefox` or `webkit`, which
 `npx playwright-core install firefox webkit` gets; on Linux WebKit may need more
 system libraries. All three can run at once.
 
+`npm run e2e:deploy -- chromium` plays through a deployment. It needs the server
+and the gateway, and a page built with `npm run build:site`, which it serves
+itself. It takes the old version's files away, cuts the connection, and expects
+the game to come back and to offer the new version.
+
 The gateway's `-record DIRECTORY` keeps what a local server sends, for decoder
 tests. Use it with throwaway accounts only.
 
