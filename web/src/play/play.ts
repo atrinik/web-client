@@ -8,10 +8,11 @@ import type { Placed } from '../world/scene.ts';
 import { Clock } from '../world/sky.ts';
 import { commandOf } from './chat.ts';
 import { around, Combat } from './combat.ts';
+import { Effects } from './effects.ts';
 import { Items, Type } from './items.ts';
 import { plain } from './markup.ts';
 import { Talk } from './talk.ts';
-import { readStats, type Stats } from './stats.ts';
+import { readStats, Stat, type Stats } from './stats.ts';
 
 /** Messages kept. */
 const MESSAGES = 300;
@@ -30,6 +31,9 @@ export interface WorldView {
   stop(): void;
 }
 
+/** The time after an attack, a shot or a spell in which the server drops the next. */
+export interface Cooldown { readonly since: number; readonly seconds: number }
+
 export interface Line extends Message { readonly id: number }
 
 /** Everything the windows show about one character in the game. */
@@ -43,6 +47,9 @@ export class Play {
   readonly loading = signal('Loading the art…');
   readonly lines = signal<readonly Line[]>([]);
   readonly stats = signal<Stats>(new Map());
+  /** The last one, which may be over: the server tells only when it starts. All actions share it. */
+  readonly cooldown = signal<Cooldown | undefined>(undefined);
+  readonly effects = new Effects();
   /** Large words the server shows for a moment, such as the name of a place. */
   readonly announcement = signal<{ readonly text: string; readonly color: string } | undefined>(undefined);
   readonly clock = new Clock();
@@ -78,7 +85,8 @@ export class Play {
 
   receive(packet: Packet): void {
     switch (packet.command) {
-      case Receive.STATS: this.stats.value = readStats(packet.body, this.stats.value); return;
+      case Receive.STATS: this.#stats(packet.body); return;
+      case Receive.PLAYER_STATUS: this.effects.receive(packet.body, performance.now()); return;
       case Receive.TARGET: this.combat.receive(packet.body); return;
       case Receive.ITEM: this.items.receive(packet.body); return;
       case Receive.ITEM_UPDATE: this.items.update(packet.body); return;
@@ -149,6 +157,12 @@ export class Play {
     const someone = state && target && target.kind !== 'enemy' ? around(state).find(({ id }) => id === target.id) : undefined;
     if (someone) this.combat.approach(someone, (one) => this.talk.greet(one));
     else this.talk.answer('hello');
+  }
+
+  #stats(body: Uint8Array): void {
+    this.stats.value = readStats(body, this.stats.value, (id, seconds) => {
+      if (id === Stat.COOLDOWN) this.cooldown.value = seconds > 0 ? { since: performance.now(), seconds } : undefined;
+    });
   }
 
   #mapStats(body: Uint8Array): void {

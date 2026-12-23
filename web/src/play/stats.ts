@@ -4,7 +4,7 @@ import { PacketReader, ProtocolError } from '../protocol/packet.ts';
 export const Stat = {
   HEALTH: 1, MAX_HEALTH: 2, MANA: 3, MAX_MANA: 4, STRENGTH: 5, DEXTERITY: 6, CONSTITUTION: 7, INTELLIGENCE: 8, POWER: 9,
   EXPERIENCE: 11, LEVEL: 12, WEAPON_CLASS: 13, ARMOUR_CLASS: 14, DAMAGE: 15, SPEED: 17, WEAPON_SPEED: 19,
-  WEIGHT_LIMIT: 26, HEALTH_REGENERATION: 28, MANA_REGENERATION: 29, TARGET_HEALTH: 31,
+  WEIGHT_LIMIT: 26, HEALTH_REGENERATION: 28, MANA_REGENERATION: 29, TARGET_HEALTH: 31, COOLDOWN: 36,
   RANGED_DAMAGE: 37, RANGED_CLASS: 38, RANGED_SPEED: 39, EQUIPMENT: 100, AMMUNITION: 100, RANGED_WEAPON: 113, PROTECTION: 130,
 } as const;
 export const EQUIPMENT_SLOTS = 17;
@@ -20,8 +20,8 @@ const WIDTHS: Readonly<Record<number, Width>> = {
 /** Known values by number. */
 export type Stats = ReadonlyMap<number, number>;
 
-/** Adds the changes of a STATS packet. */
-export function readStats(body: Uint8Array, before: Stats): Stats {
+/** Adds the changes of a STATS packet. `told` hears of each, also of a value that is the same as before. */
+export function readStats(body: Uint8Array, before: Stats, told?: (id: number, value: number) => void): Stats {
   const reader = new PacketReader(body);
   const stats = new Map(before);
   while (reader.remaining > 0) {
@@ -32,6 +32,7 @@ export function readStats(body: Uint8Array, before: Stats): Stats {
     const value = Number(reader[width]());
     if (!Number.isFinite(value)) throw new ProtocolError(`invalid stat ${id}`);
     stats.set(id, value);
+    told?.(id, value);
   }
   return stats;
 }
