@@ -270,6 +270,7 @@ export class Game implements WorldView {
       const [width, height] = [this.canvas.clientWidth, this.canvas.clientHeight].map((side) => Math.max(1, Math.round(side * scale)));
       rendering = true;
       if (width !== renderer.width || height !== renderer.height) renderer.resize(width!, height!);
+      this.#composer.view(width! / this.#zoom, height! / this.#zoom);
       rendering = false;
       if (this.#artReady) {
         this.#artReady = false;

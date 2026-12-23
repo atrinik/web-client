@@ -1,16 +1,22 @@
 import type { Area, Neighbour } from './area.ts';
 import { Atlas } from './atlas.ts';
 import type { Structured } from './cover.ts';
+import { STOREY, TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
 import { LayerKind, MAXIMUM_DEPTH, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Occluder, type Tile } from './map.ts';
 import type { Authored, Cell, RoomLight } from './piece.ts';
 
 /** How far around the player the world is drawn, in tiles. `Grid` must reach that far. */
 export const REACH = 30;
+/** How much more than the screen: what is there throws shadows and light into it. The small map needs some of it as well. */
+const MARGIN = 8;
+const LEAST = 24;
 /** What was explored is remembered this far away. */
 const RECALL = 128;
 /** Pieces taken up at once, so that a large area does not stop the picture. */
 const AT_ONCE = 8;
 const LARGEST = 4;
+/** How many tiles down the screen one level is further up. */
+const RISE = (2 * STOREY) / TILE_HEIGHT;
 
 /** The level of a map, and its left, top, right and bottom. */
 type Place = readonly [number, number, number, number, number];
@@ -83,6 +89,10 @@ export class Composer implements Structured {
   readonly #plain = new WeakMap<Cell, Tile>();
   readonly #blank = new WeakMap<MapObject, MapObject>();
   #waiting = false;
+  /** How far from the player the screen reaches, along its rows of tiles and down through them. */
+  #across = 2 * REACH;
+  #down = 2 * REACH;
+  #resized = false;
   /** Counts the changes of the atlas. */
   version = 0;
 
@@ -97,6 +107,15 @@ export class Composer implements Structured {
 
   /** The area or a piece of it has changed; `fill` takes it up. */
   changed(): void { this.#waiting = true; }
+
+  /** Tells how large the world is on the screen, in art pixels. No more than that is put together. */
+  view(width: number, height: number): void {
+    const reach = (tiles: number) => Math.min(2 * REACH, Math.max(LEAST, Math.ceil(tiles) + MARGIN));
+    const [across, down] = [reach(width / TILE_WIDTH), reach(height / TILE_HEIGHT)];
+    if (across === this.#across && down === this.#down) return;
+    [this.#across, this.#down] = [across, down];
+    this.#resized = true;
+  }
 
   /** Takes an update of the map. */
   update(update: MapUpdate): MapUpdate {
@@ -126,7 +145,14 @@ export class Composer implements Structured {
   /** Takes up pieces that have arrived, the nearest first; gives nothing if there are none. */
   fill(): MapUpdate | undefined {
     const state = this.#live;
-    if (!this.#waiting || !state) return undefined;
+    if (!state) return undefined;
+    if (this.#resized) {
+      this.#resized = false;
+      const all = new ByLevel<Set<number>>(() => new Set());
+      if (this.whole) this.#all(all);
+      if (all.size > 0) return this.#compose(all, { state, reset: false, changed: new Map(), hits: [] });
+    }
+    if (!this.#waiting) return undefined;
     const maps = this.#area.maps(state);
     // The server offers nothing here. What is there stays until the player goes elsewhere.
     if (maps.length === 0) {
@@ -221,9 +247,11 @@ export class Composer implements Structured {
     return shown;
   }
 
-  #near(x: number, y: number): boolean {
-    const { player } = this.#live!;
-    return Math.abs(x - player.x) <= REACH && Math.abs(y - player.y) <= REACH;
+  /** Whether a tile may show on the screen. Higher levels are drawn further up. */
+  #near(level: number, x: number, y: number, player = this.#live!.player): boolean {
+    const [dx, dy] = [x - player.x, y - player.y];
+    return Math.abs(dx) <= REACH && Math.abs(dy) <= REACH && Math.abs(dx - dy) <= this.#across
+      && Math.abs(dx + dy - Math.round((level - player.level) * RISE)) <= this.#down;
   }
 
   #inside(dirty: ByLevel<Set<number>>, level: number, left: number, top: number, right: number, bottom: number): void {
@@ -231,7 +259,7 @@ export class Composer implements Structured {
     if (Math.abs(level - player.level) > MAXIMUM_DEPTH) return;
     const keys = dirty.of(level);
     for (let y = Math.max(top, player.y - REACH); y < Math.min(bottom, player.y + REACH + 1); y += 1) {
-      for (let x = Math.max(left, player.x - REACH); x < Math.min(right, player.x + REACH + 1); x += 1) keys.add(tileKey(x, y));
+      for (let x = Math.max(left, player.x - REACH); x < Math.min(right, player.x + REACH + 1); x += 1) if (this.#near(level, x, y)) keys.add(tileKey(x, y));
     }
   }
 
@@ -245,18 +273,13 @@ export class Composer implements Structured {
   #enter(dirty: ByLevel<Set<number>>, before: MapState['player']): void {
     const { player } = this.#live!;
     if (before.x === player.x && before.y === player.y) return;
-    const was = (x: number, y: number) => Math.abs(x - before.x) <= REACH && Math.abs(y - before.y) <= REACH;
     for (const level of this.#atlas.levels) if (Math.abs(level - player.level) <= MAXIMUM_DEPTH) {
-      for (let y = player.y - REACH; y <= player.y + REACH; y += 1) {
-        // Rows that were in reach before are new at one end only.
-        const row = Math.abs(y - before.y) <= REACH;
-        const from = row && player.x > before.x ? Math.max(player.x - REACH, before.x + REACH + 1) : player.x - REACH;
-        const to = row && player.x < before.x ? Math.min(player.x + REACH, before.x - REACH - 1) : player.x + REACH;
-        if (row && player.x === before.x) continue;
-        for (let x = from; x <= to; x += 1) if (!was(x, y)) dirty.of(level).add(tileKey(x, y));
+      const keys = dirty.of(level);
+      for (let y = player.y - REACH; y <= player.y + REACH; y += 1) for (let x = player.x - REACH; x <= player.x + REACH; x += 1) {
+        if (this.#near(level, x, y) && !this.#near(level, x, y, before)) keys.add(tileKey(x, y));
       }
     }
-    for (const [level, tiles] of this.#levels) for (const key of tiles.keys()) if (!this.#near(tileX(key), tileY(key))) dirty.of(level).add(key);
+    for (const [level, tiles] of this.#levels) for (const key of tiles.keys()) if (!this.#near(level, tileX(key), tileY(key))) dirty.of(level).add(key);
   }
 
   /** Marks a changed tile, and those that show or hide the picture of a larger object with it. */
@@ -317,7 +340,7 @@ export class Composer implements Structured {
     const { player, levels } = this.#live!;
     const live = levels.get(level)?.get(key);
     this.#sided.get(level)?.delete(key);
-    if (!this.#near(x, y)) return undefined;
+    if (!this.#near(level, x, y)) return undefined;
     const cell = this.#atlas.at(level, x, y);
     if (!cell) return live;
     const visible = this.#atlas.exposed(level, x, y)
@@ -376,7 +399,7 @@ export class Composer implements Structured {
       const head = this.#atlas.at(level, x, y)?.things.get(object.layer)?.object;
       if (head?.part !== (shape << 4 | first) || head.face !== object.face) continue;
       const tile = this.#live!.levels.get(level)?.get(tileKey(x, y));
-      const shows = this.#near(x, y) && (tile?.inSight ? tile.objects.get(object.layer)?.face === object.face
+      const shows = this.#near(level, x, y) && (tile?.inSight ? tile.objects.get(object.layer)?.face === object.face
         : (this.#explored.get(level)?.has(tileKey(x, y)) || this.#atlas.exposed(level, x, y))
           && !(this.#seen.get(level)?.get(tileKey(x, y))?.objects.has(object.layer)));
       if (!shows) return object;
