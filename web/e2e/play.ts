@@ -1,7 +1,8 @@
 /**
  * Plays as somebody new would, in one browser: makes an account and a
  * character, walks, talks, picks up, casts, fights, and survives a lost connection.
- * Needs the same local server, gateway and page as `world.ts`.
+ * Needs the same local server, gateway and page as `world.ts`. The server has the maps of regions only if
+ * their files were put into its `assets/client-maps` before it started; docs/wire/regions.md says how to make them.
  *
  *   npm run e2e:play -- chromium|firefox|webkit [directory for screenshots]
  */
@@ -77,6 +78,42 @@ try {
   await log.getByText(`good day from ${letters}`).waitFor();
   await page.keyboard.press('Escape');
   ok('what is said shows in the log');
+
+  await go(page, 'world_1_68', 12, 12);
+  // The middle of the round map is the player.
+  const drawn = () => page.locator('.minimap canvas').evaluate((canvas: HTMLCanvasElement) => {
+    const { data, width } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+    const at = (x: number, y: number) => [...data.slice((Math.round(y * width) * width + Math.round(x * width)) * 4).slice(0, 4)];
+    return { self: at(0.5, 0.5), beside: at(0.5, 0.58), rim: at(0.02, 0.5) };
+  });
+  const small = await drawn();
+  assert.deepEqual([small.self, small.beside[3], small.rim[3]], [[255, 255, 255, 255], 255, 0]);
+  await page.getByRole('button', { name: 'Open the map' }).click();
+  const region = page.getByRole('region', { name: 'The Strakewood Island' });
+  const sheet = region.getByRole('img');
+  // How much of the picture shows.
+  const shown = () => sheet.evaluate((canvas: HTMLCanvasElement) => {
+    const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+    let count = 0;
+    for (let at = 3; at < data.length; at += 4) if (data[at]) count += 1;
+    return count / (data.length / 4);
+  });
+  const missing = region.getByText('This server has no map of');
+  await page.waitForFunction(() => !document.querySelector('.region [role=status]')?.textContent?.startsWith('Loading'));
+  if (await missing.isVisible()) console.warn(`${name}: the server has no maps of regions, so only the notice was tested`);
+  else {
+    await page.waitForTimeout(500);
+    const part = await shown();
+    assert.ok(part > 0.005 && part < 0.3, `${part} of the map shows, for one place seen`);
+    assert.doesNotMatch((await sheet.getAttribute('aria-label'))!, /Fort Ghzal/, 'a place never seen');
+    await shot('map');
+    await command(page, '/create region_map name strakewood_island');
+    await page.waitForFunction(() => document.querySelector('.region canvas')!.getAttribute('aria-label')!.includes('Fort Ghzal'));
+    assert.ok(await shown() > 0.6, 'the item shows all of the region');
+  }
+  await page.keyboard.press('m');
+  await region.waitFor({ state: 'detached' });
+  ok('the maps show what has been seen, and the item of a region all of it');
 
   await go(page, 'world_1_68', pick([9, 11, 13]), 14);
   // The server puts what this makes into the inventory.

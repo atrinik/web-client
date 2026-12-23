@@ -7,7 +7,7 @@ import type { Session } from '../src/session.ts';
 import type { MapObject, MapState } from '../src/world/map.ts';
 
 const state = (x = 100, y = 50, generation = 1): MapState => ({
-  generation, info: { name: '', music: '', weather: '', region: '', path: '' }, width: 17, height: 17,
+  generation, info: { name: '', music: '', weather: '', region: '', regionId: '', path: '' }, width: 17, height: 17,
   player: { x, y, level: 0, subLayer: 0 }, position: [0, 0], levels: new Map(),
 });
 

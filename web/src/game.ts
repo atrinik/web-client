@@ -100,7 +100,7 @@ export class Game implements WorldView {
   /** Starts drawing with the server's art. */
   async start(loading: Promise<Library>): Promise<void> {
     const creating = renderers.create(this.canvas, this.#options.backend);
-    const [renderer, { client, faces, animations, index }] = await Promise.all([creating, loading]).catch((error: unknown) => {
+    const [renderer, { client, faces, animations, index, colors }] = await Promise.all([creating, loading]).catch((error: unknown) => {
       void creating.then((unused) => unused.destroy(), () => {});
       throw error;
     });
@@ -119,6 +119,7 @@ export class Game implements WorldView {
       face: (number) => client.face(number),
       decode: (png) => decode(new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' })),
       upload: (id, pixels) => renderer.uploadTexture({ id, ...pixels }),
+      colors,
     }, () => (this.#artReady = true));
     this.#scene = new Scene(this.#world, art, animations, this.#cover);
     this.#scene.time = this.time;

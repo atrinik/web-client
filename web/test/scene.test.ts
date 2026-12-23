@@ -17,7 +17,7 @@ const tile = (objects: MapObject[], more: Partial<Tile> = {}): Tile => ({
 type Tiles = Record<string, Tile>;
 const level = (tiles: Tiles) => new Map(Object.entries(tiles).map(([at, each]) => [tileKey(...at.split(',').map(Number) as [number, number]), each]));
 const state = (x: number, y: number, levels: Record<number, Tiles>, at = 0): MapState => ({
-  generation: 1, info: { name: '', music: '', weather: '', region: '', path: '' }, width: 17, height: 17,
+  generation: 1, info: { name: '', music: '', weather: '', region: '', regionId: '', path: '' }, width: 17, height: 17,
   player: { x, y, level: at, subLayer: 0 }, position: [x, y], levels: new Map(Object.entries(levels).map(([depth, tiles]) => [Number(depth), level(tiles)])),
 });
 

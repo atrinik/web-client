@@ -1,10 +1,16 @@
 import { signal } from '@preact/signals';
 import { framesOf, parseAnimations, type AnimationEntry } from './animations.ts';
-import { decode } from './pixels.ts';
+import { Colors } from './colors.ts';
+import { check, decode } from './pixels.ts';
+import { parseRegion, type Region } from './region.ts';
 import { isFace, NO_ART, packedPlace, parseFaces, type ArtIndex, type FaceEntry } from './art.ts';
 import type { AssetClient } from './client.ts';
 
 export const ART = 'art/';
+/** The largest region's picture has 1.4 MB and 2232 pixels. */
+const REGION = { bytes: 8 * 1024 * 1024, text: 1024 * 1024, side: 4096 } as const;
+
+export interface RegionMap extends Region { readonly picture: ImageBitmap }
 
 /** A face as a part of an image file, for use in a page. */
 export interface Picture { readonly url: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
@@ -29,6 +35,8 @@ export class Library {
   readonly faces: readonly FaceEntry[];
   readonly animations: readonly AnimationEntry[];
   readonly index: ArtIndex;
+  readonly colors: Colors;
+  readonly #regions = new Map<string, Promise<RegionMap>>();
   readonly #numbers = new Map<string, number>();
   readonly #pictures = new Map<number, Picture | undefined>();
   /** The page's own copies of the atlases that pictures are from. */
@@ -44,6 +52,7 @@ export class Library {
     this.faces = faces;
     this.animations = animations;
     this.index = index;
+    this.colors = new Colors(faces, index);
     faces.forEach(({ name }, number) => this.#numbers.set(name, number));
   }
 
@@ -52,6 +61,24 @@ export class Library {
       client.text('bmaps').then(parseFaces), client.text('anims').then(parseAnimations), artIndex(),
     ]);
     return new Library(client, faces, animations, index);
+  }
+
+  /** The map of a region by its short name. What fails is asked for again the next time. */
+  region(name: string): Promise<RegionMap> {
+    let region = this.#regions.get(name);
+    if (region === undefined) {
+      region = this.#region(name);
+      this.#regions.set(name, region);
+      region.catch(() => this.#regions.delete(name));
+    }
+    return region;
+  }
+
+  async #region(name: string): Promise<RegionMap> {
+    const path = `client-maps/${name}`;
+    const [text, png] = await Promise.all([this.client.get(`${path}.def`, REGION.text), this.client.get(`${path}.png`, REGION.bytes)]);
+    const region = parseRegion(new TextDecoder().decode(text));
+    return { ...region, picture: await createImageBitmap(await check(new Blob([png], { type: 'image/png' }), REGION.side)) };
   }
 
   /** The number of a face by its name. */

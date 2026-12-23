@@ -91,7 +91,9 @@ export interface MapInfo {
   readonly name: string;
   readonly music: string;
   readonly weather: string;
+  /** The region whose map shows this place: its name for the player, and the one its files have. Empty without any. */
   readonly region: string;
+  readonly regionId: string;
   readonly path: string;
 }
 
@@ -278,15 +280,15 @@ export class MapDecoder {
     this.#pending = undefined;
     const before = this.#state;
     if (before === undefined && update !== Update.NEW) throw new ProtocolError('map update before any map');
-    let info = before?.info ?? { name: '', music: '', weather: '', region: '', path: '' };
+    let info = before?.info ?? { name: '', music: '', weather: '', region: '', regionId: '', path: '' };
     let size: [number, number] | undefined;
     let shift: [number, number, number] | undefined;
     if (update !== Update.SAME) {
       const [name, music, weather] = [reader.string(4095), reader.string(4095), reader.string(255)];
       if (reader.u8() > 1 || reader.u8() > 1) throw new ProtocolError('invalid map metadata');
-      reader.string(255); // the region's short name
+      const regionId = reader.string(255);
       const region = reader.string(255);
-      info = { name, music, weather, region, path: reader.string(4095) };
+      info = { name, music, weather, region, regionId, path: reader.string(4095) };
       if (update === Update.NEW) {
         size = [reader.u8(), reader.u8()];
         if (size[0] === 0 || size[1] === 0) throw new ProtocolError('invalid map size');
