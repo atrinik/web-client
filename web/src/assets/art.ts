@@ -1,4 +1,5 @@
 import type { TextureHandle } from '@seraphinastudios/tilewright-render';
+import type { Colors } from './colors.ts';
 import { assetCrc } from './crc.ts';
 
 /** A face of the server's own list. Numbers differ between servers. */
@@ -47,6 +48,8 @@ export interface ArtSource {
   face(number: number): Promise<Uint8Array>;
   decode(png: Uint8Array): Promise<Pixels>;
   upload(id: number, pixels: Pixels): TextureHandle;
+  /** Learns the colours of what is loaded. */
+  readonly colors?: Colors;
 }
 
 type Entry = Sprite | 'loading' | 'missing';
@@ -125,6 +128,7 @@ export class Art {
     if (!isFace(png, entry)) throw new Error('the server sent another file');
     const pixels = await this.#source.decode(png);
     this.fetched += 1;
+    this.#source.colors?.face(face, pixels);
     const texture = this.#source.upload(1_000 + face, pixels);
     return { texture, frame: { x: 0, y: 0, width: pixels.width, height: pixels.height } };
   }
@@ -138,6 +142,7 @@ export class Art {
         : this.#source.atlas(entry.file).then((pixels) => {
           const texture = this.#source.upload(1 + number, pixels);
           this.#uploaded.set(number, texture);
+          this.#source.colors?.atlas(entry.file, pixels);
           return texture;
         });
       this.#atlases.set(number, atlas);

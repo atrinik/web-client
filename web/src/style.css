@@ -16,7 +16,7 @@ body { min-height: 100dvh; }
 button, input, select { font: inherit; color: inherit; }
 button { padding: 0.5rem 0.85rem; border: 0; border-radius: 7px; background: var(--raised); cursor: pointer; }
 button:hover:not(:disabled), button[aria-pressed=true], button[aria-selected=true] { background: var(--hover); }
-button:disabled { opacity: 0.45; cursor: default; }
+button:disabled, button[aria-disabled=true] { opacity: 0.45; cursor: default; }
 button.primary { background: #dfe5ea; color: #14181c; font-weight: 600; }
 button.primary:hover:not(:disabled) { background: #fff; }
 input, select { width: 100%; padding: 0.5rem 0.7rem; border: 1px solid var(--line); border-radius: 7px; background: rgb(0 0 0 / 35%); }
@@ -77,7 +77,7 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 .log ol { max-height: 11rem; overflow: auto; overflow-wrap: anywhere; text-shadow: 0 1px 2px #000; scrollbar-width: thin; }
 .log form { display: flex; gap: 0.4rem; margin-top: 0.5rem; }
 .menu { position: absolute; right: var(--gap); bottom: var(--gap); display: flex; gap: 2px; padding: 6px; }
-.menu button { padding-inline: 0.6rem; background: none; font-size: 0.93em; }
+.menu button { padding-inline: 0.4rem; background: none; font-size: 0.93em; }
 .menu button:hover, .menu button[aria-pressed=true] { background: var(--hover); }
 .bottom { position: absolute; bottom: var(--gap); left: 50%; display: grid; gap: 8px; justify-items: center; transform: translateX(-50%); pointer-events: none; }
 .bottom > * { display: flex; gap: 6px; padding: 6px; pointer-events: auto; }
@@ -89,6 +89,17 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 .window h2 { font-size: 1.05rem; font-weight: 600; }
 .window .close { margin: -0.3rem -0.4rem -0.3rem 0; padding: 0.2rem 0.6rem; background: none; font-size: 1.15rem; line-height: 1; }
 .window .body { overflow: auto; scrollbar-width: thin; }
+.minimap { flex: none; align-self: end; position: relative; width: 11rem; height: 11rem; padding: 0; overflow: hidden; border: 2px solid var(--line); border-radius: 50%; background: rgb(8 10 12 / 85%); pointer-events: auto; }
+.minimap:hover:not(:disabled) { background: rgb(8 10 12 / 85%); border-color: var(--quiet); }
+.region { position: absolute; top: var(--gap); left: 50%; width: min(48rem, calc(100vw - 2 * var(--gap))); height: min(40rem, max(17rem, calc(100dvh - 10.5rem - var(--gap)))); transform: translateX(-50%); }
+.region > .window { height: 100%; background: var(--solid); }
+.region .body { display: flex; flex: 1; flex-direction: column; gap: 0.6rem; min-height: 0; }
+.region .sheet { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: 7px; background: #07090b; }
+.region canvas { position: absolute; inset: 0; cursor: grab; }
+.region .sheet p { position: absolute; inset: 45% 1rem auto; text-align: center; pointer-events: none; }
+.region .row { flex-wrap: nowrap; }
+.region .row button { flex: none; }
+.region .row p { flex: 1; min-width: 0; }
 .slots { display: grid; grid-template-columns: repeat(auto-fill, var(--slot)); gap: 6px; padding: 2px; }
 .slot { position: relative; display: grid; place-items: center; width: var(--slot); height: var(--slot); padding: 0; }
 .slot[aria-pressed=true] { outline: 2px solid #dfe5ea; outline-offset: -2px; }
@@ -107,7 +118,6 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 .about-worn { min-height: 6.6rem; }
 .about-worn > .quiet { padding-top: 0.7rem; }
 .about-worn > .details { position: static !important; }
-button[aria-disabled=true] { opacity: 0.45; cursor: default; }
 .hinders { margin-top: 0.6rem; color: var(--loud); }
 /* A long list scrolls behind what is told about the chosen item. */
 .windows > .window .details { position: sticky; bottom: 0; padding-bottom: 0.3rem; background: #0d1013; }
@@ -174,6 +184,7 @@ button[aria-disabled=true] { opacity: 0.45; cursor: default; }
 @media (max-width: 1220px) {
   .bottom { left: auto; right: var(--gap); bottom: calc(var(--gap) + 3.9rem); justify-items: end; transform: none; }
   .windows { bottom: 13.5rem; }
+  .region { height: min(40rem, max(17rem, calc(100dvh - 14rem - var(--gap)))); }
   /* Too narrow for both side by side: under the target. */
   .effects { top: calc(var(--gap) + 5rem); width: 14rem; }
 }
@@ -192,18 +203,19 @@ button[aria-disabled=true] { opacity: 0.45; cursor: default; }
   .log { bottom: 4.2rem; width: calc(100vw - 2 * var(--gap)); }
   .log ol { max-height: 5.5rem; }
   .menu { left: var(--gap); justify-content: space-between; }
-  .menu button { flex: 1; padding: 0.5rem 0.2rem; }
+  .menu button { flex: auto; padding: 0.5rem 0.1rem; }
   .bottom { inset: auto var(--gap) 15.5rem auto; }
   .bottom .actions { flex-direction: column; }
   .quick { display: none !important; }
   /* What lies on the ground is part of the inventory's sheet. */
-  .windows:not(.with-ground) .ground { display: none; }
+  .windows:not(.with-ground) .ground, .minimap { display: none; }
   .windows > .window, .nearby { flex: 0 1 auto; }
+  .region { height: min(40rem, calc(100dvh - 6.5rem - var(--gap))); }
   .windows { top: auto; left: var(--gap); bottom: 4.2rem; width: auto; max-height: 62dvh; }
   .window { background: var(--solid); }
   .dialogue { bottom: 4.2rem; z-index: 1; }
   .hint { top: 9.5rem; }
   .update.playing { top: 13.7rem; }
-  .menu button { font-size: 0.8rem; }
+  .menu button { font-size: min(0.8rem, 3.3vw); }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } .cooling { animation: none; } }

@@ -8,7 +8,7 @@ export const GROUND = 0;
 /** Quick slots shown; the server keeps more. */
 export const QUICK_SLOTS = 8;
 export const Flag = { WORN: 1, UNPAID: 2, MAGICAL: 4, CURSED: 8, DAMNED: 16, LOCKED: 64, TRAPPED: 128, TWO_HANDED: 256 } as const;
-export const Type = { SPELL: 29, SKILL: 43, SKILL_ITEM: 52, POISON: 105, FORCE: 114, CONTAINER: 122 } as const;
+export const Type = { REGION_MAP: 7, SPELL: 29, SKILL: 43, SKILL_ITEM: 52, POISON: 105, FORCE: 114, CONTAINER: 122 } as const;
 /** Bits of the fields in an ITEM_UPDATE. */
 const Field = { PLACE: 1, FLAGS: 2, WEIGHT: 4, FACE: 8, NAME: 16, ANIMATION: 32, SPEED: 64, COUNT: 128, DIRECTION: 256, TYPE: 512, EXTRA: 1024, GLOW: 2048 } as const;
 const ON_GROUND = Field.FLAGS | Field.WEIGHT | Field.FACE | Field.DIRECTION | Field.NAME | Field.ANIMATION | Field.SPEED | Field.COUNT | Field.GLOW;

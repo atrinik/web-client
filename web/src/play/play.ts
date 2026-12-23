@@ -10,6 +10,7 @@ import { commandOf } from './chat.ts';
 import { around, Combat } from './combat.ts';
 import { Dressing } from './equipment.ts';
 import { Effects } from './effects.ts';
+import { Exploration } from './exploration.ts';
 import { Items, Type } from './items.ts';
 import { plain } from './markup.ts';
 import { Talk } from './talk.ts';
@@ -56,6 +57,9 @@ export class Play {
   readonly clock = new Clock();
   readonly combat: Combat;
   readonly items: Items;
+  readonly exploration: Exploration;
+  /** The world as the server last told it. */
+  readonly map = signal<MapState | undefined>(undefined);
   readonly dressing: Dressing;
   readonly talk: Talk;
   world: WorldView | undefined;
@@ -67,6 +71,7 @@ export class Play {
     this.character = character;
     this.combat = new Combat(session, () => this.world?.state);
     this.items = new Items(session, () => this.self.value?.id, (text) => this.note(text));
+    this.exploration = new Exploration(session);
     this.dressing = new Dressing(this.items, () => this.stats.value);
     this.talk = new Talk(session, () => this.world?.state, { say: (text) => this.say(text), note: (text) => this.note(text), help });
   }
@@ -98,10 +103,12 @@ export class Play {
       case Receive.INTERFACE: this.talk.receive(packet.body); return;
       case Receive.BOOK: this.talk.book(packet.body); return;
       case Receive.NOTIFICATION: this.talk.notify(packet.body); return;
+      case Receive.REGION_EXPLORATION: this.exploration.receive(packet.body); return;
       case Receive.MAPSTATS: this.#mapStats(packet.body); return;
       default:
         this.world?.receive(packet);
         if (packet.command !== Receive.MAP) return;
+        this.map.value = this.world?.state;
         this.combat.moved();
         this.talk.moved();
     }
@@ -183,6 +190,7 @@ export class Play {
   }
 
   stop(): void {
+    this.exploration.stop();
     this.dressing.stop();
     this.world?.stop();
   }
