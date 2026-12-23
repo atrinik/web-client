@@ -814,3 +814,60 @@ test('unseen ground before a wall is never darker than the wall, and not only to
     assert.equal(street.front, street.street);
   }
 });
+
+const [SLOPE, FALLING, CHIMNEY] = [30, 31, 32];
+const roofed = () => {
+  const started = start(new Set(), { [SLOPE]: 'roof_brick.111', [FALLING]: 'roof_brick.171', [CHIMNEY]: 'chimney.101' });
+  const on = (x: number, y: number, level = 1) => [...started.world.objects.values()].filter((each) => each['level'] === level && each['tile'][0] === x && each['tile'][1] === y);
+  const top = (x: number, y: number) => Math.min(...on(x, y)[0]!['faces'].filter(({ normal }: { normal: number[] }) => normal[2] === 1).flatMap(({ corners }: { corners: number[][] }) => corners.map(([, , up]) => up)));
+  return { ...started, on, top };
+};
+const roof = (face: number, more: Partial<MapObject> = {}) => object(WALL, face, { roof: true, ...more });
+
+test('roofs are shapes that a cutaway opens, and go on into their neighbours', () => {
+  const { show, on, top, scene, cover } = roofed();
+  cover.apply(over(0), state(0, 0, { 0: {} }));
+  const row = { '3,3': tile([roof(SLOPE)]) };
+  const street = { '0,0': tile([object(FLOOR, 1)]) };
+  show(state(0, 0, { 0: street, 1: { ...row, '3,4': tile([roof(SLOPE)]) } }));
+  assert.equal(on(3, 3)[0]!['overhead'], true);
+  assert.equal(scene.find(on(3, 3)[0]!['id'])?.object.face, SLOPE);
+  assert.deepEqual([top(3, 3), top(3, 4)], [24, 3]);
+  show(state(0, 0, { 0: street, 1: row }));
+  assert.equal(top(3, 3), 3, 'now it is the edge');
+  show(state(0, 0, { 0: street, 1: { ...row, '3,4': tile([roof(SLOPE, { height: 30 })]) } }));
+  assert.equal(top(3, 3), 3, 'another roof higher up is not its neighbour');
+  show(state(0, 0, { 0: street, 1: { ...row, '3,4': tile([roof(CHIMNEY)]) } }));
+  assert.equal(top(3, 3), 24, 'but a chimney is part of it');
+  assert.equal(on(3, 4)[0]!['faces'], undefined);
+});
+
+test('a roof with anything of its own stays a picture', () => {
+  const { show, on, cover } = roofed();
+  cover.apply(over(0), state(0, 0, { 0: {} }));
+  show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1)]) }, 1: { '3,3': tile([roof(SLOPE, { name: 'x' })]), '3,5': tile([object(WALL, SLOPE)]) } }));
+  assert.deepEqual([on(3, 3)[0]!['faces'], on(3, 5)[0]!['faces']], [undefined, undefined]);
+});
+
+test('roofs are gone the moment one is over the player, and come back whole', () => {
+  const { show, on, top, cover } = roofed();
+  const floor = tile([object(FLOOR, 1)]);
+  const ground = { '0,0': floor, '3,3': floor };
+  const above = { '3,3': tile([roof(SLOPE)]), '3,4': tile([roof(SLOPE)]) };
+  const outside = state(0, 0, { 0: ground, 1: above });
+  cover.apply(over(0), outside);
+  show(outside, 0);
+  assert.equal(on(3, 3).length, 1);
+  // The server goes on sending them, or the client remembers them; nothing of them may fade out.
+  const past = Object.fromEntries(Object.entries(above).map(([at, each]) => [at, { ...each, fog: true }]));
+  const inside = state(3, 3, { 0: ground, 1: past });
+  cover.apply(over(255), inside);
+  show(inside, 1000);
+  assert.deepEqual([on(3, 3), on(3, 4)], [[], []]);
+  cover.apply(over(0), outside);
+  show(state(0, 0, { 0: ground, 1: above }), 2000);
+  assert.deepEqual([top(3, 3), top(3, 4)], [24, 3]);
+  // Underground.
+  show(state(0, 0, { [-1]: ground, 0: ground, 1: above }, -1), 3000);
+  assert.deepEqual([on(3, 3), on(3, 4)], [[], []]);
+});

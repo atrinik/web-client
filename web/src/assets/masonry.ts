@@ -30,7 +30,7 @@ export const ALONG = 24;
 const STOREY = REPEAT.rise / 2;
 
 /** Numbers from 0 to 1 that are the same in every browser. */
-function random(seed: number): () => number {
+export function random(seed: number): () => number {
   let state = seed;
   return () => {
     state = (state + 0x6d2b79f5) | 0;
@@ -41,7 +41,7 @@ function random(seed: number): () => number {
 }
 
 /** Clouds from 0 to 1 that run on over the edges. */
-function clouds(width: number, height: number, columns: number, rows: number, octaves: number, next: () => number): Float32Array {
+export function clouds(width: number, height: number, columns: number, rows: number, octaves: number, next: () => number): Float32Array {
   const out = new Float32Array(width * height);
   let [total, weight] = [0, 1];
   for (let octave = 0; octave < octaves; octave += 1) {

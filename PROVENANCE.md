@@ -31,6 +31,10 @@ client is not a source for this repository.
   There are no image files, and nothing of Atrinik's art is in them. The stones'
   colours and sizes in `web/src/world/walls.ts` were chosen to resemble
   Atrinik's walls, with the average colours of those pictures as a guide.
+- The tiles, thatch, boards and slabs of the roofs (`web/src/assets/roofing.ts`)
+  are drawn the same way, under the same licence, without any of Atrinik's art.
+  Their colours, in `web/src/world/roofs.ts`, were chosen by eye to resemble
+  Atrinik's roofs.
 - The music that play.atrinik.com serves comes from releases of `atrinik/sound`,
   only tracks that its licence review allows, with their credits. The format of
   the release's manifests is documented there. How music changes from place to

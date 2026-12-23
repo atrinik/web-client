@@ -127,7 +127,8 @@ export class Mason {
     };
   }
 
-  #texture(name: string, make: () => Pixels): TextureHandle {
+  /** What was made under a name, or makes it. */
+  texture(name: string, make: () => Pixels): TextureHandle {
     let texture = this.#textures.get(name);
     if (texture === undefined) this.#textures.set(name, (texture = this.#upload(TEXTURES + this.#textures.size, make())));
     return texture;
@@ -137,12 +138,12 @@ export class Mason {
     const { tiles, rise } = REPEAT;
     let drawn: Pixels | undefined;
     const kind = STONES[name]!;
-    const art = (by: number) => ({ texture: this.#texture(`stone ${name} ${by}`, () => brighter((drawn ??= masonry(kind, 5 + Number(name))), Math.min(by, WHITEST / Math.max(...kind.stone)))) });
+    const art = (by: number) => ({ texture: this.texture(`stone ${name} ${by}`, () => brighter((drawn ??= masonry(kind, 5 + Number(name))), Math.min(by, WHITEST / Math.max(...kind.stone)))) });
     return { ...art(UPRIGHT.south), east: art(UPRIGHT.east), top: art(1), tiles: [tiles, rise / 24], rise };
   }
 
   #fitting(name: Fitting): MaterialInput {
-    return { texture: this.#texture(name, FITTINGS[name]), rise: 24 };
+    return { texture: this.texture(name, FITTINGS[name]), rise: 24 };
   }
 
   #hole(what: Hole, stone: string): OpeningInput {
