@@ -8,7 +8,7 @@ import { HIDDEN, WATER } from './look.ts';
 import { Lighting } from './light.ts';
 import type { SkyTime } from './sky.ts';
 import { Grid, Sent, STOREY } from './grid.ts';
-import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Tile } from './map.ts';
+import { isPast, LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Tile } from './map.ts';
 
 export const TILE_WIDTH = 48;
 export const TILE_HEIGHT = 24;
@@ -504,7 +504,7 @@ export class Scene {
 
   /** A larger object shows with any part in sight, so all of its tiles count as seen. */
   #see(fog: Uint8Array, at: number, key: number, tile: Tile): void {
-    const seen = tile.fog ? 1 : 2;
+    const seen = isPast(this.#state!, key, tile) ? 1 : 2;
     fog[at] = Math.max(fog[at]!, seen);
     for (const object of tile.objects.values()) {
       const shape = object.part === undefined || object.face === 0 ? undefined : SHAPES[object.part >> 4];

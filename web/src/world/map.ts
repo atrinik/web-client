@@ -58,6 +58,8 @@ export interface MapObject {
   readonly door?: boolean;
   readonly exit?: boolean;
   readonly emitter?: Emitter;
+  /** The emitter is remembered; the server says nothing of it out of sight. */
+  readonly remembered?: boolean;
 }
 
 export interface Occluder {
@@ -140,6 +142,12 @@ export function cellOf({ player, width, height }: Pick<MapState, 'player' | 'wid
   const [column, row] = [x - player.x + (width >> 1), y - player.y + (height >> 1)];
   return column >= 0 && row >= 0 && column < width && row < height ? [column, row] : undefined;
 }
+/**
+ * Whether a tile is drawn as one seen before: only outside the view. Inside it, sight comes and goes with every
+ * step, so ground and walls look the same whether the player sees them right now or remembers them.
+ */
+export const isPast = (state: Pick<MapState, 'player' | 'width' | 'height'>, key: number, tile: Tile): boolean =>
+  tile.fog && cellOf(state, tileX(key), tileY(key)) === undefined;
 export const tileX = (key: number): number => (key % SPAN) - HALF;
 export const tileY = (key: number): number => Math.floor(key / SPAN) - HALF;
 
@@ -148,12 +156,12 @@ const DARK: readonly number[] = [0, 0, 0, 0, 0, 0, 0];
 const EMPTY: Tile = { height: 0, fog: false, light: DARK, local: [0], occluder: NO_OCCLUDER, objects: new Map() };
 const REMEMBERED: readonly number[] = [LayerKind.FLOOR, LayerKind.FLOOR_MASK, LayerKind.WALL];
 
-/** What stays of a tile out of sight: its ground and walls, without their light. */
+/** What stays of a tile out of sight: its ground and walls, with the lamps on them. */
 function remember(tile: Tile): Tile {
   const objects = new Map<number, MapObject>();
   for (const [layer, object] of tile.objects) {
     if (!REMEMBERED.includes(layer % SUB_LAYERS)) continue;
-    const { emitter: _, target: __, health: ___, ...rest } = object;
+    const { target: _, health: __, ...rest } = object;
     objects.set(layer, rest);
   }
   return { ...tile, fog: true, objects };
@@ -400,8 +408,15 @@ export class MapDecoder {
       if (layer >= LAYERS || seen & bit) throw new ProtocolError('invalid map layer');
       seen |= bit;
       if (gone) objects.delete(layer);
-      else objects.set(layer, this.#object(reader, layer));
+      else {
+        const object = this.#object(reader, layer);
+        // Out of sight the server sends walls without the lamps on them.
+        const lamp = fog ? from.objects.get(layer) : undefined;
+        objects.set(layer, lamp?.emitter && !object.emitter && lamp.face === object.face ? { ...object, emitter: lamp.emitter, remembered: true } : object);
+      }
     }
+    // In sight again, the server resends every lamp it had left out, unless it went out meanwhile.
+    if (!fog) for (const [layer, { remembered, emitter: _, ...object }] of objects) if (remembered && !(seen & (1n << BigInt(layer)))) objects.set(layer, object);
     const extra = this.#extra(reader, draft, level, key);
     const tile: Tile = {
       height: height ?? from.height, fog, light, objects,
