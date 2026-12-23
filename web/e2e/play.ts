@@ -14,7 +14,7 @@ import { atMost, begin, BROWSERS, command, go, local, point, screenshots } from 
 const name = (process.argv[2] ?? 'chromium') as keyof typeof BROWSERS;
 assert.ok(Object.hasOwn(BROWSERS, name), `no such browser: ${name}`);
 const out = screenshots(process.argv[3] ?? 'e2e/screenshots');
-atMost(150_000, name);
+atMost(180_000, name);
 
 const letters = Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => String.fromCharCode(97 + (byte % 26))).join('');
 const [account, password, character] = [`e2e${letters}`, crypto.randomUUID().slice(0, 18), `E${letters}`];
@@ -212,7 +212,7 @@ try {
   await page.keyboard.press('i');
   ok('an item is dropped, picked up again and wielded');
 
-  for (const what of ['buckler', 'bow_short', 'ring_generic title "of One" str 1', 'ring_generic title "of Two" str 1', 'ring_generic title "of Three" con 1']) await command(page, `/create ${what}`);
+  for (const what of ['torch', 'buckler', 'bow_short', 'ring_generic title "of One" str 1', 'ring_generic title "of Two" str 1', 'ring_generic title "of Three" con 1']) await command(page, `/create ${what}`);
   await page.keyboard.press('i');
   await page.getByRole('button', { name: 'Worn', exact: true }).click();
   const places = page.getByRole('group', { name: 'What you wear' });
@@ -222,7 +222,7 @@ try {
     await page.getByRole('group', { name: `For ${place}` }).getByRole('button', { name: what }).first().click();
     await still();
     // Clicked twice; the second click comes after the server's answer, and must not hit what is there by then.
-    const button = page.getByRole('button', { name: /^(Wear|Ready)$/ });
+    const button = page.getByRole('button', { name: /^(Wear|Ready|Light)$/ });
     await button.scrollIntoViewIfNeeded();
     const { x, y, width, height } = (await button.boundingBox())!;
     await page.mouse.click(x + width / 2, y + height / 2);
@@ -232,6 +232,9 @@ try {
     await page.mouse.click(x + width / 2, y + height / 2);
   };
   const holds = (place: string, what: string) => places.getByRole('button', { name: new RegExp(`^${place}: .*${what}`) }).waitFor();
+  // It may be night when the run comes to the enemies.
+  await wear('Light', /torch/);
+  await holds('Light', 'torch');
   await wear('Shield', /buckler/);
   await holds('Shield', 'buckler');
   const rings = () => places.getByRole('button', { name: / ring:/ }).evaluateAll((all) => all.map((one) => /of (\w+)/.exec(one.getAttribute('aria-label')!)?.[1]));
@@ -356,7 +359,7 @@ try {
   const farmer = await talk('farmer');
   await farmer.getByRole('button', { name: 'Red apple' }).click();
   await farmer.getByText('How many do you want to purchase?').waitFor();
-  await farmer.getByRole('button', { name: 'Five' }).click();
+  await farmer.getByRole('button', { name: 'Five', exact: true }).click();
   await farmer.getByText('Pleasure doing business with you!').waitFor();
   await shot('merchant');
   await page.keyboard.press('Escape');
@@ -405,17 +408,18 @@ try {
   assert.equal(await arrows(), 30);
   // The sword slashes, so a hit that pierces is an arrow's.
   const pierced = log.getByText(new RegExp(`^You hit ${enemy} for .* with pierce`)).first();
-  for (const until = Date.now() + 40_000; Date.now() < until && !(await pierced.isVisible());) {
-    if (await target.isVisible()) {
-      await page.keyboard.press('r');
-      await page.waitForTimeout(1000);
-    } else {
-      await command(page, `/tpto /shattered_islands/${open} ${x} ${y}`);
-      await command(page, `/create ${kind}`);
-      await command(page, `/tpto /shattered_islands/${open} ${x} ${y + 5}`);
-      await page.waitForTimeout(500);
+  await page.getByRole('button', { name: 'Fighting' }).click();
+  await page.getByRole('button', { name: 'Peaceful' }).waitFor();
+  for (let left = 4; left > 0 && !(await pierced.isVisible()); left--) {
+    await go(page, open, x, y);
+    await command(page, `/create ${kind}`);
+    await command(page, `/tpto /shattered_islands/${open} ${x} ${y + 5}`);
+    await page.waitForTimeout(500);
+    for (let shots = 6; shots > 0 && !(await pierced.isVisible()); shots--) {
       await page.keyboard.press('x');
-      await page.waitForTimeout(400);
+      await page.waitForTimeout(350);
+      await page.keyboard.press('r');
+      await page.waitForTimeout(900);
     }
   }
   assert.ok(await pierced.isVisible(), `no arrow hit the ${enemy}`);

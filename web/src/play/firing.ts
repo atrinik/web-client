@@ -11,6 +11,8 @@ export interface Field {
   /** Lets it strike again. */
   release(): void;
   readonly cooldown: () => Cooldown | undefined;
+  /** Whether a new cooldown tells that the thing was used. Skills start none. */
+  readonly tells: (id: number) => boolean;
   /** Whom the player has chosen, also before the server has answered. */
   readonly target: () => number | undefined;
   readonly now: () => number;
@@ -21,10 +23,13 @@ export interface Field {
 const HASTE_MS = 250;
 /** How long the server may take to say that a press came too early. */
 const ANSWER_MS = 2000;
-/** What it was too early for is told within this time after that. */
+/**
+ * A press that came too early goes again every so often, until a cooldown starts. The server refuses aloud only
+ * once per cooldown, and after a healing spell it holds the character for longer than the cooldown says.
+ */
 const SOON_MS = 200;
-/** How often one press may come too early. */
-const EARLY = 3;
+/** How often it goes again. */
+const EARLY = 5;
 /** How long to wait for word that the striking has stopped. */
 const HOLD_MS = 2000;
 
@@ -42,6 +47,9 @@ export class Firing {
   #sent: Press | undefined;
   #held = false;
   #early = 0;
+  /** Whether the press goes again and again. */
+  #trying = false;
+  #done = -Infinity;
   #stop = (): void => {};
 
   constructor(field: Field) {
@@ -75,7 +83,11 @@ export class Firing {
 
   /** The server told of a new cooldown. */
   started(): void {
-    if (this.#press) this.#plan();
+    if (this.#trying) {
+      this.#sent = undefined;
+      this.#done = this.#field.now();
+      this.#end();
+    } else if (this.#press) this.#plan();
   }
 
   /** The server says that a press was too early. Returns whether that needs no telling, since the press waits. */
@@ -83,7 +95,10 @@ export class Firing {
     if (this.#press) return true;
     const sent = this.#sent;
     this.#sent = undefined;
-    if (!sent || this.#field.now() - sent.at > ANSWER_MS || ++this.#early > EARLY) return false;
+    // One that went after the one that did it.
+    if (!sent) return this.#field.now() - this.#done < ANSWER_MS;
+    if (this.#field.now() - sent.at > ANSWER_MS || this.#early >= EARLY) return false;
+    this.#early += 1;
     this.#wait(sent, SOON_MS);
     return true;
   }
@@ -116,7 +131,11 @@ export class Firing {
     const press = this.#press!;
     if (press.target !== this.#field.target()) return this.cancel();
     this.#fire({ ...press, at: this.#field.now() });
-    this.#end();
+    if (this.#early === 0 || this.#early >= EARLY || !this.#field.tells(press.id)) return this.#end();
+    this.#early += 1;
+    this.#trying = true;
+    this.#stop();
+    this.#stop = this.#field.later(() => this.#go(), SOON_MS);
   }
 
   #fire(press: Press): void {
@@ -127,6 +146,7 @@ export class Firing {
   #end(): void {
     this.#stop();
     this.#press = undefined;
+    this.#trying = false;
     this.waiting.value = undefined;
     this.#field.release();
   }
