@@ -171,11 +171,14 @@ test('one that goes again can be taken back, and is not for another target', () 
 });
 
 test('what is no spell goes once more only: nothing may tell that it has worked', () => {
-  const { firing, pass, take } = range();
+  const { firing, pass, start, take } = range();
   firing.press(SKILL);
   firing.early();
-  pass(5000);
+  pass(1000);
   assert.deepEqual([take(), firing.waiting.value], [[[SKILL, 0], [SKILL, 200]], undefined]);
+  start(1); // Of a strike, so the refusal of the last try is still news.
+  assert.equal(firing.early(), true);
+  assert.equal(firing.waiting.value, SKILL, 'it waits again');
 });
 
 test('after the last try, word that one has worked still counts', () => {

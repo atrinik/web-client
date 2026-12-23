@@ -112,6 +112,23 @@ test('striking that is held back stays so when an enemy hits the player', () => 
   assert.deepEqual(take(), [[Send.COMBAT, 1, 0]]);
 });
 
+test('while striking is held back, another enemy that hits the player does not become the target', () => {
+  const { combat, now, take, answer } = fight(world([[1, 101, 50], [2, 99, 50]]));
+  answer(1, 1, 1);
+  combat.hold(() => {});
+  answer(1, 1, 0);
+  take();
+  answer(1, 2, 1);
+  assert.equal(combat.aim, 1);
+  assert.deepEqual(take(), [[Send.TARGET, 1, 9, 8, 0, 0, 0, 0, 1], [Send.COMBAT, 0, 0]]);
+  answer(1, 1, 1);
+  answer(1, 1, 0);
+  assert.deepEqual([take(), combat.aim], [[], 1]);
+  now.state = world([[2, 99, 50]]);
+  answer(1, 2, 1);
+  assert.equal(combat.aim, 2, 'the first is gone');
+});
+
 test('an attack walks after the enemy until it is beside the player', () => {
   const { combat, now, take, answer } = fight(world([[1, 104, 50]]));
   combat.attack(around(now.state)[0]!);

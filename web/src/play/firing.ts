@@ -83,11 +83,10 @@ export class Firing {
 
   /** The server told of a new cooldown. */
   started(): void {
-    if (this.#sent && this.#early > 0) {
+    if (this.#sent && this.#early > 0 && this.#field.spell(this.#sent.id)) {
       this.#sent = undefined;
       this.#done = this.#field.now();
       if (this.#trying) this.#end();
-      else if (this.#press) this.#plan();
     } else if (this.#press) this.#plan();
   }
 
