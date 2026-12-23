@@ -194,10 +194,14 @@ export class Game implements WorldView {
   draw(now: number): void {
     const [renderer, world, scene] = [this.#renderer, this.#world, this.#scene];
     if (!renderer || !world || !scene || scene.state === undefined) return;
+    /** Whether the renderer is at work, and not the scene or the marks. */
+    let rendering = false;
     try {
       const scale = devicePixelRatio;
       const [width, height] = [this.canvas.clientWidth, this.canvas.clientHeight].map((side) => Math.max(1, Math.round(side * scale)));
+      rendering = true;
       if (width !== renderer.width || height !== renderer.height) renderer.resize(width!, height!);
+      rendering = false;
       if (this.#artReady) {
         this.#artReady = false;
         scene.refresh(performance.now());
@@ -205,14 +209,16 @@ export class Game implements WorldView {
       scene.time = this.time;
       const center = scene.frame(performance.now());
       world.setCamera({ center, zoom: this.#zoom, sampling: 'nearest' });
+      rendering = true;
       renderer.submitWorld(world, { clockMillis: Math.floor(now) });
       renderer.render();
+      rendering = false;
       this.#drawn = true;
       const target = this.#events.target();
       const spot = target && scene.actor(target.id);
       this.overlay.draw(performance.now(), (at) => this.#place(at, center), spot && { ...target, spot });
     } catch (error) {
-      renderers.broke(renderer.backend);
+      if (rendering) renderers.broke(renderer.backend);
       this.stop();
       this.#events.failed(error instanceof Error ? error.message : 'drawing failed');
       console.error(error);

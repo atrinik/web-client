@@ -40,15 +40,13 @@ export class Renderers<R extends Made> {
   broke(backend: Backend): void { this.#broken.add(backend); }
 
   async #first(fresh: Fresh, wanted: Backend | undefined, loading: Promise<Backend | undefined>): Promise<R> {
-    let reason: unknown;
-    const tried = new Set<Backend | undefined>();
+    const reasons = new Map<Backend | undefined, unknown>();
     const attempt = async (backend: Backend | undefined): Promise<R | undefined> => {
-      if (tried.has(backend)) return undefined;
-      tried.add(backend);
+      if (reasons.has(backend)) return undefined;
       try {
         return await this.#create(fresh(), backend ? { backend } : {});
       } catch (error) {
-        reason ??= error;
+        reasons.set(backend, error);
         return undefined;
       }
     };
@@ -62,7 +60,9 @@ export class Renderers<R extends Made> {
       const other = await attempt(backend);
       if (other) return other;
     }
-    throw reason;
+    // Why the wanted one fails, or the one that drew until it broke, says more than why the others do.
+    const telling = reasons.has(wanted) ? wanted : [...this.#broken][0];
+    throw reasons.get(telling);
   }
 }
 

@@ -165,4 +165,9 @@ test('what stopped drawing is the last choice from then on', async () => {
   assert.deepEqual([await create('webgpu'), await create()], ['webgl2', 'webgl2']);
   works.splice(1);
   assert.equal(await create(), 'webgpu', 'better than nothing');
+  works.length = 0;
+  await assert.rejects(create(), /no webgpu/);
+  const other = browser([]);
+  other.renderers.broke('webgl2');
+  await assert.rejects(other.create(), /no webgl2/, 'the one that broke says why');
 });

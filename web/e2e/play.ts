@@ -80,6 +80,15 @@ try {
   await page.keyboard.up('ArrowUp');
   ok('keys walk across the edge of a map');
 
+  const zoom = () => page.evaluate(() => window.atrinik.game.zoom);
+  const size = await zoom();
+  await page.mouse.move(640, 400);
+  await page.mouse.wheel(0, -100);
+  await page.waitForFunction((before) => window.atrinik.game.zoom === before + 1, size);
+  await page.mouse.wheel(0, 100);
+  await page.waitForFunction((before) => window.atrinik.game.zoom === before, size);
+  ok('the wheel changes the size of the world');
+
   await page.keyboard.press('Enter');
   await page.keyboard.type(`good day from ${letters}`);
   await page.keyboard.press('Enter');
