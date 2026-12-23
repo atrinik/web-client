@@ -107,6 +107,21 @@ export class Cover {
   }
 
   /**
+   * Whether a roof or the ground is over a cell, glass and gratings too. A single hole
+   * in a ceiling does not count as open: passing under it shows nothing of what is above.
+   */
+  over(level: number, key: number): boolean {
+    const known = this.#levels.get(level);
+    // Without a structure the map has no sky at all.
+    if (known?.get(key) !== 0) return true;
+    const [x, y] = [tileX(key), tileY(key)];
+    for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+      if ((dx !== 0 || dy !== 0) && known.get(tileKey(x + dx, y + dy)) === 0) return false;
+    }
+    return true;
+  }
+
+  /**
    * What stops the sky above every cell of the grid. On the player's level and
    * below, places not seen yet are like the nearest known one, or covered: so a
    * step through a door changes nothing around the house. `walls` count last, since

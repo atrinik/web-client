@@ -44,6 +44,8 @@ export class Lighting {
   #pieces: Pieces = () => undefined;
   #ownAt = '';
   #ownLevel = 0;
+  /** Lamps on higher levels are not drawn. */
+  #top = Infinity;
   #state: MapState | undefined;
   /** The map when the player was last under the open sky, while there is a roof over them. */
   #outdoors: MapState | undefined;
@@ -84,7 +86,7 @@ export class Lighting {
     if (rough === this.#rough) return;
     this.#rough = rough;
     this.#world.setSlopeLight({ strength: this.#daylight.slope });
-    if (this.#state && this.#grid) this.apply(this.#state, this.#grid, this.#own, this.#pieces);
+    if (this.#state && this.#grid) this.apply(this.#state, this.#grid, this.#own, this.#top, this.#pieces);
   }
 
   /** Forgets a map, before its levels go. */
@@ -102,8 +104,9 @@ export class Lighting {
   }
 
   /** Works out the light of every level; only what changed is sent. */
-  apply(state: MapState, grid: Grid, own: Emitter | undefined, pieces: Pieces): void {
+  apply(state: MapState, grid: Grid, own: Emitter | undefined, top: number, pieces: Pieces): void {
     this.#state = state;
+    this.#top = top;
     this.#pieces = pieces;
     this.#grid = grid;
     this.#own = own;
@@ -124,8 +127,8 @@ export class Lighting {
 
     const lamps = this.#gather(state);
     this.#place(lamps, above < 200);
-    const top = Math.max(...levels) + 1;
-    for (const level of this.#walled) if (level > top || (level < top && !levels.has(level))) {
+    const highest = Math.max(...levels) + 1;
+    for (const level of this.#walled) if (level > highest || (level < highest && !levels.has(level))) {
       this.#world.setWalls(level, null).setAmbient(level, null);
       if (!state.levels.has(level) && level !== 0) this.#world.setLevel(level, null);
       this.#walled.delete(level);
@@ -133,7 +136,7 @@ export class Lighting {
       this.#sent.forget(`${level}`);
       this.#sent.forget(`ambient ${level}`);
     }
-    for (const level of [...levels, top]) {
+    for (const level of [...levels, highest]) {
       this.#walls(state, grid, level, level > player.level ? outdoors?.levels.get(level) : undefined);
       if (state.levels.has(level)) this.#ambient(state, grid, level, lamps, sky);
       this.#walled.add(level);
@@ -182,7 +185,7 @@ export class Lighting {
   /** The lamps seen, now or before. The radii on one tile add up, as on the server. */
   #gather(state: MapState): Map<string, Lamp> {
     const lamps = new Map<string, Lamp>();
-    for (const [level, tiles] of state.levels) for (const [key, tile] of tiles) {
+    for (const [level, tiles] of state.levels) if (level <= this.#top) for (const [key, tile] of tiles) {
       for (const object of tile.objects.values()) {
         const { emitter } = object;
         if (!emitter || emitter.radius <= 0 || emitter.color.every((part) => part === 0) || emitter === this.#own) continue;
