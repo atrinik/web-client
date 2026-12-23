@@ -4,7 +4,7 @@ import { Sent, STOREY, type Grid } from './grid.ts';
 import { AMBIENT, blend, BLOOM, CAVE, clamp, daylight, FOG_STYLE, gradeOf, INDOORS, lamp, LIGHTING, LOOK, OWN_LIGHT, serverLight, type Daylight, type Mood } from './look.ts';
 import { fixed, type SkyTime } from './sky.ts';
 import { stops, type Piece } from './walls.ts';
-import { LayerKind, tileKey, tileX, tileY, type Emitter, type MapState } from './map.ts';
+import { isPast, LayerKind, tileKey, tileX, tileY, type Emitter, type Level, type MapState, type Tile } from './map.ts';
 
 const DAYLIGHT = 2048;
 /** Server light in the units of the wire: raw 1280 is daylight there. */
@@ -26,7 +26,7 @@ const ROUGH = 32;
 const APART = 8;
 
 /** The walls on a tile that are drawn as shapes, if nothing else there may stop light. */
-export type Pieces = (level: number, key: number) => readonly Piece[] | undefined;
+export type Pieces = (tile: Tile) => readonly Piece[] | undefined;
 
 interface Lamp { readonly level: number; x: number; y: number; radius: number; height: number; color: [number, number, number]; flicker: boolean; count: number; /** How far before its tile's middle it hangs. */ readonly before: readonly [number, number] }
 
@@ -46,6 +46,10 @@ export class Lighting {
   #ownAt = '';
   #ownLevel = 0;
   #state: MapState | undefined;
+  /** The map when the player was last under the open sky, while there is a roof over them. */
+  #outdoors: MapState | undefined;
+  /** What stops the sky over each cell of the grid, by level. */
+  #roofs = new Map<number, Uint8Array>();
   readonly #walled = new Set<number>();
   /** Levels that are only the roof of the one below; the scene has no tiles there. */
   readonly #bare = new Set<number>();
@@ -95,11 +99,7 @@ export class Lighting {
     this.#bare.clear();
     this.#sent.forget();
     this.#sky = undefined;
-  }
-
-  /** What stops the sky over a cell; unknown cells are like the player's own. */
-  #roof(level: number, key: number, own: number): number {
-    return this.#cover.get(level, key) ?? own;
+    this.#outdoors = undefined;
   }
 
   /** Works out the light of every level; only what changed is sent. */
@@ -111,6 +111,11 @@ export class Lighting {
     const { player } = state;
     // Without a structure the map has no sky at all.
     const above = this.#cover.get(player.level, tileKey(player.x, player.y)) ?? 255;
+    if (above === 0) this.#outdoors = state;
+    const outdoors = above === 0 ? undefined : this.#outdoors;
+    // Under a roof the server takes the storeys above out of the view, but outside they still cast their shadows.
+    const levels = new Set([...state.levels.keys(), ...[...(outdoors?.levels.keys() ?? [])].filter((level) => level > player.level)]);
+    this.#roofs = new Map([...levels].map((level) => [level, this.#cover.spread(level, grid, player.level)]));
     const sky = this.#cover.open(player.level);
     if (sky !== this.#sky) {
       this.#sky = sky;
@@ -120,8 +125,8 @@ export class Lighting {
 
     const lamps = this.#gather(state);
     this.#place(lamps, above < 200);
-    const top = Math.max(...state.levels.keys()) + 1;
-    for (const level of this.#walled) if (level > top || (level < top && !state.levels.has(level))) {
+    const top = Math.max(...levels) + 1;
+    for (const level of this.#walled) if (level > top || (level < top && !levels.has(level))) {
       this.#world.setWalls(level, null).setAmbient(level, null);
       if (!state.levels.has(level) && level !== 0) this.#world.setLevel(level, null);
       this.#walled.delete(level);
@@ -129,9 +134,9 @@ export class Lighting {
       this.#sent.forget(`${level}`);
       this.#sent.forget(`ambient ${level}`);
     }
-    for (const level of [...state.levels.keys(), top]) {
-      this.#walls(state, grid, level, above);
-      if (level !== top) this.#ambient(state, grid, level, lamps, sky, above);
+    for (const level of [...levels, top]) {
+      this.#walls(state, grid, level, level > player.level ? outdoors?.levels.get(level) : undefined);
+      if (state.levels.has(level)) this.#ambient(state, grid, level, lamps, sky);
       this.#walled.add(level);
     }
   }
@@ -168,11 +173,10 @@ export class Lighting {
     this.#moodStart = 0;
   }
 
-  /** The lamps in sight. The radii on one tile add up, as on the server. */
+  /** The lamps seen, now or before. The radii on one tile add up, as on the server. */
   #gather(state: MapState): Map<string, Lamp> {
     const lamps = new Map<string, Lamp>();
     for (const [level, tiles] of state.levels) for (const [key, tile] of tiles) {
-      if (tile.fog) continue;
       for (const object of tile.objects.values()) {
         const { emitter } = object;
         if (!emitter || emitter.radius <= 0 || emitter.color.every((part) => part === 0) || emitter === this.#own) continue;
@@ -181,7 +185,7 @@ export class Lighting {
         // Whole fields of lava share a light for every four tiles.
         const [x, y] = ground ? [Math.floor(tileX(key) / 2) * 2, Math.floor(tileY(key) / 2) * 2] : [tileX(key), tileY(key)];
         // What is drawn after a wall hangs on its front.
-        const front = kind === LayerKind.EFFECT || kind === LayerKind.WALL ? this.#pieces(level, key) : undefined;
+        const front = kind === LayerKind.EFFECT || kind === LayerKind.WALL ? this.#pieces(tile) : undefined;
         const [dx, dy] = front?.some(({ south }) => south) ? [0, FRONT] : front?.some(({ east }) => east) ? [FRONT, 0] : [0, 0];
         const name = `${level} ${x} ${y}${ground ? ' ground' : dx || dy ? ' front' : ''}`;
         const known = lamps.get(name);
@@ -230,16 +234,18 @@ export class Lighting {
     }
   }
 
-  #walls(state: MapState, grid: Grid, level: number, above: number): void {
+  /** `kept` is how a level above the player looked from outdoors. */
+  #walls(state: MapState, grid: Grid, level: number, kept: Level | undefined): void {
     const bodies = new Uint8Array(grid.size);
     const sides = new Uint8Array(grid.size * 4);
     const floors = new Uint8Array(grid.size);
     const tiles = state.levels.get(level);
-    for (const [key, { occluder }] of tiles ?? []) {
+    for (const [key, tile] of kept ? new Map([...(tiles ?? []), ...kept]) : tiles ?? []) {
       const at = grid.at(key);
       if (at < 0) continue;
+      const { occluder } = tile;
       // The faces the server closes besides follow the player's sight; only what stands there counts.
-      const pieces = this.#pieces(level, key);
+      const pieces = this.#pieces(tile);
       // A shape stands on the edges of its tile, and light reaches it there.
       if (pieces) for (const piece of pieces) stops(piece).forEach((stop, side) => (sides[at * 4 + side] = Math.max(sides[at * 4 + side]!, stop)));
       else if (occluder.bits & Bit.BLOCKS && occluder.sides === 0xffff) bodies[at] = 255;
@@ -247,14 +253,8 @@ export class Lighting {
       floors[at] = occluder.down * 17;
     }
     // This level's floor is the roof of the one below.
-    const below = state.levels.get(level - 1);
-    if (below) {
-      const { origin: [left, top], width } = grid.place;
-      for (let at = 0; at < grid.size; at += 1) {
-        const key = tileKey(left + (at % width), top + Math.floor(at / width));
-        floors[at] = Math.max(floors[at]!, this.#roof(level - 1, key, above));
-      }
-    }
+    const below = this.#roofs.get(level - 1);
+    if (below) for (let at = 0; at < grid.size; at += 1) floors[at] = Math.max(floors[at]!, below[at]!);
     if (tiles !== undefined) this.#bare.delete(level);
     else if (level !== 0 && !this.#bare.has(level)) {
       this.#bare.add(level);
@@ -266,7 +266,7 @@ export class Lighting {
   }
 
   /** How bright each tile is without lamps: what the server says of it, and the sky's own light. */
-  #ambient(state: MapState, grid: Grid, level: number, lamps: ReadonlyMap<string, Lamp>, sky: boolean, above: number): void {
+  #ambient(state: MapState, grid: Grid, level: number, lamps: ReadonlyMap<string, Lamp>, sky: boolean): void {
     const shown = new Float32Array(grid.size);
     for (const found of lamps.values()) {
       if (Math.abs(found.level - level) > 1) continue;
@@ -277,17 +277,18 @@ export class Lighting {
       }
     }
     const shares = new Uint8Array(grid.size * 3);
+    const roof = this.#roofs.get(level)!;
     for (const [key, tile] of state.levels.get(level) ?? []) {
       const at = grid.at(key);
       if (at < 0) continue;
       const byte = tile.local[0] ?? 0;
       const coarse = (((byte & 31) ^ 16) - 16) * COARSE;
-      // Lamps out of sight show only in the coarse light; those in sight are drawn themselves.
+      // Lamps the player never saw show only in the coarse light; the others are drawn themselves.
       let light = tile.light[0]! + (coarse > 0 ? Math.max(0, coarse - shown[at]!) : coarse);
       if (byte & Bit.OVERRIDE) light += DAYLIGHT;
       if (byte & Bit.VISION) light = Math.max(light, VISION_FLOOR);
-      if (tile.fog) light = Math.max(light, FOG_FLOOR);
-      const share = sky ? 1 - (1 - INDOORS) * (this.#roof(level, key, above) / 255) : 0;
+      if (isPast(state, key, tile)) light = Math.max(light, FOG_FLOOR);
+      const share = sky ? 1 - (1 - INDOORS) * (roof[at]! / 255) : 0;
       for (let c = 0; c < 3; c += 1) {
         const value = Math.sqrt(Math.max(0, light) / DAYLIGHT + (this.#daylight.ambient[c]! * share) ** 2);
         // Nothing at all marks tiles that are not known.

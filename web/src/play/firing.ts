@@ -1,0 +1,133 @@
+import { signal } from '@preact/signals';
+
+/** The last start of the time that every action shares, in the time of `performance.now()`. */
+export interface Cooldown { readonly since: number; readonly seconds: number }
+
+/** What this needs to know and do. */
+export interface Field {
+  fire(id: number): void;
+  /** Stops the character from striking by itself, and says when it has: at once if it does not strike. */
+  hold(held: () => void): void;
+  /** Lets it strike again. */
+  release(): void;
+  readonly cooldown: () => Cooldown | undefined;
+  /** Whom the player has chosen, also before the server has answered. */
+  readonly target: () => number | undefined;
+  readonly now: () => number;
+  readonly later: (run: () => void, ms: number) => () => void;
+}
+
+/** A second press sooner than this is haste: it neither takes back the first nor uses the thing again. */
+const HASTE_MS = 250;
+/** How long the server may take to say that a press came too early. */
+const ANSWER_MS = 2000;
+/** What it was too early for is told within this time after that. */
+const SOON_MS = 200;
+/** How often one press may come too early. */
+const EARLY = 3;
+/** How long to wait for word that the striking has stopped. */
+const HOLD_MS = 2000;
+
+interface Press { readonly id: number; readonly target: number | undefined; readonly at: number }
+
+/**
+ * Casting, shooting and using skills. A press that comes too early waits until the character can act again.
+ * In a fight the character would strike the moment it can, so it is held back until the press has gone.
+ */
+export class Firing {
+  /** The item that waits. */
+  readonly waiting = signal<number | undefined>(undefined);
+  readonly #field: Field;
+  #press: Press | undefined;
+  #sent: Press | undefined;
+  #held = false;
+  #early = 0;
+  #stop = (): void => {};
+
+  constructor(field: Field) {
+    this.#field = field;
+  }
+
+  /** Uses something, now or as soon as it can be; 0 is the readied weapon. */
+  press(id: number): void {
+    const now = this.#field.now();
+    const before = this.#press ?? this.#sent;
+    if (before?.id === id && now - before.at < HASTE_MS) return;
+    const again = this.waiting.value === id;
+    this.cancel();
+    if (again) return;
+    this.#early = 0;
+    const press = { id, target: this.#field.target(), at: now };
+    if (this.#left() <= 0) this.#fire(press);
+    else this.#wait(press);
+  }
+
+  cancel(): void {
+    this.#sent = undefined;
+    if (this.#press) this.#end();
+  }
+
+  /** Another target, or none, is not the one that was meant. */
+  aimed(): void {
+    const press = this.#press ?? this.#sent;
+    if (press && press.target !== this.#field.target()) this.cancel();
+  }
+
+  /** The server told of a new cooldown. */
+  started(): void {
+    if (this.#press) this.#plan();
+  }
+
+  /** The server says that a press was too early. Returns whether that needs no telling, since the press waits. */
+  early(): boolean {
+    if (this.#press) return true;
+    const sent = this.#sent;
+    this.#sent = undefined;
+    if (!sent || this.#field.now() - sent.at > ANSWER_MS || ++this.#early > EARLY) return false;
+    this.#wait(sent, SOON_MS);
+    return true;
+  }
+
+  #left(): number {
+    const { since, seconds } = this.#field.cooldown() ?? { since: -Infinity, seconds: 0 };
+    return since + seconds * 1000 - this.#field.now();
+  }
+
+  #wait(press: Press, least = 0): void {
+    [this.#press, this.#held] = [press, false];
+    this.waiting.value = press.id;
+    const go = () => {
+      if (this.#press !== press) return;
+      this.#held = true;
+      this.#plan(least);
+    };
+    this.#stop();
+    this.#stop = this.#field.later(go, HOLD_MS);
+    this.#field.hold(go);
+  }
+
+  #plan(least = 0): void {
+    if (!this.#held) return;
+    this.#stop();
+    this.#stop = this.#field.later(() => this.#go(), Math.max(least, this.#left()));
+  }
+
+  #go(): void {
+    const press = this.#press!;
+    if (press.target !== this.#field.target()) return this.cancel();
+    this.#fire({ ...press, at: this.#field.now() });
+    this.#end();
+  }
+
+  #fire(press: Press): void {
+    this.#sent = press;
+    this.#field.fire(press.id);
+  }
+
+  #end(): void {
+    this.#stop();
+    this.#press = undefined;
+    this.waiting.value = undefined;
+    this.#field.release();
+  }
+}
