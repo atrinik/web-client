@@ -24,28 +24,50 @@ try {
   let archive = process.argv[2] && resolve(process.argv[2]);
   if (!archive) {
     archive = join(directory, 'sound.tar.gz');
-    const response = await fetch(`https://github.com/atrinik/sound/releases/download/v${VERSION}/${name}.tar.gz`);
-    if (!response.ok) throw new Error(`the sound release answered ${response.status}`);
-    await pipeline(Readable.fromWeb(response.body), createWriteStream(archive));
+    for (let left = 3; ;) { // It is large, and a deployment should not fail for a hiccup.
+      try {
+        const response = await fetch(`https://github.com/atrinik/sound/releases/download/v${VERSION}/${name}.tar.gz`);
+        if (!response.ok) throw new Error(`the sound release answered ${response.status}`);
+        await pipeline(Readable.fromWeb(response.body), createWriteStream(archive));
+        break;
+      } catch (error) {
+        if (--left === 0) throw error;
+        console.warn(`${error}; trying again`);
+        await new Promise((done) => setTimeout(done, 5000));
+      }
+    }
   }
   const hash = createHash('sha256');
   await pipeline(createReadStream(archive), hash);
   if (hash.digest('hex') !== SHA256) throw new Error('the sound release is not the pinned one');
 
   const unpack = (paths) => execFileSync('tar', ['-xzf', archive, '--strip-components=1', ...paths.map((path) => `${name}/${path}`)], { cwd: directory });
-  unpack(['manifests/source-assets.json', 'classic-runtime-manifest.json', 'licenses']);
+  unpack(['manifests/source-assets.json', 'classic-runtime-manifest.json', 'licenses', 'background/LICENSE']);
   const read = (path) => readFileSync(join(directory, path), 'utf8');
+  const notices = read('background/LICENSE').split('\n');
+  /** What the release says about one track, with its author, title, copyright and changes: `name (key: value; ...)`. */
+  const noticeOf = (path, { notice_reference: reference }) => {
+    const line = notices[Number(/^background\/LICENSE:(\d+)$/.exec(reference)?.[1]) - 1]?.trim();
+    if (!line?.startsWith(`${path.slice('background/'.length)} (`) || !line.endsWith(')')) throw new Error(`no notice for ${path} at ${reference}`);
+    return line;
+  };
+  /** One of its values; a semicolon within parentheses belongs to the value. */
+  const valueOf = (notice, key) => {
+    const parts = notice.slice(notice.indexOf('(') + 1, -1).match(/(?:\([^()]*\)|[^;(])+/g) ?? [];
+    return parts.map((part) => part.trim()).find((part) => part.startsWith(`${key}: `))?.slice(key.length + 2);
+  };
+  const letters = (text) => text.normalize('NFD').replace(/[^\p{L}]/gu, '');
   const made = new Map(JSON.parse(read('classic-runtime-manifest.json')).assets.map((asset) => [asset.logical_path, asset]));
   const tracks = JSON.parse(read('manifests/source-assets.json')).assets
     .filter(({ logical_path: path, license }) => path.startsWith('background/') && license.status === 'allowed')
-    .map(({ logical_path: path, license }) => ({ path, license, made: made.get(path) }));
+    .map(({ logical_path: path, license }) => ({ path, license, made: made.get(path), notice: noticeOf(path, license) }));
   if (tracks.length === 0) throw new Error('the sound release has no track with a cleared licence');
   unpack(tracks.map(({ path }) => path));
 
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   const index = {};
-  for (const { path, license, made: { output } } of tracks) {
+  for (const { path, license, notice, made: { output } } of tracks) {
     const data = readFileSync(join(directory, path));
     const digest = createHash('sha256').update(data).digest('hex');
     if (digest !== output.sha256) throw new Error(`${path} is not what its manifest says`);
@@ -53,14 +75,16 @@ try {
     // The name says what is in it, so that browsers can keep it for good.
     const file = `${digest.slice(0, 16)}.ogg`;
     writeFileSync(join(out, file), data);
-    index[path.slice('background/'.length)] = { file, by: license.notice };
+    const by = ['author', 'replacement author', 'musician', 'attribution'].map((key) => valueOf(notice, key)).filter((one) => one && !letters(license.notice).includes(letters(one)));
+    index[path.slice('background/'.length)] = { file, title: valueOf(notice, 'supplied title'), by: [...by, license.notice].join('. ') };
   }
   writeFileSync(join(out, 'index.json'), JSON.stringify(index));
   const texts = [...new Set(tracks.map(({ license }) => license.license_text_path))].sort();
   writeFileSync(join(out, 'credits.txt'), [
     `Credits and licences of Atrinik's music, from sound release ${VERSION}`,
     `The sources of all tracks: ${RELEASE}`, '',
-    ...tracks.map(({ path, license, made: { mapping } }) => `${path.slice('background/'.length)}\n  ${license.notice}\n  ${license.spdx_expression}${mapping === 'copy' ? '' : '; converted to Opus from the file of that name'}`),
+    ...tracks.map(({ license, notice, made: { mapping, source_path: source } }) =>
+      `${notice}\n  ${license.notice}\n  ${license.spdx_expression}${mapping === 'copy' ? '' : `; converted to Opus from ${source}`}\n`),
     ...texts.map((path) => `\n==== ${path.split('/').at(-1)} ====\n\n${read(path).trim()}`), '',
   ].join('\n'));
   console.log(`${tracks.length} tracks`);

@@ -49,8 +49,9 @@ server for pictures it does not have.
 
 It gets the music the same way with `web/tools/fetch-music.mjs`, from a pinned
 release of [`atrinik/sound`](https://github.com/atrinik/sound). Only tracks whose
-licence review there says `allowed` are put on the site, with their makers and
-licences in `/music/credits.txt`; places with other music stay silent. When a
+licence review there says `allowed` are put on the site, with the release's notice
+for each and the licences in `/music/credits.txt`; the build fails when a notice
+is missing. Places with other music stay silent. When a
 review is withdrawn, raise the pin to a release that says so and merge: the next
 deployment takes the track away.
 

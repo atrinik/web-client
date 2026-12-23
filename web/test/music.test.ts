@@ -19,16 +19,16 @@ const settled = async () => { for (let i = 0; i < 20; i++) await Promise.resolve
 
 function speakers(t: TestContext, refuse = '') {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
-  const opened: { file: string; sound: Fake; arrive(): void }[] = [];
+  const opened: { file: string; sound: Fake; signal: AbortSignal; arrive(): void }[] = [];
   const touches: (() => void)[] = [];
   const state = { slow: false, broken: false };
   const index: Record<string, Track> = Object.fromEntries(['a', 'b', 'c', 'd'].map((name) => [`${name}.mid`, { file: `${name}1.ogg`, by: `Maker of ${name}` }]));
   const music = new Music({
     index: async () => { if (state.broken) throw new Error('offline'); return index; },
-    open: ({ file }) => new Promise((arrive) => {
+    open: ({ file }, signal) => new Promise((arrive) => {
       const sound = new Fake();
       sound.refuse = refuse;
-      opened.push({ file, sound, arrive: () => arrive(sound) });
+      opened.push({ file, sound, signal, arrive: () => arrive(sound) });
       if (!state.slow) arrive(sound);
     }),
     touched: (run) => touches.push(run),
@@ -43,7 +43,7 @@ function speakers(t: TestContext, refuse = '') {
 test('the music of a place is heard, and fades when the player has stayed in another one', async (t) => {
   const { music, opened, pass, want, heard } = speakers(t);
   await want('a.mid');
-  assert.deepEqual([heard(), opened[0]!.sound.volume, music.playing.value], [['a1.ogg'], 0.5, { name: 'a.mid', by: 'Maker of a' }]);
+  assert.deepEqual([heard(), opened[0]!.sound.volume, music.playing.value], [['a1.ogg'], 0.5, { title: 'A', by: 'Maker of a' }]);
   await want('b.mid');
   await pass(1000);
   await want('a.mid'); // Back over the border.
@@ -69,9 +69,24 @@ test('a place without music, or with music that this site does not have, is sile
   await want('a.mid');
   await pass(1500);
   assert.deepEqual([heard(), opened.length], [['a1.ogg'], 1], 'it goes on without being fetched again');
+  await want('b.mid');
+  await pass(1600);
+  assert.deepEqual(heard(), ['a1.ogg', 'b1.ogg']);
   await want(undefined);
-  await pass(1000);
-  assert.deepEqual(heard(), []);
+  assert.deepEqual(heard(), [], 'turned off, it is silent at once');
+});
+
+test('tracks that arrive after the player has come back do not end the one that is heard', async (t) => {
+  const { state, opened, pass, want, heard } = speakers(t);
+  await want('a.mid');
+  state.slow = true;
+  for (const name of ['b.mid', 'c.mid', 'd.mid', 'a.mid']) {
+    await want(name);
+    await pass(3000);
+  }
+  for (const { arrive } of opened) arrive();
+  await settled();
+  assert.deepEqual([heard(), opened.map(({ sound }) => sound.closed), opened.map(({ signal }) => signal.aborted)], [['a1.ogg'], [false, true, true, true], [true, true, true, true]]);
 });
 
 test('music turned off and on while it is loading is heard once', async (t) => {
@@ -82,16 +97,17 @@ test('music turned off and on while it is loading is heard once', async (t) => {
   await want('a.mid');
   for (const { arrive } of opened) arrive();
   await settled();
-  assert.deepEqual([heard(), opened.map(({ sound }) => sound.closed)], [['a1.ogg'], [false, true]]);
+  assert.deepEqual([heard(), opened.map(({ sound }) => sound.closed)], [['a1.ogg'], [true, false]]);
   await want(undefined);
   await pass(1000);
   assert.deepEqual(heard(), []);
 });
 
 test('a track that arrives after the player has left is not heard', async (t) => {
-  const { state, opened, pass, want, heard } = speakers(t);
+  const { music, state, opened, pass, want, heard } = speakers(t);
   state.slow = true;
   await want('a.mid');
+  assert.match(music.problem.value, /loading/);
   await want('no_music');
   opened[0]!.arrive();
   await pass(5000);
@@ -134,9 +150,8 @@ test('a problem is told, and does not last', async (t) => {
   await want('a.mid');
   assert.match(music.problem.value, /could not be loaded/);
   state.broken = false;
-  await want('b.mid');
-  await pass(1500);
-  assert.deepEqual([heard(), music.problem.value], [['b1.ogg'], '']);
+  await pass(15_000);
+  assert.deepEqual([heard(), music.problem.value], [['a1.ogg'], ''], 'it is tried again');
 });
 
 test('a browser that does not know the format says so', async (t) => {

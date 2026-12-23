@@ -1,5 +1,5 @@
 import type { App } from '../app.ts';
-import { adjustable, music, titleOf } from '../music.ts';
+import { adjustable, music } from '../music.ts';
 import { change, settings, type Settings } from '../settings.ts';
 import { Window } from './parts.tsx';
 
@@ -30,7 +30,7 @@ function MusicChoice() {
               <input type="range" min={0} max={100} step={5} value={volume} onInput={(event) => change({ volume: Number(event.currentTarget.value) })} />
             </label>
           )}
-          <p class="quiet credit" role="status">{playing ? <>{titleOf(playing.name)}. {playing.by}</>
+          <p class="quiet credit" role="status">{playing ? <>{playing.title}. {playing.by}</>
             : music.problem.value || 'Nothing plays in this place. Only music that may be shared is included.'}</p>
         </>
       )}
