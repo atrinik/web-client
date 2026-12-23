@@ -198,7 +198,7 @@ Entry: key cstr ≤64, face u16, name cstr ≤128, tooltip cstr ≤1024, i32 sec
 | S2C | repeated: u8 slot **0-based**, u32 item id. Sent at login only |
 | C2S | u8 slot **1..32 (1-based)**, u32 item id, 0 = clear |
 
-No reply. Out of range or unknown items are ignored. The item must be directly in the player's inventory (spells and skills are inventory items too). Using a slot is client work: ITEM_APPLY, or FIRE for a spell.
+No reply. A slot out of range is ignored; an unknown item empties the slot. The item must be directly in the player's inventory (spells and skills are inventory items too). Using a slot is client work: ITEM_APPLY, or FIRE for a spell.
 
 ## 4. Items and containers
 
@@ -531,7 +531,7 @@ Automatic. Each tick the server strikes when: combat on, target not self and not
 | id of the readied ranged weapon | that |
 | id of a spell or skill in the inventory | casts or uses it |
 
-- Direction 0..8 (larger is cut to 8); **0 = toward the current target**, or the player's facing without one. Firing turns the player.
+- Direction 0..8 (larger is cut to 8); **0 = toward the current target**, or the player's facing without one. Another direction does not override a selected target. Firing turns the player.
 - Bows need matching ammunition readied (slot 100): arrows or a quiver.
 - One action at a time: melee, shots and spells share the timer (STATS 36).
 - Refusals, white, not more than one per second: "You don't have that spell or skill.", "You have nothing readied to fire.", "You lack the skill to use that.", "You are still recovering." (**only with a nonzero id**; with id 0 the shot is dropped silently).

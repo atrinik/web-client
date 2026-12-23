@@ -106,6 +106,22 @@ test('walking keeps coordinates and remembers what leaves the view', () => {
   assert.ok(far!.changed.get(0)!.has(tileKey(0, 8)));
 });
 
+test('a lamp on a wall is remembered with it, one on a creature is not', () => {
+  const lamp = (layer: number) => bytes().u8(layer).u16(9).u8(0, 0x80).u32(0x800).u8(5, 0, 255, 128, 0);
+  const { map } = start({ 0: bytes().u16(word(3, 3)).u8(2).add(lamp(4)).add(lamp(5)).u8(0) });
+  const next = map.read(same(10, 10, { 0: clear(3, 3) }));
+  const lamps = (update: MapUpdate | undefined) => [...at(update, 3, 3)!.objects.values()].map(({ layer, emitter }) => [layer, emitter?.radius]);
+  assert.deepEqual(lamps(next), [[4, 5]]);
+  // Out of sight the same wall comes without its lamp; another wall has none.
+  const covered = (face: number) => bytes().u16(word(3, 3, 32)).u8(1).u8(1).u8(4).u16(face).u8(0, 0).u8(0);
+  assert.deepEqual(lamps(map.read(same(10, 10, { 0: covered(9) }))), [[4, 5]]);
+  assert.deepEqual(lamps(map.read(same(10, 10, { 0: covered(10) }))), [[4, undefined]]);
+  // It went out meanwhile: the server, which sent no lamp, only says that the wall is in sight again.
+  const relit = start({ 0: bytes().u16(word(3, 3)).u8(1).add(lamp(4)).u8(0) }).map;
+  assert.deepEqual(lamps(relit.read(same(10, 10, { 0: covered(9) }))), [[4, 5]]);
+  assert.deepEqual(lamps(relit.read(same(10, 10, { 0: bytes().u16(word(3, 3, 32)).u8(0).u8(0).u8(0) }))), [[4, undefined]]);
+});
+
 test('a neighbouring map and another level keep the coordinates running', () => {
   const { map } = start({ 0: tile(8, 8), 1: tile(8, 8, { 0: 5 }) });
   const east = map.read(connected(2, [1, 0, 0], 0, 10, { 0: tile(8, 8, { 0: 50 }), 1: bytes() }));

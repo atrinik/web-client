@@ -51,7 +51,7 @@ test('the time left is counted, and waits at 0', () => {
 test('spells and skills are used at the target and wait, other things are applied', () => {
   const sent: number[] = [];
   const { items } = new Play({ phase: 'playing', command: (packet: PacketWriter) => sent.push(packet.frame()[2]!) } as unknown as Session, 'Zed');
-  const all = [29, 43, 5, 111].map((type) => ({ type, id: 1 }) as Item);
+  const all = [29, 43, 5, 111].map((type) => ({ type, id: type }) as Item);
   for (const item of all) items.use(item);
   assert.deepEqual(sent, [Send.FIRE, Send.FIRE, Send.ITEM_APPLY, Send.ITEM_APPLY]);
   assert.deepEqual(all.map(waits), [true, true, false, false]);

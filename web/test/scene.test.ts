@@ -7,6 +7,7 @@ import { Cover, readCover, type Structure } from '../src/world/cover.ts';
 import { HIDDEN, lamp, serverLight } from '../src/world/look.ts';
 import { tileKey, type MapObject, type MapState, type MapUpdate, type Tile } from '../src/world/map.ts';
 import { Scene, type Sprites } from '../src/world/scene.ts';
+import { Grid } from '../src/world/grid.ts';
 import { fixed } from '../src/world/sky.ts';
 
 const object = (layer: number, face: number, more: Partial<MapObject> = {}): MapObject => ({ layer, face, flags: 0, ...more });
@@ -49,7 +50,7 @@ const over = (stops: number, holes: readonly (readonly [number, number])[] = [])
   skies: new Map(), levels: [{ depth: 0, cells: Array.from({ length: 17 * 17 }, (_, at) => [at % 17, Math.floor(at / 17)] as const)
     .map(([x, y]) => ({ x, y, stops: holes.some(([left, top]) => left === x && top === y) ? 0 : stops })) }],
 });
-const FLOOR = 0, WALL = 4, LIVING = 5;
+const FLOOR = 0, ITEM = 2, WALL = 4, LIVING = 5;
 const me = object(LIVING, 9);
 
 test('floors lie on the ground, and what is on a raised floor stands on it', () => {
@@ -114,7 +115,91 @@ test('creatures glide from tile to tile and keep their identity', () => {
   scene.frame(6000);
   assert.deepEqual(drawn(7)[0]!['offset'].map(Math.abs), [0, 0]);
   show(state(0, 0, { 0: { '0,0': tile([me]) } }), 7000);
+  scene.frame(7300);
   assert.equal(drawn(7).length, 0);
+});
+
+test('creatures and items fade in and out, and what is going cannot be picked or marked', () => {
+  const { show, drawn, scene, world } = start();
+  const wolf = object(LIVING, 7, { target: { id: 42, friend: false } });
+  const key = object(ITEM, 8, { alpha: 51 });
+  const nothing = state(0, 0, { 0: { '0,0': tile([me]) } });
+  const both = (...objects: MapObject[]) => state(0, 0, { 0: { '0,0': tile([me]), '3,3': tile(objects) } });
+  const alphas = () => [7, 8, 9].map((face) => drawn(face).map((each) => Math.round((each['alpha'] ?? 1) * 1000) / 1000).join());
+  show(nothing, 0);
+  show(both(wolf, key), 1000);
+  assert.deepEqual(alphas(), ['0', '0', '1']);
+  scene.frame(1125);
+  assert.deepEqual(alphas(), ['0.5', '0.1', '1']);
+  assert.equal(drawn(7)[0]!['shadow'].strength, 0.5);
+  // Sent again, they go on appearing.
+  show(both({ ...wolf }, { ...key }), 1125);
+  assert.deepEqual(alphas(), ['0.5', '0.1', '1']);
+  scene.frame(1250);
+  assert.deepEqual(alphas(), ['1', '0.2', '1']);
+  show(both({ ...wolf }, { ...key }), 1300);
+  assert.deepEqual(alphas(), ['1', '0.2', '1'], 'nothing blinks');
+
+  show(nothing, 2000);
+  assert.deepEqual(alphas(), ['1', '0.2', '1']);
+  for (const [face, id] of [[7, drawn(7)[0]!['id']], [8, drawn(8)[0]!['id']]] as const) {
+    assert.equal(drawn(face)[0]!['pickable'], false);
+    assert.equal(scene.find(id), undefined);
+  }
+  assert.equal(scene.actor(42), undefined);
+  scene.frame(2125);
+  assert.deepEqual(alphas(), ['0.5', '0.1', '1']);
+  // Back again before they were gone: one of each, from where it was.
+  show(both(wolf, key), 2125);
+  assert.deepEqual(alphas(), ['0.5', '0.1', '1']);
+  assert.ok([7, 8].every((face) => drawn(face)[0]!['pickable'] !== false));
+  scene.frame(2300);
+  show(nothing, 3000);
+  scene.frame(3249);
+  assert.equal(drawn(7).length, 1);
+  scene.frame(3250);
+  assert.deepEqual([drawn(7).length, drawn(8).length, world.objects.size], [0, 0, 1]);
+});
+
+test('an item that makes room for another on its tile does not blink', () => {
+  const { show, drawn } = start();
+  const on = (...objects: MapObject[]) => state(0, 0, { 0: { '0,0': tile([me]), '3,3': tile(objects) } });
+  show(on(object(ITEM, 8)), 0);
+  show(on(object(ITEM, 7), object(ITEM + 7, 8)), 1000);
+  assert.deepEqual([7, 8].map((face) => drawn(face).map((each) => each['alpha'])), [[0], [undefined]]);
+});
+
+test('without frames, as in a background tab, what went is gone with the next update', () => {
+  const { show, world } = start();
+  for (let id = 1; id < 20; id += 1) {
+    show(state(0, 0, { 0: { '0,0': tile([me]), '3,3': tile([object(LIVING, 7, { target: { id, friend: false } })]) } }), id * 1000);
+    assert.ok(world.objects.size <= 3);
+  }
+});
+
+test('nothing fades on a new map, and nothing of the last one or of a level that is gone stays', () => {
+  const { show, drawn, world, cover } = start();
+  cover.apply(over(0), state(0, 0, { 0: {} }));
+  const wolf = object(LIVING, 7, { target: { id: 42, friend: false } });
+  show(state(0, 0, { 0: { '0,0': tile([me]) }, 1: { '3,3': tile([wolf, object(ITEM, 8)]) } }), 0);
+  assert.deepEqual([7, 8].map((face) => drawn(face)[0]!['alpha']), [undefined, undefined]);
+  show(state(0, 0, { 0: { '0,0': tile([me]) } }), 1000);
+  assert.equal(world.objects.size, 1);
+  show(state(0, 0, { 0: { '0,0': tile([me]), '3,3': tile([wolf]) } }), 2000);
+  show(state(0, 0, { 0: { '0,0': tile([me]) } }), 3000);
+  assert.equal(world.objects.size, 2, 'on its way out');
+  show(state(0, 0, { 0: { '0,0': tile([me]) } }), 3010, true);
+  assert.equal(world.objects.size, 1);
+});
+
+test('a large item whose picture comes with another of its parts does not blink', () => {
+  const { show, drawn, scene } = start();
+  const part = (face: number, number: number) => tile([object(ITEM, face, { part: 0x30 | number })]);
+  show(state(0, 0, { 0: { '0,0': tile([me]) } }), 0);
+  show(state(0, 0, { 0: { '0,0': tile([me]), '4,4': part(8, 0), '5,4': part(0, 1) } }), 1000);
+  scene.frame(2000);
+  show(state(0, 0, { 0: { '0,0': tile([me]), '4,4': part(0, 0), '5,4': part(8, 1) } }), 3000);
+  assert.deepEqual(drawn(8).map(({ alpha = 1, tile: at }) => [alpha, at]), [[1, [4, 4]]]);
 });
 
 test('one that walks away from the viewer stays before the ground it leaves', () => {
@@ -262,12 +347,58 @@ test('keeps what the server sends within the renderer\'s limits', () => {
   assert.ok([...world.set['setLight']!.values()].every(({ height }) => height <= 4096));
 });
 
-test('sight: unseen, remembered and visible tiles', () => {
+test('what is remembered looks the same as what is in sight, until it leaves the view', () => {
   const { world, show } = start();
-  show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1)]), '1,0': tile([object(FLOOR, 1)], { fog: true }) } }));
+  const past = tile([object(FLOOR, 1)], { fog: true });
+  show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1)]), '1,0': past, '8,0': past, '9,0': past } }));
   const { tiles, origin, width } = world.set['setFog']!.get(0);
   const at = (x: number, y: number) => tiles[(y - origin[1]) * width + x - origin[0]];
-  assert.deepEqual([at(0, 0), at(1, 0), at(2, 0)], [2, 1, 0]);
+  assert.deepEqual([at(0, 0), at(1, 0), at(8, 0), at(9, 0), at(3, 0)], [2, 2, 2, 1, 0]);
+  const { tiles: shares } = world.set['setAmbient']!.get(0);
+  const share = (x: number) => shares[((0 - origin[1]) * width + x - origin[0]) * 3];
+  assert.equal(share(1), share(0));
+  assert.ok(share(9) > share(0), 'far away it stays faintly lit, however dark it was');
+});
+
+test('a step into a house changes neither its shadow nor the light around it', () => {
+  const { world, show, cover } = start();
+  const wall = { occluder: { bits: 1, sides: 0xffff, down: 0 } };
+  const [ground, upper] = [tile([object(FLOOR, 1)]), tile([object(WALL, 2)], wall)];
+  const storey = { '3,3': upper };
+  const street = { 0: { '0,0': ground, '1,0': ground }, 1: storey, 2: storey };
+  // The house is right of the player. The server says nothing of the cells further away.
+  const cells = Array.from({ length: 5 * 5 }, (_, at) => ({ x: 6 + (at % 5), y: 6 + Math.floor(at / 5), stops: at % 5 > 2 ? 255 : 0 }));
+  const outside = state(0, 0, street);
+  cover.apply({ skies: new Map(), levels: [{ depth: 0, cells }] }, outside);
+  show(outside);
+  const look = () => {
+    const at = (name: string, level: number) => world.set[name]!.get(level);
+    return structuredClone([at('setAmbient', 0), at('setWalls', 1), at('setWalls', 2), at('setFog', 0)]);
+  };
+  const before = look();
+  // Under its roof the server takes the storeys above away, or sends what is left of them without what it stops.
+  for (const rest of [{}, { 1: {} }, { 1: { '3,3': tile([object(WALL, 2)], { fog: true }) } }]) {
+    show(state(1, 0, { 0: street[0], ...rest }));
+    assert.deepEqual(look(), before);
+  }
+  // Out in the street again, a storey that is gone is gone.
+  show(state(0, 0, { 0: street[0], 1: {} }));
+  assert.ok(look()[1].bodies.every((value: number) => value === 0));
+  assert.equal(look()[2].bodies?.some((value: number) => value !== 0) ?? false, false);
+});
+
+test('places nobody has seen have the roof of the nearest one that is known', () => {
+  const cover = new Cover();
+  const at = state(0, 0, { 0: {} });
+  const grid = new Grid();
+  grid.follow(at);
+  cover.apply({ skies: new Map(), levels: [{ depth: 0, cells: [{ x: 4, y: 8, stops: 0 }, { x: 12, y: 8, stops: 255 }] }] }, at);
+  const stops = cover.spread(0, grid, 0);
+  const of = (x: number, y: number) => stops[grid.index(x, y)];
+  assert.deepEqual([of(-4, 0), of(4, 0), of(-1, 0), of(1, 0), of(-30, 20), of(30, -20)], [0, 255, 0, 255, 0, 255]);
+  assert.ok(cover.spread(-1, grid, 0).every((value) => value === 255), 'a level nothing is known of');
+  // Seen from below, that same level has a roof at one cell and open air all around it.
+  assert.equal(cover.spread(0, grid, -1).filter((value) => value !== 0).length, 1);
 });
 
 test('light: walls, lamps and darkness come from the server', () => {
@@ -287,8 +418,7 @@ test('light: walls, lamps and darkness come from the server', () => {
   assert.deepEqual([...walls.sides.slice(index(2) * 4, index(2) * 4 + 4)], [0, 0, 255, 0]);
   assert.equal(walls.floors[index(1)], 255);
   const lights = [...world.set['setLight']!.values()].filter((each) => each.position[0] > 1);
-  assert.equal(lights.length, 1);
-  assert.deepEqual(lights[0].position, [3.5, 0.5]);
+  assert.deepEqual(lights.map(({ position }) => position), [[3.5, 0.5], [4.5, 0.5]], 'also the one seen before');
   assert.ok(lights[0].color[0] > lights[0].color[1] && lights[0].color[1] > lights[0].color[2]);
   const { tiles } = world.set['setAmbient']!.get(0);
   assert.equal(tiles[index(0) * 3], 204, 'daylight is one, of 1.25 at most');

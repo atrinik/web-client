@@ -175,7 +175,7 @@ There is no other cooldown entry: no skill delay, no per-spell time, no total.
 - The timer is shared, so **grey out every spell, skill, rod and ranged slot together**. Do not grey out potions, food, scrolls or equipment.
 - Item type 29 is a spell, 43 a skill. A spell's extra data is mana cost, path, flags and description (world.md section 8). **The cast time is not on the wire**; do not promise it in a tooltip. For the readied spell STATS 39 has it, without the extra tick of 0.125 s.
 - Which slot started the timer is not told. The client may remember its last FIRE and mark that slot; if a melee swing came first, the mark is wrong. [inf]
-- Mana is a second reason for a dead button: compare the cost with STATS 3. The server resends the costs when the wizardry level changes.
+- Mana is a second reason for a dead button: compare the cost, **after** the factors of the path (spells.md), with STATS 3. The server resends the costs when the wizardry level changes.
 - A buff cannot be matched to its spell by id: the key has only the effect's object id. Name and face are the same as the spell item's, which is enough for a mark on the button. [inf]
 - Recasting an active buff keeps the key and sends the new time.
 

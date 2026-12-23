@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { facts, Flag, GROUND, Items, onShelf, Type, verb, weigh, type Item } from '../src/play/items.ts';
+import { aim, blank, facts, Flag, GROUND, hindered, type Item, Items, onShelf, price, Type, verb, weigh } from '../src/play/items.ts';
 import { Play } from '../src/play/play.ts';
+import { Stat } from '../src/play/stats.ts';
 import { Receive, Send } from '../src/protocol/commands.ts';
 import { PacketWriter } from '../src/protocol/packet.ts';
 import type { Session } from '../src/session.ts';
@@ -37,7 +38,7 @@ function list(place: number, items: readonly (readonly [number, Shape?])[], empt
 function belongings() {
   const [sent, notes]: [number[][], string[]] = [[], []];
   const session = { phase: 'playing', command: (packet: PacketWriter) => sent.push([...packet.frame().subarray(2)]) } as unknown as Session;
-  const items = new Items(session, () => ME, (text) => notes.push(text));
+  const items = new Items(session, () => ME, (text) => notes.push(text), ({ id }) => session.command(new PacketWriter(Send.FIRE).u8(0).u32(id).u32(0)));
   return { session, items, notes, take: () => sent.splice(0), ids: (place: number) => items.in(place).map(({ id }) => id) };
 }
 
@@ -202,8 +203,85 @@ test('quick slots count from 0 when read and from 1 when written', () => {
   assert.deepEqual(take(), [[Send.QUICKSLOT, 8, 0, 0, 0, 0]]);
 });
 
+test('a slot empties with its item, and takes the same again', () => {
+  const { items, take } = belongings();
+  const potion = { type: 5, name: 'potion' };
+  const ELSEWHERE = 999;
+  items.receive(list(ME, [[1, potion], [2, { type: 6, name: 'apple' }]]));
+  items.receiveQuick(body(new PacketWriter(Receive.QUICKSLOT).u8(3).u32(1).u8(9).u32(2)));
+  items.delete(body(new PacketWriter(Receive.ITEM_DELETE).u32(1)));
+  assert.deepEqual([...items.quick.value], [[9, 2]]);
+  items.receive(list(ME, [[5, { type: 5, name: 'other potion' }]], ELSEWHERE));
+  assert.deepEqual([[...items.quick.value], take()], [[[9, 2]], []]);
+  items.receive(list(ME, [[6, potion]], ELSEWHERE));
+  assert.deepEqual([[...items.quick.value], take()], [[[9, 2], [3, 6]], [[Send.QUICKSLOT, 4, 0, 0, 0, 6]]]);
+  items.delete(body(new PacketWriter(Receive.ITEM_DELETE).u32(6)));
+  items.assign(3);
+  take();
+  items.receive(list(ME, [[7, potion]], ELSEWHERE));
+  assert.deepEqual([[...items.quick.value], take()], [[[9, 2]], []], 'a slot that the player emptied stays empty');
+});
+
+test('a slot knows the same thing in another number, and what is taken out stays out', () => {
+  const { items } = belongings();
+  const pile = (id: number, count: number, name: string) => items.receive(list(ME, [[id, { type: 5, name, count }]], 999));
+  const gone = (id: number) => items.delete(body(new PacketWriter(Receive.ITEM_DELETE).u32(id)));
+  pile(1, 1, 'potion of healing');
+  items.assign(2, 1);
+  gone(1);
+  pile(2, 3, 'potions of healing');
+  assert.deepEqual([...items.quick.value], [[2, 2]]);
+  gone(2);
+  pile(3, 1, 'potion of healing');
+  assert.deepEqual([...items.quick.value], [[2, 3]]);
+  // The same in two slots: one runs out, and the player empties the other.
+  gone(3);
+  items.quick.value = new Map();
+  items.assign(6, 0);
+  pile(4, 1, 'potion of cure');
+  pile(5, 1, 'potion of cure');
+  items.assign(4, 4);
+  items.assign(5, 5);
+  gone(4);
+  items.assign(5);
+  pile(6, 1, 'potion of cure');
+  assert.deepEqual([...items.quick.value], []);
+  items.assign(1, 5);
+  items.put(1, 4);
+  assert.deepEqual([...items.quick.value], [[1, 5]], 'what is gone since the drag began takes no place');
+});
+
+test('a slot finds the plural of its item', () => {
+  for (const [one, more] of [['cookie', 'cookies'], ['berry', 'berries'], ['key', 'keys'], ['olive', 'olives'], ['staff of fire', 'staves of fire'], ['knife', 'knives'], ['axe', 'axes'], ['torch', 'torches'], ['glass of water', 'glasses of water']] as const) {
+    const { items } = belongings();
+    items.receive(list(ME, [[1, { name: one }]]));
+    items.assign(0, 1);
+    items.receive(list(ME, [[2, { name: more, count: 3 }]]));
+    assert.equal(items.inSlot(0)?.id, 2, more);
+  }
+});
+
+test('what is dragged onto a full slot changes places with it', () => {
+  const { items } = belongings();
+  items.receive(list(ME, [[1], [2], [3]]));
+  items.assign(0, 1);
+  items.assign(8, 2);
+  items.put(8, 1, 0);
+  assert.deepEqual(new Map(items.quick.value), new Map([[8, 1], [0, 2]]));
+  items.put(8, 3);
+  assert.deepEqual(new Map(items.quick.value), new Map([[8, 3], [0, 2]]));
+});
+
+test('a spell costs what its path makes of it', () => {
+  const item = { ...blank(1, ME), type: Type.SPELL, cost: 9, path: 4, aims: 16 };
+  const stats = (...more: [number, number][]) => new Map<number, number>([[Stat.MANA, 9], ...more]);
+  assert.deepEqual([price(item, stats()), price(item, stats([Stat.ATTUNED, 6])), price(item, stats([Stat.REPELLED, 4])), price(item, stats([Stat.ATTUNED, 4], [Stat.REPELLED, 4]))], [9, 7, 11, 9]);
+  assert.deepEqual([hindered(item, stats()), hindered(item, stats([Stat.REPELLED, 4])), hindered(item, stats([Stat.DENIED, 4]))], ['', 'not enough mana', 'its path is closed to you']);
+  assert.deepEqual([2, 3, 4, 5, 13, 16].map((aims) => aim({ ...item, aims })), ['at your target, or ahead', '', 'on yourself', 'on yourself', 'on a friend you have targeted, or yourself', 'at an enemy you have targeted']);
+});
+
 test('items are sorted and described', () => {
-  const item = (rest: Partial<Item>): Item => ({ id: 1, place: ME, flags: 0, weight: 250, face: 0, name: 'x', count: 2, type: 15, subtype: 0, level: 0, cost: 0, text: '', ...rest });
+  const item = (rest: Partial<Item>): Item => ({ id: 1, place: ME, flags: 0, weight: 250, face: 0, name: 'x', count: 2, type: 15, subtype: 0, level: 0, cost: 0, path: 0, aims: 0, experience: 0, text: '', ...rest });
   assert.deepEqual((['all', 'food', 'magic'] as const).map((shelf) => onShelf(shelf, item({ type: 6 }))), [true, true, false]);
   assert.equal(onShelf('all', item({ type: Type.FORCE })), false);
   assert.equal(verb(item({ type: 16, flags: Flag.WORN })), 'Take off');

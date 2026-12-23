@@ -15,12 +15,15 @@ export interface Rules {
   readonly password: Limits;
   /** The names of the 20 kinds of protection, in the order of STATS. */
   readonly protections: readonly string[];
+  /** The names of the paths of spells, in the order of their bits. */
+  readonly paths: readonly string[];
   /** The experience each level starts at. */
   readonly levels: readonly number[];
 }
 
 /** Text lines before the three pairs of limits: groups, short names, names, spell paths. */
 const NAMES = 2;
+const PATHS = 3;
 const LIMITS = 4;
 /** The server reads no longer strings. */
 const MAXIMUM = 255;
@@ -59,6 +62,7 @@ export function parseRules(text: string): Rules {
   return {
     races, levels,
     protections: (texts[NAMES] ?? '').split(' '),
+    paths: (texts[PATHS] ?? '').split(' '),
     account: limits(texts[LIMITS], texts[LIMITS + 1]),
     character: limits(texts[LIMITS + 2], texts[LIMITS + 3]),
     password: limits(texts[LIMITS + 4], texts[LIMITS + 5]),

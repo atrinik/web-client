@@ -1,5 +1,6 @@
 import { PacketReader, ProtocolError } from '../protocol/packet.ts';
 import { MAXIMUM_DEPTH, tileKey, tileX, tileY, type MapState } from './map.ts';
+import type { Grid } from './grid.ts';
 import { NO_SKY } from './sky.ts';
 
 const MAXIMUM_FRAGMENTS = 256;
@@ -88,16 +89,13 @@ export class Cover {
         changed.add(level);
       }
     }
+    // Levels the server leaves out for now, such as storeys over a player who is indoors, are remembered too.
     for (const [level, known] of this.#levels) {
-      if (!state.levels.has(level)) {
-        this.#levels.delete(level);
-        changed.add(level);
-        continue;
-      }
       for (const key of known.keys()) {
         const far = Math.max(Math.abs(tileX(key) - state.player.x) / state.width, Math.abs(tileY(key) - state.player.y) / state.height);
         if (far > 3) known.delete(key);
       }
+      if (known.size === 0) this.#levels.delete(level);
     }
     return changed;
   }
@@ -121,6 +119,44 @@ export class Cover {
       if ((dx !== 0 || dy !== 0) && known.get(tileKey(x + dx, y + dy)) === 0) return false;
     }
     return true;
+  }
+
+  /**
+   * What stops the sky above every cell of the grid. On the player's level and
+   * below, places not seen yet are like the nearest known one, or covered: so a
+   * step through a door changes nothing around the house. Of the levels above the
+   * server tells all there is, so whatever is not known there is open air.
+   */
+  spread(level: number, grid: Grid, player: number): Uint8Array {
+    const { width, height } = grid.place;
+    const stops = new Uint8Array(grid.size).fill(level > player ? 0 : 255);
+    const known = new Uint8Array(grid.size);
+    for (const [key, value] of this.#levels.get(level) ?? []) {
+      const at = grid.at(key);
+      if (at < 0) continue;
+      stops[at] = value;
+      known[at] = 1;
+    }
+    if (level > player) return stops;
+    // In row order, so that ties do not depend on the way the player came.
+    const queue = new Uint16Array(grid.size);
+    let end = 0;
+    for (let at = 0; at < known.length; at += 1) if (known[at]) queue[end++] = at;
+    const reach = (near: number, from: number) => {
+      if (known[near]) return;
+      known[near] = 1;
+      stops[near] = stops[from]!;
+      queue[end++] = near;
+    };
+    for (let next = 0; next < end; next += 1) {
+      const at = queue[next]!;
+      const [x, y] = [at % width, Math.floor(at / width)];
+      if (y > 0) reach(at - width, at);
+      if (x > 0) reach(at - 1, at);
+      if (x < width - 1) reach(at + 1, at);
+      if (y < height - 1) reach(at + width, at);
+    }
+    return stops;
   }
 
   /** What stops the sky above a cell, or undefined if nothing is known of it. */

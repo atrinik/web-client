@@ -12,6 +12,7 @@ export class FakeWorld {
     this.objects.set(id, { ...this.objects.get(id)!, ...changes });
     return this;
   }
+  get(id: number) { return this.objects.get(id); }
   remove(id: number) { return this.objects.delete(id); }
   clear() { this.objects.clear(); return this; }
 }

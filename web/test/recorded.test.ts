@@ -13,7 +13,8 @@ import { MapDecoder, tileKey, tileX, tileY } from '../src/world/map.ts';
 function told(world: FakeWorld): Record<string, unknown> {
   const settings = Object.entries(world.set).filter(([name]) => name !== 'setLight' && name !== 'setGrade')
     .map(([name, values]) => [name, [...values].filter(([key]) => name !== 'setLevel' || key !== 0).sort(([a], [b]) => Number(a) - Number(b))]);
-  const plain = (all: Iterable<Record<string, unknown>>) => [...all].map(({ id: _, flicker: __, ...rest }) => JSON.stringify(rest)).sort();
+  const plain = (all: Iterable<Record<string, unknown>>) => [...all].map(({ id: _, flicker: __, alpha = 1, shadow, ...rest }) =>
+    JSON.stringify({ ...rest, alpha, shadow: shadow && { strength: 1, ...shadow } })).sort();
   return { ...Object.fromEntries(settings), objects: plain(world.objects.values()), lights: plain(world.set['setLight']!.values()) };
 }
 
@@ -143,6 +144,7 @@ test('following the walk step by step shows the same as drawing each step afresh
   const scene = new Scene(world as unknown as World, art, animations, cover);
   let structure: Structure | undefined;
   let now = 0;
+  let palace = 0;
   for (const { command, body } of recorded()) {
     if (command === Receive.CELESTIAL_STRUCTURE) structure = readCover(body);
     if (command !== Receive.MAP) continue;
@@ -152,6 +154,14 @@ test('following the walk step by step shows the same as drawing each step afresh
     structure = undefined;
     scene.apply(update, covered, (now += 10_000));
     scene.frame((now += 10_000));
+    // The palace stands beside the player: its storeys must not roof over the open sky around it.
+    const { player, levels } = update.state;
+    if (update.state.info.path.endsWith('world_5_44') && cover.get(player.level, tileKey(player.x, player.y)) === 0) {
+      const walls = world.set['setWalls']!.get(player.level + 2);
+      const covered = [...walls.floors].flatMap((value, at) => value === 0 ? [] : [tileKey(walls.origin[0] + (at % walls.width), walls.origin[1] + Math.floor(at / walls.width))]);
+      assert.ok(covered.every((key) => levels.get(player.level + 1)!.has(key) || levels.get(player.level + 2)?.has(key)), 'a roof over nothing');
+      palace += 1;
+    }
     const afresh = new FakeWorld();
     const other = new Scene(afresh as unknown as World, art, animations, cover);
     other.apply({ ...update, reset: true }, new Set(), now);
@@ -163,4 +173,5 @@ test('following the walk step by step shows the same as drawing each step afresh
       assert.deepEqual(sparse(ours[name], update.state.player), sparse(theirs[name], update.state.player), `${name} at ${update.state.info.path}`);
     }
   }
+  assert.ok(palace > 5, `${palace}`);
 });
