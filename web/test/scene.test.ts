@@ -328,6 +328,23 @@ test('nothing above goes on fading, or stays remembered, once a roof or the grou
   }
 });
 
+test('the lamps above stay out when the time of day moves on underground', () => {
+  const { show, scene, cover, world } = start();
+  const town = state(0, 0, { 0: { '0,0': tile([me]) }, 1: { '2,2': tile([object(WALL, 2, { emitter: { radius: 5, flicker: false, color: [255, 200, 100] } })]) } });
+  const lights = () => world.set['setLight']?.size ?? 0;
+  cover.apply(over(0), town);
+  show(town);
+  const outside = lights();
+  cover.apply(over(255), town);
+  show(town);
+  const under = lights();
+  assert.ok(under < outside);
+  for (const hour of [6, 12, 18]) {
+    scene.time = fixed(hour);
+    assert.equal(lights(), under);
+  }
+});
+
 test('the ground two levels up still hides the town on it', () => {
   // The level right above is empty here, so the structure calls the player's cell open.
   const hall = { 0: { '0,0': tile([object(FLOOR, 1)]) }, 1: {} };
