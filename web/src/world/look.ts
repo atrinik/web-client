@@ -24,7 +24,7 @@ export const fogAround = (center: readonly [number, number], view: number) => {
 export const HIDDEN = { living: 0.45, door: 0.35 } as const;
 export const WATER = { size: 1.2, speed: 1, flow: [0.05, 0.12], ripple: 0.6, glint: 0.6 } as const;
 export const LIGHTING: LightingInput = {
-  ambient: [AMBIENT, AMBIENT, AMBIENT], steps: LOOK.steps, fade: LOOK.fade, tileHeight: TILE_HEIGHT,
+  ambient: [AMBIENT, AMBIENT, AMBIENT], steps: LOOK.steps, fade: LOOK.fade, tileHeight: TILE_HEIGHT, facing: true,
 };
 /** What players see around themselves without a lamp; brighter than the server counts it, so that caves stay playable. */
 export const OWN_LIGHT = { radius: 7, color: [0.62, 0.59, 0.55] } as const;

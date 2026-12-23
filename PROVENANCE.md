@@ -26,6 +26,11 @@ client is not a source for this repository.
   of Atrinik's content; there are no pictures or whole maps.
 - How art sits on tiles, and how far levels are apart, was measured on the art
   and in this client's own pictures of a local server's maps.
+- The stone, wood, glass and iron of the walls (`web/src/assets/masonry.ts`) are
+  drawn in the browser by this repository's own code, under its MIT licence.
+  There are no image files, and nothing of Atrinik's art is in them. The stones'
+  colours and sizes in `web/src/world/walls.ts` were chosen to resemble
+  Atrinik's walls, with the average colours of those pictures as a guide.
 - **Known exposure:** during planning, agents surveyed Classic's client,
   including its drawing code, and the planning session read parts of
   `libatrinik/socket.h`, `libatrinik/socket_asset.c` and
