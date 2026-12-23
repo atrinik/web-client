@@ -252,7 +252,7 @@ test('a slot knows the same thing in another number, and what is taken out stays
 });
 
 test('a slot finds the plural of its item', () => {
-  for (const [one, more] of [['cookie', 'cookies'], ['berry', 'berries'], ['olive', 'olives'], ['staff of fire', 'staves of fire'], ['knife', 'knives'], ['axe', 'axes'], ['torch', 'torches'], ['glass of water', 'glasses of water']] as const) {
+  for (const [one, more] of [['cookie', 'cookies'], ['berry', 'berries'], ['key', 'keys'], ['olive', 'olives'], ['staff of fire', 'staves of fire'], ['knife', 'knives'], ['axe', 'axes'], ['torch', 'torches'], ['glass of water', 'glasses of water']] as const) {
     const { items } = belongings();
     items.receive(list(ME, [[1, { name: one }]]));
     items.assign(0, 1);

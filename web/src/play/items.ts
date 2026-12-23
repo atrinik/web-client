@@ -330,7 +330,7 @@ const single = (name: string): string => name.split(' ').map((word) => {
   return word;
 }).join(' ');
 /** Endings of one and of more, and what they have in common: berry and berries, cookies, staves, glasses, axes. */
-const ENDS = [[/(ies|ie|y)$/, 'i'], [/(ves|ve|ffs?|fes?|f)$/, 'v'], [/ss(es)?$/, 'ss'], [/(es|s|e)$/, '']] as const;
+const ENDS = [[/(ies|ie|ys|y)$/, 'i'], [/(ves|ve|ffs?|fes?|f)$/, 'v'], [/ss(es)?$/, 'ss'], [/(es|s|e)$/, '']] as const;
 
 /** Whether two piles are of the same thing. */
 const alike = (one: Item, other: Item): boolean => one.type === other.type && one.face === other.face && single(one.name) === single(other.name);
