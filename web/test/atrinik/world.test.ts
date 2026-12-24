@@ -128,6 +128,16 @@ test('a chunk that is listed anew keeps what it had until the new is there', () 
   assert.deepEqual([atlas.stops(0, 5, 5), atlas.stops(0, 23, 23)], [255, 255]);
 });
 
+test('a chunk that is listed anew before it was there shows what arrives', () => {
+  const atlas = new Atlas(SIZE);
+  atlas.pack = pack();
+  atlas.list({ level: 0, x: 0, y: 0, names: ['a'] });
+  atlas.take(() => undefined, () => false);
+  atlas.list({ level: 0, x: 0, y: 0, names: ['a', 'b'] });
+  atlas.take((name) => (name === 'a' ? STREET : undefined), settled);
+  assert.ok(atlas.cell(0, 5, 5));
+});
+
 test('what hangs on a wall shows from its side only', () => {
   assert.ok(showsFrom(0, -1, -1) && showsFrom(3, 0, 0));
   assert.deepEqual([showsFrom(1, 2, -2), showsFrom(1, -2, 2), showsFrom(3, -2, 2), showsFrom(3, 2, 2)], [true, false, true, false]);

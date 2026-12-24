@@ -111,7 +111,7 @@ export class Atlas implements Grid {
     this.#last.delete(chunk.level);
     if (chunk.names.length > 0) {
       const tiles = this.size ** 2;
-      level.set(key, before ? { ...before, names: chunk.names, settled: false, kept: true }
+      level.set(key, before?.complete ? { ...before, names: chunk.names, settled: false, kept: true }
         : { ...chunk, pieces: [], settled: false, complete: false, kept: false, sky: false, cells: [], open: new Uint8Array(tiles), exposed: new Uint8Array(tiles) });
     } else level.delete(key);
     if (level.size === 0) this.#levels.delete(chunk.level);
