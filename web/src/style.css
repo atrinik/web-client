@@ -1,3 +1,4 @@
+@import './world/world.css';
 :root {
   color-scheme: dark;
   --text: #eef0f2; --quiet: #a9b0b8; --panel: rgb(16 19 23 / 82%); --solid: rgb(16 19 23 / 94%);
@@ -66,9 +67,6 @@ footer.entrance { padding-top: 0; }
 
 /* In the game. */
 .game { position: fixed; inset: 0; overflow: hidden; background: #000; touch-action: manipulation; }
-.world { position: absolute; inset: 0; }
-/* Takes the input. Without a box of its own, Chromium would send it no wheel events. */
-.surface { position: absolute; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .game canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
 .panel { background: var(--panel); border-radius: 10px; }
 .corner { position: absolute; top: var(--gap); left: var(--gap); width: 15rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; pointer-events: none; }
@@ -202,15 +200,6 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .hint { position: absolute; top: 7rem; left: 50%; display: flex; gap: 0.6rem; align-items: center; width: max-content; max-width: min(28rem, calc(100vw - 2 * var(--gap))); padding: 0.5rem 0.9rem; transform: translateX(-50%); }
 .hint .close { padding: 0.1rem 0.5rem; background: none; }
 .foot { display: flex; justify-content: space-between; margin-top: 0.7rem; }
-.overlay { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.overlay > * { position: absolute; top: 0; left: 0; will-change: transform; }
-.overlay b { margin: -0.6em 0 0 -0.6em; font-size: 1.15rem; color: #ffe066; text-shadow: 0 0 3px #000, 0 1px 3px #000; }
-.overlay b.own { color: #ff7a70; }
-.overlay b.kill { font-size: 1.5rem; color: #ffb454; }
-.mark { width: 0; height: 0; }
-.mark::before { content: ""; position: absolute; width: 44px; height: 22px; margin: -11px 0 0 -22px; border: 2px solid var(--color); border-radius: 50%; opacity: 0.85; }
-.mark span { position: absolute; top: 14px; transform: translateX(-50%); white-space: nowrap; font-size: 0.83rem; text-shadow: 0 0 3px #000, 0 0 3px #000; }
-.mark i { position: absolute; top: 34px; width: 44px; height: 4px; margin-left: -22px; border-radius: 2px; background: linear-gradient(to right, var(--health) var(--part), rgb(0 0 0 / 60%) 0); }
 .announcement { position: absolute; top: 22%; width: 100%; text-align: center; font-size: 1.6rem; font-weight: 600; text-shadow: 0 0 6px #000, 0 0 6px #000; pointer-events: none; }
 .tabs { display: flex; gap: 0.2rem; margin-bottom: 0.3rem; }
 .tabs button { padding: 0.15rem 0.6rem; background: none; color: var(--quiet); font-size: 0.86em; }

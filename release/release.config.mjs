@@ -28,6 +28,10 @@ export default {
       },
     }],
     // No comments, issues or labels: the workflow may write tags and releases only.
-    ['@semantic-release/github', { successCommentCondition: false, failCommentCondition: false, releasedLabels: false }],
+    ['@semantic-release/github', {
+      // docs/WATCH.md
+      assets: ['assets/atrinik-watch.tar.gz'],
+      successCommentCondition: false, failCommentCondition: false, releasedLabels: false,
+    }],
   ],
 };

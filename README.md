@@ -115,7 +115,7 @@ picture that is missing shows as a grey block, and the messages say how many are
 
 ```sh
 cd gateway && go vet ./... && go test -race ./...
-cd web && npm ci && npm test && npm run build
+cd web && npm ci && npm test && npm run build && npm run build:watch
 cd release && npm ci --ignore-scripts && npm test
 
 # As play.atrinik.com, without deploying; needs Docker

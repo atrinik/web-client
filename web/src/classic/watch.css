@@ -1,0 +1,9 @@
+.watch { --health: #b8433f; overflow: hidden; background: #000; }
+.marks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.marks > * { position: absolute; top: 0; left: 0; will-change: transform; }
+.marks [hidden] { display: none; }
+.marks span { white-space: nowrap; font-size: 11px; color: #e8e4d6; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.marks span.enemy { color: #ff9b90; }
+.marks span.friend { color: #a9e5c1; }
+.marks .square { width: 0; height: 0; }
+.marks .square::before { content: ""; position: absolute; width: 32px; height: 32px; margin: -16px 0 0 -16px; transform: scaleY(0.5) rotate(45deg); border: 3px solid #6ba9c7; }
