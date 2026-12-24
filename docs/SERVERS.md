@@ -105,7 +105,7 @@ A name would show under the pointer. Whoever is seen also makes the ground under
 **Creatures.** They are kept and drawn like other players, but with the picture and the name that the server gives them, and
 they stop nobody. They are slower, so the page learns the pace of each from its positions. Those that stand close
 together are pushed apart. The server does not say so, so the page tells it by the speed and by where they face, and they do not
-move their feet, unless they are pushed straight ahead: that looks like a slow walk. How long each picture of an animation shows is not told either: it is half a second, as for nearly all creatures in the
+move their feet, unless they are pushed roughly ahead: that looks like a slow walk. How long each picture of an animation shows is not told either: it is half a second, as for nearly all creatures in the
 content. The page knows of a creature only while it is in sight.
 
 **Pictures.** The server names pictures and animations; the files come with the page.
