@@ -510,6 +510,24 @@ test('others are drawn apart from the tiles, turned and walking as they are, and
   assert.equal(world.fill(), undefined, 'and no tile changes with them');
 });
 
+test('creatures have the pictures of their own, and are in nobody\'s way', () => {
+  const { world, around, walk } = yard([1, 0]);
+  const animals = pack();
+  const creature = (id: number, x: number, more: { readonly name?: string; readonly image?: string; readonly animation?: string }) =>
+    ({ id, kind: Thing_Kind.CREATURE, position: position(0, x, 10.5), facing: 128, ...more });
+  world.see(message<Sight>({ case: 'sight', value: { tick: 2, things: [
+    creature(20, 11.5, { name: 'big rat', image: 'rat.1', animation: 'rat' }), creature(21, 12.5, { image: 'slime.1' }), creature(22, 13.5, { image: 'slime.1', animation: 'unknown' }), creature(23, 14.5, {}),
+  ] } }));
+  const objects = world.others(around.now).map(({ object }) => object);
+  const [rat, slime, other, nothing] = objects;
+  assert.deepEqual([rat!.name, rat!.face, rat!.animated], ['big rat', animals.animation('rat'), { speed: 4, direction: 6, flags: 0, state: 0 }]);
+  for (const one of [slime, other]) assert.deepEqual([one!.face, one!.animated, one!.name], [animals.face('slime.1', false), undefined, undefined]);
+  assert.equal(nothing!.face, animals.face('', false), 'a plain block');
+  walk(1500);
+  world.fill();
+  assert.ok(world.state!.player.x > 14, 'the player walks through them');
+});
+
 test('whoever is gone is neither drawn nor known any more', () => {
   const { world, around } = yard([0, 0]);
   world.see(comes(2, 9, 8.5, 9.5));

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Thing_Kind } from '@atrinik/play-protocol';
 import { Others, type Shown } from '../../src/atrinik/others.ts';
 
 const SPEED = 0.25;
+const PLAYER = { kind: Thing_Kind.PLAYER, name: '', image: '', animation: '' };
 const at = (x: number, y = 0, level = 0) => ({ level, x: x * 1024, y: y * 1024, aboveGround: 0 }) as never;
 /** Somebody who walks east from tick 100 on, a quarter of a tile in each. */
 const way = (tick: number) => (tick - 100) * SPEED;
@@ -12,7 +14,7 @@ function start() {
   const others = new Others();
   others.speed = SPEED;
   others.heard(100, 5000);
-  others.see(100, { id: 3, name: '', position: at(0), facing: 64 }, 5000);
+  others.see(100, { ...PLAYER, id: 3, position: at(0), facing: 64 }, 5000);
   /** A message of a tick comes, late or in time. */
   const hear = (tick: number, x: number, now = tick * 50, level = 0) => {
     others.heard(tick, now);
@@ -92,7 +94,7 @@ test('whoever stood does not creep towards their first step', () => {
 test('somebody who comes into sight walking goes on from there', () => {
   const { others } = start();
   others.heard(110, 5500);
-  others.see(110, { id: 4, name: '', position: at(7), facing: 0 }, 5500);
+  others.see(110, { ...PLAYER, id: 4, position: at(7), facing: 0 }, 5500);
   assert.equal(others.shown(5500)[1]!.x, 7 * 1024);
   others.heard(111, 5550);
   others.move(111, { id: 4, position: at(7 + SPEED), facing: 0 }, 5550);
@@ -148,4 +150,59 @@ test('a page in the background keeps little and then shows where everybody is', 
   assert.ok(others.kept < 6, `${others.kept} positions`);
   const last = shown(70_001 * 50 + 100);
   assert.equal(last.tile, 5, 'at once, without gliding there');
+});
+
+/** A creature that makes one step in each tick from 100 on, except those that are lost. */
+function creature(steps: readonly (readonly [x: number, y: number])[], facing: number, lost: readonly number[] = []) {
+  const others = new Others();
+  others.speed = SPEED;
+  others.heard(100, 5000);
+  others.see(100, { id: 3, kind: Thing_Kind.CREATURE, name: 'rat', image: '', animation: 'rat', position: at(0), facing }, 5000);
+  let [x, y] = [0, 0];
+  steps.forEach(([dx, dy], index) => {
+    const tick = 101 + index;
+    [x, y] = [x + dx, y + dy];
+    others.heard(tick, tick * 50);
+    if (!lost.includes(tick)) others.move(tick, { id: 3, position: at(x, y), facing }, tick * 50);
+  });
+  return (tick: number) => others.shown((tick + 2) * 50)[0]!;
+}
+const times = <T>(count: number, value: T) => Array<T>(count).fill(value);
+
+test('a creature moves its feet when it walks, and not when it is pushed', () => {
+  // It faces east.
+  assert.equal(creature(times(6, [0.0425, 0]), 64)(105.5).moving, true, 'slowly ahead');
+  assert.equal(creature(times(6, [0, -0.04]), 64)(105.5).moving, false, 'pushed to the side');
+  assert.equal(creature(times(6, [-0.04, 0]), 64)(105.5).moving, false, 'pushed back');
+  assert.equal(creature(times(6, [0, 0.085]), 64)(105.5).moving, true, 'nobody is pushed that fast');
+  assert.equal(creature(times(6, [0, 0]), 64)(105.5).moving, false);
+  assert.equal(creature(times(6, [0, -0.0425]), 0)(105.5).moving, true, 'north');
+});
+
+test('a creature that is pushed does not move its feet either when the message comes late', () => {
+  const others = new Others();
+  others.speed = SPEED;
+  others.heard(100, 5000);
+  others.see(100, { id: 3, kind: Thing_Kind.CREATURE, name: 'rat', image: '', animation: 'rat', position: at(0), facing: 64 }, 5000);
+  others.shown(5240);
+  others.move(101, { id: 3, position: at(0, 0.04), facing: 64 }, 5250);
+  const { moving, y } = others.shown(5300)[0]!;
+  assert.deepEqual([moving, y > 0 && y < 0.04 * 1024], [false, true]);
+});
+
+test('a creature is slower than a player, so a lost position does not make it wait and hurry', () => {
+  const shown = creature(times(8, [0.085, 0]), 64, [107]);
+  for (const tick of [105.5, 106, 106.5, 107, 107.5, 108]) assert.ok(Math.abs(shown(tick).x / 1024 - (tick - 100) * 0.085) < 1e-9, `${tick}`);
+});
+
+test('what a creature looks like stays the same until the server says something else', () => {
+  const others = new Others();
+  const rat = { id: 3, kind: Thing_Kind.CREATURE, name: 'rat', image: 'rat.1', animation: 'rat', position: at(0), facing: 0 };
+  others.see(100, rat, 5000);
+  const [{ look, key }] = others.shown(5000) as [Shown];
+  assert.deepEqual(look, { name: 'rat', creature: { image: 'rat.1', animation: 'rat' } });
+  others.move(101, { id: 3, position: at(0.1), facing: 9 }, 5050);
+  assert.equal(others.shown(5200)[0]!.look, look);
+  others.see(102, { ...rat, name: 'dog' }, 5100);
+  assert.deepEqual([others.shown(5300)[0]!.look.name, others.shown(5300)[0]!.key], ['dog', key]);
 });

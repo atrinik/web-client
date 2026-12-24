@@ -91,7 +91,7 @@ yet; only the build for play.atrinik.com has it ([docs/DEPLOYMENT.md](docs/DEPLO
 ### The new server
 
 Atrinik's new server ([`atrinik/server`](https://github.com/atrinik/server)) has its own protocol and world.
-So far people can log in, walk through the world and see each other. It answers on its own computer
+So far people can log in, walk through the world, and see each other and the creatures in it. It answers on its own computer
 only, and the page offers it only while developing and when the address names it.
 
 ```sh
@@ -109,7 +109,7 @@ npm run dev -- --host 127.0.0.1
 
 Open <http://127.0.0.1:5173/?server=ws://127.0.0.1:13327/v1/play> and choose "New test server".
 For two players, make two accounts and open the page in two browsers, or in one and its private window.
-`-art-release` lets the page warn when its pictures are from another release. A
+To be chased, look for the rats in the sewers of Brynknot. `-art-release` lets the page warn when its pictures are from another release. A
 picture that is missing shows as a grey block, and the messages say how many are.
 
 ## Checks

@@ -5,7 +5,7 @@ import { LayerKind, MAXIMUM_DEPTH, tileKey, type Level, type MapInfo, type MapOb
 import { fixed } from '../world/sky.ts';
 import type { Figure, Live, WorldSource } from '../world/source.ts';
 import { Atlas, showsFrom, type Cell } from './atlas.ts';
-import { Others } from './others.ts';
+import { Others, type Look } from './others.ts';
 import type { Pack } from './pack.ts';
 import type { Pieces } from './pieces.ts';
 import { clear, remembered, SIGHT } from './sight.ts';
@@ -27,6 +27,8 @@ const LAG = 1;
 const RISE = (2 * STOREY) / TILE_HEIGHT;
 /** Players have no picture of their own yet. */
 const STAND_IN = 'human_male';
+/** For how many eighths of a second each picture of a player or a creature shows. The server does not say; nearly all creatures are drawn for this. */
+const [PLAYER_PACE, CREATURE_PACE] = [1, 4];
 /** Of the 256 parts of a turn, so many are one of the eight directions of the art. */
 const EIGHTH = 32;
 const eighth = (facing: number): number => Math.round(facing / EIGHTH) % 8;
@@ -91,7 +93,7 @@ export class World implements WorldSource {
   #walking: Arrived['walking'];
   readonly #others = new Others();
   /** Those who were drawn last, and how. */
-  #met: ReadonlyMap<number, { readonly look: string; readonly object: MapObject }> = new Map();
+  #met: ReadonlyMap<number, { readonly look: Look; readonly direction: number; readonly moving: boolean; readonly object: MapObject }> = new Map();
   /** What else stops people, by its number. */
   readonly #bodies = new Map<number, { readonly level: number; readonly x: number; readonly y: number; readonly body: 'square' | 'round' }>();
   /** Where the player was drawn before being taken away, until the new place shows. */
@@ -216,7 +218,7 @@ export class World implements WorldSource {
         if (this.walk.idle) this.#turn(thing.facing, false);
         continue;
       }
-      if ('kind' in thing && thing.kind === Thing_Kind.PLAYER) this.#others.see(tick, thing, now);
+      if ('kind' in thing && (thing.kind === Thing_Kind.PLAYER || thing.kind === Thing_Kind.CREATURE)) this.#others.see(tick, thing, now);
       else this.#others.move(tick, thing, now, true);
       const { level, x, y } = thing.position!;
       const body = 'body' in thing ? (thing.body === Thing_Body.SQUARE ? 'square' : thing.body === Thing_Body.ROUND ? 'round' : undefined) : this.#bodies.get(thing.id)?.body;
@@ -290,9 +292,10 @@ export class World implements WorldSource {
     if (!this.#pack || !this.#state) return [];
     // Until the new place shows, nobody who is there may be seen in the old one.
     const shown = this.#others.shown(now).filter(({ key }) => (!this.#held && !this.#waiting) || this.#met.has(key));
-    this.#met = new Map(shown.map(({ key, facing, moving, name }) => {
-      const [look, before] = [`${eighth(facing)} ${moving} ${name}`, this.#met.get(key)];
-      return [key, before?.look === look ? before : { look, object: this.#person(facing, moving, name) }];
+    this.#met = new Map(shown.map(({ key, facing, moving, look }) => {
+      const [direction, before] = [eighth(facing), this.#met.get(key)];
+      const isSame = before?.look === look && before.direction === direction && before.moving === moving;
+      return [key, isSame ? before : { look, direction, moving, object: this.#person(facing, moving, look) }];
     }));
     const explored = this.#explored.get(this.#plane);
     return shown.map(({ key, level, x, y }) => {
@@ -500,12 +503,13 @@ export class World implements WorldSource {
     return this.#ownTile.tile;
   }
 
-  #person(facing: number, moving: boolean, name = ''): MapObject {
-    const animation = this.#pack!.animation(STAND_IN);
+  #person(facing: number, moving: boolean, { name, creature }: Look = NOBODY): MapObject {
+    const { image, animation: wanted } = creature ?? { image: STAND_IN, animation: STAND_IN };
+    const animation = this.#pack!.animation(wanted);
     return {
-      layer: LayerKind.LIVING, flags: 0, face: animation ?? this.#pack!.face(STAND_IN, false), ...(name && { name }),
+      layer: LayerKind.LIVING, flags: 0, face: animation ?? this.#pack!.face(image || wanted, false), ...(name && { name }),
       // The art counts from 1, which is no direction, and then clockwise from north.
-      ...(animation !== undefined && { animated: { speed: 1, direction: 2 + eighth(facing), flags: moving ? MOVING : 0, state: 0 } }),
+      ...(animation !== undefined && { animated: { speed: creature ? CREATURE_PACE : PLAYER_PACE, direction: 2 + eighth(facing), flags: moving ? MOVING : 0, state: 0 } }),
     };
   }
 
@@ -517,6 +521,7 @@ export class World implements WorldSource {
   }
 }
 
+const NOBODY: Look = { name: '', creature: undefined };
 const NOWHERE: MapInfo = { name: '', music: '', weather: '', region: '', regionId: '', path: '' };
 const sameSpot = (a: MapState['player'], b: MapState['player']): boolean =>
   a.x === b.x && a.y === b.y && a.level === b.level;

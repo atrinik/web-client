@@ -55,7 +55,7 @@ server's folder, types included. Only `servers.ts` may, with `import()`.
 ## The new server
 
 `web/src/atrinik/` follows [`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.37.0/spec/play.md). People
-can walk through the world so far and see each other: the time of day is not there.
+can walk through the world so far, and see each other and the creatures in it: the time of day is not there.
 It is offered only while developing, by an address given by hand ([README](../README.md#the-new-server)).
 
 | File | What it does |
@@ -67,7 +67,7 @@ It is offered only while developing, by an address given by hand ([README](../RE
 | `sight.ts` | The server's rule for what one sees |
 | `world.ts` | The `WorldSource`: which tiles show, dimmed or not, and where the player stands |
 | `walk.ts` | Makes the player's steps at once, by the server's rule, and goes on from what the server answers |
-| `others.ts` | Everybody else: where they are drawn between the server's positions |
+| `others.ts` | Everybody else, people and creatures: where they are drawn between the server's positions, and whether they walk |
 | `way.ts` | `findWay`, the way to a place that was clicked, and `Way`, which walks it. A better search can take the place of `findWay` |
 | `steering.ts` | The `Moving`: where keys, the pointer and clicks lead |
 | `pack.ts`, `blocks.ts` | Pictures by name, and the grey block for one that is missing |
@@ -101,6 +101,12 @@ not show. One that comes later makes them glide for 150 ms, but on another level
 away, they fade out and in. With `gone` or `Arrived` all that was known is forgotten at once; only the
 picture that fades remains, for a quarter of a second. The server gives them no names yet, and everybody has the same picture.
 A name would show under the pointer. Whoever is seen also makes the ground under them known.
+
+**Creatures.** They are kept and drawn like other players, but with the picture and the name that the server gives them, and
+they stop nobody. They are slower, so the page learns the pace of each from its positions. Those that stand close
+together are pushed apart. The server does not say so, so the page tells it by the speed and by where they face, and they do not
+move their feet. How long each picture of an animation shows is not told either: it is half a second, as for nearly all creatures in the
+content. The page knows of a creature only while it is in sight.
 
 **Pictures.** The server names pictures and animations; the files come with the page.
 `npm run pack-art` also writes `animations.json`, which only this part loads.

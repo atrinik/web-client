@@ -207,13 +207,13 @@ try {
   const met = await agree();
   await second.keyboard.down('KeyD');
   await page.waitForTimeout(300);
-  /** How far the other one got in each frame, in tiles, and in how many milliseconds. */
+  /** How far the other one got in each frame, in tiles, and in how many milliseconds. Only creatures have names. */
   const paces = await page.evaluate(async () => {
     const { world } = window.atrinik.app.play.value as unknown as Play;
     const [places, end]: [number[][], number] = [[], performance.now() + 700];
     for (let now = 0; now < end;) {
       now = await new Promise<number>((done) => requestAnimationFrame(done));
-      const moving = world.others(now).filter(({ object }) => object.animated?.flags === 1);
+      const moving = world.others(now).filter(({ object }) => !object.name && object.animated?.flags === 1);
       if (moving.length === 1) places.push([now, moving[0]!.x, moving[0]!.y]);
     }
     return places.slice(1).map(([now, x, y], at) => [Math.hypot(x! - places[at]![1]!, y! - places[at]![2]!), now! - places[at]![0]!] as const);
@@ -286,7 +286,7 @@ try {
   // As when a player closes the tab. A browser that is killed says no goodbye over WebTransport, and the server takes longer to notice.
   await second.close({ runBeforeUnload: true });
   // The server keeps a character for a while when its line is cut.
-  await page.waitForFunction(() => (window.atrinik.app.play.value as unknown as Play).world.others(performance.now()).length === 0, undefined, { timeout: 45_000 });
+  await page.waitForFunction(() => (window.atrinik.app.play.value as unknown as Play).world.others(performance.now()).every(({ object }) => object.name), undefined, { timeout: 45_000 });
   ok('and whoever left the world is gone');
 
   await page.getByRole('button', { name: 'Settings' }).click();
