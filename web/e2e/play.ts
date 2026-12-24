@@ -181,6 +181,8 @@ try {
     for (let at = 3; at < data.length; at += 4) if (data[at]) count += 1;
     return count / (data.length / 4);
   });
+  // Until the picture is there, the window shows what was seen of the place.
+  await region.getByRole('button', { name: 'Region', exact: true }).click();
   const missing = region.getByText('This server has no map of');
   await page.waitForFunction(() => !document.querySelector('.region [role=status]')?.textContent?.startsWith('Loading'));
   if (await missing.isVisible()) console.warn(`${name}: the server has no maps of regions, so only the notice was tested`);
@@ -467,6 +469,21 @@ try {
   await page.mouse.click(stairs.x, stairs.y);
   await page.waitForFunction(() => window.atrinik.game.state!.info.path.endsWith('world_1_67_1'));
   await shot('upstairs');
+  // The map of a floor that the region's picture does not show is what was seen of it, with the way back.
+  await page.keyboard.press('m');
+  const floor = page.getByRole('region', { name: 'The Strakewood Island' });
+  await floor.getByRole('img', { name: /^What you have seen of this place\. Ways out: [1-9]/ }).waitFor();
+  await shot('floor');
+  const own = await page.evaluate(() => {
+    const { chart, map } = window.atrinik.app.play.value!;
+    return [...chart.tiles(map.value!)].length;
+  });
+  assert.ok(own > 5 && own < 600, `${own} tiles seen`);
+  await floor.getByRole('button', { name: 'Region', exact: true }).click();
+  await floor.getByRole('img', { name: /^Map of/ }).waitFor();
+  await page.keyboard.press('m');
+  await floor.waitFor({ state: 'detached' });
+  ok('the map of a floor shows what was seen there and the stairs');
   ok('a click on stairs climbs them');
 
   const [room, roomX, roomY] = pick([['eld_woods_island/hemlock_cave/hemlock_cave_0202', 12, 12], ['world_4_53', 19, 6], ['world_4_53', 12, 12]] as const);

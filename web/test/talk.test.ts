@@ -15,6 +15,7 @@ function world(x: number, someone?: readonly [x: number, y: number], generation 
   const tile = { objects: new Map([[0, { name: 'Bob', target: { id: 5, friend: true } }]]) } as unknown as Tile;
   return {
     generation, width: 17, height: 17, originX: x - 8, originY: 42, player: { x, y: 50, level: 0, subLayer: 0 },
+    info: { path: '' }, position: [0, 0],
     levels: new Map([[0, new Map(someone ? [[tileKey(...someone), tile]] : [])]]),
   } as unknown as MapState;
 }
