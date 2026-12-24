@@ -13,6 +13,7 @@ Places have their music when it is turned on in the settings; there are no other
 | `docs/DEPLOYMENT.md` | How play.atrinik.com is built and deployed |
 | `docs/RELEASES.md` | How a merge becomes a version |
 | `release/` | The tools for that |
+| `docs/SERVERS.md` | How the client keeps Classic apart from what every server shares |
 | `docs/wire/` | Facts about the game's packets |
 
 ## Try it locally

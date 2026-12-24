@@ -9,8 +9,10 @@
   not log packet content, account names or client addresses.
 - Treat every byte from the server or the gateway as untrusted: use
   `PacketReader`, check bounds, and test malformed input.
+- What only Classic's servers need goes into `web/src/classic/`, and shared code
+  must not import from there; a test checks it (`docs/SERVERS.md`).
 - World drawing belongs in Tilewright as game-neutral features; this repository
-  only maps Classic data into it.
+  only maps a server's data into it.
 - Players read the titles of `feat`, `fix`, `perf` and `revert` with the scope
   `web` or none as the list of changes: say what changes for them. Give work that
   they do not notice another type or scope, such as `deploy` or `gateway`.
