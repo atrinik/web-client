@@ -11,6 +11,7 @@ import { around, Combat } from './combat.ts';
 import { Dressing } from './equipment.ts';
 import { Effects } from './effects.ts';
 import { Exploration } from './exploration.ts';
+import { Chart } from '../world/chart.ts';
 import { Firing, type Cooldown } from './firing.ts';
 import { Items, Type, waits, type Item } from './items.ts';
 import { plain } from './markup.ts';
@@ -69,6 +70,8 @@ export class Play {
   readonly items: Items;
   readonly firing: Firing;
   readonly exploration: Exploration;
+  /** What was seen of the places around since the page was opened. */
+  chart = new Chart();
   /** The world as the server last told it. */
   readonly map = signal<MapState | undefined>(undefined);
   readonly dressing: Dressing;
@@ -112,7 +115,9 @@ export class Play {
   }
 
   /** Continues the messages and the party of the game before the connection was lost. */
-  resume({ lines: { value: lines }, party, items, music }: Play): void {
+  resume({ lines: { value: lines }, party, items, music, chart }: Play): void {
+    this.chart = chart;
+    chart.restart();
     this.music.value = music.value;
     this.items.row.value = items.row.value;
     this.party.resume(party.ticket);
@@ -138,6 +143,8 @@ export class Play {
       default:
         this.world?.receive(packet);
         if (packet.command !== Receive.MAP) return;
+        // Before the map changes, since whatever draws it reads both.
+        if (this.world?.state) this.chart.note(this.world.state);
         this.map.value = this.world?.state;
         this.combat.moved();
         this.talk.moved();

@@ -66,6 +66,7 @@ goes to the chat line first, to be looked at and sent with Enter.
 | Shift and 1 to 4 | show another row of quick slots |
 | I, K, V, Q | inventory, skills and spells, character, quests |
 | H | help |
+| M | the map: this place as you have seen it, or the region |
 | Esc | close the window, or drop the target |
 
 On a phone, tap instead of clicking. A finger held on the world walks that way

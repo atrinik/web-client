@@ -72,6 +72,8 @@ Sources: `server/exploration.c`, `socket/request.c`, `socket/server.c`, `server/
 - Region map **item**: inventory item type 7 (`region_map`), whose name is a region's short name, for example `incuna`. The help text says that a map of a region must be found before it can be seen, and the exploration document calls these "reveal items". On the server the item only counts in statistics. That it shows the whole region without the mask is **[inf]**.
 - In the installed content only one exists: the dock master Gulliver in Incuna gives `incuna`.
 
+**The map of a place.** Dungeons, houses and upper floors have no picture, or not one that the maps show. For them the client draws its own (`web/src/world/chart.ts`): the colour of every tile that was in sight on the player's own level, as the MAP packets showed it. Map pieces hold whole rooms, so tiles out of sight never come from them. It is kept until the page closes, also over a lost connection. Leaving through stairs starts new coordinates; the path in MAP tells which place the player has come back to.
+
 ## 2. The files
 Sources: `modules/world_maker.c`, `socket/assets.c`, `socket/init.c`, `server/README.md`, `server/Dockerfile`, `tools/dev/run-local`.
 
