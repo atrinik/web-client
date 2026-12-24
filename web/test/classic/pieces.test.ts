@@ -3,12 +3,12 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { deflateSync } from 'node:zlib';
 import { IDBFactory } from 'fake-indexeddb';
-import { Send } from '../src/protocol/commands.ts';
-import { PacketReader, ProtocolError, type PacketWriter } from '../src/protocol/packet.ts';
-import { Area } from '../src/world/area.ts';
-import type { MapState } from '../src/world/map.ts';
-import { readArea, readPiece } from '../src/world/piece.ts';
-import { BrowserStore, NOTHING, type Store } from '../src/world/store.ts';
+import { Send } from '../../src/classic/protocol/commands.ts';
+import { PacketReader, ProtocolError, type PacketWriter } from '../../src/classic/protocol/packet.ts';
+import { Area } from '../../src/classic/world/area.ts';
+import type { MapState } from '../../src/classic/world/map.ts';
+import { readArea, readPiece } from '../../src/classic/world/piece.ts';
+import { BrowserStore, NOTHING, type Store } from '../../src/classic/world/store.ts';
 
 const u16 = (value: number) => [(value >> 8) & 255, value & 255];
 const u32 = (value: number) => [...u16(value >>> 16), ...u16(value & 0xffff)];

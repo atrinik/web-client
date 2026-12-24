@@ -1,4 +1,4 @@
-import { PacketReader, ProtocolError } from '../protocol/packet.ts';
+import { PacketReader, ProtocolError } from '../classic/protocol/packet.ts';
 
 /** STATS numbers this client uses; docs/wire/world.md section 9 lists them all. */
 export const Stat = {

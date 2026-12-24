@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deflateSync } from 'node:zlib';
-import { Receive } from '../src/protocol/commands.ts';
-import { decompress, Framer } from '../src/protocol/framer.ts';
-import { PacketReader, PacketWriter, ProtocolError } from '../src/protocol/packet.ts';
+import { Receive } from '../../src/classic/protocol/commands.ts';
+import { decompress, Framer } from '../../src/classic/protocol/framer.ts';
+import { PacketReader, PacketWriter, ProtocolError } from '../../src/classic/protocol/packet.ts';
 
 const u32 = (n: number) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
 

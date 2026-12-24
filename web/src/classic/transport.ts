@@ -1,4 +1,4 @@
-import { ProtocolError } from '../protocol/packet.ts';
+import { ProtocolError } from './protocol/packet.ts';
 
 /** Classic typed-stream roles. */
 export const StreamKind = { GAME: 1, ASSET: 2, FACE_BATCH: 3 } as const;

@@ -2,7 +2,7 @@ import { batch, signal } from '@preact/signals';
 import { Send } from '../protocol/commands.ts';
 import { PacketReader, PacketWriter, ProtocolError } from '../protocol/packet.ts';
 import type { Session } from '../session.ts';
-import { plain } from './markup.ts';
+import { plain } from '../../play/markup.ts';
 
 const Kind = { LIST: 1, WHO: 2, JOINED: 3, PASSWORD: 4, LEFT: 5, UPDATE: 6, GONE: 7 } as const;
 /** The most bytes the server reads of a command. */

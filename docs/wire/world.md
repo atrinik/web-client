@@ -370,7 +370,7 @@ Size and SHA-256 in the response describe the bytes sent (the `.zz` file, not th
 SETUP subtype 4 returns the asset capability bits: 1 single asset, 2 face batch (3 on QUIC), 4 map pieces.
 
 Map pieces (MAP_AREA, MAP_PIECE) are whole maps as their authors drew them. Classic's
-`server/doc/MAP_GEOMETRY.md` is their contract. `web/src/world/piece.ts` reads them,
+`server/doc/MAP_GEOMETRY.md` is their contract. `web/src/classic/world/piece.ts` reads them,
 `area.ts` asks for them and `store.ts` keeps them in the browser.
 
 **Older commands**

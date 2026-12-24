@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { average, Colors, type Color } from '../src/assets/colors.ts';
 import { parseRegion, Uncovered } from '../src/assets/region.ts';
-import { Exploration, isSeen } from '../src/play/exploration.ts';
-import { Receive } from '../src/protocol/commands.ts';
-import { PacketWriter } from '../src/protocol/packet.ts';
-import type { Session } from '../src/session.ts';
-import { tileKey, type MapObject, type MapState, type Tile } from '../src/world/map.ts';
+import { Exploration, isSeen } from '../src/classic/play/exploration.ts';
+import { Receive } from '../src/classic/protocol/commands.ts';
+import { PacketWriter } from '../src/classic/protocol/packet.ts';
+import type { Session } from '../src/classic/session.ts';
+import { tileKey, type MapObject, type MapState, type Tile } from '../src/classic/world/map.ts';
 import { paint, RADIUS, SIDE } from '../src/world/minimap.ts';
 
 const Op = { RESET: 0, BITMAP: 1, PATCH: 2, EMPTY: 3 };

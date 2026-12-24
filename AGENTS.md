@@ -14,7 +14,7 @@
 - Players read the titles of `feat`, `fix`, `perf` and `revert` with the scope
   `web` or none as the list of changes: say what changes for them. Give work that
   they do not notice another type or scope, such as `deploy` or `gateway`.
-- Do not edit `web/src/protocol/commands.ts` by hand.
+- Do not edit `web/src/classic/protocol/commands.ts` by hand.
 - Run the checks in the README. Commits and PR titles use Conventional Commits.
 - The PR title becomes a release note and, with `!`, a major version
   (`docs/RELEASES.md`).

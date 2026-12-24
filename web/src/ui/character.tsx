@@ -1,5 +1,5 @@
 import type { Rules } from '../assets/rules.ts';
-import type { Play } from '../play/play.ts';
+import type { Play } from '../classic/play/play.ts';
 import { progress, PROTECTIONS, Stat } from '../play/stats.ts';
 import { tellTo } from '../play/chat.ts';
 import { Bar, Window } from './parts.tsx';

@@ -1,4 +1,4 @@
-import { CEILING, OPEN_COVER, SKY_EXIT } from './cover.ts';
+import { CEILING, OPEN_COVER, SKY_EXIT } from '../../world/cover.ts';
 import type { Neighbour } from './area.ts';
 import type { Cell } from './piece.ts';
 

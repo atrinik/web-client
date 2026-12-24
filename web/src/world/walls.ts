@@ -2,7 +2,7 @@ import type { FaceInput, MaterialInput, OpeningInput, TextureHandle, WallShapeIn
 import type { Pixels } from '../assets/art.ts';
 import { brighter, FITTINGS, masonry, REPEAT, type Fitting, type Masonry } from '../assets/masonry.ts';
 import { STOREY, TILE_WIDTH } from './grid.ts';
-import { LayerKind, type MapObject } from './map.ts';
+import { LayerKind, type MapObject } from '../classic/world/map.ts';
 
 /** How high a wall is that the server does not send as doubled. */
 const LOWERED = 24;

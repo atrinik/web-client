@@ -1,4 +1,4 @@
-import { type Transport, type TransportStream, StreamKind } from './net/transport.ts';
+import { type Transport, type TransportStream, StreamKind } from './transport.ts';
 import { PROTOCOL_VERSION, Receive, Send } from './protocol/commands.ts';
 import { decompress, Framer, type Packet } from './protocol/framer.ts';
 import { PacketReader, PacketWriter, ProtocolError } from './protocol/packet.ts';

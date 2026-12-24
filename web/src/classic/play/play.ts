@@ -4,20 +4,20 @@ import { Receive, Send } from '../protocol/commands.ts';
 import { PacketReader, PacketWriter } from '../protocol/packet.ts';
 import type { Message, Self, Session } from '../session.ts';
 import type { MapInfo, MapState } from '../world/map.ts';
-import type { Placed } from '../world/scene.ts';
-import { Clock } from '../world/sky.ts';
-import { commandOf } from './chat.ts';
+import type { Placed } from '../../world/scene.ts';
+import { Clock } from '../../world/sky.ts';
+import { commandOf } from '../../play/chat.ts';
 import { around, Combat } from './combat.ts';
-import { Dressing } from './equipment.ts';
-import { Effects } from './effects.ts';
+import { Dressing } from '../../play/equipment.ts';
+import { Effects } from '../../play/effects.ts';
 import { Exploration } from './exploration.ts';
-import { Chart } from '../world/chart.ts';
+import { Chart } from '../../world/chart.ts';
 import { Firing, type Cooldown } from './firing.ts';
 import { Items, Type, waits, type Item } from './items.ts';
-import { plain } from './markup.ts';
+import { plain } from '../../play/markup.ts';
 import { Party } from './party.ts';
 import { Talk } from './talk.ts';
-import { readStats, Stat, type Stats } from './stats.ts';
+import { readStats, Stat, type Stats } from '../../play/stats.ts';
 
 /** Messages kept. */
 const MESSAGES = 300;

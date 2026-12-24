@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { deflateSync } from 'node:zlib';
-import { connectGateway, type SocketLike } from '../src/net/transport.ts';
-import { Receive } from '../src/protocol/commands.ts';
-import { PacketWriter } from '../src/protocol/packet.ts';
-import { Session, VIEW_SIZE } from '../src/session.ts';
+import { connectGateway, type SocketLike } from '../../src/classic/transport.ts';
+import { Receive } from '../../src/classic/protocol/commands.ts';
+import { PacketWriter } from '../../src/classic/protocol/packet.ts';
+import { Session, VIEW_SIZE } from '../../src/classic/session.ts';
 
 class FakeSocket implements SocketLike {
   binaryType = '';

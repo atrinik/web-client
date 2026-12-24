@@ -1,5 +1,5 @@
 import type { Color } from '../assets/colors.ts';
-import { LayerKind, SUB_LAYERS, tileKey, type MapObject, type MapState, type Tile } from './map.ts';
+import { LayerKind, SUB_LAYERS, tileKey, type MapObject, type MapState, type Tile } from '../classic/world/map.ts';
 
 /** Tiles shown on each side of the player's. */
 export const RADIUS = 17;

@@ -1,5 +1,5 @@
-import { PacketReader, ProtocolError } from '../protocol/packet.ts';
-import { tileKey } from './map.ts';
+import { PacketReader, ProtocolError } from '../classic/protocol/packet.ts';
+import { tileKey } from '../classic/world/map.ts';
 
 const HOUR = 3600;
 const DAY = 24;

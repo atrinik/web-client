@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { PacketReader, ProtocolError } from '../protocol/packet.ts';
+import { PacketReader, ProtocolError } from '../classic/protocol/packet.ts';
 import { plain } from './markup.ts';
 
 /** Kinds of a PLAYER_STATUS packet. */

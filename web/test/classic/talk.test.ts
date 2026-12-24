@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Play } from '../src/play/play.ts';
-import { readBook, readDialogue, readHelp, readNotice, type Dialogue } from '../src/play/talk.ts';
-import { Receive, Send } from '../src/protocol/commands.ts';
-import { PacketWriter } from '../src/protocol/packet.ts';
-import type { Session } from '../src/session.ts';
-import { tileKey, type MapState, type Tile } from '../src/world/map.ts';
+import { Play } from '../../src/classic/play/play.ts';
+import { readBook, readDialogue, readHelp, readNotice, type Dialogue } from '../../src/classic/play/talk.ts';
+import { Receive, Send } from '../../src/classic/protocol/commands.ts';
+import { PacketWriter } from '../../src/classic/protocol/packet.ts';
+import type { Session } from '../../src/classic/session.ts';
+import { tileKey, type MapState, type Tile } from '../../src/classic/world/map.ts';
 
 const body = (packet: PacketWriter) => packet.frame().subarray(3);
 const packet = () => new PacketWriter(Receive.INTERFACE);

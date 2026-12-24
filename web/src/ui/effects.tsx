@@ -2,8 +2,8 @@ import { useSignal } from '@preact/signals';
 import { useEffect, useMemo } from 'preact/hooks';
 import type { Library } from '../assets/library.ts';
 import { brief, harmful, lasting, left } from '../play/effects.ts';
-import type { Cooldown } from '../play/firing.ts';
-import type { Play } from '../play/play.ts';
+import type { Cooldown } from '../classic/play/firing.ts';
+import type { Play } from '../classic/play/play.ts';
 import { Icon } from './icon.tsx';
 import { keyOf } from './parts.tsx';
 

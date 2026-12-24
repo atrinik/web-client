@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fit, Party } from '../src/play/party.ts';
-import { Play } from '../src/play/play.ts';
-import { Receive } from '../src/protocol/commands.ts';
-import { PacketWriter } from '../src/protocol/packet.ts';
-import type { Session } from '../src/session.ts';
+import { fit, Party } from '../../src/classic/play/party.ts';
+import { Play } from '../../src/classic/play/play.ts';
+import { Receive } from '../../src/classic/protocol/commands.ts';
+import { PacketWriter } from '../../src/classic/protocol/packet.ts';
+import type { Session } from '../../src/classic/session.ts';
 
 const record = (kind: number) => new PacketWriter(Receive.PARTY).u8(kind);
 const body = (packet: PacketWriter) => packet.frame().subarray(3);

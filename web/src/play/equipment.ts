@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { Flag, isPen, onShelf, Type, type Item, type Items } from './items.ts';
+import { Flag, isPen, onShelf, Type, type Item, type Items } from '../classic/play/items.ts';
 import { Stat, type Stats } from './stats.ts';
 
 /** A place on the body, by the STATS number that names the item in it. */

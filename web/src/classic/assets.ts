@@ -1,6 +1,6 @@
-import type { Transport } from '../net/transport.ts';
-import { StreamKind } from '../net/transport.ts';
-import { PacketReader, ProtocolError } from '../protocol/packet.ts';
+import type { Transport } from './transport.ts';
+import { StreamKind } from './transport.ts';
+import { PacketReader, ProtocolError } from './protocol/packet.ts';
 
 /** The gateway and the server allow this many at once. */
 const STREAMS = 3;

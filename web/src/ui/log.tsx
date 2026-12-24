@@ -2,7 +2,7 @@ import { useSignal, type Signal } from '@preact/signals';
 import { Component } from 'preact';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { shows, type Tab } from '../play/chat.ts';
-import type { Play } from '../play/play.ts';
+import type { Play } from '../classic/play/play.ts';
 import { letGo } from './parts.tsx';
 import { Rich, type RichContext } from './rich.tsx';
 

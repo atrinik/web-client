@@ -2,8 +2,8 @@ import { signal } from '@preact/signals';
 import { Send } from '../protocol/commands.ts';
 import { PacketReader, PacketWriter } from '../protocol/packet.ts';
 import type { Session } from '../session.ts';
-import { plain } from './markup.ts';
-import { Stat, type Stats } from './stats.ts';
+import { plain } from '../../play/markup.ts';
+import { Stat, type Stats } from '../../play/stats.ts';
 
 export const GROUND = 0;
 /** Quick slots in a row, and rows; one row shows. */

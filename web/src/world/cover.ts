@@ -1,5 +1,5 @@
-import { PacketReader, ProtocolError } from '../protocol/packet.ts';
-import { MAXIMUM_DEPTH, tileKey, tileX, tileY, type MapState } from './map.ts';
+import { PacketReader, ProtocolError } from '../classic/protocol/packet.ts';
+import { MAXIMUM_DEPTH, tileKey, tileX, tileY, type MapState } from '../classic/world/map.ts';
 import type { Grid } from './grid.ts';
 import { NO_SKY } from './sky.ts';
 

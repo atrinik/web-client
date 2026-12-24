@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { Receive } from '../src/protocol/commands.ts';
-import { Mason } from '../src/world/walls.ts';
-import { Scene, type Sprites } from '../src/world/scene.ts';
+import { Receive } from '../../src/classic/protocol/commands.ts';
+import { Mason } from '../../src/world/walls.ts';
+import { Scene, type Sprites } from '../../src/world/scene.ts';
 import type { World } from '@seraphinastudios/tilewright-render';
-import { FakeWorld } from './fake-world.ts';
-import { Cover, readCover, type Structure } from '../src/world/cover.ts';
-import { MapDecoder, tileKey, tileX, tileY } from '../src/world/map.ts';
+import { FakeWorld } from '../fake-world.ts';
+import { Cover, readCover, type Structure } from '../../src/world/cover.ts';
+import { MapDecoder, tileKey, tileX, tileY } from '../../src/classic/world/map.ts';
 
 /** What the renderer was told, in an order and with numbers that do not depend on how it came about. */
 function told(world: FakeWorld): Record<string, unknown> {

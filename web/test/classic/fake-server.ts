@@ -1,9 +1,9 @@
-import type { StreamHandlers, Transport } from '../src/net/transport.ts';
-import { StreamKind } from '../src/net/transport.ts';
+import type { StreamHandlers, Transport } from '../../src/classic/transport.ts';
+import { StreamKind } from '../../src/classic/transport.ts';
 import { deflateSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
-import { Receive, Send } from '../src/protocol/commands.ts';
-import { PacketReader, PacketWriter } from '../src/protocol/packet.ts';
+import { Receive, Send } from '../../src/classic/protocol/commands.ts';
+import { PacketReader, PacketWriter } from '../../src/classic/protocol/packet.ts';
 
 /** What a server publishes, shortened. */
 export const SETTINGS = [

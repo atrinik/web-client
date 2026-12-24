@@ -2,8 +2,8 @@ import { useSignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useRef } from 'preact/hooks';
 import { tellTo } from '../play/chat.ts';
-import { LOOT, type Loot, type Party } from '../play/party.ts';
-import type { Play } from '../play/play.ts';
+import { LOOT, type Loot, type Party } from '../classic/play/party.ts';
+import type { Play } from '../classic/play/play.ts';
 import { Bar, Window } from './parts.tsx';
 
 /** A field and its button. */

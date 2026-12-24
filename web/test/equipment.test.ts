@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Dressing, Equipment, PLACES } from '../src/play/equipment.ts';
-import { blank, Flag, verb, type Item, type Items } from '../src/play/items.ts';
+import { blank, Flag, verb, type Item, type Items } from '../src/classic/play/items.ts';
 import { EQUIPMENT_SLOTS, Stat } from '../src/play/stats.ts';
 
 const place = (name: string) => PLACES.find((one) => one.name === name)!;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Chart, leads } from '../src/world/chart.ts';
-import { tileKey, type MapObject, type MapState, type Tile } from '../src/world/map.ts';
+import { tileKey, type MapObject, type MapState, type Tile } from '../src/classic/world/map.ts';
 import { tileColor } from '../src/world/minimap.ts';
 
 const object = (layer: number, more: Partial<MapObject> = {}): MapObject => ({ layer, face: 1, flags: 0, ...more });

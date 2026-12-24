@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { commandOf, shows, tellTo } from '../src/play/chat.ts';
-import { around, Combat } from '../src/play/combat.ts';
-import { blank } from '../src/play/items.ts';
-import { parseLink, parseMarkup, plain, type Tag } from '../src/play/markup.ts';
-import { Play } from '../src/play/play.ts';
-import { progress, readStats } from '../src/play/stats.ts';
-import { Receive, Send } from '../src/protocol/commands.ts';
-import { PacketWriter } from '../src/protocol/packet.ts';
-import type { Session } from '../src/session.ts';
-import { tileKey, type MapState, type Tile } from '../src/world/map.ts';
+import { commandOf, shows, tellTo } from '../../src/play/chat.ts';
+import { around, Combat } from '../../src/classic/play/combat.ts';
+import { blank } from '../../src/classic/play/items.ts';
+import { parseLink, parseMarkup, plain, type Tag } from '../../src/play/markup.ts';
+import { Play } from '../../src/classic/play/play.ts';
+import { progress, readStats } from '../../src/play/stats.ts';
+import { Receive, Send } from '../../src/classic/protocol/commands.ts';
+import { PacketWriter } from '../../src/classic/protocol/packet.ts';
+import type { Session } from '../../src/classic/session.ts';
+import { tileKey, type MapState, type Tile } from '../../src/classic/world/map.ts';
 
 const body = (packet: PacketWriter) => packet.frame().subarray(3);
 

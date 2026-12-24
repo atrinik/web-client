@@ -5,7 +5,7 @@ import type { Session } from '../session.ts';
 import { cellOf, type MapState } from '../world/map.ts';
 import { HEARING, type Someone } from './combat.ts';
 import { blank, readFields, type Item } from './items.ts';
-import { parseMarkup, plain, plainText, type Link } from './markup.ts';
+import { parseMarkup, plain, plainText, type Link } from '../../play/markup.ts';
 
 /** Past this the server has forgotten the talk, wherever its partner stood. */
 const APART = 2 * HEARING;

@@ -1,4 +1,4 @@
-import type { Items } from '../play/items.ts';
+import type { Items } from '../classic/play/items.ts';
 
 /** How far the pointer goes before a press becomes a drag. */
 const FAR = 6;

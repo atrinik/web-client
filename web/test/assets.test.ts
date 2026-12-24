@@ -4,9 +4,9 @@ import { test } from 'node:test';
 import { deflateSync } from 'node:zlib';
 import { framesOf, parseAnimations } from '../src/assets/animations.ts';
 import { Art, NO_ART, parseFaces, type ArtIndex, type ArtSource } from '../src/assets/art.ts';
-import { AssetClient } from '../src/assets/client.ts';
+import { AssetClient } from '../src/classic/assets.ts';
 import { assetCrc } from '../src/assets/crc.ts';
-import type { StreamHandlers, Transport } from '../src/net/transport.ts';
+import type { StreamHandlers, Transport } from '../src/classic/transport.ts';
 
 test('checksums start at one, unlike an ordinary CRC-32', () => {
   assert.equal(assetCrc(Buffer.from('')), 1);

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PacketWriter } from '../src/protocol/packet.ts';
+import { PacketWriter } from '../src/classic/protocol/packet.ts';
 import { daylight } from '../src/world/look.ts';
-import { tileKey } from '../src/world/map.ts';
+import { tileKey } from '../src/classic/world/map.ts';
 import { Clock, fixed, readCelestial, Sky, skyAt, type Profile } from '../src/world/sky.ts';
 
 type Phase = readonly [hour: number, season: number, moon: number];

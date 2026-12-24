@@ -2,7 +2,7 @@ import type { FaceInput, TextureHandle } from '@seraphinastudios/tilewright-rend
 import type { Pixels } from '../assets/art.ts';
 import { ACROSS, DOWN, MARGIN, PERIOD, roofing, strip, type Roofing } from '../assets/roofing.ts';
 import { TILE_HEIGHT } from './grid.ts';
-import { LayerKind, type MapObject } from './map.ts';
+import { LayerKind, type MapObject } from '../classic/world/map.ts';
 
 type Three = readonly [number, number, number];
 

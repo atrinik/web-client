@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { brief, Effects, harmful, lasting, left } from '../src/play/effects.ts';
-import { onShelf, waits, type Item } from '../src/play/items.ts';
-import { Play } from '../src/play/play.ts';
-import { Receive, Send } from '../src/protocol/commands.ts';
-import { PacketWriter } from '../src/protocol/packet.ts';
-import type { Session } from '../src/session.ts';
+import { brief, Effects, harmful, lasting, left } from '../../src/play/effects.ts';
+import { onShelf, waits, type Item } from '../../src/classic/play/items.ts';
+import { Play } from '../../src/classic/play/play.ts';
+import { Receive, Send } from '../../src/classic/protocol/commands.ts';
+import { PacketWriter } from '../../src/classic/protocol/packet.ts';
+import type { Session } from '../../src/classic/session.ts';
 
 const body = (packet: PacketWriter) => packet.frame().subarray(3);
 const change = (kind: number) => new PacketWriter(Receive.PLAYER_STATUS).u8(kind);

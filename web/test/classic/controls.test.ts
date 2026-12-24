@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { Controls, direction, letter, type Target } from '../src/controls.ts';
-import { Send } from '../src/protocol/commands.ts';
-import type { PacketWriter } from '../src/protocol/packet.ts';
-import type { Session } from '../src/session.ts';
-import type { MapObject, MapState } from '../src/world/map.ts';
+import { Controls, direction, letter, type Target } from '../../src/controls.ts';
+import { Send } from '../../src/classic/protocol/commands.ts';
+import type { PacketWriter } from '../../src/classic/protocol/packet.ts';
+import type { Session } from '../../src/classic/session.ts';
+import type { MapObject, MapState } from '../../src/classic/world/map.ts';
 
 const state = (x = 100, y = 50, generation = 1): MapState => ({
   generation, info: { name: '', music: '', weather: '', region: '', regionId: '', path: '' }, width: 17, height: 17,

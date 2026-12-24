@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { chromium, firefox, webkit, type Browser, type Page } from 'playwright-core';
 import type { App } from '../src/app.ts';
 import type { Game } from '../src/game.ts';
-import type { Session } from '../src/session.ts';
+import type { Session } from '../src/classic/session.ts';
 
 declare global {
   interface Window { atrinik: { app: App; game: Game; session: Session; command(text: string): void } }
