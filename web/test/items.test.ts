@@ -286,7 +286,7 @@ test('sorting keeps what is of a kind together, by name, whatever the count', ()
   assert.deepEqual(sorted(pack).map(({ name }) => name), ['axe', 'sword', 'plate mail', 'boots', 'Apple', 'apple pie', 'waybread', 'potion of healing', 'gold coins', 'relic', 'odd thing']);
   assert.equal(pack[0]!.name, 'potion of healing', 'the list itself stays');
   const order = (...names: string[]) => sorted(names.map((name, id) => ({ ...blank(id, ME), type: 6, name }))).map(({ id }) => id);
-  assert.deepEqual([order('berry', 'berrier'), order('berries', 'berrier')].map(([first]) => first), [1, 1]);
+  assert.deepEqual([order('loaf', 'loam'), order('loaves', 'loam')].map(([first]) => first), [0, 0]);
   assert.deepEqual(order('potion of light', 'potion of life'), [1, 0], 'by the letters of the name');
   assert.deepEqual(order('same', 'same', 'same'), [0, 1, 2], 'the same things keep the order of the server');
 });
