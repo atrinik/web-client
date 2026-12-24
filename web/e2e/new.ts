@@ -190,7 +190,8 @@ try {
   // Both pages share this computer, so one that is held up catches up, but nobody jumps.
   const usual = paces.map(([way, took]) => (way / took) * 1000).sort((a, b) => a - b)[paces.length >> 1]!;
   const longest = Math.max(...paces.map(([way]) => way));
-  assert.ok(paces.length > 10 && usual > 5 && usual < 9 && longest < 0.8, `the other one glides: ${JSON.stringify(paces)}`);
+  const jumps = paces.filter(([way, took]) => way > 0.8 + (9 * took) / 1000);
+  assert.ok(paces.length > 10 && usual > 5 && usual < 9 && jumps.length === 0, `the other one glides: ${JSON.stringify(paces)}`);
   const there = await agree();
   assert.ok(Math.hypot(there[1]! - met[1]!, there[2]! - met[2]!) > 1, 'the other one walked');
   ok(`two players see each other where they are; the other one walks at ${usual.toFixed(1)} tiles a second, by at most ${longest.toFixed(2)} tiles in a frame`);
