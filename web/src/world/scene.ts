@@ -202,7 +202,7 @@ export class Scene implements Drawn {
     const [[x, y], [across, down]] = [drawn.tile, drawn.footprint ?? [1, 1]];
     const height = this.#terrain(placed.level, tileKey(x, y)) + (drawn.z ?? 0) + placed.level * STOREY;
     // Art stands on the front corner of its tiles. A spot is the middle of one.
-    return { foot: { x: x + across - 0.5, y: y + down - 0.5, height }, width: frame.width * (drawn.scale?.[0] ?? 1), height: frame.height * (drawn.scale?.[1] ?? 1) };
+    return { foot: { x: x + across - 0.5, y: y + down - 0.5, height }, offset: drawn.offset ?? [0, 0], width: frame.width * (drawn.scale?.[0] ?? 1), height: frame.height * (drawn.scale?.[1] ?? 1) };
   }
 
   outline(id: number): Outline | undefined {
@@ -225,14 +225,18 @@ export class Scene implements Drawn {
     this.#revealed.set(id, line);
     if (shown.outline) this.#world.put({
       id: line, level: drawn.level ?? 0, tile: drawn.tile, anchor: 'standing', rank: drawn.rank!, subLayer: drawn.subLayer! + 1,
-      ...shown.outline.sprite, z: (drawn.z ?? 0) - EDGE, offset: drawn.offset ?? [0, 0], showThrough: 1, emissive: true, pickable: false,
+      ...shown.outline.sprite, z: (drawn.z ?? 0) - Math.round(EDGE * (drawn.scale?.[1] ?? 1)), offset: drawn.offset ?? [0, 0], showThrough: 1, emissive: true, pickable: false,
       ...(drawn.footprint && { footprint: drawn.footprint }), ...(drawn.scale && { scale: drawn.scale }), ...(drawn.rotation && { rotation: drawn.rotation }),
     });
   }
 
   solid(doors: ReadonlySet<number>): void {
-    for (const id of doors) if (!this.#solid.has(id)) this.#world.update(id, { showThrough: 0 });
-    for (const id of this.#solid) if (!doors.has(id) && this.#placed.get(id)?.object.door) this.#world.update(id, { showThrough: HIDDEN.door });
+    const show = (id: number, showThrough: number) => {
+      // Doors that lie flat never show through, and the renderer refuses it.
+      for (const half of [id, this.#upper.get(id)]) if (half !== undefined && this.#world.get(half)?.anchor === 'standing') this.#world.update(half, { showThrough });
+    };
+    for (const id of doors) if (!this.#solid.has(id)) show(id, 0);
+    for (const id of this.#solid) if (!doors.has(id)) show(id, HIDDEN.door);
     this.#solid = doors;
   }
 

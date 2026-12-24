@@ -13,7 +13,7 @@ import { ZOOMS } from './settings.ts';
 import { Area, canCheck } from './world/area.ts';
 import { Composer, REACH } from './world/compose.ts';
 import { Cover, readCover, type Structure } from './world/cover.ts';
-import { Finds, isScenery, type Screen } from './world/finds.ts';
+import { Finds, type Screen } from './world/finds.ts';
 import { LayerKind, MapDecoder, type MapState, type MapUpdate } from './world/map.ts';
 import { Overlay, type Spot } from './world/overlay.ts';
 import { Mason } from './world/walls.ts';
@@ -26,7 +26,7 @@ const CLIFF = 26;
 const AHEAD = 26;
 /** Milliseconds between two takings-up of pieces, which cast the shadows anew. */
 const FILL_MS = 100;
-/** And between two looks at what is hidden behind the scenery. */
+/** And between two rounds of looking at what is hidden behind the scenery. */
 const LOOK_MS = 250;
 /** The pieces that this browser keeps, for all characters. */
 const pieces = new BrowserStore();
@@ -293,10 +293,7 @@ export class Game implements WorldView {
       rendering = false;
       this.#drawn = true;
       this.#center = center;
-      if (now - this.#looked > LOOK_MS) {
-        this.#looked = now;
-        this.#finds!.look(this.#screen(renderer, scene));
-      }
+      if (now - this.#looked > LOOK_MS && this.#finds!.look(this.#screen(renderer, scene))) this.#looked = now;
       const target = this.#events.target();
       const spot = target && scene.actor(target.id);
       this.overlay.draw(performance.now(), (at) => this.#place(at, center), spot && { ...target, spot });
@@ -342,7 +339,7 @@ export class Game implements WorldView {
     const { object, ground } = this.#renderer.pick(x, y);
     const front = object === undefined ? undefined : this.#scene.find(object);
     // What was found behind a wall can be pointed at through it.
-    const behind = front && isScenery(front) ? this.#finds!.at(x, y, this.#screen(this.#renderer, this.#scene)) : undefined;
+    const behind = front && this.#finds!.at(x, y, front, this.#screen(this.#renderer, this.#scene));
     const placed = behind === undefined ? front : this.#scene.find(behind);
     return { ...(placed && { placed }), ...(ground && { tile: [ground.tile[0], ground.tile[1], ground.level] as const }) };
   }

@@ -4,7 +4,7 @@ import type { World } from '@seraphinastudios/tilewright-render';
 import type { Outline, Sprite } from '../src/assets/art.ts';
 import { EDGE, outline, points } from '../src/assets/outline.ts';
 import { Cover } from '../src/world/cover.ts';
-import { Finds, isScenery, type Drawn, type Screen } from '../src/world/finds.ts';
+import { AT_ONCE, Finds, type Drawn, type Screen } from '../src/world/finds.ts';
 import { HIDDEN } from '../src/world/look.ts';
 import { tileKey, type MapObject, type MapState, type Tile } from '../src/world/map.ts';
 import { Scene, type Placed } from '../src/world/scene.ts';
@@ -48,7 +48,7 @@ function look(things: Placed[], front: (x: number, y: number) => Placed | undefi
     lying: () => all,
     stand: (id) => {
       const thing = all.find((each) => each.id === id);
-      return thing && { foot: { x: thing.x + 0.5, y: thing.y + 0.5, height: 0 }, width: 10, height: 10 };
+      return thing && { foot: { x: thing.x + 0.5, y: thing.y + 0.5, height: 0 }, offset: [0, 0], width: 10, height: 10 };
     },
     outline: () => art,
     reveal: (id, how) => { if (how) shown.set(id, how.outline !== undefined); else shown.delete(id); },
@@ -99,12 +99,15 @@ test('more than half must be hidden, and what is half hidden stays as it was', (
 });
 
 test('a hidden thing can be pointed at, until it is gone', () => {
-  const { shown, finds, screen, all } = look([sword], () => at(9, 3, 3, object(WALL)));
-  assert.equal(finds.at(250, 245, screen), 1);
-  assert.equal(finds.at(300, 245, screen), undefined);
+  const wall = at(9, 3, 3, object(WALL));
+  const { shown, finds, screen, all } = look([sword], () => wall);
+  assert.equal(finds.at(250, 245, wall, screen), 1);
+  assert.equal(finds.at(300, 245, wall, screen), undefined, 'beside it');
+  assert.equal(finds.at(250, 245, at(9, 3, 3, object(WALL, { door: true })), screen), 1, 'through a door');
+  for (const other of [object(FLOOR), object(ITEM), object(LIVING), object(WALL, { exit: true })]) assert.equal(finds.at(250, 245, at(9, 3, 3, other), screen), undefined);
   all.pop();
   finds.look(screen);
-  assert.equal(finds.at(250, 245, screen), undefined);
+  assert.equal(finds.at(250, 245, wall, screen), undefined);
   assert.equal(shown.size, 0);
 });
 
@@ -116,9 +119,14 @@ test('a door in front does not show through walls while something behind it does
   assert.deepEqual(doors(), []);
 });
 
-test('walls and doors can be pointed through, creatures, things and exits not', () => {
-  for (const it of [object(WALL), object(WALL, { door: true })]) assert.ok(isScenery(at(1, 0, 0, it)));
-  for (const other of [object(ITEM), object(LIVING), object(WALL, { exit: true })]) assert.ok(!isScenery(at(1, 0, 0, other)));
+test('many things are looked at a few at a time', () => {
+  const things = Array.from({ length: 2 * AT_ONCE + 1 }, (_, i) => at(i + 1, 2, 2));
+  const { shown, finds, screen } = look(things, () => at(99, 3, 3, object(WALL)));
+  assert.equal(shown.size, AT_ONCE);
+  assert.equal(finds.look(screen), false);
+  assert.equal(finds.look(screen), true);
+  assert.equal(shown.size, things.length);
+  assert.equal(finds.look(screen), false, 'a new round');
 });
 
 /** A scene with these objects on the tile 1,1. */
@@ -152,7 +160,7 @@ test('only things in sight on the player\'s level can be found', () => {
 test('an outline is laid around a thing, comes and goes with it and cannot be pointed at', () => {
   const { it, world, show, line } = scene([object(ITEM)]);
   const [{ id }] = [...it.lying()] as [Placed];
-  assert.deepEqual(it.stand(id), { foot: { x: 1.5, y: 1.5, height: 0 }, width: 20, height: 20 });
+  assert.deepEqual(it.stand(id), { foot: { x: 1.5, y: 1.5, height: 0 }, offset: [0, 0], width: 20, height: 20 });
   it.reveal(id, { outline: undefined });
   assert.deepEqual([world.objects.size, world.get(id)!['showThrough']], [1, HIDDEN.thing], 'no outline yet');
   it.reveal(id, { outline: line });
@@ -166,6 +174,28 @@ test('an outline is laid around a thing, comes and goes with it and cannot be po
   show([]);
   assert.ok([...world.objects.values()].every((each) => each['frame'].width === 20), 'no outline of what is gone');
   assert.equal([...it.lying()].length, 0);
+});
+
+test('an outline fits things that are drawn larger or beside their tile', () => {
+  const { it, world, line } = scene([object(ITEM, { align: 18, zoom: [200, 200] })]);
+  const [{ id }] = [...it.lying()] as [Placed];
+  assert.deepEqual(it.stand(id), { foot: { x: 1.5, y: 1.5, height: 0 }, offset: [18, 0], width: 40, height: 40 });
+  it.reveal(id, { outline: line });
+  const around = [...world.objects.values()].find((each) => each['id'] !== id)!;
+  assert.deepEqual([around['z'], around['scale'], around['offset']], [-2 * EDGE, [2, 2], [18, 0]]);
+});
+
+test('both halves of a door change, and a flat one never', () => {
+  const { it, world } = scene([object(WALL, { door: true, double: true }), object(FLOOR, { door: true })]);
+  const flat = [...world.objects.values()].find((each) => each['anchor'] === 'ground')!;
+  const standing = () => [...world.objects.values()].filter((each) => each['anchor'] === 'standing');
+  assert.equal(standing().length, 2);
+  const all = new Set([...world.objects.keys()].filter((id) => it.find(id)));
+  it.solid(all);
+  assert.deepEqual(standing().map((each) => each['showThrough']), [0, 0]);
+  it.solid(new Set());
+  assert.deepEqual(standing().map((each) => each['showThrough']), [HIDDEN.door, HIDDEN.door]);
+  assert.equal(world.get(flat['id'])!['showThrough'], undefined);
 });
 
 test('doors show through walls again once nothing is behind them', () => {
