@@ -12,8 +12,8 @@ const [SLEW, FAR_OFF_MS] = [0.1, 500];
 const GLIDE_MS = 150;
 /** After so long without a picture, such as in the background, nobody saw where they were. */
 const UNSEEN_MS = 250;
-/** Somebody who is further away than so many tiles, and too far to have walked, was taken there. */
-const JUMP = 3;
+/** Whoever is put further away than so many tiles was taken there. */
+const JUMP = 2;
 /** They still walk for so many ticks, as a step may be missing. */
 const LINGER = 1.5;
 /** The speed until the server says one, in tiles a tick. */
@@ -98,18 +98,18 @@ export class Others {
   see(tick: number, { id, name, position, facing }: Pick<Thing, 'id' | 'name' | 'position' | 'facing'>, now: number): void {
     const known = this.#people.get(id);
     this.#people.set(id, known ? { ...known, name } : { name, samples: [], glide: STILL, drawn: -Infinity, walked: -Infinity });
-    this.move(tick, { id, position, facing }, now);
+    this.move(tick, { id, position, facing }, now, true);
   }
 
-  /** Somebody in sight is somewhere else. */
-  move(tick: number, { id, position, facing }: Pick<Moved, 'id' | 'position' | 'facing'>, now: number): void {
+  /** Somebody in sight is somewhere else. They were `put` there if a `Sight` says so: it tells of stops and of whatever is no walk. */
+  move(tick: number, { id, position, facing }: Pick<Moved, 'id' | 'position' | 'facing'>, now: number, put = false): void {
     const person = this.#people.get(id);
     if (!person || !position) return;
     const [at, last] = [this.#clock.at(now), person.samples.at(-1)];
     if (last && tick < last.tick) return;
     const spot = spotOf(position);
     const before = last && this.#between(person, at);
-    const key = last && !this.#isTaken(last, spot, tick) ? last.key : this.#keys += 1;
+    const key = last && !this.#isTaken(last, spot, tick, put) ? last.key : this.#keys += 1;
     if (last?.tick === tick && person.samples.length > 1) person.samples.pop();
     person.samples.push({ ...spot, tick, facing, key });
     // The next frame may be of a moment before this one. Pages in the background draw nothing for hours, and still must not pile this up.
@@ -126,9 +126,10 @@ export class Others {
   /** Somebody is out of sight. */
   forget(id: number): void { this.#people.delete(id); }
 
-  #isTaken(from: Sample, to: Spot, tick: number): boolean {
+  #isTaken(from: Sample, to: Spot, tick: number, put: boolean): boolean {
     const away = apart(from, to);
-    return from.level !== to.level || (away > JUMP && away > 1.5 * this.speed * (tick - from.tick));
+    // Of somebody who walks, any number of positions may be lost. Nobody is told how long they stood, so for `put` the time says nothing.
+    return from.level !== to.level || (away > JUMP && (put || away > 1.5 * this.speed * (tick - from.tick)));
   }
 
   #left({ glide }: Person, now: number): number { return Math.max(0, Math.min(1, 1 - (now - glide.since) / GLIDE_MS)); }

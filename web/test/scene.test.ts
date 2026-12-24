@@ -1061,6 +1061,27 @@ test('figures go with their level and with the world, and nobody stands where no
   assert.equal(drawn(7).length, 0);
 });
 
+test('whoever stands still stays on the ground when it becomes known', () => {
+  const { scene, show, drawn } = start();
+  const known = (to: number) => Object.fromEntries(Array.from({ length: to }, (_, x) => [`${x},0`, tile([object(FLOOR, 1, { height: 40 })], { height: 40 })]));
+  show(state(0, 0, { 0: known(4) }));
+  const at = (x: number, now: number) => scene.frame(now, undefined, [{ key: 1, level: 0, x, y: 0, object: wolf }]);
+  at(3, 0);
+  at(4, 100);
+  assert.equal(drawn(7)[0]!['z'], 40, 'the renderer knows no ground there');
+  show(state(0, 0, { 0: known(5) }), 200);
+  at(4, 200);
+  assert.equal(drawn(7)[0]!['z'], 0);
+});
+
+test('after a pause without frames whoever came or left meanwhile does so at once', () => {
+  const { scene, show, drawn } = start();
+  show(state(0, 0, { 0: field() }));
+  scene.frame(0, undefined, [{ key: 1, level: 0, x: 1, y: 0, object: wolf }]);
+  scene.frame(9000, undefined, [{ key: 2, level: 0, x: 2, y: 0, object: wolf }]);
+  assert.deepEqual(drawn(7).map((each) => [each['tile'][0], each['alpha'] ?? 1]), [[2, 1]]);
+});
+
 test('a figure walks on with its old picture until the new one is there', () => {
   const missing = new Set([8]);
   const { scene, show, drawn } = start(missing);

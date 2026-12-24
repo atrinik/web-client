@@ -213,7 +213,7 @@ export class World implements WorldSource {
         continue;
       }
       if ('kind' in thing && thing.kind === Thing_Kind.PLAYER) this.#others.see(tick, thing, now);
-      else this.#others.move(tick, thing, now);
+      else this.#others.move(tick, thing, now, true);
       const { level, x, y } = thing.position!;
       const body = 'body' in thing ? (thing.body === Thing_Body.SQUARE ? 'square' : thing.body === Thing_Body.ROUND ? 'round' : undefined) : this.#bodies.get(thing.id)?.body;
       bodies = this.#bodies.delete(thing.id) || bodies;

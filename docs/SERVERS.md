@@ -82,8 +82,8 @@ clicked or is underfoot (F), and the server ignores the rest. After an exit the 
 the new place is still loading, until its pictures are there, too.
 
 **Others.** They are drawn 0.1 seconds after the quickest messages of the last second or two, so one that is lost or that much late does
-not show. One that comes later makes them glide for 150 ms, but on another level, or too far away to have walked
-there, they fade out and in. With `gone` or `Arrived` all that was known is forgotten at once; only the
+not show. One that comes later makes them glide for 150 ms, but on another level, or put more than two tiles
+away, they fade out and in. With `gone` or `Arrived` all that was known is forgotten at once; only the
 picture that fades remains, for a quarter of a second. The server gives them no names yet, and everybody has the same picture.
 A name would show under the pointer. Whoever is seen also makes the ground under them known.
 

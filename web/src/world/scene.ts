@@ -40,6 +40,8 @@ const State = { INVISIBLE: 32, ETHEREAL: 64 } as const;
 const STRIDE = 3;
 /** How long a step takes until an actor has shown its own pace. */
 const PACE_MS = 200;
+/** After so long without a frame, as in a background tab, nothing fades that happened meanwhile. */
+const UNSEEN_MS = 1000;
 /** After so long, somebody who walks onto higher or lower ground has gone most of the way up or down. */
 const CLIMB_MS = 60;
 
@@ -81,11 +83,13 @@ interface Actor {
 /** Somebody who is drawn apart from the tiles, as they were drawn last. */
 interface Drawing {
   readonly id: number;
-  figure: Figure;
-  height: number;
+  readonly figure: Figure;
+  readonly height: number;
+  /** Its height above the ground that the renderer knows there. */
+  readonly z: number;
   at: number;
   /** The picture is of an earlier look, since the one for this is on its way. */
-  waits: boolean;
+  readonly waits: boolean;
 }
 
 /** A wall that is drawn as a shape and not as its picture. */
@@ -169,8 +173,8 @@ export class Scene implements Drawn {
   readonly #frames = new Map<number, { readonly id: number; readonly text: string }>();
   readonly #actors = new Map<string, Actor>();
   readonly #figures = new Map<number, Drawing>();
-  /** Nothing of the world was drawn yet, so nobody in it has just come. */
-  #isNew = true;
+  /** When the figures were last drawn. After a pause, or in a new world, nobody saw who came and went. */
+  #figured = -Infinity;
   /** Tiles with art still on its way. */
   readonly #waiting = new Map<number, Set<number>>();
   /** What each tile was drawn on. */
@@ -368,8 +372,8 @@ export class Scene implements Drawn {
 
   /** Draws the others where they are right now, and lets those go who are not among them. */
   #others(figures: readonly Figure[], now: number): void {
-    const atOnce = this.#isNew;
-    this.#isNew = false;
+    const atOnce = now - this.#figured > UNSEEN_MS;
+    this.#figured = now;
     const gone = new Map(this.#figures);
     for (const figure of figures) {
       const { key, level, x, y, object } = figure;
@@ -380,14 +384,15 @@ export class Scene implements Drawn {
       if (isKnown === undefined || (!known && !isKnown)) continue;
       gone.delete(key);
       const height = this.#climb(isKnown ? this.#height(level, at) + level * STOREY : known!.height, known, now);
+      const z = height - level * STOREY - this.#terrain(level, at);
       const before = known?.figure;
       const looks = known !== undefined && before!.object === object && !known.waits;
-      if (looks && before!.x === x && before!.y === y && known.height === height) {
+      // The ground may also change under somebody who stands still.
+      if (looks && before!.x === x && before!.y === y && known.height === height && known.z === z) {
         known.at = now;
         continue;
       }
       const id = known?.id ?? this.#next++;
-      const z = height - level * STOREY - this.#terrain(level, at);
       const [right, down] = onScreen(x - tile[0], y - tile[1]);
       const place = { tile, level, z, subLayer: depthOf(figure, tile), offset: [right + (object.align ?? 0), down] as const };
       let waits = false;
@@ -399,12 +404,13 @@ export class Scene implements Drawn {
         else if (!known) continue;
       }
       if (looks || waits) this.#world.update(id, place);
-      this.#figures.set(key, { id, figure, height, at: now, waits });
+      this.#figures.set(key, { id, figure, height, z, at: now, waits });
       const placed = this.#placed.get(id);
       if (placed?.x !== tile[0] || placed.y !== tile[1] || placed.object !== object) this.#placed.set(id, { id, level, x: tile[0], y: tile[1], object });
     }
     for (const [key, { id }] of gone) {
-      this.#fades.leave(`figure ${key}`, id, now);
+      if (atOnce) this.#remove(id);
+      else this.#fades.leave(`figure ${key}`, id, now);
       this.#placed.delete(id);
       this.#figures.delete(key);
     }
@@ -439,7 +445,7 @@ export class Scene implements Drawn {
     for (const map of [this.#tiles, this.#placed, this.#upper, this.#built, this.#roofed, this.#rocky, this.#frames, this.#hung, this.#actors, this.#figures, this.#waiting, this.#ground, this.#lying, this.#revealed]) map.clear();
     this.#levels.clear();
     this.#solid = new Set();
-    this.#isNew = true;
+    this.#figured = -Infinity;
     this.#sent.forget();
   }
 
