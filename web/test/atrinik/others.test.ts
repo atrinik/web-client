@@ -110,13 +110,16 @@ test('stairs, portals and other ways to be taken elsewhere are no walk', () => {
 });
 
 test('whoever stood for long and is then taken elsewhere does not fly there', () => {
-  const { others, shown } = start();
-  const { key } = shown(5000);
-  others.heard(300, 15_000);
-  others.move(300, { id: 3, position: at(16), facing: 64 }, 15_000, true);
-  assert.deepEqual([shown(15_099).tile, shown(15_099).key], [0, key]);
-  assert.equal(shown(15_100).tile, 16);
-  assert.notEqual(shown(15_100).key, key);
+  // They may only be seen again a moment after they were put there.
+  for (const put of [true, false]) {
+    const { others, shown } = start();
+    const { key } = shown(5000);
+    others.heard(300, 15_000);
+    others.move(300, { id: 3, position: at(16), facing: 64 }, 15_000, put);
+    assert.deepEqual([shown(15_099).tile, shown(15_099).key], [0, key]);
+    assert.equal(shown(15_100).tile, 16);
+    assert.notEqual(shown(15_100).key, key);
+  }
 });
 
 test('what is older than the newest, or of nobody in sight, is ignored', () => {

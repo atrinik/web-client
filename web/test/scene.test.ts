@@ -1059,6 +1059,8 @@ test('figures go with their level and with the world, and nobody stands where no
   scene.frame(20, undefined, [{ key: 3, level: 0, x: 2, y: 0, object: wolf }]);
   show(state(0, 0, { 0: field() }), 30, true);
   assert.equal(drawn(7).length, 0);
+  scene.frame(40, undefined, [{ key: 4, level: 0, x: 2, y: 0, object: wolf }]);
+  assert.equal(drawn(7)[0]!['alpha'] ?? 1, 1, 'nobody has just come to a world that is new itself');
 });
 
 test('whoever stands still stays on the ground when it becomes known', () => {

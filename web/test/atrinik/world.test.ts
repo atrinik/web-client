@@ -435,6 +435,16 @@ test('whoever is gone is neither drawn nor known any more', () => {
   assert.deepEqual(world.others(around.now += 200), []);
 });
 
+test('whoever is put elsewhere, however near, is drawn as somebody new', () => {
+  const { world, around } = yard([0, 0]);
+  world.see(comes(2, 9, 8.5, 9.5));
+  const key = world.others(around.now)[0]!.key;
+  around.now = 10_050;
+  world.see(message<Sight>({ case: 'sight', value: { tick: 203, moved: [{ id: 9, position: position(0, 11.5, 9.5), facing: 0 }] } }));
+  const [there] = world.others(around.now += 100);
+  assert.deepEqual([there!.x, there!.key === key], [11, false]);
+});
+
 test('positions of an earlier arrival are ignored, and an arrival forgets everybody', () => {
   const { world, around } = yard([0, 0]);
   world.see(comes(2, 9, 8.5, 9.5));

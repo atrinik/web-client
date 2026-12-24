@@ -14,6 +14,8 @@ const GLIDE_MS = 150;
 const UNSEEN_MS = 250;
 /** Whoever is put further away than so many tiles was taken there. */
 const JUMP = 2;
+/** Longer than so many ticks nobody walks without a word of the server: they stood. */
+const SILENT = 20;
 /** They still walk for so many ticks, as a step may be missing. */
 const LINGER = 1.5;
 /** The speed until the server says one, in tiles a tick. */
@@ -128,8 +130,8 @@ export class Others {
 
   #isTaken(from: Sample, to: Spot, tick: number, put: boolean): boolean {
     const away = apart(from, to);
-    // Of somebody who walks, any number of positions may be lost. Nobody is told how long they stood, so for `put` the time says nothing.
-    return from.level !== to.level || (away > JUMP && (put || away > 1.5 * this.speed * (tick - from.tick)));
+    // Of somebody who walks, positions may be lost. Those who were put somewhere did not walk there.
+    return from.level !== to.level || (away > JUMP && (put || away > 1.5 * this.speed * Math.min(SILENT, tick - from.tick)));
   }
 
   #left({ glide }: Person, now: number): number { return Math.max(0, Math.min(1, 1 - (now - glide.since) / GLIDE_MS)); }

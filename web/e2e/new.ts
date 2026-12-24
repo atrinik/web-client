@@ -174,7 +174,7 @@ try {
   const met = await agree();
   await second.keyboard.down('KeyD');
   await page.waitForTimeout(300);
-  /** How far the other one got in each frame, in tiles a second. */
+  /** How far the other one got in each frame, in tiles, and in how many milliseconds. */
   const paces = await page.evaluate(async () => {
     const { world } = window.atrinik.app.play.value as unknown as Play;
     const [places, end]: [number[][], number] = [[], performance.now() + 700];
@@ -183,14 +183,17 @@ try {
       const moving = world.others(now).filter(({ object }) => object.animated?.flags === 1);
       if (moving.length === 1) places.push([now, moving[0]!.x, moving[0]!.y]);
     }
-    return places.slice(1).map(([now, x, y], at) => Math.hypot(x! - places[at]![1]!, y! - places[at]![2]!) / (now! - places[at]![0]!) * 1000);
+    return places.slice(1).map(([now, x, y], at) => [Math.hypot(x! - places[at]![1]!, y! - places[at]![2]!), now! - places[at]![0]!] as const);
   });
   await shot('others');
   await second.keyboard.up('KeyD');
-  assert.ok(paces.length > 10 && Math.max(...paces) < 12, `the other one glides: ${paces.map((pace) => pace.toFixed(1))}`);
+  // Both pages share this computer, so one that is held up catches up, but nobody jumps.
+  const usual = paces.map(([way, took]) => (way / took) * 1000).sort((a, b) => a - b)[paces.length >> 1]!;
+  const longest = Math.max(...paces.map(([way]) => way));
+  assert.ok(paces.length > 10 && usual > 5 && usual < 9 && longest < 0.8, `the other one glides: ${JSON.stringify(paces)}`);
   const there = await agree();
   assert.ok(Math.hypot(there[1]! - met[1]!, there[2]! - met[2]!) > 1, 'the other one walked');
-  ok(`two players see each other where they are; the other one walks at up to ${Math.max(...paces).toFixed(1)} tiles a second`);
+  ok(`two players see each other where they are; the other one walks at ${usual.toFixed(1)} tiles a second, by at most ${longest.toFixed(2)} tiles in a frame`);
 
   const windows = page.getByRole('navigation').getByRole('button');
   const offered = (await windows.allInnerTexts()).map((text) => text.trim()).filter((text) => text !== '');
