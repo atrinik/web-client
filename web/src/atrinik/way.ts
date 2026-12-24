@@ -10,6 +10,8 @@ const DIAGONAL = Math.SQRT2;
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
 /** How far ahead the walker looks for a straight line, in tiles. */
 const AHEAD = 12;
+/** A tile is reached this near to its middle, in steps. Half of one would be enough, if directions were not rounded: then a step could lead to and fro for ever. */
+const NEAR = 0.55;
 /** So many steps without getting anywhere end the walk. */
 const STUCK = 8;
 
@@ -126,6 +128,8 @@ const middle = ({ x, y }: TileXY) => ({ x: (x + 0.5) * UNITS_PER_TILE, y: (y + 0
 export interface Walkable {
   readonly walker: Walker;
   readonly ground: Ground;
+  /** The same with the doors as they are. */
+  readonly groundNow: Ground;
   readonly speed: number;
   readonly climb: number;
   readonly takesAlong: Exits;
@@ -167,10 +171,13 @@ export class Way {
     return other && this.#leadsAlong(at, other, walkable) ? undefined : other;
   }
 
-  /** Whether a step ends on another tile with an exit that takes people along, and not on the goal. */
-  #leadsAlong(at: Spot, direction: Direction, { walker, ground, takesAlong }: Walkable): boolean {
-    const [from, to] = [tileOf(at), tileOf(walker.step(ground, at, ...direction))];
-    return (to.x !== from.x || to.y !== from.y) && (to.x !== this.#goal.x || to.y !== this.#goal.y) && takesAlong(to.x, to.y);
+  /** Whether a step ends on another tile with an exit that takes people along, and not on the goal. A closed door is still in the way of the step that opens it. */
+  #leadsAlong(at: Spot, direction: Direction, { walker, ground, groundNow, takesAlong }: Walkable): boolean {
+    const from = tileOf(at);
+    return [ground, groundNow].some((ground) => {
+      const to = tileOf(walker.step(ground, at, ...direction));
+      return (to.x !== from.x || to.y !== from.y) && (to.x !== this.#goal.x || to.y !== this.#goal.y) && takesAlong(to.x, to.y);
+    });
   }
 
   #next(at: Spot, walkable: Walkable): Direction | undefined {
@@ -188,8 +195,8 @@ export class Way {
     if (this.#left.length > 1 && straight(at, this.#left[1]!, this.#goal, walkable)) this.#left = this.#left.slice(1);
     while (this.#left[0]) {
       const aim = middle(this.#left[0]);
-      // A step is never shorter than others, so half of one is as near as it gets.
-      if (Math.hypot(aim.x - at.x, aim.y - at.y) > (walkable.speed * UNITS_PER_TILE) / 2) return towards(at, aim);
+      // A step is never shorter than others.
+      if (Math.hypot(aim.x - at.x, aim.y - at.y) > NEAR * walkable.speed * UNITS_PER_TILE) return towards(at, aim);
       this.#left = this.#left.slice(1);
     }
     const { x, y } = tileOf(at);

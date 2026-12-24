@@ -253,6 +253,7 @@ export class World implements WorldSource {
     const { walker, spot: { level } } = this.walk;
     return walker && this.#walking && {
       walker, speed: this.#walking.speed, climb: this.#walking.maxClimb, ground: (x, y) => this.#atlas.walk(level, x, y, true),
+      groundNow: (x, y) => this.#atlas.walk(level, x, y),
       takesAlong: (x, y) => this.#atlas.told(level, x, y)?.takesAlong === true, exits: this.#atlas.exits,
     };
   }

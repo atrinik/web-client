@@ -328,7 +328,7 @@ test('a search in a maze without an end does not cost a frame', () => {
 
 test('a way is walked to its end with ordinary steps', () => {
   const { around, walk, pass, server } = start(WINDING, middle(1, 4), { delay: 50 });
-  const walkable = { walker: new Walker(RULE), ground: WINDING.ground(new Set(), true), speed: RULE.speed, climb: RULE.maxClimb, takesAlong: () => false, exits: 0 };
+  const walkable = { walker: new Walker(RULE), ground: WINDING.ground(new Set(), true), groundNow: WINDING.ground(new Set()), speed: RULE.speed, climb: RULE.maxClimb, takesAlong: () => false, exits: 0 };
   const way = new Way(walk.spot, { x: 18, y: 1 }, walkable);
   around.direction = (at) => way.next(at, walkable);
   pass(6000);
@@ -343,7 +343,7 @@ test('who cannot get on gives up', () => {
   const { around, walk, pass } = start(drawing, middle(1, 1));
   // The search believes that it opens.
   const open = new Drawing('#####', '#.D.#', '#####');
-  const walkable = { walker: new Walker(RULE), ground: open.ground(new Set(), true), speed: RULE.speed, climb: RULE.maxClimb, takesAlong: () => false, exits: 0 };
+  const walkable = { walker: new Walker(RULE), ground: open.ground(new Set(), true), groundNow: open.ground(new Set()), speed: RULE.speed, climb: RULE.maxClimb, takesAlong: () => false, exits: 0 };
   const way = new Way(walk.spot, { x: 3, y: 1 }, walkable);
   around.direction = (at) => way.next(at, walkable);
   pass(3000);
@@ -368,7 +368,7 @@ test('whoever walks a way never sets foot on an exit, also where it cuts corners
   const exits = new Set(['10,4', '11,5', '20,3', '20,4', '20,5', '33,4']);
   for (const toY of [2, 3, 4, 5, 6]) {
     const { around, walk, pass } = start(new Drawing(...FIELD), { level: 0, x: Math.round(2.9 * UNITS_PER_TILE), y: Math.round(4.1 * UNITS_PER_TILE) }, { delay: 50 });
-    const walkable = { walker: new Walker(RULE), ground: new Drawing(...FIELD).ground(new Set(), true), speed: RULE.speed, climb: RULE.maxClimb, takesAlong: (x: number, y: number) => exits.has(`${x},${y}`), exits: 0 };
+    const walkable = { walker: new Walker(RULE), ground: new Drawing(...FIELD).ground(new Set(), true), groundNow: new Drawing(...FIELD).ground(new Set()), speed: RULE.speed, climb: RULE.maxClimb, takesAlong: (x: number, y: number) => exits.has(`${x},${y}`), exits: 0 };
     const way = new Way(walk.spot, { x: 40, y: toY }, walkable);
     around.direction = (at) => {
       const { x, y } = tileOf(at);
@@ -383,29 +383,78 @@ test('whoever walks a way never sets foot on an exit, also where it cuts corners
 test('an exit that comes into sight on the way is walked around', () => {
   const drawing = new Drawing(...FIELD);
   const { around, walk, pass } = start(drawing, middle(2, 4));
-  let walkable = { walker: new Walker(RULE), ground: drawing.ground(new Set(), true), speed: RULE.speed, climb: RULE.maxClimb, takesAlong: (_x: number, _y: number) => false, exits: 0 };
+  let walkable = { walker: new Walker(RULE), ground: drawing.ground(new Set(), true), groundNow: drawing.ground(new Set()), speed: RULE.speed, climb: RULE.maxClimb, takesAlong: (_x: number, _y: number) => false, exits: 0 };
   const way = new Way(walk.spot, { x: 20, y: 4 }, walkable);
   const over = new Set<string>();
+  let beside = false;
   around.direction = (at) => {
     const { x, y } = tileOf(at);
     over.add(`${x},${y}`);
+    if (walkable.exits === 1 && x < 9) beside ||= y !== 4 || at.y !== middle(2, 4).y;
     if (x === 5) walkable = { ...walkable, takesAlong: (x, y) => x === 10 && y === 4, exits: 1 };
     return way.next(at, walkable);
   };
   pass(6000);
   assert.ok(way.arrived && !over.has('10,4'));
+  assert.ok(beside, 'not only in front of it');
 });
 
 test('whoever slides along a door does not end up on an exit beside it', () => {
   const drawing = new Drawing('##########', '#........#', '#........#', '#........#', '#........#', '#........#', '#....D...#', '#........#', '##########');
   for (let x = 5.1; x < 6; x += 0.06) for (const goal of [{ x: 1, y: 6 }, { x: 2, y: 7 }, { x: 1, y: 7 }, { x: 3, y: 6 }]) {
-    const { around, walk, pass } = start(drawing, { level: 0, x: Math.round(x * UNITS_PER_TILE), y: Math.round(5.67 * UNITS_PER_TILE) }, { delay: 50 });
-    const walkable = { walker: new Walker(RULE), ground: drawing.ground(new Set(), true), speed: RULE.speed, climb: RULE.maxClimb, takesAlong: (x: number, y: number) => x === 4 && y === 5, exits: 0 };
+    const { around, walk, pass, floor } = start(drawing, { level: 0, x: Math.round(x * UNITS_PER_TILE), y: Math.round(5.67 * UNITS_PER_TILE) }, { delay: 50 });
+    const walkable = { walker: new Walker(RULE), ground: drawing.ground(new Set(), true), groundNow: floor.ground(0), speed: RULE.speed, climb: RULE.maxClimb, takesAlong: (x: number, y: number) => x === 4 && y === 5, exits: 0 };
     const way = new Way(walk.spot, goal, walkable);
     around.direction = (at) => way.next(at, walkable);
     pass(4000, () => assert.notDeepEqual(tileOf(walk.spot), { x: 4, y: 5 }, `${x} ${JSON.stringify(goal)}`));
     assert.ok(way.arrived);
   }
+});
+
+test('no way through a maze of walls, trees and doors leads over an exit, or to and fro for ever', () => {
+  const ended = { arrived: 0, other: 0 };
+  for (let maze = 0; maze < 3000; maze += 1) {
+    let seed = maze * 7919 + 13;
+    const chance = () => {
+      seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+      return (seed >>> 8) / 2 ** 23;
+    };
+    for (let i = 0; i < 5; i += 1) chance();
+    const [walls, trees, doors, exits] = [0.25, 0.2, 0.25, 0.25].map((most) => chance() * most) as [number, number, number, number];
+    const along = new Set<string>();
+    const drawing = new Drawing(...Array.from({ length: 12 }, (_, y) => Array.from({ length: 14 }, (_, x) => {
+      const what = chance();
+      if (x === 0 || y === 0 || x === 13 || y === 11) return '#';
+      if (chance() < exits) along.add(`${x},${y}`);
+      return what < walls ? '#' : what < walls + trees ? 'T' : what < walls + trees + doors ? 'D' : '.';
+    }).join('')));
+    const free = Array.from({ length: 12 * 14 }, (_, at) => ({ x: at % 14, y: Math.floor(at / 14) })).filter(({ x, y }) => drawing.at(x, y) === '.' && !along.has(`${x},${y}`));
+    if (free.length < 2) continue;
+    const [from, goal] = [free[Math.floor(chance() * free.length)]!, free[Math.floor(chance() * free.length)]!];
+    const [walker, opened] = [new Walker(RULE), new Set<string>()];
+    const ground = drawing.ground(opened);
+    const isExit = (x: number, y: number) => along.has(`${x},${y}`);
+    let at = middle(from.x, from.y);
+    // Nobody stands right in the middle.
+    for (let i = 0; i < 4; i += 1) {
+      const next = walker.step(ground, at, Math.round(chance() * 254 - 127), Math.round(chance() * 254 - 127));
+      if (!isExit(tileOf(next).x, tileOf(next).y)) at = { level: 0, x: next.x, y: next.y };
+    }
+    const walkable = { walker, ground: drawing.ground(new Set(), true), groundNow: ground, speed: RULE.speed, climb: RULE.maxClimb, takesAlong: isExit, exits: 0 };
+    const way = new Way(at, goal, walkable);
+    for (let steps = 0; ; steps += 1) {
+      const direction = way.next(at, walkable);
+      if (!direction) break;
+      const { x, y, touched } = walker.step(ground, at, ...direction);
+      for (const door of touched) if (drawing.at(door.x, door.y) === 'D') opened.add(`0 ${door.x} ${door.y}`);
+      at = { level: 0, x, y };
+      const tile = tileOf(at);
+      assert.ok(!isExit(tile.x, tile.y), `maze ${maze}: over ${tile.x},${tile.y}`);
+      assert.ok(steps < 600, `maze ${maze}: no end`);
+    }
+    ended[way.arrived ? 'arrived' : 'other'] += 1;
+  }
+  assert.ok(ended.arrived > 1500, JSON.stringify(ended));
 });
 
 /** Somebody who has walked a few steps, all of them answered. From here on the test answers. */
@@ -495,6 +544,22 @@ test('whoever is pushed while standing was not corrected, and goes on from there
   assert.deepEqual([walk.count(), walk.spot.x], [undefined, there + 82]);
 });
 
+test('steps with and without a direction are told apart when several are confirmed', () => {
+  for (const [last, counted] of [[2, 1], [1, 0]] as const) {
+    const { walk, step, around } = walked();
+    const { steps } = walk;
+    step();
+    const first = walk.spot;
+    step([0, 0]);
+    step();
+    const answer = (tick: number, number: number, x: number) => walk.told(tick, 1, 0, self(steps + number, { ...first, x }), around.now);
+    answer(1000, last, first.x + (last === 2 ? 40 : 0));
+    // Pushed at the step that led nowhere.
+    if (last === 1) answer(1001, 2, first.x + 40);
+    assert.equal(walk.count()?.tiny ?? 0, counted);
+  }
+});
+
 test('where nothing could be foreseen, nothing is counted', () => {
   const { walk, step, around } = walked();
   walk.arrived(1000, 2, RULE, self(walk.steps, middle(9, 4)));
@@ -520,4 +585,19 @@ test('of answers that came before what was in sight then, the newest known one c
   assert.equal(walk.spot.x, x + 512);
   walk.saw(103, undefined, around.now);
   assert.equal(walk.spot.x, x + 768);
+});
+
+test('a clicked way ends where its steps lead to and fro over the middle of the tile', () => {
+  const ground: Ground = () => ({ height: 0, solid: false, radius: 0 });
+  const walkable = { walker: new Walker(RULE), ground, groundNow: ground, speed: RULE.speed, climb: RULE.maxClimb, takesAlong: () => false, exits: 0 };
+  for (const [x, y] of [[0, 201], [0, 822], [15, 129], [15, 132]] as const) {
+    let at: Spot = { level: 0, x: 5 * UNITS_PER_TILE + x, y: 5 * UNITS_PER_TILE + y };
+    const way = new Way(at, { x: 6, y: 5 }, walkable);
+    let steps = 0;
+    for (let direction = way.next(at, walkable); direction && steps < 60; direction = way.next(at, walkable)) {
+      at = { level: 0, ...walkable.walker.step(ground, at, ...direction) };
+      steps += 1;
+    }
+    assert.ok(way.arrived && steps < 10);
+  }
 });
