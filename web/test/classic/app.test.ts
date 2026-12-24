@@ -7,7 +7,8 @@ import { classic } from '../../src/classic/index.ts';
 import { Receive } from '../../src/classic/protocol/commands.ts';
 import { PacketWriter } from '../../src/classic/protocol/packet.ts';
 import { parseRules } from '../../src/classic/rules.ts';
-import { FakeServer, SETTINGS, until } from './fake-server.ts';
+import { until } from '../until.ts';
+import { FakeServer, SETTINGS } from './fake-server.ts';
 
 const SERVER = { id: 'x', name: 'Test', players: 0, version: '', comment: '', accessRequired: false, protocol: 'classic', address: 'ws://test/' } as const;
 
