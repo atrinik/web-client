@@ -229,7 +229,8 @@ export class Game implements WorldView {
         this.#show(update, new Set(update.state.levels.keys()));
         this.#events.filled();
       }
-      if (!this.#source.hidden) this.#veil.filled(now);
+      // A place that waits for its time is not there yet.
+      if (all && !this.#source.hidden) this.#veil.filled(now);
     }
     this.draw(now);
   };
