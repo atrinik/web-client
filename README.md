@@ -54,6 +54,8 @@ outline; a click there walks to it.
 A click on someone peaceful offers to talk; answers in the window can be clicked
 or, where it has a box, typed. Where a link stands for a text command, the command
 goes to the chat line first, to be looked at and sent with Enter.
+**Sort by kind** in the inventory keeps weapons, armour, food and so on together;
+this is remembered on the device.
 
 | Key | Does |
 |---|---|

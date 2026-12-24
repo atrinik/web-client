@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { aim, blank, facts, Flag, GROUND, hindered, type Item, Items, onShelf, price, Type, verb, weigh } from '../src/play/items.ts';
+import { aim, blank, facts, Flag, GROUND, hindered, type Item, Items, onShelf, price, sorted, Type, verb, weigh } from '../src/play/items.ts';
 import { Play } from '../src/play/play.ts';
 import { Stat } from '../src/play/stats.ts';
 import { Receive, Send } from '../src/protocol/commands.ts';
@@ -278,6 +278,17 @@ test('a spell costs what its path makes of it', () => {
   assert.deepEqual([price(item, stats()), price(item, stats([Stat.ATTUNED, 6])), price(item, stats([Stat.REPELLED, 4])), price(item, stats([Stat.ATTUNED, 4], [Stat.REPELLED, 4]))], [9, 7, 11, 9]);
   assert.deepEqual([hindered(item, stats()), hindered(item, stats([Stat.REPELLED, 4])), hindered(item, stats([Stat.DENIED, 4]))], ['', 'not enough mana', 'its path is closed to you']);
   assert.deepEqual([2, 3, 4, 5, 13, 16].map((aims) => aim({ ...item, aims })), ['at your target, or ahead', '', 'on yourself', 'on yourself', 'on a friend you have targeted, or yourself', 'at an enemy you have targeted']);
+});
+
+test('sorting keeps what is of a kind together, by name, whatever the count', () => {
+  const pack = ([[5, 'potion of healing'], [6, 'waybread'], [200, 'odd thing'], [16, 'plate mail'], [36, 'gold coins'], [6, 'Apple'], [15, 'sword'], [6, 'apple pie'], [99, 'boots'], [15, 'axe'], [0, 'relic']] as const)
+    .map(([type, name], id) => ({ ...blank(id, ME), type, name }));
+  assert.deepEqual(sorted(pack).map(({ name }) => name), ['axe', 'sword', 'plate mail', 'boots', 'Apple', 'apple pie', 'waybread', 'potion of healing', 'gold coins', 'relic', 'odd thing']);
+  assert.equal(pack[0]!.name, 'potion of healing', 'the list itself stays');
+  const order = (...names: string[]) => sorted(names.map((name, id) => ({ ...blank(id, ME), type: 6, name }))).map(({ id }) => id);
+  assert.deepEqual([order('loaf', 'loam'), order('loaves', 'loam')].map(([first]) => first), [0, 0]);
+  assert.deepEqual(order('potion of light', 'potion of life'), [1, 0], 'by the letters of the name');
+  assert.deepEqual(order('same', 'same', 'same'), [0, 1, 2], 'the same things keep the order of the server');
 });
 
 test('items are sorted and described', () => {
