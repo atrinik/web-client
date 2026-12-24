@@ -330,7 +330,7 @@ const single = (name: string): string => name.split(' ').map((word) => {
   return word;
 }).join(' ');
 /** Endings of one and of more, and what they have in common: berry and berries, cookies, staves, glasses, axes. */
-const ENDS = [[/(ies|ie|ys|y)$/, 'i'], [/(ves|ve|ffs?|fes?|f)$/, 'v'], [/ss(es)?$/, 'ss'], [/(es|s|e)$/, '']] as const;
+const ENDS = [[/(ies|ie|ys|y)$/, 'y'], [/(ves|ve|ffs?|fes?|f)$/, 'f'], [/ss(es)?$/, 'ss'], [/(es|s|e)$/, '']] as const;
 
 /** Whether two piles are of the same thing. */
 const alike = (one: Item, other: Item): boolean => one.type === other.type && one.face === other.face && single(one.name) === single(other.name);
@@ -354,6 +354,27 @@ export function onShelf(shelf: Shelf, { type, flags }: Item): boolean {
   if (([Type.SPELL, Type.SKILL, Type.POISON, Type.FORCE] as number[]).includes(type)) return false;
   if (shelf === 'food') return FOOD.includes(type);
   return shelf === 'all' || MAGIC.includes(type) || (flags & Flag.MAGICAL) !== 0;
+}
+
+/** Types in the order in which they are sorted, a line for each kind. */
+const KINDS = [
+  15, 14, 13, // weapons, bows and what they shoot
+  33, 16, 34, 87, 104, 100, 113, 35, 99, // what is worn, from shields to boots
+  39, 70, 45, // jewellery
+  74, Type.SKILL_ITEM, // lights and tools
+  6, 54,
+  5, 111, 109, 3, // potions, scrolls, wands and rods
+  85, 8, Type.REGION_MAP,
+  21, Type.CONTAINER,
+  60, 36, // gems and money
+];
+
+/** Items sorted by kind and then by name. What is of no known kind comes last; the rest stays in the server's order. */
+export function sorted(items: readonly Item[]): Item[] {
+  const rank = ({ type }: Item) => (KINDS.includes(type) ? KINDS.indexOf(type) : KINDS.length + type);
+  // One more of a pile changes its name, but not its place.
+  const names = new Map(items.map((item) => [item, single(item.name.toLowerCase())]));
+  return [...items].sort((a, b) => rank(a) - rank(b) || names.get(a)!.localeCompare(names.get(b)!, 'en'));
 }
 
 /** Whether using an item has to wait until the player can act again. */

@@ -244,6 +244,16 @@ try {
 
   for (const what of ['30 arrow', 'torch', 'buckler', 'bow_short', 'ring_generic title "of One" str 1', 'ring_generic title "of Two" str 1', 'ring_generic title "of Three" con 1']) await command(page, `/create ${what}`);
   await page.keyboard.press('i');
+  const pack = page.getByRole('group', { name: 'Your items' });
+  await pack.getByRole('button', { name: /of Three/ }).waitFor();
+  const kinds = async () => (await pack.getByRole('button').evaluateAll((all) => all.map((one) => one.getAttribute('aria-label')!))).flatMap((one) => /of (?:One|Two|Three)|sword|buckler|short bow/.exec(one) ?? []);
+  const sort = page.getByRole('button', { name: 'Sort by kind' });
+  const came = await kinds();
+  await sort.click();
+  assert.deepEqual(await kinds(), ['sword', 'short bow', 'buckler', 'of One', 'of Three', 'of Two']);
+  await sort.click();
+  assert.deepEqual(await kinds(), came);
+  ok('the inventory is sorted by kind, and back');
   await page.getByRole('button', { name: 'Worn', exact: true }).click();
   const places = page.getByRole('group', { name: 'What you wear' });
   const still = () => page.waitForFunction(() => !window.atrinik.app.play.value!.dressing.change.value);

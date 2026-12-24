@@ -159,7 +159,8 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .slot.worn { box-shadow: inset 0 -3px 0 var(--good); }
 .slot.bad { box-shadow: inset 0 -3px 0 var(--bad); }
 .slot b { position: absolute; right: 4px; bottom: 1px; font-size: 0.76rem; font-variant-numeric: tabular-nums; text-shadow: 0 0 2px #000, 0 0 3px #000, 0 1px 1px #000; }
-.window .tabs { margin-bottom: 0.5rem; }
+.window .tabs { flex-wrap: wrap; margin-bottom: 0.5rem; }
+.window .tabs .sort { margin-left: auto; }
 .details { display: grid; gap: 0.5rem; margin-top: 0.7rem; padding-top: 0.7rem; border-top: 1px solid var(--line); }
 .details .row { gap: 0.35rem; }
 /* What is worn, in the shape of a body. */
