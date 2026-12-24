@@ -1,6 +1,6 @@
 /**
  * Everything that only Classic's servers need. Nothing else imports from this
- * folder; `../servers.ts` loads it for a player who chooses such a server.
+ * folder; `../servers.ts` loads it once the list has such a server to play on.
  */
 import { Library } from '../assets/library.ts';
 import { complaint } from '../assets/rules.ts';

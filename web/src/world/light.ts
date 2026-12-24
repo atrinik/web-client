@@ -29,7 +29,7 @@ const APART = 8;
 /** The walls on a tile that are drawn as shapes, if nothing else there may stop light. */
 export type Pieces = (tile: Tile) => readonly Piece[] | undefined;
 
-interface Lamp { readonly level: number; x: number; y: number; radius: number; height: number; color: [number, number, number]; flicker: boolean; count: number; /** How far before its tile's middle it hangs. */ readonly before: readonly [number, number] }
+interface Lamp { readonly level: number; x: number; y: number; radius: number; height: number; color: [number, number, number]; flicker: boolean; count: number; /** Its own tile, whichever side of it it hangs on. */ tile: readonly [number, number] }
 
 /** Turns the server's light into Tilewright's: ambient shares, walls, lamps and sky. */
 export class Lighting {
@@ -190,7 +190,7 @@ export class Lighting {
     const lamps = new Map<string, Lamp>();
     for (const [level, tiles] of state.levels) if (level <= this.#top) for (const [key, tile] of tiles) {
       for (const [at, { radius, color, flicker }] of (tile.lights ?? []).entries()) if (radius > 0 && color.some((part) => part !== 0)) {
-        lamps.set(`${level} ${key} room ${at}`, { level, x: tileX(key) + 0.5, y: tileY(key) + 0.5, radius, color: [...color], flicker, count: 1, before: [0, 0], height: 20 });
+        lamps.set(`${level} ${key} room ${at}`, { level, x: tileX(key) + 0.5, y: tileY(key) + 0.5, radius, color: [...color], flicker, count: 1, tile: [tileX(key), tileY(key)], height: 20 });
       }
       for (const object of tile.objects.values()) {
         const { emitter } = object;
@@ -199,11 +199,11 @@ export class Lighting {
         const ground = kind === LayerKind.FLOOR || kind === LayerKind.FLOOR_MASK;
         // Whole fields of lava share a light for every four tiles.
         const [x, y] = ground ? [Math.floor(tileX(key) / 2) * 2, Math.floor(tileY(key) / 2) * 2] : [tileX(key), tileY(key)];
-        // What is drawn after a wall hangs on its front.
-        const front = kind === LayerKind.EFFECT || kind === LayerKind.WALL ? this.#pieces(tile) : undefined;
+        // What is drawn after a wall hangs on its front, unless it has a place of its own on the tile.
+        const front = object.off ? undefined : kind === LayerKind.EFFECT || kind === LayerKind.WALL ? this.#pieces(tile) : undefined;
         const [dx, dy] = front?.some(({ south }) => south) ? [0, FRONT] : front?.some(({ east }) => east) ? [FRONT, 0] : [0, 0];
         const [right, down] = object.off ?? [0, 0];
-        const name = `${level} ${x} ${y}${ground ? ' ground' : dx || dy ? ' front' : ''}`;
+        const name = `${level} ${x} ${y}${ground ? ' ground' : dx || dy ? ' front' : object.off ? ` ${object.layer}` : ''}`;
         const known = lamps.get(name);
         if (known) {
           if (!ground) known.radius += emitter.radius;
@@ -215,7 +215,7 @@ export class Lighting {
           continue;
         }
         lamps.set(name, {
-          level, x: tileX(key) + 0.5 + right + dx, y: tileY(key) + 0.5 + down + dy, radius: emitter.radius, color: [...emitter.color], count: 1, before: [dx, dy],
+          level, x: tileX(key) + 0.5 + right + dx, y: tileY(key) + 0.5 + down + dy, radius: emitter.radius, color: [...emitter.color], count: 1, tile: [tileX(key), tileY(key)],
           height: (kind === LayerKind.WALL ? 44 : ground ? 6 : 20) + (object.height ?? 0),
           flicker: emitter.flicker || (object.animated !== undefined && emitter.color[0] > emitter.color[1] && emitter.color[1] > emitter.color[2]),
         });
@@ -224,6 +224,7 @@ export class Lighting {
     for (const [name, found] of lamps) if (name.endsWith('ground')) {
       found.x /= found.count;
       found.y /= found.count;
+      found.tile = [Math.floor(found.x), Math.floor(found.y)];
     }
     const far = ({ x, y }: Lamp) => Math.hypot(x - state.player.x, y - state.player.y);
     const near = [...lamps].sort(([, a], [, b]) => far(a) - far(b)).slice(0, MAXIMUM_LIGHTS);
@@ -290,7 +291,7 @@ export class Lighting {
     const shown = new Float32Array(grid.size);
     for (const found of lamps.values()) {
       if (Math.abs(found.level - level) > 1) continue;
-      const [x, y] = [Math.floor(found.x - found.before[0]), Math.floor(found.y - found.before[1])];
+      const [x, y] = found.tile;
       for (let dy = -4; dy <= 4; dy += 1) for (let dx = -4; dx <= 4; dx += 1) {
         const at = grid.index(x + dx, y + dy);
         if (at >= 0) shown[at]! += serverLight(found.radius, Math.hypot(dx, dy, found.level - level)) * WIRE;

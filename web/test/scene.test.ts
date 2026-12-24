@@ -140,6 +140,18 @@ test('what is between two tiles is drawn there, and walks from there', () => {
   assert.deepEqual(drawn(7)[0]!['offset'], [-18, -3]);
 });
 
+test('lamps between tiles keep to their own places, and off the wall', () => {
+  const { world, show } = start(new Set(), { 2: 'wall_stone4.d.111' });
+  const emitter = { radius: 5, flicker: false, color: [255, 200, 100] as const };
+  const torch = (layer: number, off?: readonly [number, number]) => object(layer, 8, { emitter, ...(off && { off }) });
+  const lamps = (...objects: MapObject[]) => {
+    show(state(0, 0, { 0: { '3,3': tile([object(WALL, 2), ...objects]), '0,0': tile([me]) } }), 0, true);
+    return [...world.set['setLight']!].filter(([id]) => id !== 1).map(([, { position }]) => position);
+  };
+  assert.deepEqual(lamps(torch(6)), [[3.5, 3.5 + 0.62]]);
+  assert.deepEqual(lamps(torch(6, [-0.5, -0.5]), torch(13, [0.25, 0])), [[3, 3], [3.75, 3.5]]);
+});
+
 test('the view is on the player, also between two tiles', () => {
   const { show, scene } = start();
   const at = (off: readonly [number, number], ...self: MapObject[]): MapState => {

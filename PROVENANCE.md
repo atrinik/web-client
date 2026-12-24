@@ -20,7 +20,7 @@ client is not a source for this repository.
   worked from the notes, and added to `effects.md` and
   `equipment.md` what their own test
   characters saw on a local server.
-- `web/test/recorded/` holds map packets that a local server sent to a throwaway
+- `web/test/classic/recorded/` holds map packets that a local server sent to a throwaway
   character, recorded with the gateway's `-record`. They describe parts of nine
   Atrinik maps (names, paths, face numbers and heights), which keep the licence
   of Atrinik's content; there are no pictures or whole maps.

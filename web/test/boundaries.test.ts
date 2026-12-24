@@ -10,18 +10,15 @@ const PARTS = ['classic'];
 /** The one file that loads them. */
 const REGISTRY = 'src/servers.ts';
 
-/** What a file imports, types too, whichever way it is written. */
-const imports = (source: string): string[] => [
-  ...source.matchAll(/\b(?:import|export)\b[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]/g),
-  ...source.matchAll(/\bimport\s*(?:\(\s*)?['"`]([^'"`]+)['"`]/g),
-].map(([, path]) => path!);
+/** Every path in quotes, so that it does not matter how something is imported, or what stands around it. */
+const paths = (source: string): string[] => [...source.matchAll(/['"`](\.{0,2}\/[^'"`\n]*)['"`]/g)].map(([, path]) => path!);
 
-/** The imports of the files in a folder that lead into the part of a server, except from that part itself. */
+/** The paths in the files of a folder that lead into the part of a server, except from that part itself. */
 function crossings(folder: string): string[] {
   const files = readdirSync(resolve(root, folder), { recursive: true, encoding: 'utf8' }).filter((name) => /\.tsx?$/.test(name)).map((name) => `${folder}/${name}`);
   assert.ok(files.length > 10, `${folder} has files`);
-  return files.flatMap((file) => imports(readFileSync(resolve(root, file), 'utf8')).filter((path) => path.startsWith('.')).flatMap((path) => {
-    const to = relative(root, resolve(root, dirname(file), path));
+  return files.flatMap((file) => paths(readFileSync(resolve(root, file), 'utf8')).flatMap((path) => {
+    const to = relative(root, path.startsWith('/') ? resolve(root, `.${path}`) : resolve(root, dirname(file), path));
     const part = PARTS.find((name) => to === `src/${name}` || to.startsWith(`src/${name}/`) || to === `test/${name}` || to.startsWith(`test/${name}/`));
     return part === undefined || file.startsWith(`${folder}/${part}/`) ? [] : [`${file} imports ${to}`];
   }));
@@ -38,6 +35,7 @@ test('the tests of shared code do not need such a part either', () => {
 });
 
 test('every way to import is found', () => {
-  const source = `import './a.css';\nimport { b } from './b.ts';\nimport type { C,\n  D } from "./c.ts";\nexport * from './d.ts';\nconst e = import('./e.ts');\ntype F = import('./f.ts').F;\n`;
-  assert.deepEqual(imports(source).sort(), ['./a.css', './b.ts', './c.ts', './d.ts', './e.ts', './f.ts']);
+  const source = `import './a.css';\nimport { b /* the player's; */ } from './b.ts';\nimport type { C,\n  D } from "../c.ts";\nexport * from './d.ts';\nconst e = import(/* so */ './e.ts');
+type F = import('/src/f.ts').F;\nnew URL('./g.ts', import.meta.url);\nimport.meta.glob('./h/*.ts');\n`;
+  assert.deepEqual(paths(source), ['./a.css', './b.ts', '../c.ts', './d.ts', './e.ts', '/src/f.ts', './g.ts', './h/*.ts']);
 });

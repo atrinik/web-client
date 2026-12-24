@@ -34,9 +34,10 @@ server's folder, types included. Only `servers.ts` may, with `import()`.
 
 ## Taking Classic out
 
-1. Delete `web/src/classic/` and `web/test/classic/`, and its line in `web/src/servers.ts`.
-2. Give `web/src/net/directory.ts` and the test server in `web/src/main.tsx` another
-   source; both list Classic servers.
+1. Delete `web/src/classic/` and `web/test/classic/`, its line in `web/src/servers.ts`,
+   and its name in `web/test/boundaries.test.ts`.
+2. Give `web/src/net/directory.ts`, the servers that `web/src/app.ts` offers without the
+   list, and the test server in `web/src/main.tsx` another source; all are Classic servers.
 3. Delete what is only about its packets and its gateway: `gateway/`, `docs/GATEWAY.md`,
    `docs/wire/`, `web/tools/generate-commands.mjs`, and the gateway's part of the deployment.
 4. Tidy what shared code still has in Classic's form: the numbers in `play/stats.ts` and
