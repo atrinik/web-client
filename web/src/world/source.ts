@@ -5,6 +5,8 @@ import type { SkyTime } from './sky.ts';
 /** What there is to draw of one game, wherever it comes from. */
 export interface WorldSource {
   readonly state: MapState | undefined;
+  /** When there is enough to show; nothing if there is as soon as the game begins. */
+  readonly ready?: Promise<void>;
   /** The roofs. */
   readonly cover: Cover;
   /** Where sun and moon stand now. */

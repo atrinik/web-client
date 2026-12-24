@@ -3,8 +3,13 @@ import type { Part } from './server.ts';
 /** The kinds of servers this client can play on. Only here may code for one of them be named, and only so that it loads by itself. */
 const PARTS = {
   classic: () => import('./classic/index.ts').then(({ classic }) => classic()),
+  atrinik: () => import('./atrinik/index.ts').then(({ atrinik }) => atrinik()),
 } as const satisfies Record<string, () => Promise<Part>>;
 export type Protocol = keyof typeof PARTS;
+
+/** Where players make accounts and characters themselves. Elsewhere an account has one character, which enters at once. */
+const OPEN: readonly Protocol[] = ['classic'];
+export const isOpen = (protocol: Protocol | undefined): boolean => protocol !== undefined && OPEN.includes(protocol);
 
 const loaded = new Map<Protocol, Promise<Part>>();
 

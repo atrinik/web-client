@@ -2,9 +2,13 @@
 //
 //   npm run pack-art -- path/to/server/lib/atrinik.0
 //
+// Beside the faces, a release has the animations and says which one it is. Only
+// the new server's part of the client needs those: they become animations.json.
+//
 // The output, web/public/art, is not in Git: Atrinik's art has its own licences.
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { PNG } from 'pngjs';
 import { assetCrc } from '../src/assets/crc.ts';
 
@@ -75,4 +79,20 @@ for (const [number, images] of pages.entries()) {
   bytes += png.length;
 }
 writeFileSync(`${out}/index.json`, JSON.stringify(index));
+
+/** Each animation is a line `anim name`, maybe `facings number`, the names of its frames, and `mina`. */
+function animations(text) {
+  const all = {};
+  for (const [, name, body] of text.matchAll(/^anim (\S+)\n([^]*?)^mina$/gm)) {
+    const [, facings = '1', frames] = /^(?:facings (\d+)\n)?([^]*)$/.exec(body);
+    all[name] = [Number(facings), ...frames.split('\n').filter((line) => line !== '')];
+  }
+  return all;
+}
+const [list, manifest] = [join(dirname(source), 'animations'), join(dirname(source), '../manifest.json')];
+rmSync(`${out}/animations.json`, { force: true });
+if (existsSync(list) && existsSync(manifest)) {
+  const release = `v${JSON.parse(readFileSync(manifest, 'utf8')).release_version}`;
+  writeFileSync(`${out}/animations.json`, JSON.stringify({ schema: 'atrinik-web-animations-v1', release, animations: animations(readFileSync(list, 'utf8')) }));
+}
 console.log(`${Object.keys(index.faces).length} faces in ${pages.length} atlases, ${(bytes / 1e6).toFixed(1)} MB`);

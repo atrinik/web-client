@@ -4,7 +4,7 @@ import { complaint, type Rules } from './assets/rules.ts';
 import { GATEWAYS, type ServerEntry } from './net/directory.ts';
 import type { Play, WorldView } from './play/play.ts';
 import type { Character, Connection, End, Login, Part } from './server.ts';
-import type { Protocol } from './servers.ts';
+import { isOpen, type Protocol } from './servers.ts';
 import { change, settings } from './settings.ts';
 
 export type Stage = 'servers' | 'login' | 'characters' | 'game';
@@ -28,6 +28,9 @@ export interface Surroundings {
 export const RETRIES = [1000, 2000, 4000, 8000, 15_000, 30_000] as const;
 /** A game that ends sooner than this after coming back is not tried again: another device may be playing the character. */
 const STEADY_MS = 30_000;
+/** A connection that was cut sooner than this does not start the waits from the beginning again. */
+const LASTING_MS = 60_000;
+
 /** From the server list into the game and back. */
 export class App {
   readonly stage = signal<Stage>('servers');
@@ -209,10 +212,11 @@ export class App {
           this.characters.value = characters;
           this.busy.value = '';
           this.error.value = '';
-          if (back !== undefined && characters.some(({ name }) => name === back)) {
+          const wanted = back ?? (isOpen(server.protocol) ? undefined : characters[0]?.name);
+          if (wanted !== undefined && characters.some(({ name }) => name === wanted)) {
             const before = this.play.value;
             before?.stop();
-            this.enter(back);
+            this.enter(wanted);
             // What was said before stays readable.
             if (before) this.play.value?.resume(before);
             return;
@@ -260,11 +264,13 @@ export class App {
     let again = true;
     const inGame = this.lost.value === undefined;
     if (inGame) {
-      this.#tries = 0;
-      again = !this.#returned || this.#around.now() - this.#entered > STEADY_MS;
+      const lasted = this.#returned ? this.#around.now() - this.#entered : Infinity;
+      // Whoever comes back to a character that waits takes it from nobody.
+      if (end !== 'cut' || lasted > LASTING_MS) this.#tries = 0;
+      again = end === 'cut' || lasted > STEADY_MS;
     }
-    const wait = RETRIES[this.#tries];
-    const retrying = end === 'lost' && settings.value.reconnect && wait !== undefined && again;
+    const wait = end === 'cut' && this.#tries === 0 ? 0 : RETRIES[this.#tries];
+    const retrying = (end === 'lost' || end === 'cut') && settings.value.reconnect && wait !== undefined && again;
     this.lost.value = { reason: end === 'server' && inGame ? 'The server ended the game. This character may be playing somewhere else.' : reason, retrying };
     if (!retrying) return;
     this.#tries += 1;

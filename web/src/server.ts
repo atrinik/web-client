@@ -23,8 +23,11 @@ export interface Message {
   readonly text: string;
 }
 
-/** Who ended the connection: this page, the server, or neither (it broke). */
-export type End = 'left' | 'server' | 'lost' | 'broken';
+/**
+ * Who ended the connection: this page, the server, or neither (it broke).
+ * After `cut` the character still waits in the game for a while, so the page comes back at once.
+ */
+export type End = 'left' | 'server' | 'lost' | 'cut' | 'broken';
 
 export interface Login {
   readonly account: string;

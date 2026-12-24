@@ -3,6 +3,7 @@ import type { ServerEntry } from '../net/directory.ts';
 import { settings } from '../settings.ts';
 import { useSignal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { isOpen } from '../servers.ts';
 import { Icon } from './icon.tsx';
 
 /** Puts the keyboard where the screen begins, before anyone can type: later it could take a password away from its field. */
@@ -55,10 +56,12 @@ export function Login({ app }: { app: App }) {
   return (
     <main class="entrance">
       <h1>{app.server.value?.name}</h1>
-      <div class="row" role="group" aria-label="Account">
-        <button aria-pressed={!register.value} onClick={() => (register.value = false)}>Log in</button>
-        <button aria-pressed={register.value} onClick={() => (register.value = true)}>New account</button>
-      </div>
+      {isOpen(app.server.value?.protocol) && (
+        <div class="row" role="group" aria-label="Account">
+          <button aria-pressed={!register.value} onClick={() => (register.value = false)}>Log in</button>
+          <button aria-pressed={register.value} onClick={() => (register.value = true)}>New account</button>
+        </div>
+      )}
       <form onSubmit={submit}>
         <label>Account name <input name="account" ref={first} defaultValue={app.account.value || settings.value.account} autocomplete="username" autocapitalize="none" spellcheck={false} required /></label>
         <label>Password <input name="password" type="password" autocomplete={register.value ? 'new-password' : 'current-password'} required /></label>

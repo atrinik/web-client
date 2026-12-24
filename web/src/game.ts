@@ -133,7 +133,7 @@ export class Game implements WorldView {
   /** Starts drawing with the server's art. */
   async start(loading: Promise<Library>): Promise<void> {
     const creating = renderers.create(() => this.#fresh(), this.#options.backend);
-    const [renderer, { client, faces, animations, index, colors }] = await Promise.all([creating, loading]).catch((error: unknown) => {
+    const [renderer, { client, faces, animations, index, colors }] = await Promise.all([creating, loading, this.#source.ready]).catch((error: unknown) => {
       void creating.then((unused) => unused.destroy(), () => {});
       throw error;
     });

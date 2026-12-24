@@ -33,12 +33,18 @@ const LOCAL: ServerEntry = {
   protocol: 'classic', address: query.get('gateway') ?? 'ws://127.0.0.1:8730/v1/connect',
 };
 
+/** A server of the new kind, only while developing and only if the address of the page names it: `?server=ws://127.0.0.1:13327/v1/play`. */
+const NEW: readonly ServerEntry[] = query.has('server') ? [{
+  id: 'new', name: 'New test server', players: 0, version: '', comment: 'The new server, by its address', accessRequired: false,
+  protocol: 'atrinik', address: query.get('server')!,
+}] : [];
+
 /** The way to draw that the player has been told does not work. */
 let told: Backend | undefined;
 
 const surroundings: Surroundings = {
   servers: () => loadDirectory(),
-  extra: import.meta.env.DEV ? [LOCAL] : [],
+  extra: import.meta.env.DEV ? [LOCAL, ...NEW] : [],
   part: partFor,
   page: location.href,
   now: () => performance.now(),
