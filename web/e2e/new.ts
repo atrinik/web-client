@@ -49,7 +49,7 @@ await page.routeWebSocket(/\/v1\/play/, (route) => {
   [link, links] = [route, links + 1];
 });
 const shot = (what: string) => page.screenshot({ path: `${out}/${name}-new-${what}.png` });
-const inTown = () => page.waitForFunction(() => window.atrinik?.game?.scene?.state !== undefined && window.atrinik.app.stage.value === 'game' && !window.atrinik.app.lost.value);
+const inTown = () => page.waitForFunction(() => window.atrinik?.game?.scene?.state !== undefined && window.atrinik.app.stage.value === 'game' && !window.atrinik.app.lost.value && window.atrinik.app.play.value!.loading.value === '');
 
 try {
   await page.goto(pageWith({ backend: 'webgl2', server }));
