@@ -14,7 +14,7 @@ function start() {
   const ground = (x: number) => ({ height: 0, solid: x === 8, radius: 0 });
   const steering = new Steering({
     get spot() { return around.spot; }, walkable: { walker, ground, speed: RULE.speed, climb: RULE.maxClimb },
-    changed: () => {}, use: () => did.push('use'), stopped: ({ x, y }) => did.push(`stopped ${x} ${y}`),
+    changed: () => {}, use: () => did.push('use'), isLocked: ({ x, y }) => x === 8 && y === 6, stopped: ({ x, y }) => did.push(`stopped ${x} ${y}`),
   });
   /** Walks until there is nowhere to go. */
   const walk = () => {
@@ -70,10 +70,33 @@ test('what was clicked is used on arrival, and what is underfoot at once', () =>
   assert.deepEqual(did, ['use', 'use'], 'ground is not used');
 });
 
-test('what one cannot get onto is not used', () => {
+test('a locked door is walked to but not used', () => {
   const { steering, walk, did } = start();
-  steering.click(thing(8, 5));
-  assert.deepEqual([walk(), did], [[7, 5], ['stopped 8 5']]);
+  steering.click(thing(8, 6, LayerKind.WALL));
+  assert.deepEqual([walk(), did], [[7, 6], ['stopped 8 6']]);
+});
+
+test('a click on a wall, a roof or the character means the ground behind', () => {
+  for (const [x, kind] of [[8, LayerKind.WALL], [3, LayerKind.EFFECT], [5, LayerKind.LIVING]] as const) {
+    const { steering, walk, did } = start();
+    steering.click({ ...thing(x, 5, kind), tile: [2, 2, 0] });
+    assert.deepEqual([walk(), did], [[2, 2], []]);
+  }
+});
+
+test('stairs in the layer of walls are used', () => {
+  const { steering, walk, did } = start();
+  steering.click({ ...thing(3, 3, LayerKind.WALL), tile: [1, 1, 0] });
+  assert.deepEqual([walk(), did], [[3, 3], ['use']]);
+});
+
+test('a click while a key is held is forgotten, and not walked when the key is let go', () => {
+  const { steering, around, walk } = start();
+  steering.push(0, 1);
+  steering.click(thing(2, 2));
+  assert.deepEqual(steering.want(around.spot), [1, 1]);
+  steering.push(0, 0);
+  assert.deepEqual([steering.active, walk()], [false, [5, 5]]);
 });
 
 test('a click on another level leads to what lies behind it on the screen', () => {

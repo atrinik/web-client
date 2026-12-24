@@ -75,8 +75,8 @@ steps again, which normally ends in the same place. If not, the character glides
 more than two tiles away. After 20 steps without an answer it stands still. `corrections` and `furthest` count
 what went wrong; while somebody just walks they stay 0. `Atlas.walk` says what stops people; doors that a step touched count as open
 until the server confirms that step. The page is not told which things are exits, so it asks to use whatever was
-clicked or is underfoot (F), and the server ignores the rest. After an exit the old picture stays, and goes dark if
-the new place is still loading.
+clicked or is underfoot (F), and the server ignores the rest. After an exit the old picture stays, and goes dark (`veil.ts`) if
+the new place is still loading, until its pictures are there, too.
 
 **Pictures.** The server names pictures and animations; the files come with the page.
 `npm run pack-art` also writes `animations.json`, which only this part loads.

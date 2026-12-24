@@ -2,6 +2,7 @@ import { LayerKind, SUB_LAYERS } from '../world/map.ts';
 import { STOREY, TILE_HEIGHT, TILE_WIDTH } from '../world/grid.ts';
 import type { Moving, Target } from '../controls.ts';
 import { tileOf, towards, type Direction, type Spot, type TileXY } from './walk.ts';
+import type { Placed } from '../world/scene.ts';
 import { Way, type Walkable } from './way.ts';
 
 /** What steering takes from the game. */
@@ -12,6 +13,8 @@ export interface Wheel {
   changed(): void;
   /** Uses the stairs or whatever else is on the player's tile. */
   use(): void;
+  /** Whether a door there will not open. */
+  isLocked(at: TileXY): boolean;
   /** The player went to something, but cannot get onto its tile. */
   stopped(at: TileXY): void;
 }
@@ -51,13 +54,14 @@ export class Steering implements Moving {
     const { spot, walkable } = this.#wheel;
     if (!walkable) return;
     const { x, y } = tileOf(spot);
-    const isThing = placed !== undefined && placed.level === spot.level && placed.object.layer % SUB_LAYERS !== LayerKind.FLOOR && placed.object.layer % SUB_LAYERS !== LayerKind.FLOOR_MASK;
+    const isThing = placed !== undefined && placed.level === spot.level && this.#means(placed, walkable);
     let goal: TileXY | undefined;
     if (isThing) goal = placed;
-    else if (tile) {
+    else if (tile ?? placed) {
+      const [column, row, level] = tile ?? [placed!.x, placed!.y, placed!.level];
       // What is on another level is taken for the place behind it on the screen, on the player's own.
-      const up = Math.round(((tile[2] - spot.level) * STOREY) / TILE_HEIGHT);
-      goal = { x: tile[0] - up, y: tile[1] - up };
+      const up = Math.round(((level - spot.level) * STOREY) / TILE_HEIGHT);
+      goal = { x: column - up, y: row - up };
     }
     if (!goal) return;
     this.#way = undefined;
@@ -67,6 +71,13 @@ export class Steering implements Moving {
       this.#thing = isThing ? goal : undefined;
     }
     this.#wheel.changed();
+  }
+
+  /** Whether a click means the thing itself, and not the ground behind it: what lies around, doors, and what one can stand on, such as stairs. */
+  #means({ object, x, y }: Placed, { ground }: Walkable): boolean {
+    const kind = object.layer % SUB_LAYERS;
+    if (kind === LayerKind.ITEM || kind === LayerKind.ITEM2) return true;
+    return kind === LayerKind.WALL && (!ground(x, y).solid || this.#wheel.isLocked({ x, y }));
   }
 
   /** The way that was being walked leads nowhere now. */
@@ -80,8 +91,12 @@ export class Steering implements Moving {
 
   /** Where the next step goes. */
   want(at: Spot): Direction | undefined {
-    if (this.#aimed) return this.#aimed;
-    if (this.#pushed[0] !== 0 || this.#pushed[1] !== 0) return this.#pushed;
+    const led = this.#aimed ?? (this.#pushed[0] !== 0 || this.#pushed[1] !== 0 ? this.#pushed : undefined);
+    if (led) {
+      // What was clicked meanwhile is behind the player when the key is let go.
+      this.#way = undefined;
+      return led;
+    }
     const { walkable } = this.#wheel;
     if (!this.#way || !walkable) return undefined;
     const next = this.#way.next(at, walkable);

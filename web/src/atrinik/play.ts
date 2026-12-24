@@ -52,6 +52,7 @@ export class Play implements AnyPlay {
       get walkable() { return world.walkable; },
       changed: () => this.#run(),
       use: () => this.use(),
+      isLocked: ({ x, y }) => world.isLocked(world.walk.spot.level, x, y),
       stopped: ({ x, y }) => {
         const { level } = world.walk.spot;
         if (world.isLocked(level, x, y)) this.#refuse(`${level} ${x} ${y}`);

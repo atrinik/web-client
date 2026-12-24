@@ -26,6 +26,7 @@ const RISE = (2 * STOREY) / TILE_HEIGHT;
 const STAND_IN = 'human_male';
 /** Of the 256 parts of a turn, so many are one of the eight directions of the art. */
 const EIGHTH = 32;
+const eighth = (facing: number): number => Math.round(facing / EIGHTH) % 8;
 
 const EMPTY: Tile = { height: 0, fog: false, light: [0], local: [0], occluder: { bits: 0, sides: 0, down: 0 }, objects: new Map() };
 const hex = (bytes: Uint8Array): string => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -103,6 +104,7 @@ export class World implements WorldSource {
   /** And of the doors. */
   #doors = 0;
   #dirty = false;
+  #stopped = false;
   /** The place is new, and its pieces are on their way. */
   #waiting = true;
   #across = 2 * REACH;
@@ -180,9 +182,12 @@ export class World implements WorldSource {
   /** Which pieces there are. */
   list({ chunks }: List): void {
     for (const { level, x, y, names } of chunks as readonly Chunk[]) this.#atlas.list({ level, x, y, names: names.map(hex) });
-    this.#pieces.want([...this.#atlas.sheets()].sort((a, b) => this.#far(a) - this.#far(b)).flatMap(({ names }) => names));
+    this.#fetch();
     this.#touch();
   }
+
+  /** Asks for the pieces, near ones first. */
+  #fetch(): void { this.#pieces.want([...this.#atlas.sheets()].sort((a, b) => this.#far(a) - this.#far(b)).flatMap(({ names }) => names)); }
 
   /** What is in sight. So far only the player's own character and doors are drawn; the rest is only in the way. */
   see({ tick, things, moved, gone, tiles }: Sight): void {
@@ -216,6 +221,7 @@ export class World implements WorldSource {
 
   /** Makes the steps that are due. */
   advance(now = this.#link.now()): void {
+    if (this.#stopped) return;
     this.walk.advance(now);
     const [x, y] = this.walk.direction;
     this.#turn(x === 0 && y === 0 ? this.#facing : Math.round((Math.atan2(x, -y) / (2 * Math.PI)) * 256) & 255, this.walk.moving);
@@ -234,8 +240,10 @@ export class World implements WorldSource {
   }
 
   #turn(facing: number, moving: boolean): void {
-    if (facing === this.#facing && moving === this.#moving) return;
+    const same = eighth(facing) === eighth(this.#facing) && moving === this.#moving;
     [this.#facing, this.#moving] = [facing, moving];
+    // The art has no more directions, so nothing else would show.
+    if (same) return;
     this.#own = undefined;
     this.#dirty = true;
   }
@@ -259,7 +267,9 @@ export class World implements WorldSource {
     this.#at = { level, x: column, y: row };
     this.#dirty = true;
     // Upstairs may be a place of which nothing is here yet.
-    if (this.#held && !this.#waiting && !this.#complete()) this.#waiting = true;
+    if (!this.#held || this.#waiting || this.#complete()) return;
+    this.#waiting = true;
+    this.#fetch();
   }
 
   /** Something about the pieces is new. */
@@ -416,11 +426,16 @@ export class World implements WorldSource {
     return {
       layer: LayerKind.LIVING, flags: 0, face: animation ?? this.#pack!.face(STAND_IN, false),
       // The art counts from 1, which is no direction, and then clockwise from north.
-      ...(animation !== undefined && { animated: { speed: 1, direction: 2 + (Math.round(this.#facing / EIGHTH) % 8), flags: this.#moving ? MOVING : 0, state: 0 } }),
+      ...(animation !== undefined && { animated: { speed: 1, direction: 2 + eighth(this.#facing), flags: this.#moving ? MOVING : 0, state: 0 } }),
     };
   }
 
-  stop(): void { this.#pieces.stop(); }
+  /** The connection is gone. The world stays as it was seen last, and nobody walks in it. */
+  stop(): void {
+    this.#stopped = true;
+    this.#turn(this.#facing, false);
+    this.#pieces.stop();
+  }
 }
 
 const NOWHERE: MapInfo = { name: '', music: '', weather: '', region: '', regionId: '', path: '' };

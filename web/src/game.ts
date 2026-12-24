@@ -15,14 +15,13 @@ import { fixed, type SkyTime } from './world/sky.ts';
 import type { WorldSource } from './world/source.ts';
 import { Scene, type Placed } from './world/scene.ts';
 import { TILE_HEIGHT, TILE_WIDTH } from './world/grid.ts';
+import { Veil } from './veil.ts';
 
 const CLIFF = 26;
 /** How long the first view waits for its pictures. */
 const PICTURES_MS = 15_000;
 /** Milliseconds between two takings-up of more of the world, which cast the shadows anew. */
 const FILL_MS = 100;
-/** How long the view takes to go dark before another place shows, and to come back. */
-const [DARKEN_MS, LIGHTEN_MS] = [150, 250];
 /** And between two rounds of looking at what is hidden behind the scenery. */
 const LOOK_MS = 250;
 
@@ -75,10 +74,8 @@ export class Game implements WorldView {
   #center: readonly [number, number] = [0, 0];
   #running = true;
   #artReady = false;
-  /** How dark the view is, from 0 to 1, and when that was last worked out. */
-  #dark = 0;
-  #darkens = false;
-  #veiled = 0;
+  readonly #veil = new Veil();
+  #art: Art | undefined;
   /** Something was drawn, so there is something to point at. */
   #drawn = false;
   #zoom: number = 2;
@@ -170,6 +167,7 @@ export class Game implements WorldView {
       this.#artReady = true;
       if (art.pending === 0) complete();
     });
+    this.#art = art;
     this.#scene = new Scene(this.#world, art, animations, this.#source.cover, new Mason(upload));
     this.#finds = new Finds(this.#scene, ({ level, x, y, object }) => this.#source.fixed(level, x, y, object));
     this.#scene.time = this.time;
@@ -211,29 +209,20 @@ export class Game implements WorldView {
   readonly #frame = (now: number): void => {
     if (!this.#running) return;
     requestAnimationFrame(this.#frame);
-    this.#veil(now);
-    if (now - this.#filled > FILL_MS && !this.#darkens) {
+    const { dark } = this.#veil;
+    this.#veil.frame(now, this.#source.hidden === true, this.#art?.pending ?? 0);
+    if (dark !== this.#veil.dark) this.canvas.style.opacity = this.#veil.dark === 0 ? '' : `${1 - this.#veil.dark}`;
+    if (now - this.#filled > FILL_MS && this.#veil.fills) {
       const update = this.#source.fill();
       if (update) {
         this.#filled = now;
         this.#show(update, new Set(update.state.levels.keys()));
         this.#events.filled();
       }
+      if (!this.#source.hidden) this.#veil.filled(now);
     }
     this.draw(now);
   };
-
-  /** Darkens the view while the player is taken to a place that cannot be shown yet, and lightens it once that is there. */
-  #veil(now: number): void {
-    const passed = now - this.#veiled;
-    this.#veiled = now;
-    // Once it goes dark it does so all the way, or the other place would jump in.
-    this.#darkens = this.#source.hidden === true || (this.#darkens && this.#dark < 1);
-    const dark = Math.max(0, Math.min(1, this.#dark + (this.#darkens ? passed / DARKEN_MS : -passed / LIGHTEN_MS)));
-    if (dark === this.#dark) return;
-    this.#dark = dark;
-    this.canvas.style.opacity = dark === 0 ? '' : `${1 - dark}`;
-  }
 
   /** Draws one frame. */
   draw(now: number): void {

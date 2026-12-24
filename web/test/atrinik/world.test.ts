@@ -297,6 +297,41 @@ test('without the rule for walking on both sides the page sends no steps and sho
   assert.equal(world.state!.player.x, 13);
 });
 
+test('when the connection is gone nobody walks on', () => {
+  const { world, around, walk } = yard([1, 0]);
+  walk(300);
+  const { x } = world.walk.spot;
+  world.stop();
+  const { length } = around.sent;
+  walk(2000);
+  world.fill();
+  assert.deepEqual([world.walk.spot.x, around.sent.length], [x, length]);
+  assert.equal([...world.state!.levels.get(0)!.values()].map(({ objects }) => objects.get(LayerKind.LIVING)).find(Boolean)!.animated!.flags, 0);
+});
+
+test('a direction that the art does not tell apart makes no other picture', () => {
+  const { world, walk } = yard([127, 1]);
+  world.see(message<Sight>({ case: 'sight', value: { tick: 2, things: [{ id: 9, position: position(0, 11.5, 10.5), facing: 0, body: Thing_Body.SQUARE }] } }));
+  walk(300);
+  world.fill();
+  world.player!.want = () => [127, 2];
+  walk(100);
+  assert.equal(world.fill(), undefined);
+});
+
+test('after being taken far away, the pieces there are fetched first', () => {
+  const orders: (readonly string[])[] = [];
+  const known = new Map([[hex(1), STREET]]);
+  const world = new World({ want: (names) => orders.push(names), get: (key) => known.get(key), settled: (key) => known.has(key), all: () => known, adopt() {}, stop() {} });
+  world.arrived(arrived(0, 10.5, 10.5));
+  world.use(pack());
+  world.list(message<List>({ case: 'pieces', value: { chunks: [{ level: 0, x: 0, y: 0, names: [name(1)] }] } }));
+  world.fill();
+  world.list(message<List>({ case: 'pieces', value: { chunks: [8, 9, 10].map((x) => ({ level: 0, x, y: 0, names: [name(x)] })) } }));
+  world.see(moved(10 * SIZE + 5, 10));
+  assert.deepEqual([orders.at(-1)![0], world.hidden], [hex(10), true]);
+});
+
 test('a door that stays closed says so and stops the player', () => {
   const { world, around, walk } = yard([0, 1]);
   world.see(doors(Tile_Door.CLOSED, true));
