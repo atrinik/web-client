@@ -9,7 +9,7 @@ import type { Drawn, Stand } from './finds.ts';
 import { fogAround, HIDDEN, WATER } from './look.ts';
 import { Lighting } from './light.ts';
 import type { SkyTime } from './sky.ts';
-import type { Live } from './source.ts';
+import type { Figure, Live } from './source.ts';
 import { Grid, Sent, STOREY, TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
 import { heightOfRoof, isRoof, Roofer, roofOf, type Fall, type Roof } from './roofs.ts';
 import { Quarry, rockOf, type Rock } from './rocks.ts';
@@ -78,6 +78,16 @@ interface Actor {
   base: number;
 }
 
+/** Somebody who is drawn apart from the tiles, as they were drawn last. */
+interface Drawing {
+  readonly id: number;
+  figure: Figure;
+  height: number;
+  at: number;
+  /** The picture is of an earlier look, since the one for this is on its way. */
+  waits: boolean;
+}
+
 /** A wall that is drawn as a shape and not as its picture. */
 interface Built {
   readonly piece: Piece;
@@ -112,6 +122,10 @@ const AROUND = [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0
 const MIDDLE: Off = [0, 0];
 /** The art pixels, right and down, of so many tiles along x and y. */
 const onScreen = (x: number, y: number): readonly [number, number] => [(x - y) * (TILE_WIDTH / 2), (x + y) * (TILE_HEIGHT / 2)];
+
+/** Which of several people on one tile stands before the others: 0 for its far corner, up to 13 for the near one. Lintels of doors come after that. */
+const depthOf = ({ x, y }: { readonly x: number; readonly y: number }, tile: readonly [number, number]): number =>
+  Math.max(0, Math.min(2 * SUB_LAYERS - 1, Math.floor((x + y - tile[0] - tile[1] + 1) * SUB_LAYERS)));
 
 type Loose = Map<string, { actor: Actor; object: MapObject }>;
 /** An item that was on a tile before an update. */
@@ -154,6 +168,9 @@ export class Scene implements Drawn {
   /** The walls over doors, by the doors. */
   readonly #frames = new Map<number, { readonly id: number; readonly text: string }>();
   readonly #actors = new Map<string, Actor>();
+  readonly #figures = new Map<number, Drawing>();
+  /** Nothing of the world was drawn yet, so nobody in it has just come. */
+  #isNew = true;
   /** Tiles with art still on its way. */
   readonly #waiting = new Map<number, Set<number>>();
   /** What each tile was drawn on. */
@@ -303,6 +320,11 @@ export class Scene implements Drawn {
     // A tab in the background draws no frames, but what went meanwhile is gone.
     this.#fades.frame(now);
     this.#draw(dirty, now, false, before === undefined || update.reset);
+    for (const [key, { id, figure: { level } }] of this.#figures) if (!this.#shown(level)) {
+      this.#remove(id);
+      this.#placed.delete(id);
+      this.#figures.delete(key);
+    }
     this.#fades.drop((level) => !state.levels.has(level) || !this.shows(level));
     this.#grid.follow(state);
     this.#settings();
@@ -326,25 +348,72 @@ export class Scene implements Drawn {
     const { level, x, y } = live;
     const tile: readonly [number, number] = [Math.round(x), Math.round(y)];
     const [key, before] = [tileKey(...tile), this.#live];
-    let height = this.#height(level, key) + level * STOREY;
-    if (before?.jump === live.jump) {
-      const next = height + (before.height - height) * Math.exp((before.at - now) / CLIMB_MS);
-      if (Math.abs(next - height) > 0.05) height = next;
-    }
+    const height = this.#climb(this.#height(level, key) + level * STOREY, before?.jump === live.jump ? before : undefined, now);
     this.#live = { ...live, height, at: now };
     const own = this.#actors.get('self');
     if (own) {
       own.from = own.to = { x, y, height };
       own.settled = true;
       const [right, down] = onScreen(x - tile[0], y - tile[1]);
-      this.#world.update(own.id, { tile, level, z: height - level * STOREY - this.#terrain(level, key), offset: [right + own.align, down] });
+      this.#world.update(own.id, { tile, level, subLayer: depthOf(live, tile), z: height - level * STOREY - this.#terrain(level, key), offset: [right + own.align, down] });
     }
     return { x, y, height };
   }
 
+  #climb(height: number, before: { readonly height: number; readonly at: number } | undefined, now: number): number {
+    if (!before) return height;
+    const next = height + (before.height - height) * Math.exp((before.at - now) / CLIMB_MS);
+    return Math.abs(next - height) > 0.05 ? next : height;
+  }
+
+  /** Draws the others where they are right now, and lets those go who are not among them. */
+  #others(figures: readonly Figure[], now: number): void {
+    const atOnce = this.#isNew;
+    this.#isNew = false;
+    const gone = new Map(this.#figures);
+    for (const figure of figures) {
+      const { key, level, x, y, object } = figure;
+      const tile: readonly [number, number] = [Math.round(x), Math.round(y)];
+      const [at, known] = [tileKey(...tile), this.#figures.get(key)];
+      const isKnown = this.#shown(level)?.has(at);
+      // Where nothing is known, nobody can appear. Whoever walks there stays as high as they were.
+      if (isKnown === undefined || (!known && !isKnown)) continue;
+      gone.delete(key);
+      const height = this.#climb(isKnown ? this.#height(level, at) + level * STOREY : known!.height, known, now);
+      const before = known?.figure;
+      const looks = known !== undefined && before!.object === object && !known.waits;
+      if (looks && before!.x === x && before!.y === y && known.height === height) {
+        known.at = now;
+        continue;
+      }
+      const id = known?.id ?? this.#next++;
+      const z = height - level * STOREY - this.#terrain(level, at);
+      const [right, down] = onScreen(x - tile[0], y - tile[1]);
+      const place = { tile, level, z, subLayer: depthOf(figure, tile), offset: [right + (object.align ?? 0), down] as const };
+      let waits = false;
+      if (!looks) {
+        const frames = object.animated ? framesOf(this.#animations[object.face], object.animated.direction, object.animated.flags) : [object.face];
+        const sprites = frames.flatMap((face) => this.#art.get(face) ?? []);
+        waits = sprites.length === 0 || sprites.length < frames.length;
+        if (!waits) this.#fades.put(`figure ${key}`, { ...this.#input(level, ...tile, z, object, frames, sprites, undefined, at, id), ...place }, known || atOnce ? 1 : 0, now);
+        else if (!known) continue;
+      }
+      if (looks || waits) this.#world.update(id, place);
+      this.#figures.set(key, { id, figure, height, at: now, waits });
+      const placed = this.#placed.get(id);
+      if (placed?.x !== tile[0] || placed.y !== tile[1] || placed.object !== object) this.#placed.set(id, { id, level, x: tile[0], y: tile[1], object });
+    }
+    for (const [key, { id }] of gone) {
+      this.#fades.leave(`figure ${key}`, id, now);
+      this.#placed.delete(id);
+      this.#figures.delete(key);
+    }
+  }
+
   /** Moves walking actors, and gives the camera's centre. `live` is where the player is, if that is known better than by tiles. */
-  frame(now: number, live?: Live): readonly [number, number] {
+  frame(now: number, live?: Live, others?: readonly Figure[]): readonly [number, number] {
     for (const actor of this.#actors.values()) if (!actor.settled) this.#glide(actor, now);
+    if (others && this.#state) this.#others(others, now);
     this.#fades.frame(now);
     const state = this.#state;
     if (state === undefined) return [0, 0];
@@ -367,9 +436,10 @@ export class Scene implements Drawn {
       this.#world.setFog(level, null);
       if (level !== 0) this.#world.setLevel(level, null);
     }
-    for (const map of [this.#tiles, this.#placed, this.#upper, this.#built, this.#roofed, this.#rocky, this.#frames, this.#hung, this.#actors, this.#waiting, this.#ground, this.#lying, this.#revealed]) map.clear();
+    for (const map of [this.#tiles, this.#placed, this.#upper, this.#built, this.#roofed, this.#rocky, this.#frames, this.#hung, this.#actors, this.#figures, this.#waiting, this.#ground, this.#lying, this.#revealed]) map.clear();
     this.#levels.clear();
     this.#solid = new Set();
+    this.#isNew = true;
     this.#sent.forget();
   }
 

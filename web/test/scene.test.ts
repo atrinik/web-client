@@ -1003,3 +1003,82 @@ test('light: more lamps than the renderer can shade lose the farthest', () => {
     assert.ok(lights.length === 201 || far < 28, `${lights.length} lights, the farthest ${far} away`);
   }
 });
+
+// Somebody who is drawn apart from the tiles.
+const field = (height = 0) => Object.fromEntries(Array.from({ length: 9 }, (_, x) => [`${x},0`, tile([object(FLOOR, 1, x >= 4 ? { height } : {})], x >= 4 ? { height } : {})]));
+const wolf = object(LIVING, 7);
+
+test('figures move with every frame, and stand on the ground there', () => {
+  const { scene, show, drawn, world } = start();
+  show(state(0, 0, { 0: field(20) }));
+  scene.frame(0, undefined, [{ key: 1, level: 0, x: 3, y: 0, object: wolf }]);
+  const [{ id, alpha = 1 }] = drawn(7) as [{ id: number; alpha?: number }];
+  assert.equal(alpha, 1, 'who is there from the beginning shows at once');
+  assert.deepEqual([scene.find(id)!.x, scene.find(id)!.object], [3, wolf]);
+  scene.frame(16, undefined, [{ key: 1, level: 0, x: 3.25, y: 0, object: wolf }]);
+  assert.deepEqual([drawn(7).length, drawn(7)[0]!['id'], drawn(7)[0]!['tile'], drawn(7)[0]!['offset']], [1, id, [3, 0], [6, 3]]);
+  scene.frame(32, undefined, [{ key: 1, level: 0, x: 4, y: 0, object: wolf }]);
+  assert.ok(drawn(7)[0]!['z'] < 0, 'nobody jumps up a step');
+  scene.frame(1000, undefined, [{ key: 1, level: 0, x: 4, y: 0, object: wolf }]);
+  assert.equal(drawn(7)[0]!['z'], 0);
+  const before = world.objects.get(id);
+  scene.frame(1016, undefined, [{ key: 1, level: 0, x: 4, y: 0, object: wolf }]);
+  assert.equal(world.objects.get(id), before, 'nothing is told of who stands still');
+});
+
+test('figures that come later fade in, and fade out where they were', () => {
+  const { scene, show, drawn, world } = start();
+  show(state(0, 0, { 0: field() }));
+  const count = world.objects.size;
+  scene.frame(0, undefined, []);
+  scene.frame(100, undefined, [{ key: 1, level: 0, x: 3, y: 0, object: wolf }]);
+  assert.equal(drawn(7)[0]!['alpha'], 0);
+  scene.frame(1000, undefined, [{ key: 1, level: 0, x: 3, y: 0, object: wolf }]);
+  assert.equal(drawn(7)[0]!['alpha'], 1);
+  const { id } = drawn(7)[0]!;
+  // Taken to another place, they are somebody else.
+  scene.frame(1010, undefined, [{ key: 2, level: 0, x: 8, y: 0, object: wolf }]);
+  assert.equal(scene.find(id), undefined);
+  assert.deepEqual(drawn(7).map((each) => [each['tile'][0], each['pickable']]), [[3, false], [8, undefined]]);
+  scene.frame(2000, undefined, []);
+  scene.frame(3000, undefined, []);
+  assert.equal(world.objects.size, count);
+});
+
+test('figures go with their level and with the world, and nobody stands where nothing is known', () => {
+  const { scene, show, drawn, cover } = start();
+  cover.apply(over(0), state(0, 0, { 0: {} }));
+  show(state(0, 0, { 0: field(), 1: { '8,0': tile([object(FLOOR, 1)]) } }));
+  const all = [{ key: 1, level: 1, x: 8, y: 0, object: wolf }, { key: 2, level: 0, x: 30, y: 0, object: wolf }];
+  scene.frame(0, undefined, all);
+  assert.deepEqual(drawn(7).map((each) => each['level']), [1]);
+  show(state(0, 0, { 0: field() }));
+  assert.equal(drawn(7).length, 0);
+  scene.frame(10, undefined, all);
+  assert.equal(drawn(7).length, 0);
+  scene.frame(20, undefined, [{ key: 3, level: 0, x: 2, y: 0, object: wolf }]);
+  show(state(0, 0, { 0: field() }), 30, true);
+  assert.equal(drawn(7).length, 0);
+});
+
+test('a figure walks on with its old picture until the new one is there', () => {
+  const missing = new Set([8]);
+  const { scene, show, drawn } = start(missing);
+  show(state(0, 0, { 0: field() }));
+  const other = object(LIVING, 8);
+  scene.frame(0, undefined, [{ key: 1, level: 0, x: 1, y: 0, object: other }]);
+  assert.equal(drawn(8).length, 0);
+  scene.frame(10, undefined, [{ key: 2, level: 0, x: 1, y: 0, object: wolf }]);
+  scene.frame(20, undefined, [{ key: 2, level: 0, x: 2, y: 0, object: other }]);
+  assert.deepEqual(drawn(7)[0]!['tile'], [2, 0]);
+  missing.clear();
+  scene.frame(30, undefined, [{ key: 2, level: 0, x: 2, y: 0, object: other }]);
+  assert.deepEqual([drawn(7).length, drawn(8).length], [0, 1]);
+});
+
+test('of two people on a tile the nearer one stands in front', () => {
+  const { scene, show, drawn } = start();
+  show(state(0, 0, { 0: field() }));
+  scene.frame(0, undefined, [{ key: 1, level: 0, x: 3.3, y: 0.3, object: wolf }, { key: 2, level: 0, x: 2.7, y: -0.3, object: object(LIVING, 6) }]);
+  assert.ok(drawn(7)[0]!['subLayer'] > drawn(6)[0]!['subLayer']);
+});

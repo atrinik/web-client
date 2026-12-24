@@ -39,15 +39,17 @@ says how far from the middle of it it is. Without `off`, as in all that Classic 
 it stands in the middle. A source with `own` says for each frame where the player is; the character and
 the view then follow that, and the height of the ground smoothly. The scene draws objects, their lamps and the view there; the
 maps in the corner and in the window still show the nearest tile. A tile holds seven
-objects of each kind, one for each sub-layer.
+objects of each kind, one for each sub-layer. A source with `others` gives everybody else for each frame, too,
+apart from the tiles, so the world is not composed anew when somebody walks. A `key` that is new fades in, and
+one that is missing fades out where it was.
 
 `test/boundaries.test.ts` fails when shared code or a shared test imports from a
 server's folder, types included. Only `servers.ts` may, with `import()`.
 
 ## The new server
 
-`web/src/atrinik/` follows [`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.34.0/spec/play.md). One person
-can walk through the world so far: other players and the time of day are not there.
+`web/src/atrinik/` follows [`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.34.0/spec/play.md). People
+can walk through the world so far and see each other: the time of day is not there.
 It is offered only while developing, by an address given by hand ([README](../README.md#the-new-server)).
 
 | File | What it does |
@@ -58,6 +60,7 @@ It is offered only while developing, by an address given by hand ([README](../RE
 | `sight.ts` | The server's rule for what one sees |
 | `world.ts` | The `WorldSource`: which tiles show, dimmed or not, and where the player stands |
 | `walk.ts` | Makes the player's steps at once, by the server's rule, and goes on from what the server answers |
+| `others.ts` | Everybody else: where they are drawn between the server's positions |
 | `way.ts` | `findWay`, the way to a place that was clicked, and `Way`, which walks it. A better search can take the place of `findWay` |
 | `steering.ts` | The `Moving`: where keys, the pointer and clicks lead |
 | `pack.ts`, `blocks.ts` | Pictures by name, and the grey block for one that is missing |
@@ -77,6 +80,12 @@ what went wrong; while somebody just walks they stay 0. `Atlas.walk` says what s
 until the server confirms that step. The page is not told which things are exits, so it asks to use whatever was
 clicked or is underfoot (F), and the server ignores the rest. After an exit the old picture stays, and goes dark (`veil.ts`) if
 the new place is still loading, until its pictures are there, too.
+
+**Others.** They are drawn 0.1 seconds after the quickest messages of the last second or two, so one that is lost or that much late does
+not show. One that comes later makes them glide for 150 ms, but on another level, or too far away to have walked
+there, they fade out and in. With `gone` or `Arrived` all that was known is forgotten at once; only the
+picture that fades remains, for a quarter of a second. The server gives them no names yet, and everybody has the same picture.
+A name would show under the pointer. Whoever is seen also makes the ground under them known.
 
 **Pictures.** The server names pictures and animations; the files come with the page.
 `npm run pack-art` also writes `animations.json`, which only this part loads.

@@ -1,10 +1,11 @@
-import { Thing_Body, Tile_Door, UNITS_PER_TILE, type Arrived, type Chunk, type Pieces as List, type Positions, type Sight } from '@atrinik/play-protocol';
+import { Thing_Body, Thing_Kind, Tile_Door, UNITS_PER_TILE, type Arrived, type Chunk, type Pieces as List, type Positions, type Sight } from '@atrinik/play-protocol';
 import { Cover, type Structured } from '../world/cover.ts';
 import { STOREY, TILE_HEIGHT, TILE_WIDTH } from '../world/grid.ts';
 import { LayerKind, MAXIMUM_DEPTH, tileKey, type Level, type MapInfo, type MapObject, type MapState, type MapUpdate, type Tile } from '../world/map.ts';
 import { fixed } from '../world/sky.ts';
-import type { Live, WorldSource } from '../world/source.ts';
+import type { Figure, Live, WorldSource } from '../world/source.ts';
 import { Atlas, showsFrom, type Cell } from './atlas.ts';
+import { Others } from './others.ts';
 import type { Pack } from './pack.ts';
 import type { Pieces } from './pieces.ts';
 import { clear, SIGHT } from './sight.ts';
@@ -86,6 +87,9 @@ export class World implements WorldSource {
   readonly #link: Link;
   player: Player | undefined;
   #walking: Arrived['walking'];
+  readonly #others = new Others();
+  /** Those who were drawn last, and how. */
+  #met: ReadonlyMap<number, { readonly look: string; readonly object: MapObject }> = new Map();
   /** What else stops people, by its number. */
   readonly #bodies = new Map<number, { readonly level: number; readonly x: number; readonly y: number; readonly body: 'square' | 'round' }>();
   /** Where the player was drawn before being taken away, until the new place shows. */
@@ -153,6 +157,7 @@ export class World implements WorldSource {
     this.#pack = pack;
     this.#atlas.pack = pack;
     this.#own = undefined;
+    this.#met = new Map();
     this.#touch();
   }
 
@@ -170,6 +175,9 @@ export class World implements WorldSource {
     this.#id = ownId;
     this.#own = undefined;
     this.#bodies.clear();
+    this.#others.clear();
+    this.#others.heard(tick, this.#link.now());
+    if (walking) this.#others.speed = walking.speed;
     const { version } = this.#atlas;
     this.#atlas = new Atlas(chunkTiles);
     this.#atlas.version = version + 1;
@@ -191,17 +199,21 @@ export class World implements WorldSource {
   /** Asks for the pieces, near ones first. */
   #fetch(): void { this.#pieces.want([...this.#atlas.sheets()].sort((a, b) => this.#far(a) - this.#far(b)).flatMap(({ names }) => names)); }
 
-  /** What is in sight. So far only the player's own character and doors are drawn; the rest is only in the way. */
+  /** What is in sight. So far only players and doors are drawn; the rest is only in the way. */
   see({ tick, things, moved, gone, tiles }: Sight): void {
     for (const { level, x, y, door, blocked } of tiles) this.#atlas.tell(level, x, y, { door: door === Tile_Door.OPEN ? 'open' : door === Tile_Door.CLOSED ? 'closed' : 'none', blocked });
     let own: Sight['moved'][number]['position'];
     let bodies = false;
+    const now = this.#link.now();
+    this.#others.heard(tick, now);
     for (const thing of [...things, ...moved]) {
       if (thing.id === this.#id) {
         own = thing.position;
         if (this.walk.idle) this.#turn(thing.facing, false);
         continue;
       }
+      if ('kind' in thing && thing.kind === Thing_Kind.PLAYER) this.#others.see(tick, thing, now);
+      else this.#others.move(tick, thing, now);
       const { level, x, y } = thing.position!;
       const body = 'body' in thing ? (thing.body === Thing_Body.SQUARE ? 'square' : thing.body === Thing_Body.ROUND ? 'round' : undefined) : this.#bodies.get(thing.id)?.body;
       bodies = this.#bodies.delete(thing.id) || bodies;
@@ -209,15 +221,22 @@ export class World implements WorldSource {
       this.#bodies.set(thing.id, { level, ...tileOf({ x, y }), body });
       bodies = true;
     }
-    for (const id of gone) bodies = this.#bodies.delete(id) || bodies;
+    for (const id of gone) {
+      this.#others.forget(id);
+      bodies = this.#bodies.delete(id) || bodies;
+    }
     if (bodies) this.#atlas.bodies = this.#bodies.values();
-    this.walk.saw(tick, own, this.#link.now());
+    this.walk.saw(tick, own, now);
     this.#follow();
   }
 
-  /** The server's answer to the player's steps. */
-  positions({ tick, arrival, sights, self }: Positions): void {
-    this.walk.told(tick, arrival, sights, self, this.#link.now());
+  /** Where the others are, and the server's answer to the player's steps. */
+  positions({ tick, arrival, sights, self, moved }: Positions): void {
+    if (arrival !== this.walk.arrival) return;
+    const now = this.#link.now();
+    this.#others.heard(tick, now);
+    for (const each of moved) this.#others.move(tick, each, now);
+    this.walk.told(tick, arrival, sights, self, now);
     this.#follow();
   }
 
@@ -256,6 +275,28 @@ export class World implements WorldSource {
     this.advance(now);
     this.#follow(now);
     return this.#held ?? this.#drawn;
+  }
+
+  /** Everybody else in sight. */
+  others(now: number): readonly Figure[] {
+    if (!this.#pack || !this.#state) return [];
+    // Until the new place shows, nobody who is there may be seen in the old one.
+    const shown = this.#others.shown(now).filter(({ key }) => (!this.#held && !this.#waiting) || this.#met.has(key));
+    this.#met = new Map(shown.map(({ key, facing, moving, name }) => {
+      const [look, before] = [`${eighth(facing)} ${moving} ${name}`, this.#met.get(key)];
+      return [key, before?.look === look ? before : { look, object: this.#person(facing, moving, name) }];
+    }));
+    const explored = this.#explored.get(this.#plane);
+    return shown.map(({ key, level, x, y }) => {
+      // Whoever sees somebody also sees what they stand on.
+      const { x: column, y: row } = tileOf({ x, y });
+      const [tiles, at] = [explored?.get(level), tileKey(column, row)];
+      if (tiles && !tiles.has(at)) {
+        tiles.add(at);
+        this.#dirty = true;
+      }
+      return { key, level, x: x / UNITS_PER_TILE - 0.5, y: y / UNITS_PER_TILE - 0.5, object: this.#met.get(key)!.object };
+    });
   }
 
   /** Whether the place to show is still on its way. */
@@ -417,19 +458,19 @@ export class World implements WorldSource {
   }
 
   #withPlayer(under: Tile): Tile {
-    const own = this.#own ??= this.#self();
+    const own = this.#own ??= this.#person(this.#facing, this.#moving);
     if (this.#ownTile?.under !== under || this.#ownTile.own !== own) {
       this.#ownTile = { under, own, tile: { ...under, objects: new Map([...under.objects, [own.layer, own]]) } };
     }
     return this.#ownTile.tile;
   }
 
-  #self(): MapObject {
+  #person(facing: number, moving: boolean, name = ''): MapObject {
     const animation = this.#pack!.animation(STAND_IN);
     return {
-      layer: LayerKind.LIVING, flags: 0, face: animation ?? this.#pack!.face(STAND_IN, false),
+      layer: LayerKind.LIVING, flags: 0, face: animation ?? this.#pack!.face(STAND_IN, false), ...(name && { name }),
       // The art counts from 1, which is no direction, and then clockwise from north.
-      ...(animation !== undefined && { animated: { speed: 1, direction: 2 + eighth(this.#facing), flags: this.#moving ? MOVING : 0, state: 0 } }),
+      ...(animation !== undefined && { animated: { speed: 1, direction: 2 + eighth(facing), flags: moving ? MOVING : 0, state: 0 } }),
     };
   }
 

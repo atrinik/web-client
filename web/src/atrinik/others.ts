@@ -1,0 +1,158 @@
+import { UNITS_PER_TILE } from '@seraphinastudios/tilewright-pack/walk';
+import type { Moved, Thing } from '@atrinik/play-protocol';
+import { spotOf, STEP_MS, type Spot } from './walk.ts';
+
+/** Others are drawn this many ticks late, so that one message that is lost or late does not show. */
+const LATE = 2;
+/** The clock goes by the quickest message of the last one to two of these. */
+const WINDOW_MS = 1000;
+/** So much faster or slower the clock runs to get to where it should be, unless it is far off. */
+const [SLEW, FAR_OFF_MS] = [0.1, 500];
+/** How long somebody glides to where a late message has them. */
+const GLIDE_MS = 150;
+/** After so long without a picture, such as in the background, nobody saw where they were. */
+const UNSEEN_MS = 250;
+/** Somebody who is further away than so many tiles, and too far to have walked, was taken there. */
+const JUMP = 3;
+/** They still walk for so many ticks, as a step may be missing. */
+const LINGER = 1.5;
+/** The speed until the server says one, in tiles a tick. */
+const SPEED = 0.34;
+
+/** The server's ticks, as the page hears of them. */
+class Clock {
+  /** By how much the page's time is ahead of tick 0, at least, in this window and the one before. */
+  #least = Infinity;
+  #before = Infinity;
+  #since = -Infinity;
+  #ahead: number | undefined;
+  #asked = 0;
+
+  heard(tick: number, now: number): void {
+    if (now - this.#since > WINDOW_MS) [this.#before, this.#least, this.#since] = [this.#least, Infinity, now];
+    this.#least = Math.min(this.#least, now - tick * STEP_MS);
+  }
+
+  /** The tick, with its fraction, that is to be drawn now. */
+  at(now: number): number {
+    const right = Math.min(this.#least, this.#before);
+    if (right === Infinity) return -Infinity;
+    const [away, most] = [right - (this.#ahead ?? right), Math.max(0, now - this.#asked) * SLEW];
+    this.#ahead = this.#ahead === undefined || Math.abs(away) > FAR_OFF_MS ? right : this.#ahead + Math.max(-most, Math.min(most, away));
+    this.#asked = now;
+    return (now - this.#ahead) / STEP_MS - LATE;
+  }
+}
+
+interface Sample extends Spot {
+  readonly tick: number;
+  readonly facing: number;
+  /** Another one means that they were taken here and did not walk. */
+  readonly key: number;
+}
+interface Person {
+  readonly name: string;
+  /** Where they were, oldest first: one place not later than what is drawn, and what follows. */
+  samples: Sample[];
+  /** How far from there they are drawn, since when. */
+  glide: { readonly x: number; readonly y: number; readonly since: number };
+  /** When they were last drawn, and the tick of their last movement then. */
+  drawn: number;
+  walked: number;
+}
+
+/** Somebody as they are to be drawn now. */
+export interface Shown extends Spot {
+  /** Stays the same for as long as they are in sight and walk. */
+  readonly key: number;
+  readonly facing: number;
+  readonly moving: boolean;
+  readonly name: string;
+}
+
+const STILL = { x: 0, y: 0, since: -Infinity };
+const apart = (a: Spot, b: Spot): number => Math.hypot(a.x - b.x, a.y - b.y) / UNITS_PER_TILE;
+
+/**
+ * Everybody else in sight. They are drawn a little late and glide from one
+ * position of the server to the next. Whoever is out of sight is forgotten at once.
+ */
+export class Others {
+  readonly #clock = new Clock();
+  readonly #people = new Map<number, Person>();
+  #keys = 0;
+  /** How far one walks in a tick, in tiles. */
+  speed = SPEED;
+
+  get size(): number { return this.#people.size; }
+  /** How many positions are kept. */
+  get kept(): number { return [...this.#people.values()].reduce((sum, { samples }) => sum + samples.length, 0); }
+
+  /** The server says something about this tick. */
+  heard(tick: number, now: number): void { this.#clock.heard(tick, now); }
+
+  /** Nobody is known any more. */
+  clear(): void { this.#people.clear(); }
+
+  /** Somebody comes into sight, or looks different now. */
+  see(tick: number, { id, name, position, facing }: Pick<Thing, 'id' | 'name' | 'position' | 'facing'>, now: number): void {
+    const known = this.#people.get(id);
+    this.#people.set(id, known ? { ...known, name } : { name, samples: [], glide: STILL, drawn: -Infinity, walked: -Infinity });
+    this.move(tick, { id, position, facing }, now);
+  }
+
+  /** Somebody in sight is somewhere else. */
+  move(tick: number, { id, position, facing }: Pick<Moved, 'id' | 'position' | 'facing'>, now: number): void {
+    const person = this.#people.get(id);
+    if (!person || !position) return;
+    const [at, last] = [this.#clock.at(now), person.samples.at(-1)];
+    if (last && tick < last.tick) return;
+    const spot = spotOf(position);
+    const before = last && this.#between(person, at);
+    const key = last && !this.#isTaken(last, spot, tick) ? last.key : this.#keys += 1;
+    if (last?.tick === tick && person.samples.length > 1) person.samples.pop();
+    person.samples.push({ ...spot, tick, facing, key });
+    // The next frame may be of a moment before this one. Pages in the background draw nothing for hours, and still must not pile this up.
+    while (person.samples[1] && person.samples[1].tick <= at - 1) person.samples.shift();
+    if (!before) return;
+    const after = this.#between(person, at);
+    if (after.key !== before.key || now - person.drawn > UNSEEN_MS) person.glide = STILL;
+    else if (after.x !== before.x || after.y !== before.y) {
+      const left = this.#left(person, now);
+      person.glide = { x: before.x + person.glide.x * left - after.x, y: before.y + person.glide.y * left - after.y, since: now };
+    }
+  }
+
+  /** Somebody is out of sight. */
+  forget(id: number): void { this.#people.delete(id); }
+
+  #isTaken(from: Sample, to: Spot, tick: number): boolean {
+    const away = apart(from, to);
+    return from.level !== to.level || (away > JUMP && away > 1.5 * this.speed * (tick - from.tick));
+  }
+
+  #left({ glide }: Person, now: number): number { return Math.max(0, Math.min(1, 1 - (now - glide.since) / GLIDE_MS)); }
+
+  #between({ samples }: Person, at: number): Sample & { readonly moving: boolean } {
+    const next = samples.findIndex(({ tick }) => tick > at);
+    const [from, to] = [samples[next < 0 ? samples.length - 1 : Math.max(0, next - 1)]!, samples[next]];
+    if (!to || to === from || to.key !== from.key) return { ...from, moving: false };
+    // Whoever stood for a while has only just set out.
+    const took = Math.min(to.tick - from.tick, Math.max(1, Math.ceil(apart(from, to) / this.speed - 0.01)));
+    const part = 1 - (to.tick - at) / took;
+    if (part <= 0) return { ...from, moving: false };
+    return { ...to, x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part, moving: to.x !== from.x || to.y !== from.y };
+  }
+
+  /** Everybody as they are to be drawn now. */
+  shown(now: number): Shown[] {
+    const at = this.#clock.at(now);
+    return [...this.#people.values()].map((person) => {
+      const { level, x, y, facing, key, moving } = this.#between(person, at);
+      const left = this.#left(person, now);
+      person.drawn = now;
+      if (moving) person.walked = at;
+      return { key, level, x: x + person.glide.x * left, y: y + person.glide.y * left, facing, name: person.name, moving: moving || left > 0 || at - person.walked < LINGER };
+    });
+  }
+}
