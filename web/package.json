@@ -16,6 +16,7 @@
     "e2e:play": "node e2e/play.ts",
     "e2e:phone": "node e2e/phone.ts",
     "e2e:deploy": "node e2e/deploy.ts",
+    "e2e:new": "node e2e/new.ts",
     "pack-art": "node tools/pack-art.mjs",
     "fetch-music": "node tools/fetch-music.mjs"
   },
@@ -31,7 +32,9 @@
     "wrangler": "^4.177.0"
   },
   "dependencies": {
+    "@atrinik/play-protocol": "https://github.com/atrinik/protocol/releases/download/v2.34.0/atrinik-play-protocol-2.34.0.tgz",
     "@preact/signals": "^2.12.0",
+    "@seraphinastudios/tilewright-pack": "https://github.com/seraphinastudios/tilewright-world/releases/download/v0.41.0/seraphinastudios-tilewright-pack-0.41.0.tgz",
     "@seraphinastudios/tilewright-render": "https://github.com/seraphinastudios/tilewright-renderer/releases/download/v1.59.0/seraphinastudios-tilewright-render-1.59.0.tgz",
     "preact": "^11.3.0"
   }

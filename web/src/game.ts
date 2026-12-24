@@ -17,6 +17,8 @@ import { Scene, type Placed } from './world/scene.ts';
 import { TILE_HEIGHT, TILE_WIDTH } from './world/grid.ts';
 
 const CLIFF = 26;
+/** How long the first view waits for its pictures. */
+const PICTURES_MS = 15_000;
 /** Milliseconds between two takings-up of more of the world, which cast the shadows anew. */
 const FILL_MS = 100;
 /** And between two rounds of looking at what is hidden behind the scenery. */
@@ -132,8 +134,10 @@ export class Game implements WorldView {
 
   /** Starts drawing with the server's art. */
   async start(loading: Promise<Library>): Promise<void> {
+    // Nobody waits any longer for a world that was left, so that its renderer goes too.
+    const ready = this.#source.ready && Promise.race([this.#source.ready, new Promise<void>((done) => this.#abort.signal.addEventListener('abort', () => done()))]);
     const creating = renderers.create(() => this.#fresh(), this.#options.backend);
-    const [renderer, { client, faces, animations, index, colors }] = await Promise.all([creating, loading]).catch((error: unknown) => {
+    const [renderer, { client, faces, animations, index, colors }] = await Promise.all([creating, loading, ready]).catch((error: unknown) => {
       void creating.then((unused) => unused.destroy(), () => {});
       throw error;
     });
@@ -143,8 +147,9 @@ export class Game implements WorldView {
       projection: { kind: 'isometric', tileWidth: TILE_WIDTH, tileHeight: TILE_HEIGHT },
       clearColor: [0, 0, 0, 1], stretch: { cliffThreshold: CLIFF },
     });
+    let complete = () => {};
     const upload = (id: number, pixels: Pixels) => renderer.uploadTexture({ id, ...pixels });
-    const art = new Art(faces, index, {
+    const art: Art = new Art(faces, index, {
       atlas: async (file) => {
         const response = await fetch(ART + file);
         if (!response.ok) throw new Error(`no atlas ${file}`);
@@ -154,14 +159,24 @@ export class Game implements WorldView {
       decode: (png) => decode(new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' })),
       upload,
       colors,
-    }, () => (this.#artReady = true));
+    }, () => {
+      this.#artReady = true;
+      if (art.pending === 0) complete();
+    });
     this.#scene = new Scene(this.#world, art, animations, this.#source.cover, new Mason(upload));
     this.#finds = new Finds(this.#scene, ({ level, x, y, object }) => this.#source.fixed(level, x, y, object));
     this.#scene.time = this.time;
+    if (this.#source.ready) this.#source.view(this.canvas.clientWidth * devicePixelRatio / this.#zoom, this.canvas.clientHeight * devicePixelRatio / this.#zoom);
     while (this.#source.fill());
     const { state } = this;
     // Whatever arrived while loading shows at once.
     if (state) this.#show({ state, reset: true, changed: new Map(), hits: [] }, new Set());
+    // Whoever waits for the whole place also wants its pictures to show together.
+    if (this.#source.ready && art.pending > 0) await new Promise<void>((done) => {
+      complete = done;
+      setTimeout(done, PICTURES_MS);
+    });
+    if (!this.#running) return;
     requestAnimationFrame(this.#frame);
   }
 

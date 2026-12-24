@@ -23,8 +23,11 @@ export interface Message {
   readonly text: string;
 }
 
-/** Who ended the connection: this page, the server, or neither (it broke). */
-export type End = 'left' | 'server' | 'lost' | 'broken';
+/**
+ * Who ended the connection: this page, the server, or neither (it broke).
+ * After `cut` the character still waits in the game for a while, so the page comes back at once.
+ */
+export type End = 'left' | 'server' | 'lost' | 'cut' | 'broken';
 
 export interface Login {
   readonly account: string;
@@ -77,6 +80,8 @@ export interface Page {
 
 /** Everything that is different for one kind of server. `servers.ts` knows them all. */
 export interface Part {
+  /** The player has left, so nothing of the login may be kept for coming back. */
+  forget?(): void;
   /** Connects to such a server and logs in. The events come later, never during the call. */
   connect(address: string, login: Login, page: Page, events: Events): Connection;
 }

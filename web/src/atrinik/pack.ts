@@ -1,0 +1,80 @@
+import { framesOf, type AnimationEntry } from '../assets/animations.ts';
+import type { ArtIndex, FaceEntry } from '../assets/art.ts';
+import { assetCrc } from '../assets/crc.ts';
+import { Missing, type Files } from '../assets/files.ts';
+import { ART, artIndex, Library } from '../assets/library.ts';
+import { BLOCK, SLAB } from './blocks.ts';
+
+/** The names of the art's animations, which only this part needs, and which release the art is from. `npm run pack-art` writes it. */
+export interface Animations {
+  readonly schema: string;
+  readonly release: string;
+  /** How many facings each has, and the names of its frames. */
+  readonly animations: Readonly<Record<string, readonly [number, ...string[]]>>;
+}
+const NONE: Animations = { schema: 'atrinik-web-animations-v1', release: '', animations: {} };
+
+/** Face 0 is for what has no picture of its own. */
+const FACES = [new Uint8Array(), BLOCK, SLAB];
+const [PLAIN, FLAT] = [1, 2] as const;
+
+/** The pictures that came with the page. The server only names them. */
+export class Pack {
+  readonly library: Library;
+  /** The content release that they are from; empty if they do not say. */
+  readonly release: string;
+  /** What was asked for and is not there. It is drawn as a plain block. */
+  readonly missing = new Set<string>();
+  readonly #animations = new Map<string, number>();
+
+  constructor(index: ArtIndex, { release, animations }: Animations, load?: ConstructorParameters<typeof Library>[4]) {
+    this.release = release;
+    const faces: FaceEntry[] = [
+      { name: '', size: 0, crc: 0 }, ...[BLOCK, SLAB].map((png) => ({ name: 'missing', size: png.length, crc: assetCrc(png) })),
+      ...Object.entries(index.faces).map(([name, [crc]]) => ({ name, size: 0, crc })),
+    ];
+    const numbers = new Map(faces.map(({ name }, number) => [name, number]));
+    const entries: AnimationEntry[] = [{ name: '', facings: 1, faces: [] }];
+    for (const [name, [facings, ...frames]] of Object.entries(animations)) {
+      this.#animations.set(name, entries.length);
+      entries.push({ name, facings, faces: frames.map((frame) => numbers.get(frame) ?? PLAIN) });
+    }
+    this.library = new Library(FILES, faces, entries, index, load);
+  }
+
+  /** The number of a picture, or of a plain block; `flat` for what lies on the ground. */
+  face(name: string, flat: boolean): number {
+    const known = name === '' ? undefined : this.library.number(name);
+    if (known !== undefined) return known;
+    this.missing.add(name);
+    return flat ? FLAT : PLAIN;
+  }
+
+  animation(name: string): number | undefined { return this.#animations.get(name); }
+
+  /** The first picture of an animation for a direction, 1 to 9 as `framesOf` counts them, or the last one. */
+  still(name: string, direction: number, last = false): number | undefined {
+    const animation = this.animation(name);
+    return animation === undefined ? undefined : framesOf(this.library.animations[animation], direction, 0).at(last ? -1 : 0);
+  }
+}
+
+/** There is no server to ask for more. */
+const FILES: Files = {
+  face: async (number) => FACES[number] ?? none(`picture ${number}`),
+  text: async (name) => none(name),
+  get: async (path) => none(path),
+};
+const none = (what: string): never => { throw new Missing(`no ${what}`); };
+
+export async function loadPack(): Promise<Pack> {
+  const [index, animations] = await Promise.all([artIndex(), animationsOf()]);
+  return new Pack(index, animations);
+}
+
+async function animationsOf(): Promise<Animations> {
+  const response = await fetch(`${ART}animations.json`).catch(() => undefined);
+  if (!response?.ok || !response.headers.get('content-type')?.includes('json')) return NONE;
+  const list = await response.json() as Animations;
+  return list.schema === NONE.schema ? list : NONE;
+}

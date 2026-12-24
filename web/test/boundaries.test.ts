@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 /** The folders that belong to one kind of server each. */
-const PARTS = ['classic'];
+const PARTS = ['classic', 'atrinik'];
 /** The one file that loads them. */
 const REGISTRY = 'src/servers.ts';
 

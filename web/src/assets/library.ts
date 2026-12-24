@@ -25,7 +25,8 @@ async function own(url: string): Promise<string> {
   return URL.createObjectURL(await response.blob());
 }
 
-async function artIndex(): Promise<ArtIndex> {
+/** Where each picture of the packed art is; nothing if there is no such art. */
+export async function artIndex(): Promise<ArtIndex> {
   const response = await fetch(`${ART}index.json`).catch(() => undefined);
   if (!response?.ok || !response.headers.get('content-type')?.includes('json')) return NO_ART;
   const index = await response.json() as ArtIndex;

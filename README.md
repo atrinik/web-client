@@ -88,6 +88,29 @@ is slow. The packed art goes to `web/public/art/`. It is not in Git, and
 `npm run build` leaves it out, because some of it has no settled licence record
 yet; only the build for play.atrinik.com has it ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
 
+### The new server
+
+Atrinik's new server ([`atrinik/server`](https://github.com/atrinik/server)) has its own protocol and world.
+So far one can log in and look around; walking comes next. It answers on its own computer
+only, and the page offers it only while developing and when the address names it.
+
+```sh
+# In content, at the release whose art is packed below: make the world
+python3 -m tools.world_conversion --output build/world --tilewright path/to/tilewright
+
+# In server: make an account and start; both use the same state directory
+go run ./cmd/atrinik-server account add someone
+go run ./cmd/atrinik-server serve -pack path/to/build/world/pack/*.twpack -art-release v1.46.0 -allow-origin http://127.0.0.1:5173
+
+# In web/: pack the art of the same content release, once, and serve the page
+npm run pack-art -- path/to/atrinik-content-1.46.0-classic-runtime/lib/atrinik.0
+npm run dev -- --host 127.0.0.1
+```
+
+Open <http://127.0.0.1:5173/?server=ws://127.0.0.1:13327/v1/play> and choose "New test server".
+`-art-release` lets the page warn when its pictures are from another release. A
+picture that is missing shows as a grey block, and the messages say how many are.
+
 ## Checks
 
 ```sh
@@ -122,6 +145,11 @@ sent the events instead. It needs the music as well.
 and the gateway, and a page built with `npm run build:site`, which it serves
 itself. It takes the old version's files away, cuts the connection, and expects
 the game to come back and to offer the new version.
+
+`npm run e2e:new -- chromium` looks around on the new server of the section above:
+it logs in, opens the windows, cuts the connection and expects to be back without
+the password. `ATRINIK_NAME` names the account and `ATRINIK_PASSWORD_FILE` a file with its
+password. It tells how long the town took to show, and how much was loaded.
 
 The gateway's `-record DIRECTORY` keeps what a local server sends, for decoder
 tests. Use it with throwaway accounts only.
