@@ -89,6 +89,7 @@ export function HelpWindow({ play, more, close }: { play: Play; more: (() => voi
     <Window title="Help" close={close}>
       <p>{byTouch() ? 'Tap' : 'Click'} where to go{has(play, 'combat') && ', whom to talk to or whom to attack'}.{has(play, 'items') && ` In the inventory, a second ${byTouch() ? 'tap' : 'click'} uses an item.`}</p>
       {byTouch() && <p>Hold a finger on the world to walk that way, and slide it to turn. Two fingers make the world larger or smaller. Tap a new message to see them all.</p>}
+      {!byTouch() && play.moving.aim && <p>Hold the button of the mouse to walk towards it.</p>}
       <dl class="keys">{keys.map(([key, what]) => <div key={key}><dt>{key}</dt><dd>{what}</dd></div>)}</dl>
       {more && <div class="foot"><button onClick={more}>The game’s own help</button></div>}
       {more && <p class="quiet">Its pages name the keys of the desktop client.</p>}

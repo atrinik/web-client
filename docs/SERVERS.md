@@ -14,7 +14,7 @@ Everything else is shared: drawing, sky, light, sound, controls and windows.
 | `server.ts` | `Part` connects and logs in; `Connection` makes characters and takes one into the game; `Events` is what it tells |
 | `play/play.ts` | `Play`, a character in the game: what every server has, and the abilities that only some have |
 | `world/source.ts`, `world/map.ts` | `WorldSource`, what there is to draw |
-| `controls.ts` | `Moving`, what walks where the player pushes and clicks |
+| `controls.ts` | `Moving`, what walks where the player pushes and clicks; with `aim`, a held mouse button or finger points in any direction |
 | `assets/files.ts` | `Files`, where pictures and lists come from |
 
 An entry in the list of servers (`net/directory.ts`) names its `protocol`.
@@ -36,7 +36,8 @@ the help names only the keys that do something.
 
 **Between tiles.** An object, and the player, belongs to its nearest tile, and `off`
 says how far from the middle of it it is. Without `off`, as in all that Classic sends,
-it stands in the middle. The scene draws objects, their lamps and the view there; the
+it stands in the middle. A source with `own` says for each frame where the player is; the character and
+the view then follow that, and the height of the ground smoothly. The scene draws objects, their lamps and the view there; the
 maps in the corner and in the window still show the nearest tile. A tile holds seven
 objects of each kind, one for each sub-layer.
 
@@ -45,8 +46,8 @@ server's folder, types included. Only `servers.ts` may, with `import()`.
 
 ## The new server
 
-`web/src/atrinik/` follows [`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.34.0/spec/play.md). The page can
-only look around so far: walking, other players, moving doors and the time of day are not there.
+`web/src/atrinik/` follows [`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.34.0/spec/play.md). One person
+can walk through the world so far: other players and the time of day are not there.
 It is offered only while developing, by an address given by hand ([README](../README.md#the-new-server)).
 
 | File | What it does |
@@ -56,6 +57,9 @@ It is offered only while developing, by an address given by hand ([README](../RE
 | `atlas.ts` | Lays the pieces side by side and turns what is on each tile into `Tile` and `MapObject` |
 | `sight.ts` | The server's rule for what one sees |
 | `world.ts` | The `WorldSource`: which tiles show, dimmed or not, and where the player stands |
+| `walk.ts` | Makes the player's steps at once, by the server's rule, and goes on from what the server answers |
+| `way.ts` | `findWay`, the way to a place that was clicked, and `Way`, which walks it. A better search can take the place of `findWay` |
+| `steering.ts` | The `Moving`: where keys, the pointer and clicks lead |
 | `pack.ts`, `blocks.ts` | Pictures by name, and the grey block for one that is missing |
 | `play.ts` | The character, with only what this server can do |
 
@@ -64,6 +68,15 @@ once it was in sight. What is out of sight is darker on the small map; the view 
 nothing lies above them. The server sends hidden rooms only to whoever is inside. Where a
 listed piece is missing, the world is dark and solid. A chunk that is listed anew keeps its old pieces until the new
 ones are there.
+
+**Walking.** `Walk` makes a step every 50 ms and sends it with the four before it. It keeps those that the
+server has not confirmed. Every answer sets the character to where the server has it and makes the waiting
+steps again, which normally ends in the same place. If not, the character glides there within 150 ms, or is there at once if it is
+more than two tiles away. After 20 steps without an answer it stands still. `corrections` and `furthest` count
+what went wrong; while somebody just walks they stay 0. `Atlas.walk` says what stops people; doors that a step touched count as open
+until the server confirms that step. The page is not told which things are exits, so it asks to use whatever was
+clicked or is underfoot (F), and the server ignores the rest. After an exit the old picture stays, and goes dark (`veil.ts`) if
+the new place is still loading, until its pictures are there, too.
 
 **Pictures.** The server names pictures and animations; the files come with the page.
 `npm run pack-art` also writes `animations.json`, which only this part loads.

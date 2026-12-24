@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Walker } from '@seraphinastudios/tilewright-pack/walk';
+import { Steering } from '../../src/atrinik/steering.ts';
+import { UNITS_PER_TILE, type Spot } from '../../src/atrinik/walk.ts';
+import { LayerKind } from '../../src/world/map.ts';
+
+const RULE = { radius: 0.3, speed: 0.34, maxClimb: 12 };
+/** Open ground with a wall along x = 8. */
+function start() {
+  const did: string[] = [];
+  const around = { spot: { level: 0, x: 5.5 * UNITS_PER_TILE, y: 5.5 * UNITS_PER_TILE } as Spot };
+  const walker = new Walker(RULE);
+  const ground = (x: number, y: number) => ({ height: 0, solid: x === 8, radius: x === 3 && y === 6 ? 358 : 0 });
+  const steering = new Steering({
+    get spot() { return around.spot; }, walkable: { walker, ground, speed: RULE.speed, climb: RULE.maxClimb },
+    changed: () => {}, use: () => did.push('use'), isLocked: ({ x, y }) => x === 8 && y === 6, stopped: ({ x, y }) => did.push(`stopped ${x} ${y}`),
+  });
+  /** Walks until there is nowhere to go. */
+  const walk = () => {
+    for (let left = 200; left > 0; left -= 1) {
+      const direction = steering.want(around.spot);
+      if (!direction) break;
+      const { x, y } = walker.step(ground, around.spot, ...direction);
+      around.spot = { level: 0, x, y };
+    }
+    return [Math.floor(around.spot.x / UNITS_PER_TILE), Math.floor(around.spot.y / UNITS_PER_TILE)];
+  };
+  return { steering, around, did, walk };
+}
+const thing = (x: number, y: number, kind: number = LayerKind.ITEM) => ({ placed: { id: 1, level: 0, x, y, object: { layer: kind, flags: 0, face: 1 } } });
+
+test('keys push along the screen, where up is north-west', () => {
+  const { steering, around } = start();
+  const pushes = ([[0, -1], [1, 0], [1, 1], [0, 0]] as const).map(([right, down]) => {
+    steering.push(right, down);
+    return steering.want(around.spot);
+  });
+  assert.deepEqual(pushes, [[-1, -1], [1, -1], [2, 0], undefined]);
+});
+
+test('a pointer counts in any direction, along the tilted ground', () => {
+  const { steering, around } = start();
+  steering.aim(48, 24);
+  assert.deepEqual(steering.want(around.spot), [127, 0], 'as far down as the tiles are tilted is straight east');
+  steering.aim(48, 0);
+  assert.deepEqual(steering.want(around.spot), [127, -127]);
+  steering.aim(0, 0);
+  assert.equal(steering.want(around.spot), undefined);
+});
+
+test('a click on the ground leads there, and a push of a key ends it', () => {
+  const { steering, walk, did, around } = start();
+  steering.click({ tile: [2, 7, 0] });
+  assert.deepEqual([walk(), did, steering.active], [[2, 7], [], false]);
+  steering.click({ tile: [6, 2, 0] });
+  steering.push(0, 1);
+  steering.push(0, 0);
+  assert.equal(steering.want(around.spot), undefined);
+});
+
+test('what was clicked is used on arrival, and what is underfoot at once', () => {
+  const { steering, walk, did } = start();
+  steering.click(thing(3, 3));
+  assert.deepEqual([did, walk(), did], [did, [3, 3], ['use']]);
+  steering.click(thing(3, 3));
+  assert.deepEqual(did, ['use', 'use']);
+  steering.click(thing(4, 3, LayerKind.FLOOR));
+  walk();
+  assert.deepEqual(did, ['use', 'use'], 'ground is not used');
+});
+
+test('a locked door is walked to but not used', () => {
+  const { steering, walk, did } = start();
+  steering.click(thing(8, 6, LayerKind.WALL));
+  assert.deepEqual([walk(), did], [[7, 6], ['stopped 8 6']]);
+});
+
+test('a click on a wall, a roof or the character means the ground behind', () => {
+  for (const [x, kind] of [[8, LayerKind.WALL], [3, LayerKind.EFFECT], [5, LayerKind.LIVING]] as const) {
+    const { steering, walk, did } = start();
+    steering.click({ ...thing(x, 5, kind), tile: [2, 2, 0] });
+    assert.deepEqual([walk(), did], [[2, 2], []]);
+  }
+});
+
+test('a click on a tree means the ground behind', () => {
+  const { steering, walk, did } = start();
+  steering.click({ ...thing(3, 6, LayerKind.WALL), tile: [2, 2, 0] });
+  assert.deepEqual([walk(), did], [[2, 2], []]);
+});
+
+test('stairs in the layer of walls are used', () => {
+  const { steering, walk, did } = start();
+  steering.click({ ...thing(3, 3, LayerKind.WALL), tile: [1, 1, 0] });
+  assert.deepEqual([walk(), did], [[3, 3], ['use']]);
+});
+
+test('a click while a key is held is forgotten, and not walked when the key is let go', () => {
+  const { steering, around, walk } = start();
+  steering.push(0, 1);
+  steering.click(thing(2, 2));
+  assert.deepEqual(steering.want(around.spot), [1, 1]);
+  steering.push(0, 0);
+  assert.deepEqual([steering.active, walk()], [false, [5, 5]]);
+});
+
+test('a click on another level leads to what lies behind it on the screen', () => {
+  const { steering, walk } = start();
+  steering.click({ tile: [6, 6, 1] });
+  assert.deepEqual(walk(), [4, 4]);
+});
+
+test('a page in the background goes nowhere', () => {
+  const { steering } = start();
+  steering.push(1, 0);
+  steering.click({ tile: [2, 2, 0] });
+  steering.rest();
+  assert.equal(steering.active, false);
+});

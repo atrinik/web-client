@@ -12,7 +12,7 @@ test('a finger points along the tilted ground, and has to go well past a border 
   assert.deepEqual([towards(...at(27)), towards(...at(27), 0), towards(...at(30), 0), towards(...at(-27), 0), towards(...at(-30), 0), towards(...at(200), 3)], [1, 0, 1, 0, 7, 4]);
 });
 
-function start(context: TestContext) {
+function start(context: TestContext, aims = false) {
   context.mock.timers.enable({ apis: ['setTimeout'] });
   const surface = new EventTarget();
   const page = new EventTarget();
@@ -23,6 +23,7 @@ function start(context: TestContext) {
   const stop = new AbortController();
   fingers(surface as HTMLElement, {
     tap: (x, y) => did.push(['tap', x, y]), steer: (right, down) => did.push([right, down]), resize: (step) => did.push(step), middle: () => [200, 200],
+    ...(aims && { aim: (right: number, down: number) => did.push(['aim', right, down]) }),
   }, stop.signal);
   const send = (type: string, x = 0, y = 0, pointerId = 1, pointerType = 'touch') => surface.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { clientX: x, clientY: y, pointerId, pointerType }));
   return { send, surface, page, stop, take: () => did.splice(0), tick: (ms: number) => context.mock.timers.tick(ms) };
@@ -100,4 +101,13 @@ test('two fingers change the size, and neither walks nor taps', (context) => {
 
 test('phones begin with a larger world, other screens as before', () => {
   assert.deepEqual([firstZoom(1, 1080), firstZoom(2, 1200), firstZoom(1, 390), firstZoom(2, 375), firstZoom(2.625, 412), firstZoom(3, 390), firstZoom(4, 360)], [2, 2, 2, 3, 4, 5, 5]);
+});
+
+test('where any direction counts, a finger tells its own', (context) => {
+  const { send, take, tick } = start(context, true);
+  send('pointerdown', 300, 230);
+  tick(250);
+  send('pointermove', 210, 190);
+  send('pointerup', 210, 190);
+  assert.deepEqual(take(), [['aim', 100, 30], ['aim', 0, 0], ['aim', 0, 0]]);
 });

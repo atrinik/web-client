@@ -1,13 +1,15 @@
-import { UNITS_PER_TILE, type Arrived, type Chunk, type Pieces as List, type Sight, type Thing } from '@atrinik/play-protocol';
+import { Thing_Body, Tile_Door, UNITS_PER_TILE, type Arrived, type Chunk, type Pieces as List, type Positions, type Sight } from '@atrinik/play-protocol';
 import { Cover, type Structured } from '../world/cover.ts';
 import { STOREY, TILE_HEIGHT, TILE_WIDTH } from '../world/grid.ts';
-import { LayerKind, MAXIMUM_DEPTH, tileKey, type Level, type MapInfo, type MapObject, type MapState, type MapUpdate, type Off, type Tile } from '../world/map.ts';
+import { LayerKind, MAXIMUM_DEPTH, tileKey, type Level, type MapInfo, type MapObject, type MapState, type MapUpdate, type Tile } from '../world/map.ts';
 import { fixed } from '../world/sky.ts';
-import type { WorldSource } from '../world/source.ts';
+import type { Live, WorldSource } from '../world/source.ts';
 import { Atlas, showsFrom, type Cell } from './atlas.ts';
 import type { Pack } from './pack.ts';
 import type { Pieces } from './pieces.ts';
 import { clear, SIGHT } from './sight.ts';
+import { tileOf, Walk, type Direction, type Floor, type Spot } from './walk.ts';
+import type { Walkable } from './way.ts';
 
 /** How wide the round view is, as in Classic's. */
 const VIEW = 25;
@@ -24,6 +26,7 @@ const RISE = (2 * STOREY) / TILE_HEIGHT;
 const STAND_IN = 'human_male';
 /** Of the 256 parts of a turn, so many are one of the eight directions of the art. */
 const EIGHTH = 32;
+const eighth = (facing: number): number => Math.round(facing / EIGHTH) % 8;
 
 const EMPTY: Tile = { height: 0, fog: false, light: [0], local: [0], occluder: { bits: 0, sides: 0, down: 0 }, objects: new Map() };
 const hex = (bytes: Uint8Array): string => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -31,14 +34,28 @@ const hex = (bytes: Uint8Array): string => Array.from(bytes, (byte) => byte.toSt
 /** Where the pieces come from. */
 export type Stock = Pick<Pieces, 'want' | 'get' | 'settled' | 'all' | 'adopt' | 'stop'>;
 
-interface Spot { readonly level: number; readonly x: number; readonly y: number; readonly off?: Off; readonly above: number }
+/** The tile that the player is drawn on. */
+interface Place { readonly level: number; readonly x: number; readonly y: number }
+/** The walking pictures of an animation. */
+const MOVING = 1;
 
-function spotOf({ position }: { readonly position?: Thing['position'] }): Spot {
-  const { level, x, y, aboveGround } = position!;
-  const [column, row] = [Math.floor(x / UNITS_PER_TILE), Math.floor(y / UNITS_PER_TILE)];
-  const off: Off = [x / UNITS_PER_TILE - column - 0.5, y / UNITS_PER_TILE - row - 0.5];
-  return { level, x: column, y: row, above: aboveGround, ...((off[0] !== 0 || off[1] !== 0) && { off }) };
+/** What the world takes from the connection. */
+export interface Link {
+  /** The server knows the same rule for walking. Without it the character only goes where the server puts it. */
+  readonly walks: boolean;
+  now(): number;
+  send(last: number, steps: readonly Direction[]): void;
 }
+/** The player whose character it is. */
+export interface Player {
+  /** Where to go from here. */
+  want(at: Spot): Direction | undefined;
+  /** A door stays closed to the player. */
+  locked(level: number, x: number, y: number): void;
+  /** The player was taken to another place. */
+  jumped(): void;
+}
+const ALONE: Link = { walks: true, now: () => performance.now(), send() {} };
 
 /**
  * The world as its pieces and the server's messages make it, in the plane's own
@@ -62,8 +79,18 @@ export class World implements WorldSource {
   #generation = 0;
   /** The number of the player's character. */
   #id = 0;
-  #at: Spot | undefined;
+  #at: Place | undefined;
   #facing = 128;
+  #moving = false;
+  readonly walk: Walk;
+  readonly #link: Link;
+  player: Player | undefined;
+  #walking: Arrived['walking'];
+  /** What else stops people, by its number. */
+  readonly #bodies = new Map<number, { readonly level: number; readonly x: number; readonly y: number; readonly body: 'square' | 'round' }>();
+  /** Where the player was drawn before being taken away, until the new place shows. */
+  #held: Live | undefined;
+  #drawn: Live | undefined;
   #own: MapObject | undefined;
   #ownTile: { readonly under: Tile; readonly own: MapObject; readonly tile: Tile } | undefined;
   #state: MapState | undefined;
@@ -74,14 +101,40 @@ export class World implements WorldSource {
   #lookedFrom = '';
   /** Changes of the roofs: the version of the atlas that the last picture was made from. */
   #version = -1;
+  /** And of the doors. */
+  #doors = 0;
   #dirty = false;
+  #stopped = false;
+  /** The player sees nothing yet. */
+  #dark = false;
   /** The place is new, and its pieces are on their way. */
   #waiting = true;
   #across = 2 * REACH;
   #down = 2 * REACH;
 
-  constructor(pieces: Stock) {
+  constructor(pieces: Stock, link = ALONE) {
     this.#pieces = pieces;
+    this.#link = link;
+    const floor: Floor = {
+      ground: (level) => (x, y) => this.#atlas.walk(level, x, y),
+      waits: ({ level, ...at }) => {
+        const { x, y } = tileOf(at);
+        return this.#waiting || this.#atlas.waits(level, x, y);
+      },
+      door: (level, { x, y }) => {
+        if (this.isLocked(level, x, y)) return 'locked';
+        return this.#atlas.told(level, x, y)?.door === 'closed' ? 'opens' : undefined;
+      },
+      open: (doors) => this.#atlas.open(doors.values()),
+    };
+    this.walk = new Walk({
+      floor, want: (at) => (this.#dark ? undefined : this.player?.want(at)), send: link.send,
+      locked: (level, { x, y }) => this.player?.locked(level, x, y),
+      jumped: () => {
+        this.#held ??= this.#drawn;
+        this.player?.jumped();
+      },
+    });
     this.ready = new Promise((done) => (this.#isReady = done));
     const atlas = () => this.#atlas;
     const generation = () => this.#generation;
@@ -111,34 +164,115 @@ export class World implements WorldSource {
   }
 
   /** The player is somewhere, and everything about the place follows. */
-  arrived({ plane, chunkTiles, ownId, self }: Arrived): void {
+  arrived({ tick, arrival, plane, chunkTiles, ownId, self, walking }: Arrived): void {
     if (plane !== this.#plane) this.#generation += 1;
     this.#plane = plane;
     this.#id = ownId;
-    this.#at = spotOf(self!);
     this.#own = undefined;
+    this.#bodies.clear();
     const { version } = this.#atlas;
     this.#atlas = new Atlas(chunkTiles);
     this.#atlas.version = version + 1;
     if (this.#pack) this.#atlas.pack = this.#pack;
+    this.#atlas.thingRadius = walking?.thingRadius ?? 0;
+    this.#walking = this.#link.walks ? walking : undefined;
     this.#waiting = true;
+    this.walk.arrived(tick, arrival, this.#walking, self!);
+    this.#follow();
   }
 
   /** Which pieces there are. */
   list({ chunks }: List): void {
     for (const { level, x, y, names } of chunks as readonly Chunk[]) this.#atlas.list({ level, x, y, names: names.map(hex) });
-    this.#pieces.want([...this.#atlas.sheets()].sort((a, b) => this.#far(a) - this.#far(b)).flatMap(({ names }) => names));
+    this.#fetch();
     this.#touch();
   }
 
-  /** What is in sight. So far only the player's own character is drawn. */
-  see({ things, moved }: Sight): void {
-    for (const thing of [...things, ...moved]) if (thing.id === this.#id) {
-      this.#at = spotOf(thing);
-      this.#facing = thing.facing;
-      this.#own = undefined;
-      this.#touch();
+  /** Asks for the pieces, near ones first. */
+  #fetch(): void { this.#pieces.want([...this.#atlas.sheets()].sort((a, b) => this.#far(a) - this.#far(b)).flatMap(({ names }) => names)); }
+
+  /** What is in sight. So far only the player's own character and doors are drawn; the rest is only in the way. */
+  see({ tick, things, moved, gone, tiles }: Sight): void {
+    for (const { level, x, y, door, blocked } of tiles) this.#atlas.tell(level, x, y, { door: door === Tile_Door.OPEN ? 'open' : door === Tile_Door.CLOSED ? 'closed' : 'none', blocked });
+    let own: Sight['moved'][number]['position'];
+    let bodies = false;
+    for (const thing of [...things, ...moved]) {
+      if (thing.id === this.#id) {
+        own = thing.position;
+        if (this.walk.idle) this.#turn(thing.facing, false);
+        continue;
+      }
+      const { level, x, y } = thing.position!;
+      const body = 'body' in thing ? (thing.body === Thing_Body.SQUARE ? 'square' : thing.body === Thing_Body.ROUND ? 'round' : undefined) : this.#bodies.get(thing.id)?.body;
+      bodies = this.#bodies.delete(thing.id) || bodies;
+      if (!body) continue;
+      this.#bodies.set(thing.id, { level, ...tileOf({ x, y }), body });
+      bodies = true;
     }
+    for (const id of gone) bodies = this.#bodies.delete(id) || bodies;
+    if (bodies) this.#atlas.bodies = this.#bodies.values();
+    this.walk.saw(tick, own, this.#link.now());
+    this.#follow();
+  }
+
+  /** The server's answer to the player's steps. */
+  positions({ tick, arrival, sights, self }: Positions): void {
+    this.walk.told(tick, arrival, sights, self, this.#link.now());
+    this.#follow();
+  }
+
+  /** Makes the steps that are due. */
+  advance(now = this.#link.now()): void {
+    if (this.#stopped) return;
+    this.walk.advance(now);
+    const [x, y] = this.walk.direction;
+    this.#turn(x === 0 && y === 0 ? this.#facing : Math.round((Math.atan2(x, -y) / (2 * Math.PI)) * 256) & 255, this.walk.moving);
+  }
+
+  /** What a search for a way needs to know. */
+  get walkable(): Walkable | undefined {
+    const { walker, spot: { level } } = this.walk;
+    return walker && this.#walking && { walker, speed: this.#walking.speed, climb: this.#walking.maxClimb, ground: (x, y) => this.#atlas.walk(level, x, y, true) };
+  }
+
+  /** Whether a door is closed and will not open. */
+  isLocked(level: number, x: number, y: number): boolean {
+    const told = this.#atlas.told(level, x, y);
+    return told?.door === 'closed' && told.blocked;
+  }
+
+  #turn(facing: number, moving: boolean): void {
+    const same = eighth(facing) === eighth(this.#facing) && moving === this.#moving;
+    [this.#facing, this.#moving] = [facing, moving];
+    // The art has no more directions, so nothing else would show.
+    if (same) return;
+    this.#own = undefined;
+    this.#dirty = true;
+  }
+
+  /** Where the character is drawn now, while the place shows. */
+  own(now: number, dark = false): Live | undefined {
+    this.#dark = dark;
+    this.advance(now);
+    this.#follow(now);
+    return this.#held ?? this.#drawn;
+  }
+
+  /** Whether the place to show is still on its way. */
+  get hidden(): boolean { return this.#waiting && this.#state !== undefined; }
+
+  /** Keeps the tile that everything is seen from under the character. */
+  #follow(now = this.#link.now()): void {
+    const { level, x, y } = this.walk.shown(now);
+    const { x: column, y: row } = tileOf({ x, y });
+    this.#drawn = { level, x: x / UNITS_PER_TILE - 0.5, y: y / UNITS_PER_TILE - 0.5, jump: this.walk.jumps };
+    if (this.#at && this.#at.level === level && this.#at.x === column && this.#at.y === row) return;
+    this.#at = { level, x: column, y: row };
+    this.#dirty = true;
+    // Upstairs may be a place of which nothing is here yet.
+    if (!this.#held || this.#waiting || this.#complete()) return;
+    this.#waiting = true;
+    this.#fetch();
   }
 
   /** Something about the pieces is new. */
@@ -147,9 +281,11 @@ export class World implements WorldSource {
   #touch(): void {
     this.#atlas.take((name) => this.#pieces.get(name), (name) => this.#pieces.settled(name));
     this.#dirty = true;
-    if (!this.#waiting || !this.#complete()) return;
-    this.#waiting = false;
-    this.#isReady();
+    if (this.#waiting && this.#complete()) {
+      this.#waiting = false;
+      this.#isReady();
+    }
+    this.walk.look();
   }
 
   /** How far a chunk is from the player; those on other levels count as further. */
@@ -179,8 +315,11 @@ export class World implements WorldSource {
   }
 
   fill(): MapUpdate | undefined {
-    if (!this.#dirty || this.#waiting) return undefined;
+    this.#atlas.settleDoors();
+    if ((!this.#dirty && !this.#held && this.#atlas.doors === this.#doors) || this.#waiting) return undefined;
     this.#dirty = false;
+    this.#doors = this.#atlas.doors;
+    this.#held = undefined;
     return this.#compose();
   }
 
@@ -190,7 +329,7 @@ export class World implements WorldSource {
   /** Works out what is in sight, from the middle of the player's tile. */
   #look(): void {
     const { level, x, y } = this.#at!;
-    const from = `${this.#plane} ${this.#atlas.version} ${level} ${x} ${y}`;
+    const from = `${this.#plane} ${this.#atlas.version} ${this.#atlas.doors} ${level} ${x} ${y}`;
     if (from === this.#lookedFrom) return;
     this.#lookedFrom = from;
     const all = this.#explored.get(this.#plane) ?? new Map<number, Set<number>>();
@@ -220,7 +359,7 @@ export class World implements WorldSource {
 
   #compose(): MapUpdate | undefined {
     this.#look();
-    const { level: own, x, y, off } = this.#at!;
+    const { level: own, x, y } = this.#at!;
     const before = this.#state?.generation === this.#generation ? this.#state : undefined;
     const levels = new Map<number, Level>();
     const changed = new Map<number, Set<number>>();
@@ -241,7 +380,7 @@ export class World implements WorldSource {
     }
     for (const [level, tiles] of before?.levels ?? []) if (!levels.has(level)) changed.set(level, new Set(tiles.keys()));
     const { version } = this.#atlas;
-    const player: MapState['player'] = { x, y, level: own, subLayer: 0, ...(off && { off }) };
+    const player: MapState['player'] = { x, y, level: own, subLayer: 0 };
     if (before && version === this.#version && changed.size === 0 && sameSpot(before.player, player)) return undefined;
     this.#version = version;
     this.#state = {
@@ -286,19 +425,22 @@ export class World implements WorldSource {
   }
 
   #self(): MapObject {
-    const { off, above } = this.#at!;
     const animation = this.#pack!.animation(STAND_IN);
     return {
       layer: LayerKind.LIVING, flags: 0, face: animation ?? this.#pack!.face(STAND_IN, false),
       // The art counts from 1, which is no direction, and then clockwise from north.
-      ...(animation !== undefined && { animated: { speed: 1, direction: 2 + (Math.round(this.#facing / EIGHTH) % 8), flags: 0, state: 0 } }),
-      ...(off && { off }), ...(above !== 0 && { height: above }),
+      ...(animation !== undefined && { animated: { speed: 1, direction: 2 + eighth(this.#facing), flags: this.#moving ? MOVING : 0, state: 0 } }),
     };
   }
 
-  stop(): void { this.#pieces.stop(); }
+  /** The connection is gone. The world stays as it was seen last, and nobody walks in it. */
+  stop(): void {
+    this.#stopped = true;
+    this.#turn(this.#facing, false);
+    this.#pieces.stop();
+  }
 }
 
 const NOWHERE: MapInfo = { name: '', music: '', weather: '', region: '', regionId: '', path: '' };
 const sameSpot = (a: MapState['player'], b: MapState['player']): boolean =>
-  a.x === b.x && a.y === b.y && a.level === b.level && a.off?.[0] === b.off?.[0] && a.off?.[1] === b.off?.[1];
+  a.x === b.x && a.y === b.y && a.level === b.level;

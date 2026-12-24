@@ -2,6 +2,15 @@ import type { Cover } from './cover.ts';
 import type { MapObject, MapState, MapUpdate } from './map.ts';
 import type { SkyTime } from './sky.ts';
 
+/** Where the player's character is right now, between tiles: (3, 4) is the middle of tile (3, 4). */
+export interface Live {
+  readonly level: number;
+  readonly x: number;
+  readonly y: number;
+  /** Another number means that it was taken here and did not walk. */
+  readonly jump: number;
+}
+
 /** What there is to draw of one game, wherever it comes from. */
 export interface WorldSource {
   readonly state: MapState | undefined;
@@ -15,6 +24,10 @@ export interface WorldSource {
   shows: ((update: MapUpdate, covered: ReadonlySet<number>) => void) | undefined;
   /** Tells how large the world is on the screen, in art pixels. Not much more than that is needed. */
   view(width: number, height: number): void;
+  /** Where to draw the player's character and what the view centres on, asked for each frame. Without it both glide from tile to tile. Nobody walks while the view is `dark`. */
+  own?(now: number, dark: boolean): Live | undefined;
+  /** The player is somewhere else, of which nothing can be shown yet. */
+  readonly hidden?: boolean;
   /** Takes up more of the world that is there without a word from the server; nothing if there is no more for now. */
   fill(): MapUpdate | undefined;
   /** Whether something that is in sight belongs to the place, as its author built it; undefined where nothing tells. */

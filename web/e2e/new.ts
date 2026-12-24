@@ -1,12 +1,14 @@
 /**
- * Looks around on a local new server, set up as the README says: logs in, waits for
- * the town, opens the windows there are, and comes back after a cut.
+ * Walks about on a local new server, set up as the README says: logs in, waits for
+ * the town, walks with keys, the mouse and clicks, opens the windows there are, and
+ * comes back after a cut.
  *
  *   ATRINIK_NAME=someone ATRINIK_PASSWORD_FILE=path npm run e2e:new -- [chromium|firefox|webkit] [directory for screenshots]
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { WebSocketRoute } from 'playwright-core';
+import type { Play } from '../src/atrinik/play.ts';
 import { atMost, BROWSERS, local, pageWith, screenshots } from './local.ts';
 
 const [name = 'chromium', directory = 'e2e/screenshots'] = process.argv.slice(2);
@@ -17,7 +19,7 @@ const password = readFileSync(file, 'utf8').trim();
 const server = process.env['ATRINIK_SERVER'] ?? 'ws://127.0.0.1:13327/v1/play';
 local(server);
 const out = screenshots(directory);
-atMost(60_000);
+atMost(90_000);
 const ok = (what: string) => console.log(`ok - ${what}`);
 
 const browser = await BROWSERS[name as keyof typeof BROWSERS]();
@@ -89,6 +91,59 @@ try {
   assert.ok(same, 'nothing is told again');
   ok('the world is steady');
 
+  // Walking: every step is foreseen, so the server never has to correct one.
+  const walk = () => page.evaluate(() => {
+    const { spot: { level, x, y }, steps, corrections, furthest } = (window.atrinik.app.play.value as unknown as Play).world.walk;
+    return { level, x: x / 1024, y: y / 1024, steps, corrections, furthest };
+  });
+  const stands = async () => {
+    for (let before = -1, now = 0; before !== now;) {
+      before = now;
+      await page.waitForTimeout(300);
+      now = (await walk()).steps;
+    }
+    return walk();
+  };
+  const start = await walk();
+  const far = (to: { x: number; y: number }, from: { x: number; y: number }) => Math.hypot(to.x - from.x, to.y - from.y);
+  let went = 0;
+  const frames: number[] = [];
+  for (const keys of [['KeyD'], ['KeyA'], ['KeyW', 'KeyD'], ['KeyS', 'KeyA'], ['ArrowUp'], ['ArrowDown']]) {
+    const from = await walk();
+    for (const key of keys) await page.keyboard.down(key);
+    frames.push(...await page.evaluate(async () => {
+      const [took, end]: [number[], number] = [[], performance.now() + 1000];
+      for (let last = performance.now(); last < end;) {
+        const now = await new Promise<number>((done) => requestAnimationFrame(() => done(performance.now())));
+        took.push(now - last);
+        last = now;
+      }
+      return took;
+    }));
+    for (const key of keys) await page.keyboard.up(key);
+    went = Math.max(went, far(await stands(), from));
+  }
+  assert.ok(went > 3, `one second leads ${went} tiles`);
+  await shot('walked');
+  // Holding the button walks towards the pointer, a click walks to a place.
+  await page.mouse.move(900, 360);
+  await page.mouse.down();
+  await page.waitForTimeout(800);
+  await page.mouse.up();
+  const held = await stands();
+  await page.mouse.click(520, 300);
+  const clicked = await stands();
+  assert.ok(far(clicked, held) > 0.5 || held.level !== clicked.level, 'a click leads somewhere');
+  // A key held while the window loses the focus does not go on.
+  await page.keyboard.down('KeyS');
+  await page.waitForTimeout(200);
+  await page.evaluate(() => dispatchEvent(new Event('blur')));
+  const left = await stands();
+  await page.keyboard.up('KeyS');
+  assert.equal(left.corrections, 0, `${left.corrections} corrections, by ${left.furthest} tiles at most`);
+  frames.sort((a, b) => a - b);
+  ok(`${left.steps - start.steps} steps without a correction; frames take ${frames[frames.length >> 1]!.toFixed(0)} ms, and ${frames[Math.floor(frames.length * 0.95)]!.toFixed(0)} ms at the 95th percentile`);
+
   const windows = page.getByRole('navigation').getByRole('button');
   const offered = (await windows.allInnerTexts()).map((text) => text.trim()).filter((text) => text !== '');
   assert.deepEqual(offered, ['Map', 'Help', 'Settings']);
@@ -98,8 +153,7 @@ try {
     await page.getByRole('dialog', { name: what }).or(page.getByRole('region', { name: what })).first().waitFor();
     await page.keyboard.press('Escape');
   }
-  for (const key of ['ArrowUp', 'i', 'k', 'p', '1', 'Enter', 'Escape', ' ']) await page.keyboard.press(key);
-  await page.mouse.click(700, 330);
+  for (const key of ['i', 'k', 'p', '1', 'Enter', 'Escape', ' ']) await page.keyboard.press(key);
   ok('only the windows for what this server can do are there, and other keys do nothing');
 
   const before = sent.length;
@@ -110,6 +164,11 @@ try {
   }
   await inTown();
   assert.ok(sent.length > before && !sent.slice(before).some((message) => message.includes(password)), 'the password is not sent again');
+  await page.keyboard.down('KeyD');
+  await page.waitForTimeout(500);
+  await page.keyboard.up('KeyD');
+  const again = await stands();
+  assert.ok(again.steps > 5 && again.corrections === 0, 'and walking goes on');
   await shot('back');
   ok('a cut connection comes back by itself, without the password');
 

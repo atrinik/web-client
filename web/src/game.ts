@@ -15,6 +15,7 @@ import { fixed, type SkyTime } from './world/sky.ts';
 import type { WorldSource } from './world/source.ts';
 import { Scene, type Placed } from './world/scene.ts';
 import { TILE_HEIGHT, TILE_WIDTH } from './world/grid.ts';
+import { Veil } from './veil.ts';
 
 const CLIFF = 26;
 /** How long the first view waits for its pictures. */
@@ -81,6 +82,8 @@ export class Game implements WorldView {
   #center: readonly [number, number] = [0, 0];
   #running = true;
   #artReady = false;
+  readonly #veil = new Veil();
+  #art: Art | undefined;
   /** Something was drawn, so there is something to point at. */
   #drawn = false;
   #zoom: number = 2;
@@ -109,6 +112,7 @@ export class Game implements WorldView {
     fingers(surface, {
       tap: (x, y) => moving.click(this.pick(x, y)),
       steer: (right, down) => this.controls.steer(right, down),
+      ...(moving.aim && { aim: (right: number, down: number) => moving.aim!(right, down) }),
       resize: (step) => this.#resize(step),
       middle: () => {
         const { left, top, width, height } = surface.getBoundingClientRect();
@@ -172,6 +176,7 @@ export class Game implements WorldView {
       this.#artReady = true;
       if (art.pending === 0) complete();
     });
+    this.#art = art;
     this.#scene = new Scene(this.#world, art, animations, this.#source.cover, new Mason(upload));
     this.#finds = new Finds(this.#scene, ({ level, x, y, object }) => this.#source.fixed(level, x, y, object));
     this.#scene.time = this.time;
@@ -213,13 +218,17 @@ export class Game implements WorldView {
   readonly #frame = (now: number): void => {
     if (!this.#running) return;
     requestAnimationFrame(this.#frame);
-    if (now - this.#filled > FILL_MS) {
+    const { dark } = this.#veil;
+    this.#veil.frame(now, this.#source.hidden === true, this.#art?.pending ?? 0);
+    if (dark !== this.#veil.dark) this.canvas.style.opacity = this.#veil.dark === 0 ? '' : `${1 - this.#veil.dark}`;
+    if (now - this.#filled > FILL_MS && this.#veil.fills) {
       const update = this.#source.fill();
       if (update) {
         this.#filled = now;
         this.#show(update, new Set(update.state.levels.keys()));
         this.#events.filled();
       }
+      if (!this.#source.hidden) this.#veil.filled(now);
     }
     this.draw(now);
   };
@@ -242,7 +251,7 @@ export class Game implements WorldView {
         scene.refresh(performance.now());
       }
       scene.time = this.time;
-      const center = scene.frame(performance.now());
+      const center = scene.frame(performance.now(), this.#source.own?.(now, this.#veil.dark === 1));
       world.setCamera({ center, zoom: this.#zoom, sampling: 'nearest' });
       rendering = true;
       renderer.submitWorld(world, { clockMillis: Math.floor(now) });

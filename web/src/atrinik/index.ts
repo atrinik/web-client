@@ -4,6 +4,7 @@ import type { Connection, End, Events, Login, Page, Part } from '../server.ts';
 import { loadPack, type Pack } from './pack.ts';
 import { Pieces } from './pieces.ts';
 import { Play } from './play.ts';
+import { tileOf } from './walk.ts';
 import { World } from './world.ts';
 
 /** How long the server may take to answer at all. */
@@ -84,6 +85,8 @@ class AtrinikConnection implements Connection {
   #pack: Promise<Pack> | undefined;
   #files = '';
   #world: World | undefined;
+  /** The server knows the rule for walking. */
+  #walks = false;
   #play: Play | undefined;
   #own: number | undefined;
   #entered = false;
@@ -100,7 +103,10 @@ class AtrinikConnection implements Connection {
 
   enter(name: string): AnyPlay {
     const world = this.#world!;
-    const play = this.#play = new Play(name, world);
+    const play = this.#play = new Play(name, world, {
+      now: this.#browser.now, later: this.#page.later,
+      use: (arrival, { level, ...at }) => this.#send({ case: 'useExit', value: { arrival, level, ...tileOf(at) } }),
+    });
     void this.#pack!.then((pack) => {
       if (this.#over) return;
       world.use(pack);
@@ -131,7 +137,7 @@ class AtrinikConnection implements Connection {
       this.#files = files;
       const socket = this.#socket = this.#browser.dial(play);
       socket.binaryType = 'arraybuffer';
-      socket.onopen = () => this.#send({ case: 'hello', value: { features: [Feature.WORLD] } });
+      socket.onopen = () => this.#send({ case: 'hello', value: { features: [Feature.WORLD, Feature.WALKING] } });
       socket.onmessage = ({ data }) => this.#receive(data);
       socket.onclose = () => this.#end(this.#reached ? 'the connection was cut' : 'the server cannot be reached', 'cut');
     } catch (error) {
@@ -179,7 +185,8 @@ class AtrinikConnection implements Connection {
       case 'pieces': return this.#own === undefined ? undefined : this.#world?.list(message.value);
       case 'sight': return this.#own === undefined ? undefined : this.#world?.see(message.value);
       case 'place': return this.#play?.at(message.value);
-      // Positions belong to walking, and what is not known is ignored.
+      case 'positions': return this.#own === undefined ? undefined : this.#world?.positions(message.value);
+      // What is not known is ignored.
       default:
     }
   }
@@ -188,6 +195,7 @@ class AtrinikConnection implements Connection {
     if (this.#limits || !limits) return;
     this.#limits = limits;
     this.#listen(limits.silenceSeconds * 1000);
+    this.#walks = features.includes(Feature.WALKING);
     if (!features.includes(Feature.WORLD)) return this.#end('this server has no world to show', 'broken');
     const { ticket } = this.#pocket;
     // Everything takes a while, so it begins now.
@@ -213,7 +221,9 @@ class AtrinikConnection implements Connection {
     this.#pocket.ticket = { address: this.#address, account, password, token, seconds: this.#limits.resumeSeconds };
     this.#send({ case: 'tokenReceived', value: {} });
     const pieces = new Pieces(`${this.#files}pieces/`, { get: this.#browser.get, later: this.#page.later }, () => this.#world?.touch());
-    this.#world = new World(pieces);
+    this.#world = new World(pieces, {
+      walks: this.#walks, now: this.#browser.now, send: (last, steps) => this.#send({ case: 'steps', value: { last, steps: steps.map(([x, y]) => ({ x, y })) } as never }),
+    });
     this.#events.library(this.#pack.then(({ library }) => library));
     this.#events.characters(account, [{ name: account, archetype: '', region: '', animation: 0, level: 0 }]);
   }

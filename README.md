@@ -91,7 +91,7 @@ yet; only the build for play.atrinik.com has it ([docs/DEPLOYMENT.md](docs/DEPLO
 ### The new server
 
 Atrinik's new server ([`atrinik/server`](https://github.com/atrinik/server)) has its own protocol and world.
-So far one can log in and look around; walking comes next. It answers on its own computer
+So far one person can log in and walk through the world; other players come next. It answers on its own computer
 only, and the page offers it only while developing and when the address names it.
 
 ```sh
@@ -146,10 +146,11 @@ and the gateway, and a page built with `npm run build:site`, which it serves
 itself. It takes the old version's files away, cuts the connection, and expects
 the game to come back and to offer the new version.
 
-`npm run e2e:new -- chromium` looks around on the new server of the section above:
-it logs in, opens the windows, cuts the connection and expects to be back without
+`npm run e2e:new -- chromium` walks about on the new server of the section above:
+it logs in, walks with keys and the mouse, opens the windows, cuts the connection and expects to be back without
 the password. `ATRINIK_NAME` names the account and `ATRINIK_PASSWORD_FILE` a file with its
-password. It tells how long the town took to show, and how much was loaded.
+password. It tells how long the town took to show, how much was loaded and how long frames take
+while walking, and fails if the server has to correct a step.
 
 The gateway's `-record DIRECTORY` keeps what a local server sends, for decoder
 tests. Use it with throwaway accounts only.

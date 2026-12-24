@@ -1,5 +1,6 @@
 import type { Piece, PieceLook, PieceValue } from '@seraphinastudios/tilewright-pack/piece';
-import { LayerKind, SUB_LAYERS, tileKey, type Emitter, type MapObject, type Occluder, type Tile } from '../world/map.ts';
+import type { WalkTile } from '@seraphinastudios/tilewright-pack/walk';
+import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type Emitter, type MapObject, type Occluder, type Tile } from '../world/map.ts';
 import type { Grid } from './sight.ts';
 import type { Pack } from './pack.ts';
 
@@ -37,11 +38,20 @@ export interface Cell {
   readonly sky: boolean;
   readonly light: number;
   readonly occluder: Occluder;
+  /** Whether its door shows as open; undefined without one. */
+  readonly door: boolean | undefined;
   readonly shown: readonly Shown[];
   readonly lights: readonly Emitter[];
+  /** What it does to whoever walks: as it is, and with its doors open. */
+  readonly walks: readonly [asIs: WalkTile, open: WalkTile];
   /** The tiles made of it, by what of it shows. */
   readonly tiles: Map<number, Tile>;
 }
+
+/** What the server said about a tile. */
+export interface Told { readonly door: 'none' | 'open' | 'closed'; readonly blocked: boolean }
+/** Where nothing is, nobody can stand. */
+const NOTHING: WalkTile = { height: 0, solid: true, radius: 0 };
 
 /** The pieces listed for one chunk. */
 export interface Chunk { readonly level: number; readonly x: number; readonly y: number; readonly names: readonly string[] }
@@ -85,8 +95,18 @@ export class Atlas implements Grid {
   /** What a look becomes at a height, for each piece. */
   readonly #things = new WeakMap<Piece, Map<string, Shown | null>>();
   #pack: Pack | undefined;
+  /** By level and tile. */
+  readonly #told = new Map<number, Map<number, Told>>();
+  /** Doors that the player has opened, before the server said so. */
+  #opened = new Map<number, Set<number>>();
+  /** Things that are not in the pieces and stop people, by level and tile. */
+  #bodies = new Map<number, Map<number, 'square' | 'round'>>();
+  /** How large a round thing is, in units. */
+  thingRadius = 0;
   /** Counts the changes. */
   version = 0;
+  /** And those of doors, which change neither the sky nor the roofs. */
+  doors = 0;
 
   constructor(size: number) { this.size = size; }
 
@@ -113,7 +133,12 @@ export class Atlas implements Grid {
       const tiles = this.size ** 2;
       level.set(key, before?.complete ? { ...before, names: chunk.names, settled: false, kept: true }
         : { ...chunk, pieces: [], settled: false, complete: false, kept: false, sky: false, cells: [], open: new Uint8Array(tiles), exposed: new Uint8Array(tiles) });
-    } else level.delete(key);
+    } else {
+      level.delete(key);
+      // What was said about its tiles goes with it.
+      const told = this.#told.get(chunk.level);
+      for (const tile of told?.keys() ?? []) if (Math.floor(tileX(tile) / this.size) === chunk.x && Math.floor(tileY(tile) / this.size) === chunk.y) told!.delete(tile);
+    }
     if (level.size === 0) this.#levels.delete(chunk.level);
     this.#changed();
   }
@@ -161,13 +186,92 @@ export class Atlas implements Grid {
 
   #at({ x: cx, y: cy }: Sheet, x: number, y: number): number { return (y - cy * this.size) * this.size + x - cx * this.size; }
 
+  /** What the server says about a tile, until it says something else. */
+  tell(level: number, x: number, y: number, told: Told): void {
+    const tiles = this.#told.get(level) ?? new Map<number, Told>();
+    this.#told.set(level, tiles);
+    const key = tileKey(x, y);
+    if (told.door === 'none' && !told.blocked) tiles.delete(key);
+    else tiles.set(key, told);
+    this.#stale.add(`${level} ${x} ${y}`);
+  }
+
+  told(level: number, x: number, y: number): Told | undefined { return this.#told.get(level)?.get(tileKey(x, y)); }
+
+  /** The doors that count as open although the server has not said so yet. */
+  open(doors: Iterable<{ readonly level: number; readonly tile: { readonly x: number; readonly y: number } }>): void {
+    const before = this.#opened;
+    this.#opened = new Map();
+    for (const { level, tile } of doors) this.#opened.set(level, (this.#opened.get(level) ?? new Set()).add(tileKey(tile.x, tile.y)));
+    for (const [one, other] of [[before, this.#opened], [this.#opened, before]] as const) for (const [level, keys] of one) for (const key of keys) {
+      if (!other.get(level)?.has(key)) this.#stale.add(`${level} ${tileX(key)} ${tileY(key)}`);
+    }
+  }
+
+  /** Tiles whose doors may look different now; one may close and open again before anybody looks. */
+  readonly #stale = new Set<string>();
+  /** Shows the doors as they are now. It comes before every picture. */
+  settleDoors(): void {
+    for (const name of this.#stale) {
+      const [level, x, y] = name.split(' ').map(Number) as [number, number, number];
+      const sheet = this.#sheet(level, x, y);
+      const cell = sheet?.cells[this.#at(sheet, x, y)];
+      if (cell && cell.door !== undefined && cell.door !== this.#isOpen(level, x, y)) this.#turn(level, x, y);
+    }
+    this.#stale.clear();
+  }
+
+  /** Whether the door on a tile is open; undefined if only the piece knows. */
+  #isOpen(level: number, x: number, y: number): boolean | undefined {
+    const key = tileKey(x, y);
+    if (this.#opened.get(level)?.has(key)) return true;
+    const door = this.#told.get(level)?.get(key)?.door ?? 'none';
+    return door === 'none' ? undefined : door === 'open';
+  }
+
+  /** The door of a tile has moved. */
+  #turn(level: number, x: number, y: number): void {
+    const sheet = this.#sheet(level, x, y);
+    if (sheet) sheet.cells[this.#at(sheet, x, y)] = undefined;
+    this.doors += 1;
+  }
+
+  /** Things that stop people and are in no piece. */
+  set bodies(bodies: Iterable<{ readonly level: number; readonly x: number; readonly y: number; readonly body: 'square' | 'round' }>) {
+    this.#bodies = new Map();
+    for (const { level, x, y, body } of bodies) {
+      const tiles = this.#bodies.get(level) ?? new Map<number, 'square' | 'round'>();
+      this.#bodies.set(level, tiles);
+      if (tiles.get(tileKey(x, y)) !== 'square') tiles.set(tileKey(x, y), body);
+    }
+  }
+
+  /** What a tile does to the player who walks; `through` takes every door as open that may open. */
+  walk(level: number, x: number, y: number, through = false): WalkTile {
+    const cell = this.cell(level, x, y);
+    if (!cell) return NOTHING;
+    const key = tileKey(x, y);
+    const told = this.#told.get(level)?.get(key);
+    const open = through || this.#opened.get(level)?.has(key) === true || told?.door === 'open';
+    const found = cell.walks[open ? 1 : 0];
+    const body = this.#bodies.get(level)?.get(key);
+    if (told?.blocked || (told?.door === 'closed' && !open) || body === 'square') return found.solid ? found : { ...found, solid: true };
+    return body === 'round' && found.radius === 0 ? { ...found, radius: this.thingRadius } : found;
+  }
+
+  /** Whether a piece that may hold one of the tiles around is still on its way. */
+  waits(level: number, x: number, y: number): boolean {
+    for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) if (this.#unknown(level, x + dx, y + dy) && !this.#sheet(level, x + dx, y + dy)!.settled) return true;
+    return false;
+  }
+
   /** What is on a tile; nothing also where a piece has not arrived. */
   cell(level: number, x: number, y: number): Cell | undefined {
     const sheet = this.#sheet(level, x, y);
     if (!sheet) return undefined;
     const at = this.#at(sheet, x, y);
     let cell = sheet.cells[at];
-    if (cell === undefined) sheet.cells[at] = cell = this.#read(sheet, at);
+    if (cell === undefined) sheet.cells[at] = cell = this.#read(sheet, at, this.#isOpen(level, x, y));
     return cell ?? undefined;
   }
 
@@ -230,7 +334,7 @@ export class Atlas implements Grid {
   }
 
   /** Reads a tile. Where several pieces of a chunk hold it, the last one counts. */
-  #read({ pieces }: Sheet, at: number): Cell | null {
+  #read({ pieces }: Sheet, at: number, open: boolean | undefined): Cell | null {
     const found = pieces.findLast(({ piece, starts }) => piece.ground.some((layer) => layer[at] !== 0) || starts[at] !== starts[at + 1] || piece.zoneGrid[at] !== 0);
     if (!found) return null;
     const { piece, starts } = found;
@@ -240,7 +344,9 @@ export class Atlas implements Grid {
     const height = piece.heights[at]!;
     const ground = floors.length > 0 || here.some(({ look }) => look.tag === 'ground');
     const roof = here.some(({ look }) => look.roof);
-    const opaque = here.some(({ look }) => look.opaque);
+    // An open door stops neither sight nor people; whatever else is there still does.
+    const opaque = here.some(({ look }) => look.opaque && !(open && look.tag === 'door'));
+    const hasDoor = here.some(({ look }) => look.tag === 'door');
     const taken = new Set<number>();
     /** How high the floors are above the ground, by their sub-layers. What is on them is drawn from there. */
     const raised = new Map<number, number>();
@@ -259,7 +365,7 @@ export class Atlas implements Grid {
         under = raised.get(below)!;
         break;
       }
-      const thing = this.#thing(piece, index, layer, kind === LayerKind.FLOOR ? height + z : z - under);
+      const thing = this.#thing(piece, index, layer, kind === LayerKind.FLOOR ? height + z : z - under, look.tag === 'door' ? open ?? look.body === 'none' : false);
       if (thing) shown.push(thing);
     }
     return {
@@ -269,15 +375,32 @@ export class Atlas implements Grid {
         sides: opaque ? 0xffff : 0, down: ground || roof ? 15 : 0,
       },
       lights: here.flatMap(({ look }) => (look.tag === 'light' ? emitterOf(look) ?? [] : [])), tiles: new Map(),
+      door: hasDoor ? open ?? here.every(({ look }) => look.tag !== 'door' || look.body === 'none') : undefined,
+      walks: this.#walks(pieces, at),
     };
   }
 
-  #thing(piece: Piece, index: number, layer: number, height: number): Shown | null {
+  /** What a tile does to whoever walks there. Here a piece with no more than a zone on it does not count. */
+  #walks(pieces: Sheet['pieces'], at: number): Cell['walks'] {
+    const found = pieces.findLast(({ piece, starts }) => piece.ground.some((layer) => layer[at] !== 0) || starts[at] !== starts[at + 1]);
+    if (!found) return [NOTHING, NOTHING];
+    const { piece, starts } = found;
+    const floors = piece.ground.flatMap((layer) => (layer[at] ? [piece.looks[layer[at]! - 1]!] : []));
+    const looks = [...floors, ...piece.things.slice(starts[at], starts[at + 1]).map(({ look }) => piece.looks[look]!)];
+    const ground = floors.length > 0 || looks.some(({ tag }) => tag === 'ground');
+    const walk = (some: readonly PieceLook[]): WalkTile => ({
+      height: piece.heights[at]!, solid: !ground || some.some(({ body }) => body === 'square'), radius: some.some(({ body }) => body === 'round') ? this.thingRadius : 0,
+    });
+    const asIs = walk(looks);
+    return [asIs, looks.some(({ tag }) => tag === 'door') ? walk(looks.filter(({ tag }) => tag !== 'door')) : asIs];
+  }
+
+  #thing(piece: Piece, index: number, layer: number, height: number, open: boolean): Shown | null {
     const known = this.#things.get(piece) ?? new Map<string, Shown | null>();
     this.#things.set(piece, known);
-    const name = `${index} ${layer} ${height}`;
+    const name = `${index} ${layer} ${height} ${open}`;
     let thing = known.get(name);
-    if (thing === undefined) known.set(name, (thing = this.#pack ? describe(piece.looks[index]!, layer, height, this.#pack) : null));
+    if (thing === undefined) known.set(name, (thing = this.#pack ? describe(piece.looks[index]!, layer, height, this.#pack, open) : null));
     return thing;
   }
 }
@@ -291,7 +414,7 @@ function startsOf({ things, chunkSize }: Piece): Uint32Array {
 }
 
 /** How a thing of a piece looks. Every field may be missing. */
-function describe(look: PieceLook, layer: number, height: number, pack: Pack): Shown {
+function describe(look: PieceLook, layer: number, height: number, pack: Pack, open: boolean): Shown {
   const { fields } = look;
   const flat = layer % SUB_LAYERS === LayerKind.FLOOR || layer % SUB_LAYERS === LayerKind.FLOOR_MASK;
   const direction = Math.max(0, DIRECTIONS.indexOf(text(fields.get('direction'))));
@@ -302,7 +425,7 @@ function describe(look: PieceLook, layer: number, height: number, pack: Pack): S
   const [image, name] = [text(fields.get('image')), text(fields.get('animation'))];
   const animation = !elsewhere && steps > 0 ? pack.animation(name) : undefined;
   // The pictures of a door go from closed to open, and those of a gate from open to closed.
-  const last = look.tag === 'door' && (text(fields.get('kind')) === 'gate') === (look.body !== 'none');
+  const last = look.tag === 'door' && (text(fields.get('kind')) === 'gate') !== open;
   // Roofs and lamps stand still, but their direction chooses the picture among those of an animation.
   const face = () => (name === '' ? undefined : pack.still(name, direction + 1, last)) ?? pack.face(image || name, flat);
   const emitter = look.tag === 'light' ? undefined : emitterOf(look);
