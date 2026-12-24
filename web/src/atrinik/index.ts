@@ -1,4 +1,8 @@
-import { decodeServer, encodeClient, Feature, Goodbye_Reason, LoginRefused_Reason, type ClientMessage, type Limits, type LoginRefused, type ServerMessage } from '@atrinik/play-protocol';
+import {
+  decodeServer, encodeClient, Feature, Goodbye_Reason, isCharacterName, Look_Gender, LoginRefused_Reason, MAXIMUM_CHARACTERS,
+  type Characters, type ClientMessage, type Limits, type LoginRefused, type Look, type Refused, type ServerMessage,
+} from '@atrinik/play-protocol';
+import type { Making } from '../assets/rules.ts';
 import type { Play as AnyPlay } from '../play/play.ts';
 import type { Connection, End, Events, Login, Page, Part } from '../server.ts';
 import { loadPack, type Pack } from './pack.ts';
@@ -6,6 +10,7 @@ import { Pieces } from './pieces.ts';
 import { Play } from './play.ts';
 import { dialTransport, offered } from './transport.ts';
 import { tileOf } from './walk.ts';
+import { BAD_NAME, loginRefusal, NAMES, refusal, tooMany, type Wish } from './words.ts';
 import { World } from './world.ts';
 
 /** How long the server may take to answer at all. */
@@ -39,6 +44,9 @@ const BROWSER: Browser = {
   get: (url, options) => fetch(url, options), pack: loadPack, now: () => performance.now(),
 };
 const OPEN = 1;
+type Case = NonNullable<ClientMessage['message']['case']>;
+/** What the page can send. */
+type Sent = { [One in Case]: { case: One; value: Omit<Extract<ClientMessage['message'], { case: One }>['value'], '$typeName' | '$unknown'> } }[Case];
 
 /** What lets a page back into the game without the password. It is never kept anywhere but here. */
 interface Ticket {
@@ -49,17 +57,21 @@ interface Ticket {
   /** How long the character waits, and since when. */
   readonly seconds: number;
   cut?: number;
+  /** The character that entered last. */
+  character: string;
 }
 /** Holds the one ticket of the page. */
 interface Pocket {
   ticket: Ticket | undefined;
   /** Servers that only a WebSocket reaches from here. */
   readonly plain: Set<string>;
+  /** The server and name of an account that was to be made when the connection broke. It may exist. */
+  doubt: string | undefined;
 }
 
 const GOODBYE: Readonly<Record<number, readonly [reason: string, end: End]>> = {
   [Goodbye_Reason.FEATURE_MISSING]: ['this page is too old for the server. Please reload it', 'broken'],
-  [Goodbye_Reason.TAKEN_OVER]: ['somebody logged in with this character somewhere else', 'broken'],
+  [Goodbye_Reason.TAKEN_OVER]: ['somebody logged in to this account somewhere else', 'broken'],
   [Goodbye_Reason.SHUTTING_DOWN]: ['the server is shutting down', 'lost'],
   [Goodbye_Reason.SERVER_FULL]: ['the server is full', 'lost'],
   [Goodbye_Reason.LOGIN_TIMEOUT]: ['logging in took too long', 'broken'],
@@ -94,7 +106,9 @@ class AtrinikConnection implements Connection {
   #over = false;
   #reached = false;
   /** The answer to a login or a return is awaited. */
-  #asked: 'login' | 'resume' | undefined;
+  #asked: 'login' | 'register' | 'resume' | undefined;
+  /** This login only finds out whether the account exists already. */
+  #looksFirst = false;
   #heard = 0;
   #cancel: (() => void) | undefined;
   /** Stops waiting for WebTransport, while it is tried. */
@@ -110,6 +124,15 @@ class AtrinikConnection implements Connection {
   #play: Play | undefined;
   #own: number | undefined;
   #entered = false;
+  /** The server has a list of characters. */
+  #lists = false;
+  /** What it said last; nothing before that, or if the player came straight back into the world. */
+  #list: Characters | undefined;
+  #requests = 0;
+  /** What the player wants from the server, until it answers. */
+  #wish: { readonly request: number; readonly what: Wish; waits: boolean } | undefined;
+  /** The number of the last step in the world before. */
+  #steps = 0;
   /** Stops the reports of corrections; missing until the first one is due. */
   #cancelReport: (() => void) | undefined;
   #counts = false;
@@ -119,12 +142,46 @@ class AtrinikConnection implements Connection {
     void Promise.resolve().then(() => this.#start());
   }
 
-  get ready(): boolean { return !this.#over && this.#world !== undefined; }
+  get ready(): boolean { return !this.#over && !this.#wish && (this.#list !== undefined || this.#world !== undefined); }
+  get lists(): boolean { return this.#lists; }
 
-  /** The server gives every account its character. */
-  create(): void { this.#events.complaint('This server makes no characters yet.'); }
+  create(name: string, look: string): void {
+    if (this.#isName(name)) this.#want('make', (request) => ({ case: 'makeCharacter', value: { request, name, look: Number(look) } }));
+  }
 
-  enter(name: string): AnyPlay {
+  name(id: string, name: string): void {
+    if (this.#isName(name)) this.#want('name', (request) => ({ case: 'nameCharacter', value: { request, character: Number(id), name } }));
+  }
+
+  #isName(name: string): boolean {
+    const is = isCharacterName(name);
+    // The answer comes later, as from the server.
+    if (!is) void Promise.resolve().then(() => { if (!this.#over) this.#events.complaint(BAD_NAME); });
+    return is;
+  }
+
+  leave(): void {
+    if (this.#lists && this.#entered && !this.#wish) this.#want('leave', (request) => ({ case: 'leave', value: { request } }));
+  }
+
+  stay(): void { if (this.#wish?.waits) this.#send({ case: 'stay', value: { request: this.#wish.request } }); }
+
+  /** Asks the server for something. It does one thing after the other. */
+  #want(what: Wish, message: (request: number) => Sent): void {
+    this.#wish = { request: this.#requests += 1, what, waits: false };
+    this.#send(message(this.#requests));
+  }
+
+  enter(id: string): AnyPlay {
+    const character = this.#own === undefined ? this.#list?.characters.find(({ number }) => `${number}` === id) : undefined;
+    const { ticket } = this.#pocket;
+    if (character) {
+      this.#want('enter', (request) => ({ case: 'enter', value: { request, character: character.number } }));
+      this.#world = this.#newWorld();
+      this.#world.look = character.look!;
+      if (ticket) ticket.character = character.name;
+    }
+    const name = character?.name ?? (this.#lists ? ticket?.character ?? '' : id);
     const world = this.#world!;
     const play = this.#play = new Play(name, world, {
       now: this.#browser.now, later: this.#page.later,
@@ -216,7 +273,7 @@ class AtrinikConnection implements Connection {
     socket.binaryType = 'arraybuffer';
     socket.onopen = () => {
       opened?.();
-      this.#send({ case: 'hello', value: { features: [Feature.WORLD, Feature.WALKING, Feature.CORRECTIONS] } });
+      this.#send({ case: 'hello', value: { features: [Feature.WORLD, Feature.WALKING, Feature.CORRECTIONS, Feature.CHARACTERS] } });
     };
     socket.onmessage = ({ data }) => this.#receive(data);
     socket.onclose = () => this.#end(this.#reached ? 'the connection was cut' : 'the server cannot be reached', 'cut');
@@ -232,7 +289,7 @@ class AtrinikConnection implements Connection {
     this.#cancel = this.#page.later(() => this.#listen(patience), left);
   }
 
-  #send(message: { [Case in NonNullable<ClientMessage['message']['case']>]: { case: Case; value: Omit<Extract<ClientMessage['message'], { case: Case }>['value'], '$typeName' | '$unknown'> } }[NonNullable<ClientMessage['message']['case']>]): void {
+  #send(message: Sent): void {
     if (this.#socket?.readyState === OPEN) this.#socket.send(encodeClient({ message }, this.#limits?.maxMessageBytes), message.case === 'steps');
   }
 
@@ -253,12 +310,25 @@ class AtrinikConnection implements Connection {
       case 'loginRefused': return this.#refused(message.value);
       case 'aliveCheck': return this.#send({ case: 'alive', value: { number: message.value.number } });
       case 'goodbye': return this.#end(...GOODBYE[message.value.reason] ?? ['the server ended the connection', 'broken'] as const);
-      case 'arrived':
-        if (!this.#world) return;
+      case 'arrived': {
+        if (!this.#world && (!this.#lists || this.#list)) return;
+        // The player was in the world when the connection broke, and is there again.
+        const isBack = !this.#world;
+        this.#world ??= this.#newWorld();
         this.#world.arrived(message.value);
         this.#own = message.value.ownId;
+        if (this.#wish?.what === 'enter') this.#wish = undefined;
         if (this.#counts && !this.#cancelReport) this.#report();
+        if (isBack) this.#events.characters(this.#login.account, [{ id: '', name: this.#pocket.ticket!.character, region: '', animation: 0, level: 0 }], true);
         return this.#begin();
+      }
+      case 'characters': return this.#listed(message.value);
+      case 'refused': return this.#denied(message.value);
+      case 'leaving':
+        if (this.#wish?.request !== message.value.request) return;
+        this.#wish.waits = true;
+        return this.#events.waiting?.(message.value.seconds);
+      case 'saving': return this.#events.failing?.(message.value.failing);
       // Before the character has arrived, these belong nowhere.
       case 'pieces': return this.#own === undefined ? undefined : this.#world?.list(message.value);
       case 'sight': return this.#own === undefined ? undefined : this.#world?.see(message.value);
@@ -275,8 +345,10 @@ class AtrinikConnection implements Connection {
     this.#listen(limits.silenceSeconds * 1000);
     this.#walks = features.includes(Feature.WALKING);
     this.#counts = this.#walks && features.includes(Feature.CORRECTIONS);
+    this.#lists = features.includes(Feature.CHARACTERS);
     if (!features.includes(Feature.WORLD)) return this.#end('this server has no world to show', 'broken');
-    const { ticket } = this.#pocket;
+    const { ticket, doubt } = this.#pocket;
+    if (this.#login.register && !this.#lists) return this.#events.refused('This server makes no accounts here. Ask whoever runs it for one.', { final: true, code: false });
     // Everything takes a while, so it begins now.
     this.#pack = this.#browser.pack();
     this.#pack.catch(() => {});
@@ -284,40 +356,97 @@ class AtrinikConnection implements Connection {
       this.#asked = 'resume';
       return this.#send({ case: 'resume', value: { token: ticket.token } });
     }
-    this.#events.busy('Logging in…');
-    this.#asked = 'login';
+    // Perhaps only the answer was lost, and the code is used up.
+    this.#looksFirst = this.#login.register && doubt === this.#isFor;
+    this.#identify(this.#login.register && !this.#looksFirst ? 'register' : 'login');
+  }
+
+  /** What the login is for. */
+  get #isFor(): string { return `${this.#address} ${this.#login.account}`; }
+
+  #identify(asked: 'login' | 'register'): void {
+    const { account: name, password, code: invite, register } = this.#login;
+    this.#events.busy(register ? 'Creating the account…' : 'Logging in…');
+    this.#asked = asked;
+    if (asked === 'register') this.#pocket.doubt = this.#isFor;
     try {
-      this.#send({ case: 'login', value: { name: this.#login.account, password: this.#login.password } });
+      this.#send(asked === 'register' ? { case: 'register', value: { invite, name, password } } : { case: 'login', value: { name, password } });
     } catch {
       this.#events.refused('A name may be 64 characters long and a password 256. Neither may be empty.', { final: true, code: false });
     }
   }
 
+  #newWorld(): World {
+    const pieces = new Pieces(`${this.#files}pieces/`, { get: this.#browser.get, later: this.#page.later }, () => world.touch());
+    const world = new World(pieces, {
+      walks: this.#walks, steps: this.#steps, now: this.#browser.now, send: (last, steps) => this.#send({ case: 'steps', value: { last, steps: steps.map(([x, y]) => ({ x, y })) } as never }),
+    });
+    return world;
+  }
+
   #loggedIn(token: Uint8Array): void {
     if (!this.#asked || !this.#limits || !this.#pack) return;
-    this.#asked = undefined;
+    this.#asked = this.#pocket.doubt = undefined;
     const { account, password } = this.#login;
-    this.#pocket.ticket = { address: this.#address, account, password, token, seconds: this.#limits.resumeSeconds };
+    this.#pocket.ticket = { address: this.#address, account, password, token, seconds: this.#limits.resumeSeconds, character: this.#pocket.ticket?.character ?? '' };
     this.#send({ case: 'tokenReceived', value: {} });
-    const pieces = new Pieces(`${this.#files}pieces/`, { get: this.#browser.get, later: this.#page.later }, () => this.#world?.touch());
-    this.#world = new World(pieces, {
-      walks: this.#walks, now: this.#browser.now, send: (last, steps) => this.#send({ case: 'steps', value: { last, steps: steps.map(([x, y]) => ({ x, y })) } as never }),
-    });
     this.#events.library(this.#pack.then(({ library }) => library));
-    this.#events.characters(account, [{ name: account, archetype: '', region: '', animation: 0, level: 0 }]);
+    // Otherwise the server says next whether the player is at the list or in the world.
+    if (this.#lists) return;
+    this.#world = this.#newWorld();
+    this.#events.characters(account, [{ id: account, name: account, region: '', animation: 0, level: 0 }], true);
+  }
+
+  /** The player is at the list, or something in it has changed. */
+  #listed(list: Characters): void {
+    if (!this.#lists || !this.#pocket.ticket) return;
+    const isAnswer = this.#wish !== undefined && this.#wish.request === list.request;
+    if (isAnswer) this.#wish = undefined;
+    if (this.#own !== undefined) {
+      // Only this leads out of the world.
+      if (!isAnswer) return;
+      this.#forgetWorld();
+      this.#pocket.ticket.character = '';
+    }
+    this.#list = list;
+    // The pictures are known by name only once their list is there.
+    const tell = (pack?: Pack) => {
+      if (this.#over || this.#list !== list) return;
+      this.#events.making?.(makingOf(list.looks, pack));
+      this.#events.characters(this.#login.account, list.characters.map(({ number, name, look, level, place, inWorld }) => ({
+        id: `${number}`, name, region: place, animation: pack?.animation(look!.animation) ?? 0, level, inWorld,
+      })));
+    };
+    this.#pack!.then(tell, () => tell());
+  }
+
+  /** The player is not in the world any more, or did not get in. */
+  #forgetWorld(): void {
+    this.#steps = Math.max(this.#steps, this.#world?.walk.steps ?? 0);
+    this.#world?.stop();
+    if (this.#play) this.#play.closed = true;
+    this.#world = this.#play = this.#own = undefined;
+    this.#entered = false;
+  }
+
+  #denied({ request, reason, retrySeconds }: Refused): void {
+    const wish = this.#wish;
+    if (!wish || wish.request !== request) return;
+    this.#wish = undefined;
+    if (wish.what === 'enter') this.#forgetWorld();
+    this.#events.complaint(refusal(wish.what, reason, retrySeconds));
   }
 
   #refused({ reason, retrySeconds }: LoginRefused): void {
-    const resuming = this.#asked === 'resume';
-    if (!this.#asked) return;
+    const asked = this.#asked;
+    if (!asked) return;
     this.#asked = undefined;
-    if (reason === LoginRefused_Reason.TOO_MANY_ATTEMPTS) {
-      const wait = `Too many attempts. Try again in ${retrySeconds === 1 ? 'a second' : `${retrySeconds} seconds`}.`;
-      // The token is still good.
-      return resuming ? this.#end(wait, 'lost') : this.#events.refused(wait, { final: true, code: false });
-    }
-    if (resuming) this.#pocket.ticket = undefined;
-    this.#events.refused(reason === LoginRefused_Reason.WRONG_NAME_OR_PASSWORD ? 'The name or the password is wrong.' : resuming ? AWAY : 'The server refused the login.', { final: true, code: false });
+    // The token is still good.
+    if (asked === 'resume' && reason === LoginRefused_Reason.TOO_MANY_ATTEMPTS) return this.#end(tooMany(retrySeconds), 'lost');
+    if (asked === 'resume') this.#pocket.ticket = undefined;
+    if (asked === 'login' && this.#looksFirst && reason === LoginRefused_Reason.WRONG_NAME_OR_PASSWORD) return this.#identify('register');
+    if (asked === 'register') this.#pocket.doubt = undefined;
+    this.#events.refused(asked === 'resume' ? AWAY : loginRefusal(reason, retrySeconds, this.#login.register), { final: true, code: false });
   }
 
   /** The game begins when the character is in the world and the page has taken it. */
@@ -331,7 +460,7 @@ class AtrinikConnection implements Connection {
   /** Tells the server once a minute how often it had to correct the player's steps. */
   #report(): void {
     this.#cancelReport = this.#page.later(() => {
-      const counted = this.#world!.walk.count();
+      const counted = this.#own === undefined ? undefined : this.#world?.walk.count();
       if (counted) this.#send({ case: 'corrections', value: counted });
       this.#report();
     }, REPORT_MS);
@@ -367,6 +496,7 @@ class AtrinikConnection implements Connection {
   #end(reason: string, end: End): void {
     if (this.#over) return;
     this.#stop();
+    if (this.#asked === 'register' && end === 'cut') reason += ' before the server answered. Try again: if your account was made, you will be logged in';
     // It opened and then let nothing through.
     if (this.#isTransport && !this.#reached) this.#pocket.plain.add(this.#address);
     const { ticket } = this.#pocket;
@@ -377,8 +507,21 @@ class AtrinikConnection implements Connection {
   }
 }
 
+/** What new characters can look like, by race. */
+function makingOf(looks: readonly Look[], pack: Pack | undefined): Making {
+  const races = new Map<string, { gender: string; archetype: string; face: string }[]>();
+  for (const { number, race, gender, image, animation } of looks) {
+    const name = race.charAt(0).toUpperCase() + race.slice(1);
+    const forms = races.get(name) ?? [];
+    races.set(name, forms);
+    const still = pack?.library.still(pack.animation(animation) ?? 0);
+    forms.push({ gender: gender === Look_Gender.MALE ? 'male' : gender === Look_Gender.FEMALE ? 'female' : 'other', archetype: `${number}`, face: (still !== undefined && pack?.library.faces[still]?.name) || image });
+  }
+  return { races: [...races].map(([name, forms]) => ({ name, description: '', forms })), hint: NAMES, most: MAXIMUM_CHARACTERS };
+}
+
 export const atrinik = (browser = BROWSER): Part => {
-  const pocket: Pocket = { ticket: undefined, plain: new Set() };
+  const pocket: Pocket = { ticket: undefined, plain: new Set(), doubt: undefined };
   return {
     forget: () => { pocket.ticket = undefined; },
     connect: (address, login, page, events) => new AtrinikConnection(browser, pocket, address, login, page, events),

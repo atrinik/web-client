@@ -1,10 +1,10 @@
 import { signal } from '@preact/signals';
 import type { Library } from './assets/library.ts';
-import { complaint, type Rules } from './assets/rules.ts';
+import { complaint, type Making, type Rules } from './assets/rules.ts';
 import { GATEWAYS, type ServerEntry } from './net/directory.ts';
 import type { Play, WorldView } from './play/play.ts';
 import type { Character, Connection, End, Login, Part } from './server.ts';
-import { isOpen, type Protocol } from './servers.ts';
+import type { Protocol } from './servers.ts';
 import { change, settings } from './settings.ts';
 
 export type Stage = 'servers' | 'login' | 'characters' | 'game';
@@ -44,6 +44,12 @@ export class App {
   readonly account = signal('');
   readonly characters = signal<readonly Character[]>([]);
   readonly rules = signal<Rules | undefined>(undefined);
+  /** What new characters can be. */
+  readonly making = signal<Making | undefined>(undefined);
+  /** The way into the game or out of it takes until then, in the time of `now`. */
+  readonly waiting = signal<{ readonly until: number; readonly entering: boolean } | undefined>(undefined);
+  /** The server cannot save what happens. */
+  readonly failing = signal(false);
   readonly library = signal<Library | undefined>(undefined);
   readonly play = signal<Play | undefined>(undefined);
   /** The game was lost; `retrying` while the app tries to come back by itself. */
@@ -57,6 +63,10 @@ export class App {
   #attempt = 0;
   #tries = 0;
   #entered = 0;
+  /** Since when the player is at the list of characters; nothing while the connection is gone. */
+  #listed: number | undefined;
+  /** A character is on its way into the game, or in it. */
+  #way: 'entering' | 'inside' | undefined;
   /** The present game came back after a loss. */
   #returned = false;
   #cancel: (() => void) | undefined;
@@ -96,14 +106,17 @@ export class App {
     await this.#connect(register);
   }
 
+  now(): number { return this.#around.now(); }
+
   /** Enters the game. */
-  enter(name: string): void {
+  enter(id: string): void {
     const connection = this.#connection;
     const library = this.#library;
     if (!connection?.ready || library === undefined) return;
     this.error.value = '';
     this.busy.value = 'Entering the game…';
-    const play = connection.enter(name);
+    this.#way = 'entering';
+    const play = connection.enter(id);
     // The map comes before the server says that the game has begun.
     play.view = this.#around.world(play, library, (reason) => {
       if (this.play.value === play) this.#fail(`Cannot show the world: ${reason}`);
@@ -114,15 +127,27 @@ export class App {
   /** Says why a name or race will not do, or asks the server for the character. */
   create(name: string, archetype: string): void {
     if (this.busy.value || !this.#connection?.ready) return;
-    const rules = this.rules.value;
-    this.error.value = rules ? complaint('A character name', name, rules.character) : '';
+    const limits = this.making.value?.character;
+    this.error.value = limits ? complaint('A character name', name, limits) : '';
     if (this.error.value) return;
     this.busy.value = 'Creating the character…';
     this.#connection.create(name, archetype);
   }
 
-  /** Leaves the game for the character list, which needs a new connection. */
+  /** Gives a character that has no name one. */
+  name(id: string, name: string): void {
+    if (this.busy.value || !this.#connection?.ready) return;
+    this.error.value = '';
+    this.busy.value = 'Saving the name…';
+    this.#connection.name?.(id, name);
+  }
+
+  /** Stays after all, in the game or at the list. */
+  stay(): void { this.#connection?.stay?.(); }
+
+  /** Leaves the game for the character list, which may need a new connection. */
   async changeCharacter(): Promise<void> {
+    if (this.#connection?.leave && this.#way === 'inside') return this.#connection.leave();
     if (!this.#login) return this.leave();
     this.#drop();
     this.stage.value = 'characters';
@@ -163,16 +188,22 @@ export class App {
     this.#tries = 0;
     this.#hangUp();
     this.#part?.forget?.();
-    this.play.value?.stop();
-    this.play.value = undefined;
-    this.lost.value = undefined;
+    this.#leavePlay();
     this.characters.value = [];
     this.busy.value = '';
+  }
+
+  /** Nobody is in the game any more, nor on the way. */
+  #leavePlay(): void {
+    this.play.value?.stop();
+    this.play.value = this.lost.value = this.#way = undefined;
   }
 
   #hangUp(): void {
     this.#connection?.close();
     this.#connection = undefined;
+    this.waiting.value = undefined;
+    this.failing.value = false;
     this.library.value?.release();
     this.library.value = undefined;
     this.#library = undefined;
@@ -192,6 +223,8 @@ export class App {
     if (server?.address === undefined || !login) return;
     const mine = ++this.#attempt;
     const stale = () => mine !== this.#attempt;
+    /** Which character to go on with, and whether the first to enter does so after a loss. */
+    let [returning, cameBack] = [back, back !== undefined];
     this.#hangUp();
     this.error.value = '';
     this.busy.value = 'Connecting…';
@@ -203,38 +236,55 @@ export class App {
       this.#part = part;
       this.#connection = part.connect(server.address, { ...login, register }, { address: this.#around.page, later: this.#around.later }, {
         busy: mind((text) => (this.busy.value = text)),
-        rules: mind((rules) => (this.rules.value = rules)),
+        rules: mind((rules) => (this.rules.value = this.making.value = rules)),
+        making: mind((making) => (this.making.value = making)),
         library: mind((library) => {
           this.#library = library;
           library.then((loaded) => {
             if (this.#library === library) this.library.value = loaded;
           }, () => { /* Entering the game reports it. */ });
         }),
-        characters: mind((account, characters) => {
+        characters: mind((account, characters, straight = false) => {
           this.account.value = account;
           change({ account });
           this.characters.value = characters;
+          // Something else in the list has changed, and the character is still on its way.
+          if (this.#way === 'entering' && !this.#connection?.ready) return;
           this.busy.value = '';
           this.error.value = '';
-          const wanted = back ?? (isOpen(server.protocol) ? undefined : characters[0]?.name);
-          if (wanted !== undefined && characters.some(({ name }) => name === wanted)) {
+          this.waiting.value = undefined;
+          const wanted = straight ? characters[0] : characters.find(({ name }) => name === returning);
+          // Whoever leaves the game later wants the list.
+          returning = undefined;
+          if (wanted) {
             const before = this.play.value;
             before?.stop();
-            this.enter(wanted);
+            this.enter(wanted.id);
             // What was said before stays readable.
             if (before) this.play.value?.resume(before);
             return;
           }
-          if (back !== undefined) {
-            this.play.value?.stop();
-            this.play.value = this.lost.value = undefined;
-          }
+          this.#leavePlay();
+          if (this.stage.value !== 'characters') this.#listed = undefined;
+          this.#listed ??= this.#around.now();
           this.stage.value = 'characters';
         }),
         complaint: mind((text) => {
           this.busy.value = '';
+          this.waiting.value = undefined;
+          if (this.#way === 'inside') {
+            if (text) this.play.value?.note(text);
+            return;
+          }
+          // The character did not get in, and the player is at the list again.
+          if (this.#way === 'entering' && this.#connection?.ready) {
+            this.#leavePlay();
+            this.stage.value = 'characters';
+          }
           this.error.value = text;
         }),
+        waiting: mind((seconds) => (this.waiting.value = { until: this.#around.now() + seconds * 1000, entering: this.#way === 'entering' })),
+        failing: mind((isFailing) => (this.failing.value = isFailing)),
         refused: mind((reason, { final, code }) => {
           if (back === undefined) this.#fail(reason);
           else {
@@ -245,9 +295,11 @@ export class App {
         }),
         entered: mind(() => {
           this.busy.value = '';
-          this.lost.value = undefined;
+          this.lost.value = this.waiting.value = undefined;
+          this.#way = 'inside';
           this.#entered = this.#around.now();
-          this.#returned = back !== undefined;
+          this.#returned = cameBack;
+          cameBack = false;
           this.stage.value = 'game';
         }),
         closed: mind((reason, end) => this.#ended(reason, end)),
@@ -263,7 +315,10 @@ export class App {
     this.#cancel = undefined;
     this.busy.value = '';
     this.#connection = undefined;
+    this.waiting.value = undefined;
+    if (this.stage.value === 'characters' && this.#comesBackToList(reason, end)) return;
     if (this.stage.value !== 'game') return this.#fail(this.play.value || this.characters.value.length > 0 ? `Disconnected: ${reason}` : `Could not connect: ${reason}`);
+    this.#way = undefined;
     // The world stays as it was seen last, behind the notice.
     let again = true;
     const inGame = this.lost.value === undefined;
@@ -282,6 +337,21 @@ export class App {
       if (settings.value.reconnect) void this.comeBack();
       else this.lost.value = { reason, retrying: false };
     }, wait);
+  }
+
+  /** The connection broke at the list, or on the way from there. If the server still knows the player, the page comes back by itself, as from the game. */
+  #comesBackToList(reason: string, end: End): boolean {
+    const isFirst = this.#listed !== undefined;
+    if (isFirst && this.#around.now() - this.#listed! > LASTING_MS) this.#tries = 0;
+    this.#listed = undefined;
+    const wait = isFirst && this.#tries === 0 ? 0 : RETRIES[this.#tries];
+    if (!(end === 'cut' || (end === 'lost' && !isFirst)) || !settings.value.reconnect || wait === undefined) return false;
+    this.#tries += 1;
+    this.#leavePlay();
+    this.error.value = '';
+    this.busy.value = `Disconnected: ${reason}. Trying again…`;
+    this.#cancel = this.#around.later(() => void this.#connect(false), wait);
+    return true;
   }
 }
 

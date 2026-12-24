@@ -17,6 +17,8 @@ export interface Figure extends Omit<Live, 'jump'> {
   readonly key: number;
   /** The same one for as long as they look the same. */
   readonly object: MapObject;
+  /** What to write above them. */
+  readonly label?: string;
 }
 
 /** What there is to draw of one game, wherever it comes from. */

@@ -1071,6 +1071,21 @@ test('figures move with every frame, and stand on the ground there', () => {
   assert.equal(world.objects.get(id), before, 'nothing is told of who stands still');
 });
 
+test('names go with the heads of those who have one', () => {
+  const { scene, show } = start();
+  show(state(0, 0, { 0: field(20) }));
+  const at = (x: number) => {
+    scene.frame(x * 1000, undefined, [{ key: 1, level: 0, x, y: 0, object: wolf, label: 'Mira' }, { key: 2, level: 0, x: 2, y: 0, object: wolf }]);
+    return [...scene.labels()];
+  };
+  const [low, ...more] = at(1);
+  assert.deepEqual([low!.key, low!.text, more], [1, 'Mira', []]);
+  const high = at(5)[0]!;
+  assert.deepEqual([high.spot.x - low!.spot.x, high.spot.y - low!.spot.y, high.spot.height - low!.spot.height], [4, 0, 20], 'also up a step');
+  scene.frame(6000, undefined, []);
+  assert.deepEqual([...scene.labels()], []);
+});
+
 test('figures that come later fade in, and fade out where they were', () => {
   const { scene, show, drawn, world } = start();
   show(state(0, 0, { 0: field() }));

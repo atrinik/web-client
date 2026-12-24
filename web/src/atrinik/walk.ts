@@ -107,7 +107,8 @@ export class Walk {
   /** A step that led somewhere was confirmed since the last answer. */
   #hasWalked = false;
 
-  constructor(around: Around) { this.#around = around; }
+  /** `last` is the number of the last step on this connection. */
+  constructor(around: Around, last = 0) { [this.#around, this.#last] = [around, last]; }
 
   get spot(): Spot { return this.#spot; }
   get arrival(): number { return this.#arrival; }

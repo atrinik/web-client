@@ -20,6 +20,7 @@ import type { RichContext } from './rich.tsx';
 import { DialogueWindow, HelpWindow, Notice, PageWindow } from './talk.tsx';
 import { SettingsWindow } from './settings.tsx';
 import { reload } from './version.tsx';
+import { Failing, Waiting } from './waiting.tsx';
 
 /** How long large words stay. */
 const ANNOUNCE_MS = 4000;
@@ -214,6 +215,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
       <World play={play} />
       <div class="corner">
         <Me play={play} rules={app.rules.value} />
+        <Failing app={app} />
         {has(play, 'party') && <Companions play={play} type={type} />}
       </div>
       {has(play, 'combat') && <TargetPanel play={play} />}
@@ -241,6 +243,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
         {open.value === '' && !page && <MiniMap play={play} library={library} open={() => toggle('map')} />}
         {has(play, 'items', 'stats') && <Nearby key={keyOf(play)} play={play} library={library} />}
       </div>
+      <Waiting app={app} />
       <Menu play={play} shown={open.value} toggle={toggle} />
       <Lost app={app} version={version} />
     </div>

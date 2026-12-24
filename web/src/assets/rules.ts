@@ -8,8 +8,18 @@ export interface Race {
 /** The characters a name or password may have, and how many. */
 export interface Limits { readonly allowed: string; readonly minimum: number; readonly maximum: number }
 
-export interface Rules {
+/** What a new character can be. */
+export interface Making {
   readonly races: readonly Race[];
+  /** What its name may be; missing if the connection judges that. */
+  readonly character?: Limits;
+  /** The same in words. */
+  readonly hint?: string;
+  /** How many characters an account can have. */
+  readonly most?: number;
+}
+
+export interface Rules extends Making {
   readonly account: Limits;
   readonly character: Limits;
   readonly password: Limits;

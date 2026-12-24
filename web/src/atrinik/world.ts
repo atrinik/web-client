@@ -25,7 +25,7 @@ const LEAST = 24;
 const LAG = 1;
 /** How many tiles down the screen one level is further up. */
 const RISE = (2 * STOREY) / TILE_HEIGHT;
-/** Players have no picture of their own yet. */
+/** For a player of whom the server gives no picture. */
 const STAND_IN = 'human_male';
 /** For how many eighths of a second each picture of a player or a creature shows. The server does not say; nearly all creatures are drawn for this. */
 const [PLAYER_PACE, CREATURE_PACE] = [1, 4];
@@ -48,6 +48,8 @@ const MOVING = 1;
 export interface Link {
   /** The server knows the same rule for walking. Without it the character only goes where the server puts it. */
   readonly walks: boolean;
+  /** The number of the last step on this connection, if the player was in the world before. */
+  readonly steps?: number;
   now(): number;
   send(last: number, steps: readonly Direction[]): void;
 }
@@ -100,6 +102,7 @@ export class World implements WorldSource {
   #held: Live | undefined;
   #drawn: Live | undefined;
   #own: MapObject | undefined;
+  #ownLook = NOBODY;
   #ownTile: { readonly under: Tile; readonly own: MapObject; readonly tile: Tile } | undefined;
   #state: MapState | undefined;
   /** What was seen of each plane since the page was opened, by level. */
@@ -144,7 +147,7 @@ export class World implements WorldSource {
         this.#held ??= this.#drawn;
         this.player?.jumped();
       },
-    });
+    }, link.steps);
     this.ready = new Promise((done) => (this.#isReady = done));
     const atlas = () => this.#atlas;
     const generation = () => this.#generation;
@@ -167,8 +170,17 @@ export class World implements WorldSource {
     this.#touch();
   }
 
+  /** What the player looks like. */
+  set look({ image, animation }: Pick<Look, 'image' | 'animation'>) {
+    if (image === this.#ownLook.image && animation === this.#ownLook.animation) return;
+    this.#ownLook = { ...NOBODY, image, animation };
+    this.#own = undefined;
+    this.#dirty = true;
+  }
+
   /** Goes on from the connection before: what was seen is still known. */
   resume(before: World): void {
+    this.look = before.#ownLook;
     this.#explored = before.#explored;
     this.#pieces.adopt(before.#pieces);
     this.#touch();
@@ -215,6 +227,7 @@ export class World implements WorldSource {
     for (const thing of [...things, ...moved]) {
       if (thing.id === this.#id) {
         own = thing.position;
+        if ('image' in thing) this.look = thing;
         if (this.walk.idle) this.#turn(thing.facing, false);
         continue;
       }
@@ -298,7 +311,7 @@ export class World implements WorldSource {
       return [key, isSame ? before : { look, direction, moving, object: this.#person(facing, moving, look) }];
     }));
     const explored = this.#explored.get(this.#plane);
-    return shown.map(({ key, level, x, y }) => {
+    return shown.map(({ key, level, x, y, look }) => {
       // Whoever sees somebody also sees what they stand on.
       const { x: column, y: row } = tileOf({ x, y });
       const [tiles, at] = [explored?.get(level), tileKey(column, row)];
@@ -306,7 +319,7 @@ export class World implements WorldSource {
         tiles.add(at);
         this.#dirty = true;
       }
-      return { key, level, x: x / UNITS_PER_TILE - 0.5, y: y / UNITS_PER_TILE - 0.5, object: this.#met.get(key)!.object };
+      return { key, level, x: x / UNITS_PER_TILE - 0.5, y: y / UNITS_PER_TILE - 0.5, object: this.#met.get(key)!.object, ...(!look.isCreature && look.name && { label: look.name }) };
     });
   }
 
@@ -496,20 +509,20 @@ export class World implements WorldSource {
   }
 
   #withPlayer(under: Tile): Tile {
-    const own = this.#own ??= this.#person(this.#facing, this.#moving);
+    const own = this.#own ??= this.#person(this.#facing, this.#moving, this.#ownLook);
     if (this.#ownTile?.under !== under || this.#ownTile.own !== own) {
       this.#ownTile = { under, own, tile: { ...under, objects: new Map([...under.objects, [own.layer, own]]) } };
     }
     return this.#ownTile.tile;
   }
 
-  #person(facing: number, moving: boolean, { name, creature }: Look = NOBODY): MapObject {
-    const { image, animation: wanted } = creature ?? { image: STAND_IN, animation: STAND_IN };
+  #person(facing: number, moving: boolean, { name, isCreature, ...look }: Look): MapObject {
+    const { image, animation: wanted } = isCreature || look.image || look.animation ? look : { image: STAND_IN, animation: STAND_IN };
     const animation = this.#pack!.animation(wanted);
     return {
       layer: LayerKind.LIVING, flags: 0, face: animation ?? this.#pack!.face(image || wanted, false), ...(name && { name }),
       // The art counts from 1, which is no direction, and then clockwise from north.
-      ...(animation !== undefined && { animated: { speed: creature ? CREATURE_PACE : PLAYER_PACE, direction: 2 + eighth(facing), flags: moving ? MOVING : 0, state: 0 } }),
+      ...(animation !== undefined && { animated: { speed: isCreature ? CREATURE_PACE : PLAYER_PACE, direction: 2 + eighth(facing), flags: moving ? MOVING : 0, state: 0 } }),
     };
   }
 
@@ -521,7 +534,7 @@ export class World implements WorldSource {
   }
 }
 
-const NOBODY: Look = { name: '', creature: undefined };
+const NOBODY: Look = { name: '', image: '', animation: '', isCreature: false };
 const NOWHERE: MapInfo = { name: '', music: '', weather: '', region: '', regionId: '', path: '' };
 const sameSpot = (a: MapState['player'], b: MapState['player']): boolean =>
   a.x === b.x && a.y === b.y && a.level === b.level;

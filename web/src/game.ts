@@ -9,6 +9,7 @@ import { renderers, type Backend } from './renderer.ts';
 import { ZOOMS } from './settings.ts';
 import { Finds, type Screen } from './world/finds.ts';
 import { LayerKind, type MapState, type MapUpdate } from './world/map.ts';
+import { Names } from './world/names.ts';
 import { Overlay, type Spot } from './world/overlay.ts';
 import { Mason } from './world/walls.ts';
 import { fixed, type SkyTime } from './world/sky.ts';
@@ -68,6 +69,7 @@ export class Game implements WorldView {
   /** Holds the canvas, which may have to be replaced, and takes the player's input for it. */
   readonly #surface = document.createElement('div');
   readonly overlay = new Overlay();
+  readonly #names = new Names();
   readonly controls: Controls;
   readonly #events: GameEvents;
   readonly #options: GameOptions;
@@ -100,6 +102,7 @@ export class Game implements WorldView {
     this.#options = options;
     this.#fresh();
     this.view.className = 'world';
+    this.overlay.element.prepend(this.#names.element);
     this.view.append(surface, this.overlay.element);
     this.#events = events;
     this.controls = new Controls(surface, moving, (x, y) => this.pick(x, y), this.#abort.signal, options.keys);
@@ -197,6 +200,7 @@ export class Game implements WorldView {
   stop(): void {
     this.#running = false;
     this.#abort.abort();
+    this.#names.stop();
     this.#renderer?.destroy();
     this.#renderer = undefined;
   }
@@ -220,7 +224,7 @@ export class Game implements WorldView {
     requestAnimationFrame(this.#frame);
     const { dark } = this.#veil;
     this.#veil.frame(now, this.#source.hidden === true, this.#art?.pending ?? 0);
-    if (dark !== this.#veil.dark) this.canvas.style.opacity = this.#veil.dark === 0 ? '' : `${1 - this.#veil.dark}`;
+    if (dark !== this.#veil.dark) this.canvas.style.opacity = this.#names.element.style.opacity = this.#veil.dark === 0 ? '' : `${1 - this.#veil.dark}`;
     const all = now - this.#filled > FILL_MS;
     if ((all || this.#source.rest) && this.#veil.fills) {
       const update = this.#source.fill(all);
@@ -265,6 +269,7 @@ export class Game implements WorldView {
       if (now - this.#looked > LOOK_MS && this.#finds!.look(this.#screen(renderer, scene))) this.#looked = now;
       const target = this.#events.target();
       const spot = target && scene.actor(target.id);
+      this.#names.draw(now, scene.labels(), (at) => this.#place(at, center), { width: this.canvas.clientWidth, height: this.canvas.clientHeight });
       this.overlay.draw(performance.now(), (at) => this.#place(at, center), spot && { ...target, spot });
       this.#events.drawn?.();
     } catch (error) {

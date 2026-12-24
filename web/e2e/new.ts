@@ -1,27 +1,41 @@
 /**
- * Walks about on a local new server, set up as the README says: logs in, waits for
- * the town, walks with keys, the mouse and clicks, meets a second player, opens the
- * windows there are, and comes back after a cut. Both accounts have the same password.
- * If server and browser have WebTransport, it starts with that, and comes back over a
- * WebSocket as well.
+ * Plays on a local new server, set up as the README says: two players make accounts
+ * with an invite code and characters, one of them with the keyboard alone and on a
+ * narrow page. They wait for the town, walk with keys, the mouse and clicks, meet, see
+ * each other's names, open the windows there are, come back after a cut, and change
+ * characters. If server and browser have WebTransport, it starts with that, and comes
+ * back over a WebSocket as well.
  *
- *   ATRINIK_NAME=someone ATRINIK_OTHER_NAME=friend ATRINIK_PASSWORD_FILE=path npm run e2e:new -- [chromium|firefox|webkit] [directory for screenshots]
+ *   ATRINIK_INVITE_FILE=path npm run e2e:new -- [chromium|firefox|webkit] [directory for screenshots]
+ *
+ * The file has a code for at least two accounts. On a server without a list of
+ * characters, two accounts with the same password take its place:
+ *
+ *   ATRINIK_NAME=someone ATRINIK_OTHER_NAME=friend ATRINIK_PASSWORD_FILE=path npm run e2e:new -- …
  */
 import assert from 'node:assert/strict';
+import { randomBytes, randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import type { WebSocketRoute } from 'playwright-core';
+import { decodeClient, encodeServer, Refused_Reason } from '@atrinik/play-protocol';
+import type { Page, WebSocketRoute } from 'playwright-core';
 import type { Play } from '../src/atrinik/play.ts';
 import { atMost, BROWSERS, local, pageWith, screenshots } from './local.ts';
 
 const [name = 'chromium', directory = 'e2e/screenshots'] = process.argv.slice(2);
 assert.ok(name in BROWSERS, `one of ${Object.keys(BROWSERS).join(', ')}`);
-const [account, friend, file] = [process.env['ATRINIK_NAME'], process.env['ATRINIK_OTHER_NAME'], process.env['ATRINIK_PASSWORD_FILE']];
-assert.ok(account && friend && file, 'ATRINIK_NAME and ATRINIK_OTHER_NAME name accounts of the server, and ATRINIK_PASSWORD_FILE the file with their password');
-const password = readFileSync(file, 'utf8').trim();
+const { ATRINIK_INVITE_FILE: inviteFile, ATRINIK_PASSWORD_FILE: file } = process.env;
+const letters = Array.from({ length: 8 }, () => String.fromCharCode(97 + randomInt(26))).join('');
+const [account, friend] = inviteFile ? [`one ${letters}`, `two ${letters}`] : [process.env['ATRINIK_NAME'], process.env['ATRINIK_OTHER_NAME']];
+assert.ok(inviteFile || (account && friend && file), 'ATRINIK_INVITE_FILE names a file with an invite code, or ATRINIK_NAME, ATRINIK_OTHER_NAME and ATRINIK_PASSWORD_FILE two accounts and the file with their password');
+const invite = inviteFile && readFileSync(inviteFile, 'utf8').trim();
+assert.ok(invite !== '', 'there is a code in ATRINIK_INVITE_FILE');
+const password = invite ? randomBytes(12).toString('hex') : readFileSync(file!, 'utf8').trim();
+/** The characters of the two players, and one more of the first. */
+const [hero, other, spare] = [`Hero ${letters}`, `Other ${letters}`, `Spare ${letters}`];
 const server = process.env['ATRINIK_SERVER'] ?? 'ws://127.0.0.1:13327/v1/play';
 local(server);
 const out = screenshots(directory);
-atMost(150_000);
+atMost(200_000);
 const ok = (what: string) => console.log(`ok - ${what}`);
 
 const browser = await BROWSERS[name as keyof typeof BROWSERS]();
@@ -42,13 +56,15 @@ page.on('requestfinished', (request) => {
 });
 let link: WebSocketRoute | undefined;
 let links = 0;
+/** Answers a message in place of the server, or does not. */
+let answers: ((message: Uint8Array) => boolean) | undefined;
 const sent: string[] = [];
 await page.routeWebSocket(/\/v1\/play/, (route) => {
   local(route.url());
   const there = route.connectToServer();
   route.onMessage((message) => {
     sent.push(Buffer.from(message).toString('latin1'));
-    there.send(message);
+    if (!answers?.(Buffer.from(message))) there.send(message);
   });
   [link, links] = [route, links + 1];
 });
@@ -84,23 +100,76 @@ await page.addInitScript(() => {
 });
 const shot = (what: string) => page.screenshot({ path: `${out}/${name}-new-${what}.png` });
 const inTown = (of = page) => of.waitForFunction(() => window.atrinik?.game?.scene?.state !== undefined && window.atrinik.app.stage.value === 'game' && !window.atrinik.app.lost.value && window.atrinik.app.play.value!.loading.value === '');
+/** The page of the other player. */
+let second: Page | undefined;
 
 try {
   await page.goto(pageWith({ backend: 'webgl2', server }));
   await page.getByRole('button', { name: 'New test server' }).click();
-  assert.equal(await page.getByRole('button', { name: 'New account' }).count(), 0, 'accounts are not made here');
-  const logIn = async (word: string, of = page, who = account) => {
+  /** Nothing sticks out at the sides. */
+  const fits = async (of: Page) => assert.ok(await of.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page is not too wide');
+  const register = async (code: string, who = account!) => {
+    await page.fill('[name=account]', who);
+    await page.fill('[name=password]', password);
+    await page.fill('[name=again]', password);
+    await page.fill('[name=invite]', code);
+    await page.getByRole('button', { name: 'Create account' }).click();
+  };
+  if (invite) {
+    await page.getByRole('button', { name: 'New account' }).click();
+    await register('0000-0000-0000-0000');
+    await page.getByRole('alert').filter({ hasText: 'This invite code does not work.' }).waitFor();
+    await register(invite);
+    await page.getByRole('heading', { name: 'New character' }).waitFor();
+    await page.getByRole('button', { name: 'Log out' }).click();
+    ok('an invite code makes an account, and a wrong one does not');
+  }
+  const logIn = async (word: string, of = page, who = account!) => {
     await of.fill('[name=account]', who);
     await of.fill('[name=password]', word);
-    await of.getByRole('button', { name: 'Log in' }).click();
+    await of.getByRole('button', { name: 'Log in' }).last().click();
   };
   const isTransport = await page.evaluate(async (from) => 'WebTransport' in window && 'webtransport' in await (await fetch(from)).json(), new URL('info', server.replace(/^ws/, 'http')).href);
   await logIn(`${password}x`);
   await page.getByText('The name or the password is wrong.').waitFor();
   ok('a wrong password is refused');
 
+  const make = async (who: string, look: string) => {
+    await page.getByRole('group', { name: 'Race' }).getByRole('button').first().click();
+    await page.getByRole('group', { name: 'Gender' }).getByRole('button', { name: look, exact: true }).click();
+    await page.getByLabel('Character name').fill(who);
+    await page.getByRole('button', { name: 'Create character' }).click();
+  };
+  const choice = (who: string, of = page) => of.getByRole('listitem').getByRole('button', { name: who });
+  if (invite) {
+    await logIn(password);
+    await make('No', 'Female');
+    await page.getByRole('alert').filter({ hasText: '4 to 20 letters' }).waitFor();
+    await make(hero, 'Female');
+    await choice(hero).waitFor();
+    await page.getByRole('button', { name: 'New character' }).click();
+    await make(hero, 'Male');
+    await page.getByRole('alert').filter({ hasText: 'already has this name' }).waitFor();
+    await make(spare, 'Male');
+    await choice(spare).waitFor();
+    await shot('characters');
+    // The list is there again after a cut, without the login.
+    const all = async () => links + (await lines()).count;
+    const had = await all();
+    if (links > 0) await link!.close();
+    else await page.evaluate(() => (window as unknown as { lines: Lines }).lines.open.at(-1)!.close());
+    for (let tries = 0; await all() === had; tries += 1) {
+      assert.ok(tries < 200, 'the page connects again');
+      await page.waitForTimeout(50);
+    }
+    await page.waitForFunction(() => window.atrinik.app.busy.value === '');
+    assert.equal(await page.getByRole('listitem').count(), 2);
+    ok('characters are made, with names of their own, and the list comes back after a cut');
+  }
+
   const began = Date.now();
-  await logIn(password);
+  if (invite) await choice(hero).click();
+  else await logIn(password);
   await inTown();
   const took = Date.now() - began;
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
@@ -111,7 +180,7 @@ try {
   });
   assert.ok(place.name !== '' && place.tiles > 500, `there is a town: ${JSON.stringify(place)}`);
   const amount = Object.entries(fetched).map(([kind, [count, bytes]]) => `${count} ${kind} with ${Math.round(bytes! / 1024)} KiB`).join(', ');
-  ok(`${place.name} shows ${took} ms after the login, ${place.tiles} tiles from ${amount}`);
+  ok(`${place.name} shows ${took} ms after ${invite ? 'entering' : 'the login'}, ${place.tiles} tiles from ${amount}`);
   await page.waitForTimeout(1500);
   await shot('town');
 
@@ -178,13 +247,53 @@ try {
   ok(`${left.steps - start.steps} steps without a correction; frames take ${frames[frames.length >> 1]!.toFixed(0)} ms, and ${frames[Math.floor(frames.length * 0.95)]!.toFixed(0)} ms at the 95th percentile`);
 
   // Somebody else, in a browser of their own.
-  const second = await (await browser.newContext({ viewport: { width: 640, height: 480 } })).newPage();
-  second.setDefaultTimeout(15_000);
-  second.on('pageerror', (error) => errors.push(`the other page: ${error.message}`));
-  await second.goto(pageWith({ backend: 'webgl2', server }));
-  await second.getByRole('button', { name: 'New test server' }).click();
-  await logIn(password, second, friend);
-  await inTown(second);
+  const guest = await (await browser.newContext({ viewport: { width: 640, height: 480 } })).newPage();
+  second = guest;
+  guest.setDefaultTimeout(15_000);
+  guest.on('pageerror', (error) => errors.push(`the other page: ${error.message}`));
+  await guest.goto(pageWith({ backend: 'webgl2', server }));
+  if (invite) {
+    // Without a mouse, and on a narrow page.
+    await guest.setViewportSize({ width: 320, height: 640 });
+    /** Goes on to a part of the page by its name, as somebody who hears it does. */
+    const press = async (what: string, key = 'Enter', back = false) => {
+      for (let tries = 0; ; tries += 1) {
+        const at = await guest.evaluate(() => (document.activeElement as HTMLElement | null)?.innerText || (document.activeElement as HTMLInputElement | null)?.labels?.[0]?.innerText || '');
+        if (at.trim().startsWith(what)) break;
+        assert.ok(tries < 40, `the keyboard gets to ${what}`);
+        // Safari leaves buttons out unless a setting or this key is used.
+        await guest.keyboard.press(`${back ? 'Shift+' : ''}${name === 'webkit' ? 'Alt+' : ''}Tab`);
+      }
+      if (key) await guest.keyboard.press(key);
+    };
+    const write = async (what: string, text: string) => {
+      await press(what, '');
+      await guest.keyboard.type(text);
+    };
+    await guest.getByRole('button', { name: 'New test server' }).waitFor();
+    await press('New test server');
+    await guest.getByLabel('Account name').waitFor();
+    await press('New account', 'Enter', true);
+    await fits(guest);
+    await write('Account name', friend!);
+    await write('Password', password);
+    await write('Password again', password);
+    await write('Invite code', invite);
+    await guest.keyboard.press('Enter');
+    await guest.getByRole('heading', { name: 'New character' }).waitFor();
+    await fits(guest);
+    await write('Character name', other);
+    await guest.keyboard.press('Enter');
+    await choice(other, guest).waitFor();
+    await fits(guest);
+    await press(other);
+  } else {
+    await guest.getByRole('button', { name: 'New test server' }).click();
+    await logIn(password, guest, friend);
+  }
+  await inTown(guest);
+  if (invite) ok('all of that works with the keyboard alone, and on a narrow page');
+  await guest.setViewportSize({ width: 640, height: 480 });
   /** The player and the others, as a page draws them. */
   const drawn = (of = page) => of.evaluate(() => {
     const { world } = window.atrinik.app.play.value as unknown as Play;
@@ -195,31 +304,43 @@ try {
   const agree = async () => {
     const near = (a: readonly number[], b: readonly number[]) => a.every((part, at) => Math.abs(part - b[at]!) < 0.01);
     for (let tries = 0; ; tries += 1) {
-      const [one, two] = [await drawn(), await drawn(second)];
+      const [one, two] = [await drawn(), await drawn(guest)];
       if (one.others.some((other) => near(other, two.own)) && two.others.some((other) => near(other, one.own))) return two.own;
       assert.ok(tries < 40, `both see each other: ${JSON.stringify([one, two])}`);
       await page.waitForTimeout(250);
     }
   };
   // The first walked off and may be out of sight, so they meet where everybody starts.
-  await page.evaluate(([x, y]) => window.atrinik.app.play.value!.moving.click({ tile: [Math.round(x!), Math.round(y!), 0] }), (await drawn(second)).own.slice(1));
+  await page.evaluate(([x, y]) => window.atrinik.app.play.value!.moving.click({ tile: [Math.round(x!), Math.round(y!), 0] }), (await drawn(guest)).own.slice(1));
   await stands();
   const met = await agree();
-  await second.keyboard.down('KeyD');
+  if (invite) {
+    /** The names that show, and how far each is from the middle of the page. */
+    const names = (of: Page) => of.evaluate(() => [...document.querySelectorAll('.names .shown')].map((shown) => {
+      const { x, y, width } = shown.getBoundingClientRect();
+      return [shown.textContent, Math.hypot(x + width / 2 - innerWidth / 2, y - innerHeight / 2)] as const;
+    }));
+    await page.waitForTimeout(500);
+    const [one, two] = [await names(page), await names(guest)];
+    assert.ok(one.some(([text]) => text === other) && !one.some(([text]) => text === hero), `the first sees the name of the other: ${JSON.stringify(one)}`);
+    assert.ok(two.some(([text]) => text === hero) && !two.some(([text]) => text === other), `and the other way round: ${JSON.stringify(two)}`);
+    ok('each reads the name of the other one above their head');
+  }
+  await guest.keyboard.down('KeyD');
   await page.waitForTimeout(300);
-  /** How far the other one got in each frame, in tiles, and in how many milliseconds. Only creatures have names. */
-  const paces = await page.evaluate(async () => {
+  /** How far the other one got in each frame, in tiles, and in how many milliseconds. */
+  const paces = await page.evaluate(async (who) => {
     const { world } = window.atrinik.app.play.value as unknown as Play;
     const [places, end]: [number[][], number] = [[], performance.now() + 700];
     for (let now = 0; now < end;) {
       now = await new Promise<number>((done) => requestAnimationFrame(done));
-      const moving = world.others(now).filter(({ object }) => !object.name && object.animated?.flags === 1);
+      const moving = world.others(now).filter(({ object }) => (object.name ?? '') === who && object.animated?.flags === 1);
       if (moving.length === 1) places.push([now, moving[0]!.x, moving[0]!.y]);
     }
     return places.slice(1).map(([now, x, y], at) => [Math.hypot(x! - places[at]![1]!, y! - places[at]![2]!), now! - places[at]![0]!] as const);
-  });
+  }, invite ? other : '');
   await shot('others');
-  await second.keyboard.up('KeyD');
+  await guest.keyboard.up('KeyD');
   // Both pages share this computer, so one that is held up catches up, but nobody jumps.
   const usual = paces.map(([way, took]) => (way / took) * 1000).sort((a, b) => a - b)[paces.length >> 1]!;
   const longest = Math.max(...paces.map(([way]) => way));
@@ -242,19 +363,19 @@ try {
   ok('only the windows for what this server can do are there, and other keys do nothing');
 
   /** Whether the character still walks, and both still see each other. */
-  const goesOn = async () => {
+  const goesOn = async (both = true) => {
     await inTown();
     await page.keyboard.down('KeyD');
     await page.waitForTimeout(500);
     await page.keyboard.up('KeyD');
     const again = await stands();
     assert.ok(again.steps > 5 && again.corrections === 0, `walking goes on: ${JSON.stringify(again)}`);
-    await agree();
+    if (both) await agree();
   };
   if (isTransport) {
     const cut = () => page.evaluate(() => (window as unknown as { lines: Lines }).lines.open.at(-1)!.close());
     const first = await lines();
-    assert.deepEqual([first.count, links], [2, 0], 'both logins went over WebTransport');
+    assert.deepEqual([first.count, links], [invite ? 5 : 2, 0], 'every connection went over WebTransport');
     assert.ok(first.sent.some((message) => message.includes(password)), 'and this sees what is sent');
     await cut();
     await page.waitForFunction((count) => (window as unknown as { lines: Lines }).lines.open.length > count, first.count);
@@ -267,7 +388,7 @@ try {
     }
     await goesOn();
     const { count, sent: all } = await lines();
-    assert.deepEqual([count, links], [4, 1]);
+    assert.deepEqual([count, links], [first.count + 2, 1]);
     assert.ok(![...all.slice(first.sent.length), ...sent].some((message) => message.includes(password)), 'the password is not sent again');
     ok(`WebTransport carries the game, also after a cut; where it is blocked, a WebSocket takes over`);
   }
@@ -284,19 +405,56 @@ try {
   ok('a cut connection comes back by itself, without the password');
 
   // As when a player closes the tab. A browser that is killed says no goodbye over WebTransport, and the server takes longer to notice.
-  await second.close({ runBeforeUnload: true });
+  await guest.close({ runBeforeUnload: true });
   // The server keeps a character for a while when its line is cut.
-  await page.waitForFunction(() => (window.atrinik.app.play.value as unknown as Play).world.others(performance.now()).every(({ object }) => object.name), undefined, { timeout: 45_000 });
+  await page.waitForFunction((who) => (window.atrinik.app.play.value as unknown as Play).world.others(performance.now()).every(({ object }) => (object.name ?? '') !== who), invite ? other : '', { timeout: 45_000 });
   ok('and whoever left the world is gone');
 
   await page.getByRole('button', { name: 'Settings' }).click();
-  assert.equal(await page.getByRole('button', { name: 'Change character' }).count(), 0);
+  const change = page.getByRole('button', { name: 'Change character' });
+  assert.equal(await change.count(), invite ? 1 : 0);
+  if (invite) {
+    const [same, { steps }] = [links, await walk()];
+    await change.click();
+    await choice(spare).click();
+    await inTown();
+    assert.equal(await page.evaluate(() => window.atrinik.app.play.value!.self.value!.name), spare);
+    const again = await walk();
+    assert.ok(again.steps >= steps, 'steps are counted on');
+    await goesOn(false);
+    assert.equal(links, same);
+    ok('another character enters on the same connection');
+
+    // The server says both of these only when something is wrong, so this test says them.
+    link!.send(Buffer.from(encodeServer({ message: { case: 'saving', value: { failing: true } } })));
+    await page.getByRole('status').filter({ hasText: 'cannot save' }).waitFor();
+    link!.send(Buffer.from(encodeServer({ message: { case: 'saving', value: { failing: false } } })));
+    let request = 0;
+    answers = (message) => {
+      const { message: said } = decodeClient(message);
+      const reply = (answer: Parameters<typeof encodeServer>[0]) => link!.send(Buffer.from(encodeServer(answer)));
+      if (said.case === 'leave') reply({ message: { case: 'leaving', value: { request: (request = said.value.request), seconds: 30 } } });
+      if (said.case === 'stay') reply({ message: { case: 'refused', value: { request, reason: Refused_Reason.STAYED, retrySeconds: 0 } } });
+      return said.case === 'leave' || said.case === 'stay';
+    };
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await change.click();
+    await page.getByRole('status').filter({ hasText: 'cannot leave at once' }).waitFor();
+    await shot('leaving');
+    assert.equal(await page.getByRole('dialog').count(), 0, 'no window covers it');
+    await page.getByRole('button', { name: 'Stay' }).click();
+    await page.getByRole('button', { name: 'Stay' }).waitFor({ state: 'detached' });
+    await goesOn(false);
+    ok('whoever has to wait before leaving can stay after all');
+    await page.getByRole('button', { name: 'Settings' }).click();
+  }
   await page.getByRole('button', { name: 'Log out' }).click();
   await page.locator('[name=password]').waitFor();
   ok('logging out leads to the login');
   assert.deepEqual(errors, []);
 } catch (error) {
   await shot('failed');
+  if (second && !second.isClosed()) await second.screenshot({ path: `${out}/${name}-new-failed-other.png` });
   throw error;
 } finally {
   await browser.close();

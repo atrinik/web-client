@@ -52,6 +52,8 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 .icon { display: grid; place-items: center; overflow: hidden; }
 .icon i { flex: none; image-rendering: pixelated; }
 .about { display: grid; grid-template-columns: 96px 1fr; gap: 1rem; align-items: center; }
+.failing { padding: 0.5rem 0.95rem; color: var(--loud); }
+.entrance .failing { padding-inline: 0; background: none; }
 .settings { display: grid; gap: 0.85rem; }
 .credit { overflow-wrap: anywhere; }
 footer.entrance { padding-top: 0; }
@@ -198,6 +200,8 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .keys dt { color: var(--quiet); }
 .keys dd { margin: 0; }
 .hint { position: absolute; top: 7rem; left: 50%; display: flex; gap: 0.6rem; align-items: center; width: max-content; max-width: min(28rem, calc(100vw - 2 * var(--gap))); padding: 0.5rem 0.9rem; transform: translateX(-50%); }
+.entrance .hint { position: static; width: auto; max-width: none; justify-content: space-between; transform: none; background: #14181c; }
+.hint button { flex: none; }
 .hint .close { padding: 0.1rem 0.5rem; background: none; }
 .foot { display: flex; justify-content: space-between; margin-top: 0.7rem; }
 .announcement { position: absolute; top: 22%; width: 100%; text-align: center; font-size: 1.6rem; font-weight: 600; text-shadow: 0 0 6px #000, 0 0 6px #000; pointer-events: none; }

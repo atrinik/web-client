@@ -2,9 +2,12 @@ import type { App } from '../app.ts';
 import type { ServerEntry } from '../net/directory.ts';
 import { settings } from '../settings.ts';
 import { useSignal } from '@preact/signals';
+import type { Ref } from 'preact';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
-import { isOpen } from '../servers.ts';
+import type { Character } from '../server.ts';
+import { signUp } from '../servers.ts';
 import { Icon } from './icon.tsx';
+import { Failing, Waiting } from './waiting.tsx';
 
 /** Puts the keyboard where the screen begins, before anyone can type: later it could take a password away from its field. */
 function useFirst<T extends HTMLElement>() {
@@ -18,6 +21,8 @@ function Problem({ app }: { app: App }) {
     <>
       {app.error.value && <p class="error" role="alert">{app.error}</p>}
       <p class="quiet" role="status">{app.busy}</p>
+      <Waiting app={app} />
+      <Failing app={app} />
     </>
   );
 }
@@ -45,18 +50,19 @@ export function Login({ app }: { app: App }) {
   const first = useFirst<HTMLInputElement>();
   const register = useSignal(false);
   const mismatch = useSignal(false);
+  const way = signUp(app.server.value?.protocol);
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget as HTMLFormElement);
     const read = (name: string) => String(data.get(name) ?? '');
     mismatch.value = register.value && read('password') !== read('again');
-    if (!mismatch.value) void app.logIn(read('account').trim(), read('password'), register.value, read('code'));
+    if (!mismatch.value) void app.logIn(read('account').trim(), read('password'), register.value, read(register.value && way?.invite ? 'invite' : 'code').trim());
   };
   const busy = app.busy.value !== '';
   return (
     <main class="entrance">
       <h1>{app.server.value?.name}</h1>
-      {isOpen(app.server.value?.protocol) && (
+      {way && (
         <div class="row" role="group" aria-label="Account">
           <button aria-pressed={!register.value} onClick={() => (register.value = false)}>Log in</button>
           <button aria-pressed={register.value} onClick={() => (register.value = true)}>New account</button>
@@ -66,8 +72,9 @@ export function Login({ app }: { app: App }) {
         <label>Account name <input name="account" ref={first} defaultValue={app.account.value || settings.value.account} autocomplete="username" autocapitalize="none" spellcheck={false} required /></label>
         <label>Password <input name="password" type="password" autocomplete={register.value ? 'new-password' : 'current-password'} required /></label>
         {register.value && <label>Password again <input name="again" type="password" autocomplete="new-password" required /></label>}
+        {register.value && way?.invite && <label>Invite code <input name="invite" autocomplete="off" autocapitalize="characters" spellcheck={false} required /></label>}
         {(app.needsCode.value || app.server.value?.accessRequired) && <label>Access code <input name="code" autocomplete="off" spellcheck={false} required /></label>}
-        {register.value && <p class="quiet">Account names have 4 to 16 letters and digits, passwords 6 to 20 characters.</p>}
+        {register.value && <p class="quiet">{way?.hint}</p>}
         {mismatch.value && <p class="error" role="alert">The two passwords differ.</p>}
         <Problem app={app} />
         <div class="row spread">
@@ -79,9 +86,47 @@ export function Login({ app }: { app: App }) {
   );
 }
 
+function NameField({ first, hint }: { first: Ref<HTMLInputElement>; hint: string | undefined }) {
+  return (
+    <label>Character name
+      <input name="name" ref={first} autocomplete="off" spellcheck={false} required {...(hint && { 'aria-describedby': 'about-names' })} />
+      {hint && <small id="about-names">{hint}</small>}
+    </label>
+  );
+}
+
+/** For a character that has no name yet. */
+function Name({ app, character, done }: { app: App; character: Character; done: () => void }) {
+  const first = useFirst<HTMLInputElement>();
+  const library = app.library.value;
+  const submit = (event: SubmitEvent) => {
+    event.preventDefault();
+    app.name(character.id, String(new FormData(event.currentTarget as HTMLFormElement).get('name') ?? '').trim());
+  };
+  return (
+    <form onSubmit={submit}>
+      <h2>Name your character</h2>
+      <div class="about">
+        <Icon library={library} face={library?.still(character.animation)} size={96} />
+        <p class="quiet">This character has no name yet, and needs one before it can enter.</p>
+      </div>
+      <NameField first={first} hint={app.making.value?.hint} />
+      <Problem app={app} />
+      <div class="row spread">
+        <button type="button" onClick={done}>Back</button>
+        <button class="primary" disabled={app.busy.value !== ''}>Save name</button>
+      </div>
+    </form>
+  );
+}
+
+/** Where a character is, and what else there is to say. */
+const about = ({ level, region, inWorld }: Character): string =>
+  [level > 0 && `Level ${level}`, region !== '???' && region, inWorld && 'still in the world'].filter(Boolean).join(', ');
+
 function Create({ app, done }: { app: App; done?: () => void }) {
   const first = useFirst<HTMLInputElement>();
-  const races = app.rules.value?.races ?? [];
+  const { races = [], hint } = app.making.value ?? {};
   const chosen = useSignal({ race: 0, form: 0 });
   const race = races[chosen.value.race];
   const form = race?.forms[chosen.value.form] ?? race?.forms[0];
@@ -101,7 +146,7 @@ function Create({ app, done }: { app: App; done?: () => void }) {
       {race && (
         <div class="about">
           <Icon library={library} face={form && library?.number(form.face)} size={96} />
-          <p class="quiet">{race.description}</p>
+          {race.description && <p class="quiet">{race.description}</p>}
         </div>
       )}
       <div class="row" role="group" aria-label="Gender">
@@ -111,7 +156,7 @@ function Create({ app, done }: { app: App; done?: () => void }) {
           </button>
         ))}
       </div>
-      <label>Character name <input name="name" ref={first} autocomplete="off" spellcheck={false} required /></label>
+      <NameField first={first} hint={hint} />
       <Problem app={app} />
       <div class="row spread">
         {done ? <button type="button" onClick={done}>Back</button> : <button type="button" onClick={() => app.leave()}>Log out</button>}
@@ -124,28 +169,37 @@ function Create({ app, done }: { app: App; done?: () => void }) {
 export function Characters({ app }: { app: App }) {
   /** How many there were when the player asked for a new one; once there are more, it exists. */
   const creating = useSignal(-1);
+  /** The one that is to get a name. */
+  const naming = useSignal('');
   const first = useRef<HTMLHeadingElement>(null);
-  const choosing = app.characters.value.length > 0 && creating.value !== app.characters.value.length;
+  const nameless = app.characters.value.find(({ id, name }) => id === naming.value && name === '');
+  const choosing = app.characters.value.length > 0 && creating.value !== app.characters.value.length && !nameless;
   useEffect(() => { if (choosing) first.current?.focus(); }, [choosing]);
   const characters = app.characters.value;
   if (!app.connection?.ready && characters.length === 0) {
     return <main class="entrance"><h1>{app.server.value?.name}</h1><Problem app={app} /><div><button onClick={() => app.leave()}>Log out</button></div></main>;
   }
   if (characters.length === 0 || creating.value === characters.length) {
-    return <main class="entrance"><h1>{app.account}</h1><Create app={app} {...(characters.length > 0 && { done: () => (creating.value = -1) })} /></main>;
+    return <main class="entrance"><h1>{app.account}</h1><Create app={app} {...(characters.length > 0 && { done: () => { app.error.value = ''; creating.value = -1; } })} /></main>;
   }
+  if (nameless) return <main class="entrance"><h1>{app.account}</h1><Name app={app} character={nameless} done={() => { app.error.value = naming.value = ''; }} /></main>;
   const library = app.library.value;
+  const most = app.making.value?.most ?? Infinity;
   return (
     <main class="entrance">
       <h1>{app.account}</h1>
       <h2 ref={first} tabIndex={-1}>Choose a character</h2>
       <ul class="choices">
-        {characters.map(({ name, level, region, animation }) => (
-          <li key={name}>
-            <button class="character" disabled={app.busy.value !== ''} onClick={() => app.enter(name)}>
-              <Icon library={library} face={library?.still(animation)} size={64} />
-              <strong>{name}</strong>
-              <small>Level {level}{region && region !== '???' ? `, ${region}` : ''}</small>
+        {characters.map((character) => (
+          <li key={character.id}>
+            <button class="character" disabled={app.busy.value !== ''} onClick={() => {
+              if (character.name) return app.enter(character.id);
+              app.error.value = '';
+              naming.value = character.id;
+            }}>
+              <Icon library={library} face={library?.still(character.animation)} size={64} />
+              <strong>{character.name || 'Needs a name'}</strong>
+              <small>{about(character)}</small>
             </button>
           </li>
         ))}
@@ -153,7 +207,8 @@ export function Characters({ app }: { app: App }) {
       <Problem app={app} />
       <div class="row spread">
         <button onClick={() => app.leave()}>Log out</button>
-        <button onClick={() => (creating.value = characters.length)}>New character</button>
+        {characters.length < most ? <button onClick={() => { app.error.value = ''; creating.value = characters.length; }}>New character</button>
+          : <small>An account can have {most} characters.</small>}
       </div>
     </main>
   );

@@ -1,13 +1,18 @@
 import type { Library } from './assets/library.ts';
-import type { Rules } from './assets/rules.ts';
+import type { Making, Rules } from './assets/rules.ts';
 import type { Play } from './play/play.ts';
 
 export interface Character {
-  readonly archetype: string;
+  /** What it is called on this connection. */
+  readonly id: string;
+  /** Empty if it has none yet, and needs one before it can enter. */
   readonly name: string;
   readonly region: string;
   readonly animation: number;
+  /** 0 if the server says none. */
   readonly level: number;
+  /** It is in the game right now, and whoever enters goes on where it stands. */
+  readonly inWorld?: boolean;
 }
 
 /** The player's own object. Its weight, in grams, includes what it carries. */
@@ -32,7 +37,7 @@ export type End = 'left' | 'server' | 'lost' | 'cut' | 'broken';
 export interface Login {
   readonly account: string;
   readonly password: string;
-  /** The access code, if the server asks for one. */
+  /** The access code, or for a new account the invite code, if the server asks for one. */
   readonly code: string;
   /** Whether to create the account first. */
   readonly register: boolean;
@@ -43,12 +48,18 @@ export interface Events {
   /** What the player waits for now. */
   busy(text: string): void;
   rules(rules: Rules): void;
+  /** What new characters can be, on a server without `rules`. */
+  making?(making: Making): void;
   /** The art and lists of the server are on their way. */
   library(library: Promise<Library>): void;
-  /** The login worked, or there is a new character. */
-  characters(account: string, characters: readonly Character[]): void;
-  /** What was asked for last is not possible, and the connection goes on. */
+  /** The player is at the list, or something in it has changed. `straight`: there is nothing to choose, and the one character enters at once. */
+  characters(account: string, characters: readonly Character[], straight?: boolean): void;
+  /** What was asked for last is not possible, or no longer wanted if there is no text, and the connection goes on. */
   complaint(text: string): void;
+  /** The way into the game or out of it takes so many seconds, and can be given up. */
+  waiting?(seconds: number): void;
+  /** Whether the server fails to save what happens. Until it says so, it does not. */
+  failing?(isFailing: boolean): void;
   /** The login or the way into the game did not work. `final`: trying again changes nothing. `code`: an access code is needed. */
   refused(reason: string, how: { readonly final: boolean; readonly code: boolean }): void;
   /** The character is in the game. */
@@ -61,9 +72,17 @@ export interface Events {
 export interface Connection {
   /** Whether a character can enter or be created now. */
   readonly ready: boolean;
+  /** Whether the player has a list of characters to go back to. */
+  readonly lists: boolean;
   create(name: string, archetype: string): void;
+  /** Gives a character without a name one. */
+  name?(id: string, name: string): void;
   /** Takes a character into the game. The world may show before the character has entered. */
-  enter(name: string): Play;
+  enter(id: string): Play;
+  /** Leaves the game for the list. Without it that takes a new connection. */
+  leave?(): void;
+  /** Ends the waiting: the player stays where they are. */
+  stay?(): void;
   /** Ends it; no event comes after this. */
   close(): void;
   /** Sends a command as it stands, for tests of a development page. */

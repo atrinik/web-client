@@ -217,7 +217,7 @@ test('what a creature looks like stays the same until the server says something 
   const rat = { id: 3, kind: Thing_Kind.CREATURE, name: 'rat', image: 'rat.1', animation: 'rat', position: at(0), facing: 0 };
   others.see(100, rat, 5000);
   const [{ look, key }] = others.shown(5000) as [Shown];
-  assert.deepEqual(look, { name: 'rat', creature: { image: 'rat.1', animation: 'rat' } });
+  assert.deepEqual(look, { name: 'rat', image: 'rat.1', animation: 'rat', isCreature: true });
   others.move(101, { id: 3, position: at(0.1), facing: 9 }, 5050);
   assert.equal(others.shown(5200)[0]!.look, look);
   others.see(102, { ...rat, name: 'dog' }, 5100);

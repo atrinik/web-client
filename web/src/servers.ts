@@ -7,9 +7,20 @@ const PARTS = {
 } as const satisfies Record<string, () => Promise<Part>>;
 export type Protocol = keyof typeof PARTS;
 
-/** Where players make accounts and characters themselves. Elsewhere an account has one character, which enters at once. */
-const OPEN: readonly Protocol[] = ['classic'];
-export const isOpen = (protocol: Protocol | undefined): boolean => protocol !== undefined && OPEN.includes(protocol);
+/** How players make an account. */
+export interface SignUp {
+  /** It takes a code from whoever runs the server. */
+  readonly invite: boolean;
+  readonly hint: string;
+}
+const SIGN_UP: Readonly<Record<Protocol, SignUp>> = {
+  classic: { invite: false, hint: 'Account names have 4 to 16 letters and digits, passwords 6 to 20 characters.' },
+  atrinik: {
+    invite: true,
+    hint: 'You get an invite code from whoever runs the server. The account name is only for logging in, and no other player sees it. A password has at least 8 characters.',
+  },
+};
+export const signUp = (protocol: Protocol | undefined): SignUp | undefined => protocol && SIGN_UP[protocol];
 
 const loaded = new Map<Protocol, Promise<Part>>();
 
