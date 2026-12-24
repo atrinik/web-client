@@ -1,9 +1,11 @@
 import type { World, WorldObjectInput } from '@seraphinastudios/tilewright-render';
 import { framesOf, type AnimationEntry } from '../assets/animations.ts';
-import type { Sprite } from '../assets/art.ts';
+import type { Outline, Sprite } from '../assets/art.ts';
+import { EDGE } from '../assets/outline.ts';
 import type { Cover } from './cover.ts';
 import type { Spot } from './overlay.ts';
 import { Fades } from './fades.ts';
+import type { Drawn, Stand } from './finds.ts';
 import { fogAround, HIDDEN, WATER } from './look.ts';
 import { Lighting } from './light.ts';
 import type { SkyTime } from './sky.ts';
@@ -42,6 +44,7 @@ const PACE_MS = 200;
 export interface Sprites {
   get(face: number): Sprite | undefined;
   loading(face: number): boolean;
+  outline(face: number): Outline | undefined;
   name(face: number): string;
 }
 
@@ -109,7 +112,7 @@ interface Lost { readonly id: number; readonly spot: string; readonly object: Ma
 const isItem = ({ layer, double }: MapObject) => !double && (layer % LAYER_KINDS === LayerKind.ITEM || layer % LAYER_KINDS === LayerKind.ITEM2);
 
 /** Keeps a Tilewright world equal to the map: every object, height, fog and light. */
-export class Scene {
+export class Scene implements Drawn {
   readonly #world: World;
   readonly #art: Sprites;
   readonly #animations: readonly AnimationEntry[];
@@ -121,6 +124,12 @@ export class Scene {
   readonly #grid = new Grid();
   readonly #tiles = new Map<number, Map<number, Map<number, number>>>();
   readonly #placed = new Map<number, Placed>();
+  /** What lies around, and could be found or taken. */
+  readonly #lying = new Set<number>();
+  /** What shows through its cover, with the object that is its outline, or 0. */
+  readonly #revealed = new Map<number, number>();
+  /** Doors that do not show through walls for now. */
+  #solid: ReadonlySet<number> = new Set();
   /** The upper halves of walls, by their lower ones. */
   readonly #upper = new Map<number, number>();
   /** The walls that are shapes, by their objects. */
@@ -175,6 +184,67 @@ export class Scene {
   /** The ground of a tile. */
   spot(x: number, y: number, level: number): Spot {
     return { x, y, height: this.#height(level, tileKey(x, y)) + level * STOREY };
+  }
+
+  *lying(): Generator<Placed> {
+    const { player, levels } = this.#state!;
+    const tiles = levels.get(player.level);
+    for (const id of this.#lying) {
+      const placed = this.#placed.get(id)!;
+      if (placed.level === player.level && tiles?.get(tileKey(placed.x, placed.y))?.fog === false) yield placed;
+    }
+  }
+
+  stand(id: number): Stand | undefined {
+    const [drawn, placed] = [this.#world.get(id), this.#placed.get(id)];
+    const frame = drawn?.frame ?? drawn?.animation?.frames[0]?.frame;
+    if (!drawn || !placed || !frame) return undefined;
+    const [[x, y], [across, down]] = [drawn.tile, drawn.footprint ?? [1, 1]];
+    const height = this.#terrain(placed.level, tileKey(x, y)) + (drawn.z ?? 0) + placed.level * STOREY;
+    // Art stands on the front corner of its tiles. A spot is the middle of one.
+    return { foot: { x: x + across - 0.5, y: y + down - 0.5, height }, offset: drawn.offset ?? [0, 0], width: frame.width * (drawn.scale?.[0] ?? 1), height: frame.height * (drawn.scale?.[1] ?? 1) };
+  }
+
+  outline(id: number): Outline | undefined {
+    const object = this.#placed.get(id)?.object;
+    const face = object?.animated ? framesOf(this.#animations[object.face], object.animated.direction, object.animated.flags)[0] : object?.face;
+    return face === undefined ? undefined : this.#art.outline(face);
+  }
+
+  reveal(id: number, shown: { readonly outline: Outline | undefined } | undefined): void {
+    const before = this.#revealed.get(id);
+    if (!shown) {
+      if (before === undefined) return;
+      this.#world.update(id, { showThrough: 0 });
+      return this.#conceal(id);
+    }
+    if (before === undefined) this.#world.update(id, { showThrough: HIDDEN.thing });
+    if (before || (before === 0 && !shown.outline)) return;
+    const drawn = this.#world.get(id)!;
+    const line = shown.outline ? this.#next++ : 0;
+    this.#revealed.set(id, line);
+    if (shown.outline) this.#world.put({
+      id: line, level: drawn.level ?? 0, tile: drawn.tile, anchor: 'standing', rank: drawn.rank!, subLayer: drawn.subLayer! + 1,
+      ...shown.outline.sprite, z: (drawn.z ?? 0) - Math.round(EDGE * (drawn.scale?.[1] ?? 1)), offset: drawn.offset ?? [0, 0], showThrough: 1, emissive: true, pickable: false,
+      ...(drawn.footprint && { footprint: drawn.footprint }), ...(drawn.scale && { scale: drawn.scale }), ...(drawn.rotation && { rotation: drawn.rotation }),
+    });
+  }
+
+  solid(doors: ReadonlySet<number>): void {
+    const show = (id: number, showThrough: number) => {
+      // Doors that lie flat never show through, and the renderer refuses it.
+      for (const half of [id, this.#upper.get(id)]) if (half !== undefined && this.#world.get(half)?.anchor === 'standing') this.#world.update(half, { showThrough });
+    };
+    for (const id of doors) if (!this.#solid.has(id)) show(id, 0);
+    for (const id of this.#solid) if (!doors.has(id)) show(id, HIDDEN.door);
+    this.#solid = doors;
+  }
+
+  /** Takes an outline away. */
+  #conceal(id: number): void {
+    const line = this.#revealed.get(id);
+    if (line) this.#world.remove(line);
+    this.#revealed.delete(id);
   }
 
   set time(time: SkyTime) { this.#lighting.setTime(time); }
@@ -263,8 +333,9 @@ export class Scene {
       this.#world.setFog(level, null);
       if (level !== 0) this.#world.setLevel(level, null);
     }
-    for (const map of [this.#tiles, this.#placed, this.#upper, this.#built, this.#roofed, this.#rocky, this.#frames, this.#hung, this.#actors, this.#waiting, this.#ground]) map.clear();
+    for (const map of [this.#tiles, this.#placed, this.#upper, this.#built, this.#roofed, this.#rocky, this.#frames, this.#hung, this.#actors, this.#waiting, this.#ground, this.#lying, this.#revealed]) map.clear();
     this.#levels.clear();
+    this.#solid = new Set();
     this.#sent.forget();
   }
 
@@ -336,6 +407,8 @@ export class Scene {
           if (object === placed.object && !moved && !again && !(object.part !== undefined && lifted.get(level)!.has(key))) continue;
           drawn!.get(key)!.delete(layer);
           this.#placed.delete(id);
+          this.#lying.delete(id);
+          this.#conceal(id);
           const who = this.#identify(placed.object, placed.level, placed.x, placed.y);
           const actor = who === undefined ? undefined : this.#actors.get(who);
           if (actor?.id === id) loose.set(who!, { actor, object: placed.object });
@@ -582,6 +655,7 @@ export class Scene {
       && !(drawn.scale || drawn.rotation || drawn.glow || drawn.showThrough || drawn.emissive || drawn.overhead)) this.#hung.set(id, { input: drawn, text: '' });
     const placed = { id, level, x: tileX(key), y: tileY(key), object };
     this.#placed.set(id, placed);
+    if (drawn && drawn.anchor === 'standing' && isItem(object) && !object.exit) this.#lying.add(id);
     if (drawn && object.double && drawn.anchor === 'standing' && !living) {
       const upper = this.#next++;
       this.#world.put({ ...drawn, id: upper, z: z + HALF_WALL, subLayer: subLayer * 2 + 1 });

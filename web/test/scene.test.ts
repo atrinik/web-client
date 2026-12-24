@@ -28,7 +28,7 @@ function start(missing = new Set<number>(), names: Record<number, string> = {}) 
   const cover = new Cover();
   const art: Sprites = {
     get: (face) => missing.has(face) ? undefined : { texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: face === 1 ? 23 : 60 } },
-    loading: (face) => missing.has(face), name: (face) => names[face] ?? 'x',
+    loading: (face) => missing.has(face), outline: () => undefined, name: (face) => names[face] ?? 'x',
   };
   const scene = new Scene(world as unknown as World, art, [], cover, new Mason((id) => ({ id }) as never));
   let last: MapState | undefined;

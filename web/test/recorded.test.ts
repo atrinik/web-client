@@ -142,7 +142,7 @@ const WALLS = ['wall_stone4.d.111', 'wall_stone4.d.131', 'door_wood1.111', 'wall
 
 function follow(names: readonly string[]): void {
   const art: Sprites = {
-    get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 23 } }), loading: () => false, name: (face) => names[face % names.length] ?? 'x',
+    get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 23 } }), loading: () => false, outline: () => undefined, name: (face) => names[face % names.length] ?? 'x',
   };
   // The numbers of textures depend on what was seen first, so both scenes share them.
   const mason = new Mason((id) => ({ id }) as never);

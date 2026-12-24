@@ -223,6 +223,25 @@ try {
   await page.keyboard.press('i');
   ok('an item is dropped, picked up again and wielded');
 
+  // Behind the near wall of a room, seen from its middle.
+  const behind = pick([9, 10, 8]);
+  await go(page, 'world_4_53', behind, 15);
+  await command(page, '/create buckler');
+  await page.keyboard.press('i');
+  const shield = page.getByRole('group', { name: 'Your items' }).getByRole('button', { name: /buckler/ });
+  await shield.click();
+  await page.getByRole('button', { name: 'Drop' }).click();
+  await shield.waitFor({ state: 'detached' });
+  await page.keyboard.press('i');
+  await go(page, 'world_4_53', 11, 12);
+  await page.waitForFunction((x) => {
+    const { game } = window.atrinik;
+    const { position, player } = game.state!;
+    return [...game.scene!.lying()].some(({ id, ...at }) => at.x - player.x + position[0] === x && at.y - player.y + position[1] === 15 && game.world!.get(id)?.showThrough);
+  }, behind);
+  await shot('behind-a-wall');
+  ok('a thing behind a wall shows through it');
+
   for (const what of ['30 arrow', 'torch', 'buckler', 'bow_short', 'ring_generic title "of One" str 1', 'ring_generic title "of Two" str 1', 'ring_generic title "of Three" con 1']) await command(page, `/create ${what}`);
   await page.keyboard.press('i');
   const pack = page.getByRole('group', { name: 'Your items' });

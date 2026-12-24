@@ -108,6 +108,15 @@ export class Composer implements Structured {
 
   stops(level: number, x: number, y: number): number | undefined { return this.#atlas.stops(level, x, y); }
 
+  /** Whether something that is in sight belongs to the place, as its author built it; undefined where no piece tells. */
+  fixed(level: number, x: number, y: number, object: MapObject): boolean | undefined {
+    const cell = this.#atlas.at(level, x, y);
+    if (!cell) return undefined;
+    const authored = cell.things.get(object.layer)?.object;
+    // The server may name the picture of a larger object on another of its tiles than the piece.
+    return authored !== undefined && (alike(object, authored) || (object.part !== undefined && object.part === authored.part));
+  }
+
   /** The area or a piece of it has changed; `fill` takes it up. */
   changed(): void { this.#waiting = true; }
 
