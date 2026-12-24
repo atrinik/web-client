@@ -288,8 +288,10 @@ function describe(look: PieceLook, layer: number, height: number, pack: Pack): S
   const steps = number(fields.get('animation_step_seconds')) * TICKS;
   const [image, name] = [text(fields.get('image')), text(fields.get('animation'))];
   const animation = !elsewhere && steps > 0 ? pack.animation(name) : undefined;
+  // The pictures of a door go from closed to open, and those of a gate from open to closed.
+  const last = look.tag === 'door' && (text(fields.get('kind')) === 'gate') === (look.body !== 'none');
   // Roofs and lamps stand still, but their direction chooses the picture among those of an animation.
-  const face = () => (name === '' ? undefined : pack.still(name, direction + 1)) ?? pack.face(image || name, flat);
+  const face = () => (name === '' ? undefined : pack.still(name, direction + 1, last)) ?? pack.face(image || name, flat);
   const emitter = look.tag === 'light' ? undefined : emitterOf(look);
   const scale = Math.round(number(fields.get('scale'), 1) * 100);
   const [align, rotate] = [number(fields.get('offset_x')), number(fields.get('rotation_degrees'))];

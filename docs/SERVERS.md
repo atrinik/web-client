@@ -2,9 +2,9 @@
 
 The client is made to play on servers that speak different protocols, as
 [walking around the new server](https://github.com/atrinik/server/blob/main/decisions/0006-walk-around.md)
-plans it. Today there is one kind, Classic. What only its servers need is in
-`web/src/classic/`, its tests in `web/test/classic/`. Everything else is shared:
-drawing, sky, light, sound, controls and windows.
+plans it. There are two kinds: Classic in `web/src/classic/`, and the new server in
+`web/src/atrinik/`, each with its tests in the folder of the same name in `web/test/`.
+Everything else is shared: drawing, sky, light, sound, controls and windows.
 
 ## The interface
 
@@ -19,6 +19,17 @@ drawing, sky, light, sound, controls and windows.
 
 An entry in the list of servers (`net/directory.ts`) names its `protocol`.
 
+**Accounts.** `isOpen` in `servers.ts` says where players make accounts and characters
+from the page. Elsewhere the login leads straight into the game, with the account's
+one character.
+
+**Ends.** `closed` tells how a connection ended. After `cut` the character still waits in the
+game, so the page comes back at once, and with growing pauses if that fails. After
+`lost` it always pauses first. After the others it waits for the player.
+
+**A steady start.** A `WorldSource` with a promise `ready` shows nothing until that is
+kept and the pictures of the first view are there, for at most 15 seconds.
+
 **Windows ask.** A window, button or key shows only with the abilities it needs:
 `has(play, 'items', 'stats')`. The table of windows in `ui/menu.tsx` lists them, and
 the help names only the keys that do something.
@@ -31,6 +42,29 @@ objects of each kind, one for each sub-layer.
 
 `test/boundaries.test.ts` fails when shared code or a shared test imports from a
 server's folder, types included. Only `servers.ts` may, with `import()`.
+
+## The new server
+
+`web/src/atrinik/` follows [`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.34.0/spec/play.md). The page can
+only look around so far: walking, other players, moving doors and the time of day are not there.
+It is offered only while developing, by an address given by hand ([README](../README.md#the-new-server)).
+
+| File | What it does |
+|---|---|
+| `index.ts` | One connection: the login, signs of life, coming back with the token, and why it ended |
+| `pieces.ts` | Fetches the listed pieces of the world, near ones first, and checks each against its name. The browser's ordinary cache keeps them |
+| `atlas.ts` | Lays the pieces side by side and turns what is on each tile into `Tile` and `MapObject` |
+| `sight.ts` | The server's rule for what one sees |
+| `world.ts` | The `WorldSource`: which tiles show, dimmed or not, and where the player stands |
+| `pack.ts`, `blocks.ts` | Pictures by name, and the grey block for one that is missing |
+| `play.ts` | The character, with only what this server can do |
+
+**What shows.** Everything under the open sky and the walls beside it, near or far; the rest only
+once it was in sight. What is out of sight is dimmed. Tiles below the player show only where
+nothing lies above them. The server sends hidden rooms only to whoever is inside.
+
+**Pictures.** The server names pictures and animations; the files come with the page.
+`npm run pack-art` also writes `animations.json`, which only this part loads.
 
 ## Taking Classic out
 

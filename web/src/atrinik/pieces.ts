@@ -69,9 +69,9 @@ export class Pieces {
   settled(name: string): boolean { return this.#known.has(name) || (this.#failures.get(name) ?? 0) >= PATIENCE; }
 
   /** Takes the pieces of a connection before this one. */
-  adopt(before: Pieces): void {
-    for (const [name, piece] of before.#known) if (piece) this.#known.set(name, piece);
-  }
+  adopt(before: Pick<Pieces, 'all'>): void { for (const [name, piece] of before.all()) this.#known.set(name, piece); }
+
+  *all(): Iterable<readonly [string, Piece]> { for (const [name, piece] of this.#known) if (piece) yield [name, piece]; }
 
   stop(): void {
     this.#abort.abort();

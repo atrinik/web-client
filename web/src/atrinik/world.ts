@@ -28,6 +28,9 @@ const EIGHTH = 32;
 const EMPTY: Tile = { height: 0, fog: false, light: [0], local: [0], occluder: { bits: 0, sides: 0, down: 0 }, objects: new Map() };
 const hex = (bytes: Uint8Array): string => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 
+/** Where the pieces come from. */
+export type Stock = Pick<Pieces, 'want' | 'get' | 'settled' | 'all' | 'adopt' | 'stop'>;
+
 interface Spot { readonly level: number; readonly x: number; readonly y: number; readonly off?: Off; readonly above: number }
 
 function spotOf({ position }: { readonly position?: Thing['position'] }): Spot {
@@ -52,7 +55,7 @@ export class World implements WorldSource {
   /** The world can be seen, with all of its pieces near the player. */
   readonly ready: Promise<void>;
   #isReady!: () => void;
-  readonly #pieces: Pieces;
+  readonly #pieces: Stock;
   #atlas = new Atlas(32);
   #pack: Pack | undefined;
   #plane = '';
@@ -77,7 +80,7 @@ export class World implements WorldSource {
   #across = 2 * REACH;
   #down = 2 * REACH;
 
-  constructor(pieces: Pieces) {
+  constructor(pieces: Stock) {
     this.#pieces = pieces;
     this.ready = new Promise((done) => (this.#isReady = done));
     const atlas = () => this.#atlas;

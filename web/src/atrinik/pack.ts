@@ -52,10 +52,10 @@ export class Pack {
 
   animation(name: string): number | undefined { return this.#animations.get(name); }
 
-  /** The first picture of an animation for a direction, 1 to 9 as `framesOf` counts them. */
-  still(name: string, direction: number): number | undefined {
+  /** The first picture of an animation for a direction, 1 to 9 as `framesOf` counts them, or the last one. */
+  still(name: string, direction: number, last = false): number | undefined {
     const animation = this.animation(name);
-    return animation === undefined ? undefined : framesOf(this.library.animations[animation], direction, 0)[0];
+    return animation === undefined ? undefined : framesOf(this.library.animations[animation], direction, 0).at(last ? -1 : 0);
   }
 }
 

@@ -37,6 +37,9 @@ client is not a source for this repository.
   Atrinik's roofs.
 - The rock of the caves (`web/src/assets/rock.ts`) is drawn the same way, under
   the same licence, without any of Atrinik's art.
+- The new server's part (`web/src/atrinik/`) was written from the MIT-licensed
+  `atrinik/protocol`, `atrinik/server` and `tilewright-world`, whose rule of sight it
+  follows. Its two grey placeholders are drawn for this client. Its tests use a made-up place.
 - The music that play.atrinik.com serves comes from releases of `atrinik/sound`,
   only tracks that its licence review allows, with their credits. The format of
   the release's manifests is documented there. How music changes from place to

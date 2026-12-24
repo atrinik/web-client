@@ -10,6 +10,8 @@ export type Spot = readonly [level: number, x: number, y: number];
 /** How far one sees, in tiles from one middle to the other. */
 export const SIGHT = 18;
 
+const [STEP_X, STEP_Y, STEP_LEVEL] = [1, 2, 4] as const;
+
 /**
  * Whether the line between the middles of two tiles is free, by the rule that the
  * server uses (package `sight` of tilewright-world):
@@ -33,21 +35,21 @@ export function clear(grid: Grid, from: Spot, to: Spot): boolean {
   for (;;) {
     const next = Math.min(nextLevel, nextX, nextY);
     if (next >= end) return true;
-    const [moveX, moveY] = [nextX === next, nextY === next];
-    /** The tiles that touch where the line is now. */
-    const touched: (readonly [number, number])[] = [[x, y]];
-    if (moveX) touched.push([x + right, y]);
-    if (moveY) touched.push([x, y + below]);
-    if (moveX && moveY) touched.push([x + right, y + below]);
-    if (moveX && moveY && !free(level, x + right, y) && !free(level, x, y + below)) return false;
-    if (nextLevel === next) {
-      const higher = Math.max(level, level + up);
-      if (!touched.some(([tx, ty]) => !grid.ground(higher, tx, ty) && free(level, tx, ty) && free(level + up, tx, ty))) return false;
-      level += up;
-      nextLevel += 2 * stepLevel;
+    const steps = (nextX === next ? STEP_X : 0) | (nextY === next ? STEP_Y : 0) | (nextLevel === next ? STEP_LEVEL : 0);
+    // Of several steps at the same place any may come first, as long as one is only ever in free tiles.
+    let reached = 1;
+    for (let taken = 1; taken <= steps; taken += 1) if ((taken & ~steps) === 0) {
+      const [l, sx, sy] = [taken & STEP_LEVEL ? level + up : level, taken & STEP_X ? x + right : x, taken & STEP_Y ? y + below : y];
+      if (!free(l, sx, sy)) continue;
+      for (const last of [STEP_X, STEP_Y, STEP_LEVEL]) {
+        if ((taken & last) === 0 || (reached & (1 << (taken & ~last))) === 0) continue;
+        if (last === STEP_LEVEL && grid.ground(Math.max(l, l - up), sx, sy)) continue;
+        reached |= 1 << taken;
+      }
     }
-    if (moveX) [x, nextX] = [x + right, nextX + 2 * stepX];
-    if (moveY) [y, nextY] = [y + below, nextY + 2 * stepY];
-    if (!free(level, x, y)) return false;
+    if ((reached & (1 << steps)) === 0) return false;
+    if (steps & STEP_LEVEL) [level, nextLevel] = [level + up, nextLevel + 2 * stepLevel];
+    if (steps & STEP_X) [x, nextX] = [x + right, nextX + 2 * stepX];
+    if (steps & STEP_Y) [y, nextY] = [y + below, nextY + 2 * stepY];
   }
 }

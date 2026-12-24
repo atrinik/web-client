@@ -75,6 +75,8 @@ export class Art {
   readonly #uploaded = new Map<number, TextureHandle>();
   /** Faces that came from the server because the atlases lack them. */
   fetched = 0;
+  /** How many faces are on their way. */
+  pending = 0;
 
   /** `ready` is called when faces asked for before have arrived. */
   constructor(faces: readonly FaceEntry[], index: ArtIndex, source: ArtSource, ready: () => void) {
@@ -106,13 +108,17 @@ export class Art {
       return sprite;
     }
     this.#sprites.set(face, 'loading');
+    this.pending += 1;
     this.#load(face, entry).then(
       (sprite) => this.#sprites.set(face, sprite),
       (error: unknown) => {
         this.#sprites.set(face, 'missing');
         console.warn(`no art for ${entry.name}:`, error);
       },
-    ).finally(this.#ready);
+    ).finally(() => {
+      this.pending -= 1;
+      this.#ready();
+    });
     return undefined;
   }
 
