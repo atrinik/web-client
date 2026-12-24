@@ -87,12 +87,3 @@ export class FakeServer implements Transport {
   player(name: string): void { this.send(new PacketWriter(Receive.PLAYER).u32(77).u32(80_000).u32(0).string(name)); }
   say(text: string, color = 'ffffff', kind = 2): void { this.send(new PacketWriter(Receive.DRAWINFO).u8(kind).string(color).string(text)); }
 }
-
-/** Lets promises, streams and timers of the code under test run until something holds. */
-export async function until(holds: () => boolean, what = 'it'): Promise<void> {
-  for (let i = 0; i < 500; i += 1) {
-    if (holds()) return;
-    await new Promise((done) => setTimeout(done, 5));
-  }
-  throw new Error(`${what} did not happen`);
-}

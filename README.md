@@ -91,7 +91,7 @@ yet; only the build for play.atrinik.com has it ([docs/DEPLOYMENT.md](docs/DEPLO
 ### The new server
 
 Atrinik's new server ([`atrinik/server`](https://github.com/atrinik/server)) has its own protocol and world.
-So far one person can log in and walk through the world; other players come next. It answers on its own computer
+So far people can log in, walk through the world and see each other. It answers on its own computer
 only, and the page offers it only while developing and when the address names it.
 
 ```sh
@@ -108,6 +108,7 @@ npm run dev -- --host 127.0.0.1
 ```
 
 Open <http://127.0.0.1:5173/?server=ws://127.0.0.1:13327/v1/play> and choose "New test server".
+For two players, make two accounts and open the page in two browsers, or in one and its private window.
 `-art-release` lets the page warn when its pictures are from another release. A
 picture that is missing shows as a grey block, and the messages say how many are.
 
@@ -147,9 +148,9 @@ itself. It takes the old version's files away, cuts the connection, and expects
 the game to come back and to offer the new version.
 
 `npm run e2e:new -- chromium` walks about on the new server of the section above:
-it logs in, walks with keys and the mouse, opens the windows, cuts the connection and expects to be back without
-the password. `ATRINIK_NAME` names the account and `ATRINIK_PASSWORD_FILE` a file with its
-password. It tells how long the town took to show, how much was loaded and how long frames take
+it logs in, walks with keys and the mouse, meets a second player, opens the windows, cuts the connection and expects to be back without
+the password. `ATRINIK_NAME` and `ATRINIK_OTHER_NAME` name two accounts and `ATRINIK_PASSWORD_FILE` a file with the
+password of both. Nobody else may be near. It tells how long the town took to show, how much was loaded and how long frames take
 while walking, and fails if the server has to correct a step.
 
 The gateway's `-record DIRECTORY` keeps what a local server sends, for decoder

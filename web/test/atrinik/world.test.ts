@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decodeServer, encodeServer, Thing_Body, Tile_Door, type Arrived, type Pieces as List, type Positions, type Sight } from '@atrinik/play-protocol';
+import { decodeServer, encodeServer, Thing_Body, Thing_Kind, Tile_Door, type Arrived, type Pieces as List, type Positions, type Sight } from '@atrinik/play-protocol';
 import type { Piece } from '@seraphinastudios/tilewright-pack/piece';
 import { Atlas, showsFrom } from '../../src/atrinik/atlas.ts';
 import { World, type Stock } from '../../src/atrinik/world.ts';
@@ -240,11 +240,12 @@ test('another place starts anew', () => {
   assert.equal(update.state.generation, 2);
 });
 
-test('other players and what moves is not drawn yet', () => {
+test('what moves and is no player is not drawn yet', () => {
   const { world, all } = start();
   all();
   world.see(message<Sight>({ case: 'sight', value: { things: [{ id: 9, position: position(0, 12, 12), facing: 0 }] } }));
   assert.equal(world.fill(), undefined);
+  assert.deepEqual(world.others(performance.now()), []);
 });
 
 // Walking in the world.
@@ -399,4 +400,81 @@ test('taken to a place without pieces, the player stays in the old picture until
   world.fill();
   const after = world.own(20)!;
   assert.deepEqual([after.x, after.jump === before.jump], [23, false]);
+});
+
+// Others.
+const comes = (tick: number, id: number, x: number, y: number, more: { readonly name?: string; readonly facing?: number } = {}) =>
+  message<Sight>({ case: 'sight', value: { tick, things: [{ id, kind: Thing_Kind.PLAYER, position: position(0, x, y), facing: 64, ...more }] } });
+const goes = (tick: number, ...gone: number[]) => message<Sight>({ case: 'sight', value: { tick, gone } });
+const walks = (tick: number, id: number, x: number, y: number, arrival = 1) =>
+  message<Positions>({ case: 'positions', value: { tick, arrival, sights: 1, moved: [{ id, position: position(0, x, y), facing: 64 }] } });
+
+test('others are drawn apart from the tiles, turned and walking as they are, and never the player', () => {
+  const { world, around } = yard([0, 0]);
+  world.see(comes(2, 7, 10.5, 10.5));
+  world.see(comes(2, 9, 8.5, 9.5, { name: 'Somebody' }));
+  world.fill();
+  const [one, ...more] = world.others(around.now);
+  assert.equal(more.length, 0, 'the player is not among them');
+  assert.deepEqual([one!.level, one!.x, one!.y, one!.object.name, one!.object.animated!.direction, one!.object.animated!.flags], [0, 8, 9, 'Somebody', 4, 0]);
+  assert.equal(world.others(around.now += 10)[0]!.object, one!.object, 'the same picture is no other object');
+  around.now = 50;
+  world.positions(walks(3, 9, 8.75, 9.5));
+  const [walking] = world.others(around.now += 75);
+  assert.deepEqual([walking!.key, walking!.object.animated!.flags], [one!.key, 1]);
+  assert.equal(world.fill(), undefined, 'and no tile changes with them');
+});
+
+test('whoever is gone is neither drawn nor known any more', () => {
+  const { world, around } = yard([0, 0]);
+  world.see(comes(2, 9, 8.5, 9.5));
+  assert.equal(world.others(around.now).length, 1);
+  world.see(goes(3, 9));
+  assert.deepEqual(world.others(around.now += 10), []);
+  world.positions(walks(4, 9, 8.75, 9.5));
+  assert.deepEqual(world.others(around.now += 200), []);
+});
+
+test('whoever is put elsewhere, however near, is drawn as somebody new', () => {
+  const { world, around } = yard([0, 0]);
+  world.see(comes(2, 9, 8.5, 9.5));
+  const key = world.others(around.now)[0]!.key;
+  around.now = 10_050;
+  world.see(message<Sight>({ case: 'sight', value: { tick: 203, moved: [{ id: 9, position: position(0, 11.5, 9.5), facing: 0 }] } }));
+  const [there] = world.others(around.now += 100);
+  assert.deepEqual([there!.x, there!.key === key], [11, false]);
+});
+
+test('positions of an earlier arrival are ignored, and an arrival forgets everybody', () => {
+  const { world, around } = yard([0, 0]);
+  world.see(comes(2, 9, 8.5, 9.5));
+  world.positions(walks(3, 9, 20.5, 9.5, 5));
+  assert.equal(world.others(around.now += 300)[0]!.x, 8);
+  world.arrived(message<Arrived>({ case: 'arrived', value: { tick: 9, arrival: 2, plane: 'town', chunkTiles: SIZE, ownId: 12, walking: { radius: 0.3, speed: 0.34, maxClimb: 12, thingRadius: 358 }, self: { lastStep: 0, position: position(0, 10.5, 10.5) } } }));
+  assert.deepEqual(world.others(around.now += 10), []);
+});
+
+test('nobody from the new place shows in the old picture', () => {
+  const { world, around } = yard([0, 0]);
+  world.see(comes(2, 9, 8.5, 9.5));
+  world.own(around.now);
+  assert.equal(world.others(around.now).length, 1);
+  world.see(moved(28.5, 28.5));
+  world.see(comes(3, 10, 27.5, 28.5));
+  world.own(around.now += 10);
+  assert.deepEqual(world.others(around.now).map(({ x }) => x), [8]);
+  world.fill();
+  world.own(around.now += 10);
+  assert.deepEqual(world.others(around.now).map(({ x }) => x), [8, 27]);
+});
+
+test('the ground under somebody in sight is seen as well', () => {
+  const { world, all } = start();
+  all();
+  assert.equal(tile(world, 0, 22, 22), undefined, 'a room never entered');
+  world.see(comes(3, 9, 22.5, 22.5));
+  world.others(performance.now());
+  world.fill();
+  assert.ok(tile(world, 0, 22, 22));
+  assert.equal(tile(world, 0, 23, 22), undefined);
 });

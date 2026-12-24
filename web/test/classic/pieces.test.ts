@@ -8,6 +8,7 @@ import { Send } from '../../src/classic/protocol/commands.ts';
 import { PacketReader, ProtocolError, type PacketWriter } from '../../src/classic/protocol/packet.ts';
 import { Area } from '../../src/classic/world/area.ts';
 import { readArea, readPiece } from '../../src/classic/world/piece.ts';
+import { until } from '../until.ts';
 import { BrowserStore, NOTHING, type Store } from '../../src/classic/world/store.ts';
 
 const u16 = (value: number) => [(value >> 8) & 255, value & 255];
@@ -27,7 +28,7 @@ const list = (...maps: Map_[]) => Uint8Array.from([64, ...u16(maps.length), ...m
 const answer = (id: number, data?: Uint8Array) => Uint8Array.from(data ? [...u32(id), 0, ...deflateSync(data)] : [...u32(id), 1]);
 const state = (x = 10, y = 10, generation = 1, position = [10, 10], level = 0) => ({ generation, player: { x, y, level }, position } as unknown as MapState);
 
-/** Runs what waits, such as answers of the store and checks of a digest. */
+/** Runs what waits, such as answers of the store. */
 const settle = () => new Promise((done) => setTimeout(done, 20));
 
 function area(store: Store = NOTHING) {
@@ -207,7 +208,8 @@ test('what is stored is checked and not asked for', async () => {
   const store = { ...NOTHING, get: () => Promise.resolve(new Map([[key(data), data], [key(other), data]])) };
   const { it, sent } = area(store);
   it.receiveList(list({ id: 1, data }, { id: 2, data: other }), state());
-  await settle();
+  // The checksums are made on another thread.
+  await until(() => sent.length > 0, 'the question for what is missing');
   assert.deepEqual(sent, [[2]]);
   assert.deepEqual(it.maps(state()).map(({ piece: found }) => found !== undefined), [true, false]);
 });

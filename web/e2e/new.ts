@@ -1,9 +1,9 @@
 /**
  * Walks about on a local new server, set up as the README says: logs in, waits for
- * the town, walks with keys, the mouse and clicks, opens the windows there are, and
- * comes back after a cut.
+ * the town, walks with keys, the mouse and clicks, meets a second player, opens the
+ * windows there are, and comes back after a cut. Both accounts have the same password.
  *
- *   ATRINIK_NAME=someone ATRINIK_PASSWORD_FILE=path npm run e2e:new -- [chromium|firefox|webkit] [directory for screenshots]
+ *   ATRINIK_NAME=someone ATRINIK_OTHER_NAME=friend ATRINIK_PASSWORD_FILE=path npm run e2e:new -- [chromium|firefox|webkit] [directory for screenshots]
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -13,13 +13,13 @@ import { atMost, BROWSERS, local, pageWith, screenshots } from './local.ts';
 
 const [name = 'chromium', directory = 'e2e/screenshots'] = process.argv.slice(2);
 assert.ok(name in BROWSERS, `one of ${Object.keys(BROWSERS).join(', ')}`);
-const [account, file] = [process.env['ATRINIK_NAME'], process.env['ATRINIK_PASSWORD_FILE']];
-assert.ok(account && file, 'ATRINIK_NAME names an account of the server, and ATRINIK_PASSWORD_FILE the file with its password');
+const [account, friend, file] = [process.env['ATRINIK_NAME'], process.env['ATRINIK_OTHER_NAME'], process.env['ATRINIK_PASSWORD_FILE']];
+assert.ok(account && friend && file, 'ATRINIK_NAME and ATRINIK_OTHER_NAME name accounts of the server, and ATRINIK_PASSWORD_FILE the file with their password');
 const password = readFileSync(file, 'utf8').trim();
 const server = process.env['ATRINIK_SERVER'] ?? 'ws://127.0.0.1:13327/v1/play';
 local(server);
 const out = screenshots(directory);
-atMost(90_000);
+atMost(150_000);
 const ok = (what: string) => console.log(`ok - ${what}`);
 
 const browser = await BROWSERS[name as keyof typeof BROWSERS]();
@@ -51,16 +51,16 @@ await page.routeWebSocket(/\/v1\/play/, (route) => {
   [link, links] = [route, links + 1];
 });
 const shot = (what: string) => page.screenshot({ path: `${out}/${name}-new-${what}.png` });
-const inTown = () => page.waitForFunction(() => window.atrinik?.game?.scene?.state !== undefined && window.atrinik.app.stage.value === 'game' && !window.atrinik.app.lost.value && window.atrinik.app.play.value!.loading.value === '');
+const inTown = (of = page) => of.waitForFunction(() => window.atrinik?.game?.scene?.state !== undefined && window.atrinik.app.stage.value === 'game' && !window.atrinik.app.lost.value && window.atrinik.app.play.value!.loading.value === '');
 
 try {
   await page.goto(pageWith({ backend: 'webgl2', server }));
   await page.getByRole('button', { name: 'New test server' }).click();
   assert.equal(await page.getByRole('button', { name: 'New account' }).count(), 0, 'accounts are not made here');
-  const logIn = async (word: string) => {
-    await page.fill('[name=account]', account);
-    await page.fill('[name=password]', word);
-    await page.getByRole('button', { name: 'Log in' }).click();
+  const logIn = async (word: string, of = page, who = account) => {
+    await of.fill('[name=account]', who);
+    await of.fill('[name=password]', word);
+    await of.getByRole('button', { name: 'Log in' }).click();
   };
   await logIn(`${password}x`);
   await page.getByText('The name or the password is wrong.').waitFor();
@@ -144,6 +144,58 @@ try {
   frames.sort((a, b) => a - b);
   ok(`${left.steps - start.steps} steps without a correction; frames take ${frames[frames.length >> 1]!.toFixed(0)} ms, and ${frames[Math.floor(frames.length * 0.95)]!.toFixed(0)} ms at the 95th percentile`);
 
+  // Somebody else, in a browser of their own.
+  const second = await (await browser.newContext({ viewport: { width: 640, height: 480 } })).newPage();
+  second.setDefaultTimeout(15_000);
+  second.on('pageerror', (error) => errors.push(`the other page: ${error.message}`));
+  await second.goto(pageWith({ backend: 'webgl2', server }));
+  await second.getByRole('button', { name: 'New test server' }).click();
+  await logIn(password, second, friend);
+  await inTown(second);
+  /** The player and the others, as a page draws them. */
+  const drawn = (of = page) => of.evaluate(() => {
+    const { world } = window.atrinik.app.play.value as unknown as Play;
+    const { spot } = world.walk;
+    return { own: [spot.level, spot.x / 1024 - 0.5, spot.y / 1024 - 0.5], others: world.others(performance.now()).map(({ level, x, y }) => [level, x, y]) };
+  });
+  /** Whether both pages have both of them on the same places. */
+  const agree = async () => {
+    const near = (a: readonly number[], b: readonly number[]) => a.every((part, at) => Math.abs(part - b[at]!) < 0.01);
+    for (let tries = 0; ; tries += 1) {
+      const [one, two] = [await drawn(), await drawn(second)];
+      if (one.others.some((other) => near(other, two.own)) && two.others.some((other) => near(other, one.own))) return two.own;
+      assert.ok(tries < 40, `both see each other: ${JSON.stringify([one, two])}`);
+      await page.waitForTimeout(250);
+    }
+  };
+  // The first walked off and may be out of sight, so they meet where everybody starts.
+  await page.evaluate(([x, y]) => window.atrinik.app.play.value!.moving.click({ tile: [Math.round(x!), Math.round(y!), 0] }), (await drawn(second)).own.slice(1));
+  await stands();
+  const met = await agree();
+  await second.keyboard.down('KeyD');
+  await page.waitForTimeout(300);
+  /** How far the other one got in each frame, in tiles, and in how many milliseconds. */
+  const paces = await page.evaluate(async () => {
+    const { world } = window.atrinik.app.play.value as unknown as Play;
+    const [places, end]: [number[][], number] = [[], performance.now() + 700];
+    for (let now = 0; now < end;) {
+      now = await new Promise<number>((done) => requestAnimationFrame(done));
+      const moving = world.others(now).filter(({ object }) => object.animated?.flags === 1);
+      if (moving.length === 1) places.push([now, moving[0]!.x, moving[0]!.y]);
+    }
+    return places.slice(1).map(([now, x, y], at) => [Math.hypot(x! - places[at]![1]!, y! - places[at]![2]!), now! - places[at]![0]!] as const);
+  });
+  await shot('others');
+  await second.keyboard.up('KeyD');
+  // Both pages share this computer, so one that is held up catches up, but nobody jumps.
+  const usual = paces.map(([way, took]) => (way / took) * 1000).sort((a, b) => a - b)[paces.length >> 1]!;
+  const longest = Math.max(...paces.map(([way]) => way));
+  const jumps = paces.filter(([way, took]) => way > 0.8 + (9 * took) / 1000);
+  assert.ok(paces.length > 10 && usual > 5 && usual < 9 && jumps.length === 0, `the other one glides: ${JSON.stringify(paces)}`);
+  const there = await agree();
+  assert.ok(Math.hypot(there[1]! - met[1]!, there[2]! - met[2]!) > 1, 'the other one walked');
+  ok(`two players see each other where they are; the other one walks at ${usual.toFixed(1)} tiles a second, by at most ${longest.toFixed(2)} tiles in a frame`);
+
   const windows = page.getByRole('navigation').getByRole('button');
   const offered = (await windows.allInnerTexts()).map((text) => text.trim()).filter((text) => text !== '');
   assert.deepEqual(offered, ['Map', 'Help', 'Settings']);
@@ -169,8 +221,14 @@ try {
   await page.keyboard.up('KeyD');
   const again = await stands();
   assert.ok(again.steps > 5 && again.corrections === 0, 'and walking goes on');
+  await agree();
   await shot('back');
   ok('a cut connection comes back by itself, without the password');
+
+  await second.context().close();
+  // The server keeps a character for a while when its line is cut.
+  await page.waitForFunction(() => (window.atrinik.app.play.value as unknown as Play).world.others(performance.now()).length === 0, undefined, { timeout: 45_000 });
+  ok('and whoever left the world is gone');
 
   await page.getByRole('button', { name: 'Settings' }).click();
   assert.equal(await page.getByRole('button', { name: 'Change character' }).count(), 0);

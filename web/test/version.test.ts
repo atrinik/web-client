@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { Library } from '../src/assets/library.ts';
 import { Renderers, type Backend } from '../src/renderer.ts';
 import { differs, filesOf, Version } from '../src/net/version.ts';
+import { until } from './until.ts';
 
 const page = (script: string, style = 'index-S1.css') =>
   `<script type="module" crossorigin src="/assets/${script}"></script><link rel="stylesheet" crossorigin href="/assets/${style}">`;
@@ -105,8 +106,7 @@ function site(automatic: Backend) {
 test('after a deployment the renderer that is loaded has to do', async () => {
   const { state, prepare, create } = site('webgl2');
   prepare();
-  await new Promise((done) => setTimeout(done, 5));
-  assert.equal(state.destroyed, 1);
+  await until(() => state.destroyed === 1, 'the renderer that was only loaded is given back');
   state.gone = true;
   assert.equal(await create(), 'webgl2');
   state.automatic = 'webgpu';

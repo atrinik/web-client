@@ -11,6 +11,14 @@ export interface Live {
   readonly jump: number;
 }
 
+/** Somebody who is drawn where the source says for each frame, apart from the tiles. */
+export interface Figure extends Omit<Live, 'jump'> {
+  /** Another one is somebody else, or somebody who did not walk here. It is never used again. */
+  readonly key: number;
+  /** The same one for as long as they look the same. */
+  readonly object: MapObject;
+}
+
 /** What there is to draw of one game, wherever it comes from. */
 export interface WorldSource {
   readonly state: MapState | undefined;
@@ -26,6 +34,8 @@ export interface WorldSource {
   view(width: number, height: number): void;
   /** Where to draw the player's character and what the view centres on, asked for each frame. Without it both glide from tile to tile. Nobody walks while the view is `dark`. */
   own?(now: number, dark: boolean): Live | undefined;
+  /** Who else is there, asked for each frame after `own`. Without it they are objects on the tiles. */
+  others?(now: number): readonly Figure[];
   /** The player is somewhere else, of which nothing can be shown yet. */
   readonly hidden?: boolean;
   /** Takes up more of the world that is there without a word from the server; nothing if there is no more for now. */
