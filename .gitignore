@@ -1,6 +1,8 @@
 node_modules/
 dist/
+/web/dist-watch/
 /gateway/bin/
+/release/assets/
 *.log
 .playwright-cli/
 /web/public/art/

@@ -75,6 +75,7 @@ ones are there.
 2. Give `web/src/net/directory.ts`, the servers that `web/src/app.ts` offers without the
    list, and the test server in `web/src/main.tsx` another source; all are Classic servers.
 3. Delete what is only about its packets and its gateway: `gateway/`, `docs/GATEWAY.md`,
-   `docs/wire/`, `web/tools/generate-commands.mjs`, and the gateway's part of the deployment.
+   `docs/wire/`, `docs/WATCH.md`, `web/vite.watch.config.ts`, `web/tools/pack-watch.mjs` and
+   their part of the release, `web/tools/generate-commands.mjs`, and the gateway's part of the deployment.
 4. Tidy what shared code still has in Classic's form: the numbers in `play/stats.ts` and
    `play/items.ts`, the lists that `assets/` reads, and the browser runs in `web/e2e/`.
