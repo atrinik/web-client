@@ -529,7 +529,7 @@ test('light: walls, lamps and darkness come from the server', () => {
   assert.equal(world.set['setSky']!.get(''), null, 'no sky without a structure');
 });
 
-test('the light of what came far away is worked out two frames later, or with the next step', () => {
+test('the light of what came far away is worked out with the next frame, or the next step', () => {
   const { world, scene, show } = start();
   const wall = () => tile([object(WALL, 2)], { occluder: { bits: 1, sides: 0xffff, down: 15 } });
   const [here, near, far] = [tile([object(FLOOR, 1)]), wall(), wall()];
@@ -539,6 +539,7 @@ test('the light of what came far away is worked out two frames later, or with th
   show(state(0, 0, { 0: { '0,0': here, '3,0': near } }));
   come({ '0,0': here, '3,0': near, '25,0': far }, 0, { far: true });
   assert.deepEqual([has(3), has(25)], [true, false]);
+  // The frame in which it came is still drawn.
   scene.frame(0, undefined);
   assert.equal(has(25), false);
   scene.frame(16, undefined);
@@ -705,6 +706,30 @@ test('stone walls above, what hangs on them and the wall over their doors go und
   assert.equal(shown().length, 2, 'nor do they come back with the next step');
   go(0, next(), 3000);
   assert.deepEqual(new Set(shown().map((each) => JSON.stringify(each))), new Set(outside.map((each) => JSON.stringify(each))));
+});
+
+test('what hangs on a wall follows it, also when only a wall without a picture comes to its tile', () => {
+  const { show, world } = masonry();
+  const [stone, sign] = [wall(SOUTH), object(6, 5)];
+  const hung = () => [...world.objects.values()].some(({ faces }) => faces);
+  const now = (...more: MapObject[]) => show(state(0, 0, { 0: { '3,3': tile([stone, sign, ...more]) } }));
+  now();
+  assert.equal(hung(), true);
+  now(object(WALL + 7, 0));
+  assert.equal(hung(), false);
+  now();
+  assert.equal(hung(), true);
+});
+
+test('the wall over a door comes and goes with the wall beside it', () => {
+  const { show, on } = masonry();
+  const door = tile([object(WALL, DOOR, { door: true })]);
+  const lintel = () => on(1, 0).some((each) => each['shapes']);
+  show(state(0, 0, { 0: { '1,0': door } }));
+  show(state(0, 0, { 0: { '1,0': door, '0,0': tile([wall(SOUTH)]), '2,0': tile([wall(SOUTH)]) } }));
+  assert.equal(lintel(), true);
+  show(state(0, 0, { 0: { '1,0': door } }));
+  assert.equal(lintel(), false);
 });
 
 test('light reaches the front of a stone wall, and a lamp on it hangs before it', () => {

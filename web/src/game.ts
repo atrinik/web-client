@@ -221,11 +221,11 @@ export class Game implements WorldView {
     const { dark } = this.#veil;
     this.#veil.frame(now, this.#source.hidden === true, this.#art?.pending ?? 0);
     if (dark !== this.#veil.dark) this.canvas.style.opacity = this.#veil.dark === 0 ? '' : `${1 - this.#veil.dark}`;
-    const rest = this.#source.rest === true;
-    if ((rest || now - this.#filled > FILL_MS) && this.#veil.fills) {
-      const update = this.#source.fill();
+    const all = now - this.#filled > FILL_MS;
+    if ((all || this.#source.rest) && this.#veil.fills) {
+      const update = this.#source.fill(all);
       if (update) {
-        if (!rest) this.#filled = now;
+        if (all) this.#filled = now;
         this.#show(update, new Set(update.state.levels.keys()));
         this.#events.filled();
       }

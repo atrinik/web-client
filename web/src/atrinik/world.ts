@@ -359,7 +359,13 @@ export class World implements WorldSource {
     this.#dirty = true;
   }
 
-  fill(): MapUpdate | undefined {
+  /** Whether the edge of what is drawn is off the screen on every level. With a large screen and a small picture it is not. */
+  #roomy({ level }: { readonly level: number }): boolean {
+    const deep = Math.max(0, ...[...this.#atlas.levels].map((other) => Math.abs(other - level)).filter((far) => far <= MAXIMUM_DEPTH));
+    return (this.#across + this.#down - 2 * MARGIN + deep * RISE) / 2 <= REACH - LAG;
+  }
+
+  fill(all = true): MapUpdate | undefined {
     this.#atlas.settleDoors();
     if (this.#waiting) return undefined;
     if (!this.#dirty && !this.#held && this.#atlas.doors === this.#doors) {
@@ -368,9 +374,10 @@ export class World implements WorldSource {
       this.#middle = x !== at.x ? { ...at, y } : at;
       return this.#compose(true);
     }
+    if (!all) return undefined;
     const [at, last] = [this.#at, this.#middle];
     const near = (from: number, to: number) => Math.max(to - LAG, Math.min(to + LAG, from));
-    const goesOn = at && last && this.#state?.generation === this.#generation && last.level === at.level && Math.abs(last.x - at.x) <= 2 * LAG && Math.abs(last.y - at.y) <= 2 * LAG;
+    const goesOn = at && last && this.#state?.generation === this.#generation && last.level === at.level && Math.abs(last.x - at.x) <= 2 * LAG && Math.abs(last.y - at.y) <= 2 * LAG && this.#roomy(at);
     this.#middle = goesOn ? { level: at.level, x: near(last.x, at.x), y: near(last.y, at.y) } : at;
     this.#dirty = false;
     this.#doors = this.#atlas.doors;

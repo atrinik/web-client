@@ -187,7 +187,7 @@ export class Scene implements Drawn {
   #state: MapState | undefined;
   /** The highest level that is drawn: with a roof or the ground over the player, their own. */
   #top = Infinity;
-  /** In how many frames the light is worked out for what came far off the screen; 0 if it is. */
+  /** With which frame from now on the light is worked out for what came far off the screen; 0 if it is. */
   #unlit = 0;
   #next = 1;
 
@@ -336,8 +336,8 @@ export class Scene implements Drawn {
     this.#fades.drop((level) => !state.levels.has(level) || !this.shows(level));
     this.#grid.follow(state);
     this.#settings();
-    // Both together would make for a long frame.
-    if (update.far && before && [...before.levels.keys()].every((level) => state.levels.has(level))) this.#unlit = 2;
+    // Both together would make for a long frame, so the light waits for the next one.
+    if (update.far && !update.reset && before && [...before.levels.keys()].every((level) => state.levels.has(level))) this.#unlit = 2;
     else this.#light();
     this.#world.setCutaway({ tile: [state.player.x, state.player.y], level: state.player.level });
   }

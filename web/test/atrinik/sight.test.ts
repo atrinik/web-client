@@ -55,3 +55,34 @@ test('looking around asks once about each tile and sees the same', () => {
   assert.ok(seen > 100 && seen < 3 * (2 * SIGHT + 1) ** 2 - 100);
   assert.equal(Math.max(...asked.values()), 1);
 });
+
+/** The rule on one level in its plainest form: every edge that the line crosses, in order. */
+function plainly(opaque: (level: number, x: number, y: number) => boolean, dx: number, dy: number): boolean {
+  const [across, down] = [Math.abs(dx), Math.abs(dy)];
+  const crossings = [
+    ...Array.from({ length: across }, (_, i) => ({ at: (2 * i + 1) * (down || 1), x: Math.sign(dx), y: 0 })),
+    ...Array.from({ length: down }, (_, i) => ({ at: (2 * i + 1) * (across || 1), x: 0, y: Math.sign(dy) })),
+  ].sort((a, b) => a.at - b.at);
+  let [x, y] = [0, 0];
+  for (let i = 0; i < crossings.length; i += 1) {
+    const [one, two] = [crossings[i]!, crossings[i + 1]];
+    if (two?.at === one.at) {
+      if (opaque(0, x + one.x, y + one.y) && opaque(0, x + two.x, y + two.y)) return false;
+      [x, y, i] = [x + two.x, y + two.y, i + 1];
+    }
+    [x, y] = [x + one.x, y + one.y];
+    if ((x !== dx || y !== dy) && opaque(0, x, y)) return false;
+  }
+  return true;
+}
+
+test('on one level sight goes by the same rule as between levels', () => {
+  const opaque = (_: number, x: number, y: number) => Math.abs(Math.sin(x * 12.9 + y * 78.2) * 43758.5) % 1 < 0.15;
+  let seen = 0;
+  for (let y = -SIGHT; y <= SIGHT; y += 1) for (let x = -SIGHT; x <= SIGHT; x += 1) {
+    const free = plainly(opaque, x, y);
+    assert.equal(clear({ opaque, ground: () => false }, [0, 0, 0], [0, x, y]), free, `${x} ${y}`);
+    if (free) seen += 1;
+  }
+  assert.ok(seen > 50 && seen < 1000);
+});
