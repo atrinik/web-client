@@ -85,12 +85,46 @@ test('too much is forgotten, old places first and then what is far', () => {
   const wide = (x: number) => ({ ...at('/new', [x, 0], many(x - 75), { generation: 2 }), width: 151, height: 201 });
   chart.note(wide(0));
   chart.note(wide(151));
+  assert.equal(known(chart, wide(151)).length, 101 * 201 + 75 * 201);
+  const far = at('/new', [0, 0], [], { generation: 2 });
+  chart.note(far);
+  assert.ok(known(chart, far).every((each) => Number(each.split(',')[0]) >= 51), 'what was far is gone');
   const old = at('/old', [0, 0], [], { generation: 3 });
-  const end = wide(151);
-  assert.ok(known(chart, end).length < 60_000);
-  assert.ok(known(chart, end).every((each) => Number(each.split(',')[0]) >= 51));
   chart.note(old);
   assert.deepEqual(known(chart, old), []);
+});
+
+test('the place visited last stays longest, and only what is near shows', () => {
+  const chart = new Chart();
+  const lots = (path: string, generation: number) => ({ ...at(path, [0, 0], Array.from({ length: 25_000 }, (_, i): [number, number, Tile] => [(i % 250) - 125, Math.floor(i / 250) - 50, floor]), { generation }), width: 251, height: 101 });
+  chart.note(lots('/town', 1));
+  chart.note(lots('/one', 2));
+  chart.note(at('/town', [0, 0], [], { generation: 3 }));
+  chart.note(lots('/two', 4));
+  assert.equal(known(chart, lots('/two', 4)).length, 201 * 100);
+  const town = at('/town', [0, 0], [], { generation: 5 });
+  chart.note(town);
+  assert.equal(known(chart, town).length, 201 * 100);
+  const one = at('/one', [0, 0], [], { generation: 6 });
+  chart.note(one);
+  assert.deepEqual(known(chart, one), []);
+});
+
+test('other levels go when there is too much', () => {
+  const chart = new Chart();
+  const lots = (level: number) => ({ ...at('/tower', [0, 0], Array.from({ length: 25_000 }, (_, i): [number, number, Tile] => [(i % 250) - 125, Math.floor(i / 250) - 50, floor]), { level }), width: 251, height: 101 });
+  for (const level of [0, 1, 2]) chart.note(lots(level));
+  assert.equal(known(chart, lots(2)).length, 201 * 100);
+  assert.equal(known(chart, at('/tower', [0, 0], [])).length, 0);
+});
+
+test('dungeons that the server makes anew are not kept over a new connection', () => {
+  const chart = new Chart();
+  chart.note(at('/random/0', [0, 0], [[0, 0, floor]]));
+  chart.restart();
+  const anew = at('/random/0', [1, 0], [[1, 0, floor]]);
+  chart.note(anew);
+  assert.deepEqual(known(chart, anew), ['1,0']);
 });
 
 test('ways out are told, and tiles with nothing to see have no colour', () => {

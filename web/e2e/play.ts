@@ -181,6 +181,8 @@ try {
     for (let at = 3; at < data.length; at += 4) if (data[at]) count += 1;
     return count / (data.length / 4);
   });
+  // Until the picture is there, the window shows what was seen of the place.
+  await region.getByRole('button', { name: 'Region', exact: true }).click();
   const missing = region.getByText('This server has no map of');
   await page.waitForFunction(() => !document.querySelector('.region [role=status]')?.textContent?.startsWith('Loading'));
   if (await missing.isVisible()) console.warn(`${name}: the server has no maps of regions, so only the notice was tested`);

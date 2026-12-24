@@ -1,8 +1,14 @@
 import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapState, type Tile } from './map.ts';
 
-/** Tiles kept, and how far from the player they are kept when there are too many. */
+/** Tiles kept. One level as far as it shows is less. */
 const MOST = 60_000;
+/** How far from the player the chart shows, in tiles. It is kept farther while there is room. */
 const NEAR = 100;
+/** Places kept, and names of maps in each. */
+const SHEETS = 200;
+const NAMES = 2000;
+/** The server makes these anew and may use their names again. */
+const PASSING = '/random/';
 
 interface Place { readonly level: number; readonly x: number; readonly y: number }
 /** Places that hang together. The coordinates are its own. */
@@ -22,6 +28,7 @@ const minus = (a: Place, b: Place): Place => ({ level: a.level - b.level, x: a.x
  * by the name of its map.
  */
 export class Chart {
+  /** The one visited last is at the end. */
   #sheets: Sheet[] = [];
   #sheet = blank();
   /** Where the corner of the sheet lies in the world's coordinates. */
@@ -32,7 +39,10 @@ export class Chart {
   version = 0;
 
   /** The world's coordinates begin anew, as after a lost connection. */
-  restart(): void { this.#generation = undefined; }
+  restart(): void {
+    this.#generation = undefined;
+    this.#sheets = this.#sheets.filter(({ maps }) => ![...maps.keys()].some((path) => path.startsWith(PASSING)));
+  }
 
   note(state: MapState): void {
     const { player, position, info: { path } } = state;
@@ -59,9 +69,12 @@ export class Chart {
     this.#tidy(state);
   }
 
-  /** What is known of the player's level, in the world's coordinates. */
+  /** What is known around the player on their level, in the world's coordinates. */
   *tiles({ player }: MapState): Generator<readonly [number, number, Tile]> {
-    for (const [key, tile] of this.#sheet.levels.get(player.level - this.#shift.level) ?? []) yield [tileX(key) + this.#shift.x, tileY(key) + this.#shift.y, tile];
+    for (const [key, tile] of this.#sheet.levels.get(player.level - this.#shift.level) ?? []) {
+      const [x, y] = [tileX(key) + this.#shift.x, tileY(key) + this.#shift.y];
+      if (Math.abs(x - player.x) <= NEAR && Math.abs(y - player.y) <= NEAR) yield [x, y, tile];
+    }
   }
 
   /** Turns to the sheet that shows a map, or begins one. */
@@ -69,11 +82,14 @@ export class Chart {
     const known = path === '' ? undefined : this.#sheets.find(({ maps }) => maps.has(path));
     if (known && walked && known !== this.#sheet) this.#join(known, path, corner);
     else if (known) [this.#sheet, this.#shift] = [known, minus(corner, known.maps.get(path)!)];
-    else if (!walked) {
-      [this.#sheet, this.#shift] = [blank(), corner];
-      this.#sheets.push(this.#sheet);
+    else if (!walked) [this.#sheet, this.#shift] = [blank(), corner];
+    this.#sheets = [...this.#sheets.filter((sheet) => sheet !== this.#sheet), this.#sheet].slice(-SHEETS);
+    const { maps } = this.#sheet;
+    if (path !== '') maps.set(path, minus(corner, this.#shift));
+    for (const name of maps.keys()) {
+      if (maps.size <= NAMES) break;
+      if (name !== path) maps.delete(name);
     }
-    if (path !== '') this.#sheet.maps.set(path, minus(corner, this.#shift));
   }
 
   /** The player has walked from one sheet onto another, so they are one. */
@@ -91,7 +107,7 @@ export class Chart {
     this.#sheets = this.#sheets.filter((sheet) => sheet !== other);
   }
 
-  /** Forgets the oldest places, then the farthest, when there is too much. */
+  /** Forgets the places left longest ago when there is too much, then other levels and what is far. */
   #tidy({ player }: MapState): void {
     const size = ({ levels }: Sheet) => [...levels.values()].reduce((sum, tiles) => sum + tiles.size, 0);
     let total = this.#sheets.reduce((sum, sheet) => sum + size(sheet), 0);
@@ -102,8 +118,10 @@ export class Chart {
       this.#sheets.splice(this.#sheets.indexOf(sheet), 1);
     }
     if (total <= MOST) return;
-    const [left, top] = [player.x - this.#shift.x, player.y - this.#shift.y];
-    for (const tiles of this.#sheet.levels.values()) for (const key of tiles.keys()) {
+    const { levels } = this.#sheet;
+    const [level, left, top] = [player.level - this.#shift.level, player.x - this.#shift.x, player.y - this.#shift.y];
+    for (const other of levels.keys()) if (other !== level) levels.delete(other);
+    for (const tiles of levels.values()) for (const key of tiles.keys()) {
       if (Math.abs(tileX(key) - left) > NEAR || Math.abs(tileY(key) - top) > NEAR) tiles.delete(key);
     }
   }

@@ -7,7 +7,7 @@ import { Uncovered, type Spot } from '../assets/region.ts';
 import { around } from '../play/combat.ts';
 import { Type } from '../play/items.ts';
 import type { Play } from '../play/play.ts';
-import type { MapObject } from '../world/map.ts';
+import type { MapObject, Tile } from '../world/map.ts';
 import { leads } from '../world/chart.ts';
 import { paint, RADIUS, SIDE, tileColor } from '../world/minimap.ts';
 import { Window } from './parts.tsx';
@@ -151,18 +151,17 @@ export function MapWindow({ play, library, close }: { play: Play; library: Libra
   const path = useComputed(() => play.map.value?.info.path ?? '');
   const world = useComputed(() => play.map.value?.generation ?? 0);
   const wanted = useSignal<'place' | 'region' | undefined>(undefined);
-  /** The maps that the picture of the region shows, none without a picture; undefined until that is known. */
-  const ground = useSignal<ReadonlySet<string> | undefined>(undefined);
+  /** The maps that the picture of the region shows; none without a picture, or until it is there. */
+  const ground = useSignal<ReadonlySet<string>>(new Set());
   useEffect(() => {
     let gone = false;
-    ground.value = undefined;
     const know = (maps: ReadonlySet<string>) => { if (!gone) ground.value = maps; };
     if (id.value === '') know(new Set());
     else library?.region(id.value).then((region) => know(region.ground), () => know(new Set()));
     return () => { gone = true; };
   }, [library, id.value]);
   // In dungeons, houses and on other floors the region's map does not help.
-  const shown = wanted.value ?? (ground.value && !ground.value.has(path.value) ? 'place' : 'region');
+  const shown = wanted.value ?? (ground.value.has(path.value) ? 'region' : 'place');
   return (
     <div class="region">
       <Window title={name.value || 'Map'} close={close}>
@@ -191,23 +190,32 @@ function PlaceSheet({ play, library }: { play: Play; library: Library | undefine
   useEffect(() => {
     if (!library) return;
     const color = painter(library);
+    /** The colours of tiles, since most stay the same while the player walks. */
+    let known = new WeakMap<Tile, { readonly its: readonly number[] | undefined }>();
+    let colors = -1;
     const picture = document.createElement('canvas');
     let ways: Spot[] = [];
     let last = '';
     const learn = () => {
       const state = play.map.value;
-      const now = `${play.chart.version} ${library.colors.changed.value} ${state?.player.level}`;
+      const { value: loaded } = library.colors.changed;
+      const now = `${play.chart.version} ${loaded} ${state?.player.level} ${state?.player.x} ${state?.player.y}`;
       if (!state || now === last) return;
       last = now;
+      if (loaded !== colors) [colors, known] = [loaded, new WeakMap()];
       const tiles = [...play.chart.tiles(state)];
       const [left, top, right, bottom] = tiles.reduce(([a, b, c, d], [x, y]) => [Math.min(a, x), Math.min(b, y), Math.max(c, x + 1), Math.max(d, y + 1)] as const, [Infinity, Infinity, -Infinity, -Infinity] as const);
-      if (right < left) return;
+      ways = [];
+      exits.value = picture.width = 0;
+      if (tiles.length === 0) return;
       box.current = { left, top, right, bottom };
       const image = new ImageData(right - left, bottom - top);
-      ways = [];
       for (const [x, y, tile] of tiles) {
-        const its = tileColor(tile, color);
-        if (its) image.data.set([...its, 255], ((y - top) * image.width + x - left) * 4);
+        let painted = known.get(tile);
+        if (!painted) known.set(tile, (painted = { its: tileColor(tile, color) }));
+        const { its } = painted;
+        const at = ((y - top) * image.width + x - left) * 4;
+        if (its) [image.data[at], image.data[at + 1], image.data[at + 2], image.data[at + 3]] = [its[0]!, its[1]!, its[2]!, 255];
         if (leads(tile)) ways.push({ x: x + 0.5, y: y + 0.5 });
       }
       [picture.width, picture.height] = [image.width, image.height];
@@ -217,7 +225,7 @@ function PlaceSheet({ play, library }: { play: Play; library: Library | undefine
     const draw = () => {
       learn();
       const sheet = canvas.current && sharpen(canvas.current);
-      if (!sheet || picture.width === 0) return;
+      if (!sheet) return;
       const { context, width, height } = sheet;
       const [tile, at] = [pan.zoom.value, middle()];
       context.save();
@@ -225,7 +233,7 @@ function PlaceSheet({ play, library }: { play: Play; library: Library | undefine
       context.rotate(Math.PI / 4);
       context.scale(tile, tile);
       context.imageSmoothingEnabled = false;
-      context.drawImage(picture, box.current.left - at.x, box.current.top - at.y);
+      if (picture.width > 0) context.drawImage(picture, box.current.left - at.x, box.current.top - at.y);
       context.restore();
       const mark = ({ x, y }: Spot, radius: number, its: string) => dot(context, width / 2 + (x - at.x - y + at.y) * tile * Math.SQRT1_2, height / 2 + (x - at.x + y - at.y) * tile * Math.SQRT1_2, radius, its);
       for (const way of ways) mark(way, Math.max(3.5, tile / 2), WAY_OUT);
