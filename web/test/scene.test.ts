@@ -2,10 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { World } from '@seraphinastudios/tilewright-render';
 import { FakeWorld } from './fake-world.ts';
-import { PacketWriter } from '../src/classic/protocol/packet.ts';
-import { Cover, readCover, type Structure } from '../src/world/cover.ts';
+import { Cover, type Structure } from '../src/world/cover.ts';
 import { HIDDEN, lamp, LIGHTING, serverLight } from '../src/world/look.ts';
-import { tileKey, type MapObject, type MapState, type MapUpdate, type Tile } from '../src/classic/world/map.ts';
+import { tileKey, type MapObject, type MapState, type MapUpdate, type Tile } from '../src/world/map.ts';
 import { Scene, type Sprites } from '../src/world/scene.ts';
 import { Mason } from '../src/world/walls.ts';
 import { Grid } from '../src/world/grid.ts';
@@ -492,24 +491,8 @@ test('lamps get stronger and reach further with the server\'s radius', () => {
   assert.deepEqual([serverLight(5, 0), serverLight(5, 1), serverLight(1, 1), serverLight(13, 4)], [320, 180, 20, 0]);
 });
 
-const KNOWN = 0x8000, OPEN = 0x10000, OUTSIDE = 0x8000000;
-/** A structure of one fragment of a single row. */
-const structure = (cells: readonly (readonly [number, number])[], { depth = 0, left = 0, top = 8, width = cells.reduce((sum, [run]) => sum + run, 0), sky = 0 } = {}) => {
-  const packet = new PacketWriter(0).u32(1).u16(1).u8(depth).u8(left).u8(top).u8(width).u8(1).u8(sky);
-  for (const [run, value] of cells) packet.u8(run).u32(value);
-  return packet.frame().subarray(3);
-};
-
-test('reads which cells have a roof', () => {
-  const { levels: [found] } = readCover(structure([[2, KNOWN], [1, 0], [1, KNOWN | OPEN | (3 << 24)], [1, KNOWN | OPEN | (1 << 24)], [1, KNOWN | OUTSIDE]]));
-  assert.deepEqual(found!.cells.map(({ x, stops }) => [x, stops]), [[0, 255], [1, 255], [3, 0], [4, 70], [5, 0]]);
-});
-
-test('knows which sky is above the player, and maps without one', () => {
-  assert.deepEqual([...readCover(structure([[1, KNOWN | OPEN], [1, 0]], { sky: 3 })).skies], [[tileKey(0, 8), 3]]);
-  assert.equal(readCover(structure([[1, KNOWN]], { sky: 3, depth: 1 })).skies.size, 0);
-  assert.equal(readCover(structure([[1, KNOWN | OUTSIDE]], { sky: 255 })).levels[0]!.cells[0]!.stops, 255);
-});
+/** A structure of one cell above the player at 0, 0. */
+const above = (stops: number): Structure => ({ levels: [{ depth: 0, cells: [{ x: 8, y: 8, stops }] }], skies: new Map() });
 
 test('the time of day changes the light while nobody moves', () => {
   const { world, scene, show, cover } = start();
@@ -517,7 +500,7 @@ test('the time of day changes the light while nobody moves', () => {
   const share = () => Math.max(...world.set['setAmbient']!.get(0).tiles);
   scene.time = fixed(12);
   const here = state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1)]) } });
-  cover.apply(readCover(structure([[1, KNOWN | OPEN | (3 << 24)]], { left: 8 })), here);
+  cover.apply(above(0), here);
   show(here);
   const [noon, bright] = [sky(), share()];
   assert.ok(noon.lights[0].color[0] > 0.8 && noon.lights[1].color[2] === 0, 'the sun and no moon');
@@ -534,7 +517,7 @@ test('the light follows the sun, and the moon only where it leaves its place bes
   scene.time = fixed(0);
   const night = world.set['setGrade']!.get('');
   assert.ok(night.tint[2] > night.tint[0], 'who enters at night sees no trace of the day');
-  cover.apply(readCover(structure([[1, KNOWN | OPEN | (3 << 24)]], { left: 8 })), here);
+  cover.apply(above(0), here);
   show(here);
   let sent = 0;
   let last: unknown;
@@ -558,19 +541,9 @@ test('no sky appears in a place without one, whatever the time', () => {
   assert.equal(world.set['setSky']!.get(''), null);
 });
 
-test('refuses malformed structures', () => {
-  const good = structure([[3, KNOWN]]);
-  for (let size = 0; size < good.length; size += 1) assert.throws(() => readCover(good.subarray(0, size)), { name: 'ProtocolError' });
-  for (const bad of [
-    Uint8Array.from([...good, 0]), structure([[0, KNOWN]], { width: 1 }), structure([[3, KNOWN]], { width: 2 }), structure([[1, 1]]),
-    structure([[1, KNOWN | 0x10000000]]), structure([[1, KNOWN]], { depth: 7 }), structure([[2, KNOWN]], { left: 31 }),
-    structure([[1, KNOWN | OPEN | OUTSIDE]]),
-  ]) assert.throws(() => readCover(bad), { name: 'ProtocolError' });
-});
-
 test('roofs stay in place while the player walks', () => {
   const cover = new Cover();
-  const cells = readCover(structure([[1, KNOWN]], { left: 8 }));
+  const cells = above(255);
   assert.deepEqual([...cover.apply(cells, state(0, 0, { 0: {} }))], [0]);
   assert.equal(cover.get(0, tileKey(0, 0)), 255);
   assert.deepEqual([...cover.apply(undefined, state(1, 0, { 0: {} }))], []);

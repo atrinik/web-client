@@ -1,13 +1,13 @@
 import { batch, effect, useComputed, useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { framesOf } from '../assets/animations.ts';
-import { Missing } from '../classic/assets.ts';
+import { Missing } from '../assets/files.ts';
 import type { Library, RegionMap } from '../assets/library.ts';
 import { Uncovered, type Spot } from '../assets/region.ts';
-import { around } from '../classic/play/combat.ts';
-import { Type } from '../classic/play/items.ts';
+import { around } from '../world/around.ts';
+import { Type } from '../play/items.ts';
 import type { Play } from '../classic/play/play.ts';
-import type { MapObject, Tile } from '../classic/world/map.ts';
+import type { MapObject, Tile } from '../world/map.ts';
 import { leads } from '../world/chart.ts';
 import { paint, RADIUS, SIDE, tileColor } from '../world/minimap.ts';
 import { Window } from './parts.tsx';

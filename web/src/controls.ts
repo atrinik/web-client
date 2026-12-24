@@ -1,7 +1,7 @@
 import { Send } from './classic/protocol/commands.ts';
 import { PacketWriter } from './classic/protocol/packet.ts';
 import type { Session } from './classic/session.ts';
-import { cellOf, type MapState } from './classic/world/map.ts';
+import { cellOf, type MapState } from './world/map.ts';
 import type { Placed } from './world/scene.ts';
 
 /** The server's directions, 1 to 8 clockwise from lower y, by where a key points on the screen. */

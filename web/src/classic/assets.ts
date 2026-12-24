@@ -1,6 +1,6 @@
-import type { Transport } from './transport.ts';
-import { StreamKind } from './transport.ts';
+import { Missing, type Files } from '../assets/files.ts';
 import { PacketReader, ProtocolError } from './protocol/packet.ts';
+import { StreamKind, type Transport } from './transport.ts';
 
 /** The gateway and the server allow this many at once. */
 const STREAMS = 3;
@@ -12,9 +12,6 @@ const AHEAD_MS = 100;
 const MAXIMUM_FACE = 50_000;
 const MAXIMUM_DATA = 16 * 1024 * 1024;
 const encoder = new TextEncoder();
-
-/** The server has no such file. */
-export class Missing extends Error {}
 
 /** Unpacks zlib data of at most `maximum` bytes. */
 async function inflate(data: Uint8Array<ArrayBuffer>, maximum: number): Promise<Uint8Array> {
@@ -41,7 +38,7 @@ async function inflate(data: Uint8Array<ArrayBuffer>, maximum: number): Promise<
 }
 
 /** Fetches files from the server, a few at a time. */
-export class AssetClient {
+export class AssetClient implements Files {
   readonly #transport: Transport;
   readonly #waiting: (() => void)[] = [];
   #active = 0;

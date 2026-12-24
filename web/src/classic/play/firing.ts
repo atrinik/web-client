@@ -1,7 +1,5 @@
 import { signal } from '@preact/signals';
-
-/** The last start of the time that every action shares, in the time of `performance.now()`. */
-export interface Cooldown { readonly since: number; readonly seconds: number }
+import type { Cooldown } from '../../play/play.ts';
 
 /** What this needs to know and do. */
 export interface Field {

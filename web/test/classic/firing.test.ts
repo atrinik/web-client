@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Firing, type Cooldown } from '../../src/classic/play/firing.ts';
+import type { Cooldown } from '../../src/play/play.ts';
+import { Firing } from '../../src/classic/play/firing.ts';
 
 /** Something that is no spell. */
 const SKILL = 40;

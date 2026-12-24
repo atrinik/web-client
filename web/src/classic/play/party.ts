@@ -1,25 +1,15 @@
 import { batch, signal } from '@preact/signals';
+import { plain } from '../../play/markup.ts';
+import { LOOT, type Listed, type Loot, type Member } from '../../play/party.ts';
 import { Send } from '../protocol/commands.ts';
 import { PacketReader, PacketWriter, ProtocolError } from '../protocol/packet.ts';
 import type { Session } from '../session.ts';
-import { plain } from '../../play/markup.ts';
 
 const Kind = { LIST: 1, WHO: 2, JOINED: 3, PASSWORD: 4, LEFT: 5, UPDATE: 6, GONE: 7 } as const;
 /** The most bytes the server reads of a command. */
 const MAXIMUM = 255;
 /** It keeps this many bytes of a password, but compares with all that is sent. */
 const PASSWORD = 8;
-
-/** Health and mana in percent, at least 1. */
-export interface Member { readonly name: string; readonly health: number; readonly mana: number }
-export interface Listed { readonly name: string; readonly leader: string }
-
-/** Who may take from what the party killed, in the server's words and ours. */
-export const LOOT = {
-  normal: 'Anyone may take it', leader: 'Only the leader may take it', owner: 'Only who earned the kill may take it',
-  random: 'Everything goes to someone by chance', split: 'Shared out in turn, money evenly',
-} as const;
-export type Loot = keyof typeof LOOT;
 
 /** What it takes to get back into a party. */
 export interface Ticket { readonly name: string; readonly password: string; readonly loot?: Loot | undefined }

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { VIEW_SIZE } from '../../src/classic/session.ts';
 import { Grid } from '../../src/world/grid.ts';
-import { MapDecoder, tileKey, tileX, tileY, type MapUpdate, type Tile } from '../../src/classic/world/map.ts';
+import { tileKey, tileX, tileY, type MapUpdate, type Tile } from '../../src/world/map.ts';
+import { VIEW_SIZE } from '../../src/classic/session.ts';
+import { MapDecoder } from '../../src/classic/world/map.ts';
 
 /** Builds packet bytes; unlike PacketWriter it has no frame and no size limit. */
 class Bytes {

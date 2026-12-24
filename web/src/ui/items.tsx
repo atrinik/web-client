@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import type { Library } from '../assets/library.ts';
 import { PLACES, type Place } from '../play/equipment.ts';
 import type { Rules } from '../assets/rules.ts';
-import { aim, called, facts, Flag, GROUND, hindered, isUsable, kilograms, onShelf, price, QUICK_ROWS, QUICK_SLOTS, sorted, Type, verb, waits, weigh, type Item, type Shelf } from '../classic/play/items.ts';
+import { aim, called, facts, Flag, GROUND, hindered, isUsable, kilograms, onShelf, price, QUICK_ROWS, QUICK_SLOTS, sorted, Type, verb, waits, weigh, type Item, type Shelf } from '../play/items.ts';
 import type { Play } from '../classic/play/play.ts';
 import { progress, Stat } from '../play/stats.ts';
 import { change, settings } from '../settings.ts';

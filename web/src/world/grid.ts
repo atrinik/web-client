@@ -1,4 +1,4 @@
-import { tileX, tileY, type MapState } from '../classic/world/map.ts';
+import { tileX, tileY, type MapState } from './map.ts';
 
 export const TILE_WIDTH = 48;
 export const TILE_HEIGHT = 24;

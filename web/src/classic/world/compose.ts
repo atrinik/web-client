@@ -1,8 +1,8 @@
-import type { Area, Neighbour } from './area.ts';
-import { Atlas } from './atlas.ts';
 import type { Structured } from '../../world/cover.ts';
 import { STOREY, TILE_HEIGHT, TILE_WIDTH } from '../../world/grid.ts';
-import { LayerKind, MAXIMUM_DEPTH, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Occluder, type Tile } from './map.ts';
+import { LayerKind, MAXIMUM_DEPTH, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Occluder, type Tile } from '../../world/map.ts';
+import type { Area, Neighbour } from './area.ts';
+import { Atlas } from './atlas.ts';
 import type { Authored, Cell, RoomLight } from './piece.ts';
 
 /** How far around the player the world is drawn, in tiles. `Grid` must reach that far. */

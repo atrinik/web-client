@@ -1,5 +1,6 @@
+import { MAXIMUM_DEPTH, type Emitter, type MapObject, type Occluder } from '../../world/map.ts';
 import { PacketReader, ProtocolError } from '../protocol/packet.ts';
-import { MAXIMUM_DEPTH, readEmitter, type Emitter, type MapObject, type Occluder } from './map.ts';
+import { readEmitter } from './map.ts';
 
 /** Server doc MAP_GEOMETRY.md is the contract for all of this. */
 const FORMAT = 1;

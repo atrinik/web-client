@@ -1,7 +1,7 @@
+import { MAXIMUM_DEPTH, type MapState } from '../../world/map.ts';
 import { Send } from '../protocol/commands.ts';
 import { inflate } from '../protocol/framer.ts';
 import { PacketReader, PacketWriter } from '../protocol/packet.ts';
-import { MAXIMUM_DEPTH, type MapState } from './map.ts';
 import { hex, readArea, readPiece, type MapPiece, type Offer } from './piece.ts';
 import type { Store } from './store.ts';
 

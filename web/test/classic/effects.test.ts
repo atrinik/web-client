@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { brief, Effects, harmful, lasting, left } from '../../src/play/effects.ts';
-import { onShelf, waits, type Item } from '../../src/classic/play/items.ts';
+import { brief, harmful, lasting, left } from '../../src/play/effects.ts';
+import { onShelf, waits, type Item } from '../../src/play/items.ts';
+import { Effects } from '../../src/classic/play/effects.ts';
 import { Play } from '../../src/classic/play/play.ts';
 import { Receive, Send } from '../../src/classic/protocol/commands.ts';
 import { PacketWriter } from '../../src/classic/protocol/packet.ts';

@@ -10,7 +10,7 @@
  */
 import assert from 'node:assert/strict';
 import type { WebSocketRoute } from 'playwright-core';
-import { tileKey } from '../src/classic/world/map.ts';
+import { tileKey } from '../src/world/map.ts';
 import { atMost, begin, BROWSERS, command, go, local, point, screenshots } from './local.ts';
 
 const name = (process.argv[2] ?? 'chromium') as keyof typeof BROWSERS;

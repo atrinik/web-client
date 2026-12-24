@@ -3,10 +3,10 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { deflateSync } from 'node:zlib';
 import { IDBFactory } from 'fake-indexeddb';
+import type { MapState } from '../../src/world/map.ts';
 import { Send } from '../../src/classic/protocol/commands.ts';
 import { PacketReader, ProtocolError, type PacketWriter } from '../../src/classic/protocol/packet.ts';
 import { Area } from '../../src/classic/world/area.ts';
-import type { MapState } from '../../src/classic/world/map.ts';
 import { readArea, readPiece } from '../../src/classic/world/piece.ts';
 import { BrowserStore, NOTHING, type Store } from '../../src/classic/world/store.ts';
 

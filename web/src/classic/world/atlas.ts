@@ -1,5 +1,5 @@
-import { CEILING, OPEN_COVER, SKY_EXIT } from '../../world/cover.ts';
 import type { Neighbour } from './area.ts';
+import { CEILING, OPEN_COVER, SKY_EXIT } from './cover.ts';
 import type { Cell } from './piece.ts';
 
 /** The numbers of the links up and down, from 0. */

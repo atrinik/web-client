@@ -1,12 +1,14 @@
 import { signal } from '@preact/signals';
 import { AssetClient } from './classic/assets.ts';
 import { Library } from './assets/library.ts';
-import { complaint, parseRules, type Rules } from './assets/rules.ts';
+import { complaint, type Rules } from './assets/rules.ts';
+import { parseRules } from './classic/rules.ts';
 import { GATEWAYS, gatewayUrl, type ServerEntry } from './net/directory.ts';
 import type { Transport } from './classic/transport.ts';
 import { Play, type WorldView } from './classic/play/play.ts';
 import { plain } from './play/markup.ts';
-import { Session, type Character, type End } from './classic/session.ts';
+import { Session } from './classic/session.ts';
+import type { Character, End } from './server.ts';
 import { change, settings } from './settings.ts';
 
 export type Stage = 'servers' | 'login' | 'characters' | 'game';

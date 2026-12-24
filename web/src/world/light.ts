@@ -4,7 +4,7 @@ import { Sent, STOREY, type Grid } from './grid.ts';
 import { AMBIENT, blend, BLOOM, CAVE, clamp, daylight, FADE_HEIGHT, gradeOf, INDOORS, lamp, LIGHT_TILE, LIGHTING, LOOK, OWN_LIGHT, serverLight, type Daylight, type Mood } from './look.ts';
 import { fixed, type SkyTime } from './sky.ts';
 import { stops, type Piece } from './walls.ts';
-import { LayerKind, tileKey, tileX, tileY, type Emitter, type Level, type MapState, type Tile } from '../classic/world/map.ts';
+import { LayerKind, tileKey, tileX, tileY, type Emitter, type Level, type MapState, type Tile } from './map.ts';
 
 const DAYLIGHT = 2048;
 /** Server light in the units of the wire: raw 1280 is daylight there. */

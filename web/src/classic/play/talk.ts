@@ -1,11 +1,14 @@
 import { signal } from '@preact/signals';
+import type { Item } from '../../play/items.ts';
+import { parseMarkup, plain, plainText, type Link } from '../../play/markup.ts';
+import type { Dialogue, Notice, Page } from '../../play/talk.ts';
+import type { Someone } from '../../world/around.ts';
+import { cellOf, type MapState } from '../../world/map.ts';
 import { Send } from '../protocol/commands.ts';
 import { PacketReader, PacketWriter } from '../protocol/packet.ts';
 import type { Session } from '../session.ts';
-import { cellOf, type MapState } from '../world/map.ts';
-import { HEARING, type Someone } from './combat.ts';
-import { blank, readFields, type Item } from './items.ts';
-import { parseMarkup, plain, plainText, type Link } from '../../play/markup.ts';
+import { HEARING } from './combat.ts';
+import { blank, readFields } from './items.ts';
 
 /** Past this the server has forgotten the talk, wherever its partner stood. */
 const APART = 2 * HEARING;
@@ -14,30 +17,6 @@ const LONGEST = 3000;
 const SHOWN = 20_000;
 const ANSWERS = 500;
 const OBJECTS = 500;
-
-/** What someone, or something, says and what can be answered. */
-export interface Dialogue {
-  readonly title: string;
-  readonly text: string;
-  /** Complete links, in order. */
-  readonly answers: readonly string[];
-  /** A picture by its name, or an animation. */
-  readonly icon?: string;
-  readonly animation?: { readonly number: number; readonly facing: number };
-  readonly input?: { readonly text: string; readonly prefix: string; readonly raw: boolean; readonly empty: boolean };
-  /** Items that the text shows, by their numbers. */
-  readonly objects: ReadonlyMap<number, Item>;
-}
-
-/** Text to read: a book, the list of quests or a help page. */
-export interface Page {
-  readonly title: string;
-  readonly text: string;
-  /** Who signed it and when, without markup; what the writer wrote must not touch it. */
-  readonly signed?: string;
-}
-
-export interface Notice { readonly text: string; readonly action: string; readonly milliseconds: number }
 
 const Kind = { TEXT: 0, LINK: 1, ICON: 2, TITLE: 3, INPUT: 4, PREFIX: 5, TAB: 6, RAW: 7, EMPTY: 8, BOTTOM: 9, AUTOCOMPLETE: 10, RESTORE: 11, APPEND: 12, ANIMATION: 13, OBJECT: 14 } as const;
 

@@ -12,14 +12,18 @@ import { VIEW_SIZE, type Session } from './classic/session.ts';
 import { ZOOMS } from './settings.ts';
 import { Area, canCheck } from './classic/world/area.ts';
 import { Composer, REACH } from './classic/world/compose.ts';
-import { Cover, readCover, type Structure } from './world/cover.ts';
+import { Cover, type Structure } from './world/cover.ts';
+import { readCover } from './classic/world/cover.ts';
 import { Finds, type Screen } from './world/finds.ts';
-import { LayerKind, MapDecoder, type MapState, type MapUpdate } from './classic/world/map.ts';
+import { LayerKind, type MapState, type MapUpdate } from './world/map.ts';
+import { MapDecoder } from './classic/world/map.ts';
 import { Overlay, type Spot } from './world/overlay.ts';
 import { Mason } from './world/walls.ts';
 import { BrowserStore } from './classic/world/store.ts';
-import { fixed, Sky, type SkyTime } from './world/sky.ts';
-import { Scene, TILE_HEIGHT, TILE_WIDTH, type Placed } from './world/scene.ts';
+import { fixed, type SkyTime } from './world/sky.ts';
+import { Sky } from './classic/world/sky.ts';
+import { Scene, type Placed } from './world/scene.ts';
+import { TILE_HEIGHT, TILE_WIDTH } from './world/grid.ts';
 
 const CLIFF = 26;
 /** How much further than it shows the maps are asked for: the length of a map, since a new list comes with each. */

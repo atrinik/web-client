@@ -1,7 +1,8 @@
-import { type Transport, type TransportStream, StreamKind } from './transport.ts';
+import type { Character, End, Message, Self } from '../server.ts';
 import { PROTOCOL_VERSION, Receive, Send } from './protocol/commands.ts';
 import { decompress, Framer, type Packet } from './protocol/framer.ts';
 import { PacketReader, PacketWriter, ProtocolError } from './protocol/packet.ts';
+import { type Transport, type TransportStream, StreamKind } from './transport.ts';
 
 const Account = { LOGIN: 1, REGISTER: 2, LOGIN_CHARACTER: 3, NEW_CHARACTER: 4 } as const;
 const Setup = { SOUND: 0, MAP_SIZE: 1, DATA_URL: 2, TRANSPORT: 4 } as const;
@@ -14,32 +15,8 @@ const MAP_PIECES = 4;
 export const VIEW_SIZE = 25;
 const KEEPALIVE_MS = 30_000;
 
-export interface Character {
-  readonly archetype: string;
-  readonly name: string;
-  readonly region: string;
-  readonly animation: number;
-  readonly level: number;
-}
-
-/** The player's own object. Its weight, in grams, includes what it carries. */
-export interface Self { readonly id: number; readonly weight: number; readonly name: string }
-
 /** Where the connection stands. Each phase accepts only its own packets. */
 export type Phase = 'version' | 'policy' | 'access' | 'setup' | 'account' | 'characters' | 'entering' | 'playing' | 'closed';
-
-/** A line of text from the server. */
-export interface Message {
-  /** 2 game, 3 public chat, 4 say, 5 private, 6 guild, 7 party, 8 operators. */
-  readonly kind: number;
-  /** Six hexadecimal digits. */
-  readonly color: string;
-  /** May carry the game's markup. */
-  readonly text: string;
-}
-
-/** Who ended the connection: this page, the server, or neither (it broke). */
-export type End = 'left' | 'server' | 'lost' | 'broken';
 
 export interface SessionEvents {
   phase(phase: Phase): void;

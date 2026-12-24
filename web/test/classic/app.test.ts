@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { App, RETRIES } from '../../src/app.ts';
-import { complaint, parseRules } from '../../src/assets/rules.ts';
+import { complaint } from '../../src/assets/rules.ts';
 import { change } from '../../src/settings.ts';
 import { Receive } from '../../src/classic/protocol/commands.ts';
 import { PacketWriter } from '../../src/classic/protocol/packet.ts';
+import { parseRules } from '../../src/classic/rules.ts';
 import { FakeServer, SETTINGS, until } from './fake-server.ts';
 
 const SERVER = { id: 'x', name: 'Test', players: 0, version: '', comment: '', accessRequired: false, gateway: 'ws://test/' };

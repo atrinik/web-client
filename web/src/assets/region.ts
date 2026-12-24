@@ -1,4 +1,4 @@
-import { isSeen, type Seen } from '../classic/play/exploration.ts';
+import { isSeen, type Seen } from '../play/exploration.ts';
 import { plain } from '../play/markup.ts';
 
 /** Where something is on the picture of a region, in its pixels. North is up. */

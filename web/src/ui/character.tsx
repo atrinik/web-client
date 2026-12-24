@@ -1,7 +1,7 @@
 import type { Rules } from '../assets/rules.ts';
 import type { Play } from '../classic/play/play.ts';
 import { progress, PROTECTIONS, Stat } from '../play/stats.ts';
-import { tellTo } from '../play/chat.ts';
+import { tellTo } from '../classic/play/chat.ts';
 import { Bar, Window } from './parts.tsx';
 
 const ABILITIES = [['Strength', Stat.STRENGTH], ['Dexterity', Stat.DEXTERITY], ['Constitution', Stat.CONSTITUTION], ['Intelligence', Stat.INTELLIGENCE], ['Power', Stat.POWER]] as const;

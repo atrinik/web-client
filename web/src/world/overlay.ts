@@ -1,4 +1,4 @@
-import type { Hit } from '../classic/world/map.ts';
+import type { Hit } from './map.ts';
 
 /** A place in the world: a tile, with fractions, and the height above the flat ground in art pixels. */
 export interface Spot { readonly x: number; readonly y: number; readonly height: number }

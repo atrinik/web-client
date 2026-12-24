@@ -1,4 +1,4 @@
-import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapState, type Tile } from '../classic/world/map.ts';
+import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapState, type Tile } from './map.ts';
 
 /** Tiles kept. One level as far as it shows is less. */
 const MOST = 60_000;

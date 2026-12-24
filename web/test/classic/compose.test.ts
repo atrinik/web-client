@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Area, Neighbour } from '../../src/classic/world/area.ts';
-import { Composer, REACH, shownFrom } from '../../src/classic/world/compose.ts';
+import type { World } from '@seraphinastudios/tilewright-render';
 import { Cover } from '../../src/world/cover.ts';
-import { tileKey, type MapObject, type MapState, type MapUpdate, type Tile } from '../../src/classic/world/map.ts';
-import type { Authored, Cell, MapPiece, RoomLight } from '../../src/classic/world/piece.ts';
+import { tileKey, type MapObject, type MapState, type MapUpdate, type Tile } from '../../src/world/map.ts';
 import { Scene, type Sprites } from '../../src/world/scene.ts';
 import { fixed } from '../../src/world/sky.ts';
 import { Mason } from '../../src/world/walls.ts';
 import { FakeWorld } from '../fake-world.ts';
-import type { World } from '@seraphinastudios/tilewright-render';
+import type { Area, Neighbour } from '../../src/classic/world/area.ts';
+import { Composer, REACH, shownFrom } from '../../src/classic/world/compose.ts';
+import type { Authored, Cell, MapPiece, RoomLight } from '../../src/classic/world/piece.ts';
 
 const [FLOOR, ITEM, WALL] = [0, 2, 4];
 /** Structure bits: known, and what is right above. */

@@ -6,7 +6,7 @@ import { EDGE, outline, points } from '../src/assets/outline.ts';
 import { Cover } from '../src/world/cover.ts';
 import { AT_ONCE, Finds, type Drawn, type Screen } from '../src/world/finds.ts';
 import { HIDDEN } from '../src/world/look.ts';
-import { tileKey, type MapObject, type MapState, type Tile } from '../src/classic/world/map.ts';
+import { tileKey, type MapObject, type MapState, type Tile } from '../src/world/map.ts';
 import { Scene, type Placed } from '../src/world/scene.ts';
 import { Mason } from '../src/world/walls.ts';
 import { FakeWorld } from './fake-world.ts';

@@ -1,4 +1,5 @@
 import { signal } from '@preact/signals';
+import type { Seen } from '../../play/exploration.ts';
 import { Send } from '../protocol/commands.ts';
 import { PacketReader, PacketWriter, ProtocolError } from '../protocol/packet.ts';
 import type { Session } from '../session.ts';
@@ -11,14 +12,6 @@ const AT_ONCE = 4;
 const TICK_MS = 125;
 /** A request can get lost on the server when the player stops walking. */
 const PATIENCE_MS = 5000;
-
-/** Which tiles of one map the account has seen: a bit each, row by row, the lowest first. */
-export interface Seen { readonly width: number; readonly height: number; readonly bits: Uint8Array }
-
-export const isSeen = ({ width, height, bits }: Seen, x: number, y: number): boolean => {
-  const at = y * width + x;
-  return x < width && y < height && ((bits[at >> 3]! >> (at & 7)) & 1) !== 0;
-};
 
 /** What the account has seen of the world, as far as the server has told. */
 export class Exploration {

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { aim, blank, facts, Flag, GROUND, hindered, type Item, Items, onShelf, price, sorted, Type, verb, weigh } from '../../src/classic/play/items.ts';
-import { Play } from '../../src/classic/play/play.ts';
+import { aim, facts, Flag, GROUND, hindered, type Item, onShelf, price, sorted, Type, verb, weigh } from '../../src/play/items.ts';
 import { Stat } from '../../src/play/stats.ts';
+import { onSecond } from '../../src/ui/twice.ts';
+import { blank, Items } from '../../src/classic/play/items.ts';
+import { Play } from '../../src/classic/play/play.ts';
 import { Receive, Send } from '../../src/classic/protocol/commands.ts';
 import { PacketWriter } from '../../src/classic/protocol/packet.ts';
 import type { Session } from '../../src/classic/session.ts';
-import { onSecond } from '../../src/ui/twice.ts';
 
 const ME = 77;
 const body = (packet: PacketWriter) => packet.frame().subarray(3);
