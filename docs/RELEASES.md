@@ -16,6 +16,10 @@ The description decides neither the number nor the notes. In particular
 `BREAKING CHANGE:` there is ignored, because Dependabot quotes the release notes
 of others. Only markers that skip a release still work there; see below.
 
+Each release has one file, `atrinik-watch.tar.gz`: the scene for other pages
+([WATCH.md](WATCH.md)). A job of its own builds it, without the token that writes.
+If that fails there is no release, as below.
+
 The release does not deploy. Cloudflare builds the same commit by itself
 ([DEPLOYMENT.md](DEPLOYMENT.md)).
 

@@ -28,6 +28,10 @@ export interface GameOptions {
   /** A time of day to stay at, instead of the server's. */
   readonly hour?: number;
   readonly backend?: Backend;
+  /** Where keys that walk are typed: the whole page, unless it has other uses for them. */
+  readonly keys?: EventTarget;
+  /** What the canvas is, for those who cannot see it. */
+  readonly label?: string;
 }
 
 export interface GameEvents {
@@ -39,7 +43,11 @@ export interface GameEvents {
   filled(): void;
   /** The player chose another size with the wheel or two fingers. */
   zoomed(zoom: number): void;
+  /** Takes the wheel and two fingers over: one step larger, 1, or smaller, -1. */
+  resize?(step: 1 | -1): void;
   failed(reason: string): void;
+  /** A frame has just been drawn, and can still be copied from the canvas. */
+  drawn?(): void;
 }
 
 /** What to call an object that has no name on the wire. */
@@ -86,12 +94,12 @@ export class Game implements WorldView {
     };
     const surface = this.#surface;
     surface.className = 'surface';
+    this.#options = options;
     this.#fresh();
     this.view.className = 'world';
     this.view.append(surface, this.overlay.element);
     this.#events = events;
-    this.#options = options;
-    this.controls = new Controls(surface, moving, (x, y) => this.#pick(x, y), this.#abort.signal);
+    this.controls = new Controls(surface, moving, (x, y) => this.pick(x, y), this.#abort.signal, options.keys);
     surface.addEventListener('pointermove', (event) => { if (event.pointerType !== 'touch') events.hover(this.#hover(event)); }, { signal: this.#abort.signal });
     surface.addEventListener('pointerleave', () => events.hover(''), { signal: this.#abort.signal });
     surface.addEventListener('wheel', (event) => {
@@ -99,7 +107,7 @@ export class Game implements WorldView {
       this.#resize(event.deltaY < 0 ? 1 : -1);
     }, { signal: this.#abort.signal, passive: false });
     fingers(surface, {
-      tap: (x, y) => moving.click(this.#pick(x, y)),
+      tap: (x, y) => moving.click(this.pick(x, y)),
       steer: (right, down) => this.controls.steer(right, down),
       resize: (step) => this.#resize(step),
       middle: () => {
@@ -118,6 +126,7 @@ export class Game implements WorldView {
   get running(): boolean { return this.#running; }
 
   #resize(step: 1 | -1): void {
+    if (this.#events.resize) return this.#events.resize(step);
     this.#zoom = ZOOMS[(ZOOMS as readonly number[]).indexOf(this.#zoom) + step] ?? this.#zoom;
     this.#events.zoomed(this.#zoom);
   }
@@ -127,7 +136,7 @@ export class Game implements WorldView {
     const canvas = document.createElement('canvas');
     canvas.id = 'world';
     canvas.setAttribute('role', 'img');
-    canvas.setAttribute('aria-label', 'The game world. Walk with the arrow keys or W, A, S and D.');
+    canvas.setAttribute('aria-label', this.#options.label ?? 'The game world. Walk with the arrow keys or W, A, S and D.');
     this.#surface.replaceChildren(canvas);
     return (this.canvas = canvas);
   }
@@ -245,6 +254,7 @@ export class Game implements WorldView {
       const target = this.#events.target();
       const spot = target && scene.actor(target.id);
       this.overlay.draw(performance.now(), (at) => this.#place(at, center), spot && { ...target, spot });
+      this.#events.drawn?.();
     } catch (error) {
       if (rendering) renderers.broke(renderer.backend);
       this.stop();
@@ -279,7 +289,11 @@ export class Game implements WorldView {
     };
   }
 
-  #pick(clientX: number, clientY: number): { placed?: Placed; tile?: readonly [number, number, number] } {
+  /** Where a spot was in the last frame, in the page's pixels from the canvas's corner. */
+  locate(spot: Spot): readonly [number, number] { return this.#place(spot, this.#center); }
+
+  /** What is at a point of the page. */
+  pick(clientX: number, clientY: number): { placed?: Placed; tile?: readonly [number, number, number] } {
     const { left, top, width } = this.canvas.getBoundingClientRect();
     if (!this.#renderer || !this.#scene?.state || !this.#drawn || width === 0) return {};
     const scale = this.canvas.width / width;
@@ -293,7 +307,7 @@ export class Game implements WorldView {
   }
 
   #hover(event: PointerEvent): string {
-    const { placed } = this.#pick(event.clientX, event.clientY);
+    const { placed } = this.pick(event.clientX, event.clientY);
     return placed ? describe(placed) : '';
   }
 }

@@ -95,9 +95,18 @@ test('the token of the workflow gets a login that GitHub takes from it', async (
 });
 
 test('a release writes no comments, issues or labels, for which the workflow has no permission', () => {
-  const [name, options] = config.plugins.at(-1);
+  const [name, { assets: _, ...options }] = config.plugins.at(-1);
   assert.equal(name, '@semantic-release/github');
   assert.deepEqual(options, { successCommentCondition: false, failCommentCondition: false, releasedLabels: false });
+});
+
+test('the release has the file that the workflow fetches', () => {
+  const [, { assets }] = config.plugins.at(-1);
+  const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
+  assert.equal(assets.length, 1);
+  assert.ok(workflow.includes('path: release/assets\n'));
+  assert.ok(workflow.includes(`test -s ${assets[0]}\n`));
+  assert.ok(workflow.includes(`path: web/dist-watch/${assets[0].split('/').at(-1)}\n`));
 });
 
 test('neither the npm CLI nor the package that brings it is installed', () => {

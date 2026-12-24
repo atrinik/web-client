@@ -7,5 +7,5 @@
     "noUnusedLocals": true, "noUnusedParameters": true, "erasableSyntaxOnly": true,
     "allowImportingTsExtensions": true, "noEmit": true, "resolveJsonModule": true, "skipLibCheck": true
   },
-  "include": ["src", "test", "e2e", "vite.config.ts"]
+  "include": ["src", "test", "e2e", "vite.config.ts", "vite.watch.config.ts"]
 }

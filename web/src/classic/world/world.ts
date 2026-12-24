@@ -21,7 +21,7 @@ const pieces = new BrowserStore();
 export class ClassicWorld implements WorldSource {
   shows: WorldSource['shows'];
   readonly cover: Cover;
-  readonly #decoder = new MapDecoder(VIEW_SIZE, VIEW_SIZE);
+  readonly #decoder: MapDecoder;
   /** The maps around the player as a whole, where the server gives them. */
   readonly #area: Area | undefined;
   readonly #composer: Composer;
@@ -33,8 +33,15 @@ export class ClassicWorld implements WorldSource {
   /** The roofs that belong to the next map update. */
   #structure: Structure | undefined;
 
-  /** `seconds` gives the game's time, once it is known. `arrived` is called when an update shows. */
-  constructor(session: Session, seconds: () => number | undefined, arrived: (state: MapState) => void) {
+  /**
+   * `seconds` gives the game's time, once it is known. `arrived` is called when an update shows.
+   * `size` is the width and height of the view that the server was asked for.
+   */
+  constructor(
+    session: Pick<Session, 'phase' | 'mapPieces' | 'command'>, seconds: () => number | undefined, arrived: (state: MapState) => void,
+    [width, height]: readonly [number, number] = [VIEW_SIZE, VIEW_SIZE],
+  ) {
+    this.#decoder = new MapDecoder(width, height);
     const area = new Area({
       send: (packet) => { if (session.phase === 'playing') session.command(packet); },
       store: pieces,
