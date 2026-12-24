@@ -13,6 +13,7 @@ import { ZOOMS } from './settings.ts';
 import { Area, canCheck } from './world/area.ts';
 import { Composer, REACH } from './world/compose.ts';
 import { Cover, readCover, type Structure } from './world/cover.ts';
+import { Finds, type Screen } from './world/finds.ts';
 import { LayerKind, MapDecoder, type MapState, type MapUpdate } from './world/map.ts';
 import { Overlay, type Spot } from './world/overlay.ts';
 import { Mason } from './world/walls.ts';
@@ -25,6 +26,8 @@ const CLIFF = 26;
 const AHEAD = 26;
 /** Milliseconds between two takings-up of pieces, which cast the shadows anew. */
 const FILL_MS = 100;
+/** And between two rounds of looking at what is hidden behind the scenery. */
+const LOOK_MS = 250;
 /** The pieces that this browser keeps, for all characters. */
 const pieces = new BrowserStore();
 
@@ -83,6 +86,10 @@ export class Game implements WorldView {
   #renderer: TilewrightRenderer | undefined;
   #world: World | undefined;
   #scene: Scene | undefined;
+  #finds: Finds | undefined;
+  #looked = 0;
+  /** The middle of the last frame. */
+  #center: readonly [number, number] = [0, 0];
   #running = true;
   #artReady = false;
   /** Something was drawn, so there is something to point at. */
@@ -173,6 +180,7 @@ export class Game implements WorldView {
       colors,
     }, () => (this.#artReady = true));
     this.#scene = new Scene(this.#world, art, animations, this.#cover, new Mason(upload));
+    this.#finds = new Finds(this.#scene, ({ level, x, y, object }) => this.#composer.fixed(level, x, y, object));
     this.#scene.time = this.time;
     while (this.#composer.fill());
     const { state } = this;
@@ -284,6 +292,8 @@ export class Game implements WorldView {
       renderer.render();
       rendering = false;
       this.#drawn = true;
+      this.#center = center;
+      if (now - this.#looked > LOOK_MS && this.#finds!.look(this.#screen(renderer, scene))) this.#looked = now;
       const target = this.#events.target();
       const spot = target && scene.actor(target.id);
       this.overlay.draw(performance.now(), (at) => this.#place(at, center), spot && { ...target, spot });
@@ -305,12 +315,32 @@ export class Game implements WorldView {
     ];
   }
 
+  /** The last frame, in the pixels it was drawn with. */
+  #screen(renderer: TilewrightRenderer, scene: Scene): Screen {
+    const scale = this.canvas.width / this.canvas.clientWidth;
+    return {
+      width: this.canvas.width, height: this.canvas.height, zoom: this.#zoom,
+      place: (spot) => {
+        const [x, y] = this.#place(spot, this.#center);
+        return [x * scale, y * scale];
+      },
+      pick: (x, y) => {
+        const { object } = renderer.pick(x, y);
+        return object === undefined ? undefined : scene.find(object);
+      },
+    };
+  }
+
   #pick(clientX: number, clientY: number): { placed?: Placed; tile?: readonly [number, number, number] } {
     const { left, top, width } = this.canvas.getBoundingClientRect();
     if (!this.#renderer || !this.#scene?.state || !this.#drawn || width === 0) return {};
     const scale = this.canvas.width / width;
-    const { object, ground } = this.#renderer.pick((clientX - left) * scale, (clientY - top) * scale);
-    const placed = object === undefined ? undefined : this.#scene.find(object);
+    const [x, y] = [(clientX - left) * scale, (clientY - top) * scale];
+    const { object, ground } = this.#renderer.pick(x, y);
+    const front = object === undefined ? undefined : this.#scene.find(object);
+    // What was found behind a wall can be pointed at through it.
+    const behind = front && this.#finds!.at(x, y, front, this.#screen(this.#renderer, this.#scene));
+    const placed = behind === undefined ? front : this.#scene.find(behind);
     return { ...(placed && { placed }), ...(ground && { tile: [ground.tile[0], ground.tile[1], ground.level] as const }) };
   }
 

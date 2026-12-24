@@ -160,6 +160,16 @@ test('a larger object has one picture', () => {
   assert.deepEqual(faces(4, 5), { [FLOOR]: 1, [ITEM]: 10 }, 'another one');
 });
 
+test('what the author built is told from what lies there loose, where there is a piece', () => {
+  const { it } = world([sheet({ cells: [cell([grass, thing(ITEM, 9), thing(WALL, 3, { part: 0x20 })])] })]);
+  assert.equal(it.fixed(0, 5, 5, object(ITEM, 9)), true);
+  assert.equal(it.fixed(0, 5, 5, object(ITEM, 8)), false, 'something else in its place');
+  assert.equal(it.fixed(0, 5, 5, object(ITEM + 1, 9)), false);
+  assert.equal(it.fixed(0, 5, 5, object(WALL, 0, { part: 0x20 })), true, 'a tile of a larger object');
+  assert.equal(it.fixed(0, 50, 5, object(ITEM, 9)), undefined, 'beyond the piece');
+  assert.equal(it.fixed(1, 5, 5, object(ITEM, 9)), undefined, 'a level without one');
+});
+
 test('what looks the same stays the same object, so that nothing is drawn again', () => {
   const { update, at } = world([sheet({ cells: [cell([grass])] })]);
   const before = at(5, 5)!.objects.get(FLOOR);
@@ -332,7 +342,7 @@ test('scene and light: a new place while the old one is still shown, and steady 
   const beside = object(ITEM, 9, { emitter: { ...emitter, radius: 2 } });
   const { it, update } = world([sheet({ cells: [cell([grass])], lights: [{ x: 3, y: 4, emitter }, { x: 7, y: 7, emitter }] })]);
   const fake = new FakeWorld();
-  const art: Sprites = { get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 23 } }), loading: () => false, name: () => 'x' };
+  const art: Sprites = { get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 23 } }), loading: () => false, outline: () => undefined, name: () => 'x' };
   const scene = new Scene(fake as unknown as World, art, [], new Cover(it), new Mason((id) => ({ id }) as never));
   scene.time = fixed(12);
   scene.apply({ state: it.state!, reset: true, changed: new Map(), hits: [] }, new Set(), 0);

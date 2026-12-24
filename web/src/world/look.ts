@@ -24,8 +24,8 @@ export const fogAround = (center: readonly [number, number], view: number, whole
   const [fog, grey] = whole ? [LOOK.far, LOOK.farGrey] : [LOOK.fog, LOOK.grey];
   return { center, clear: reach - 4, reach, tint: [fog, fog, fog * 1.08] as const, grayscale: grey };
 };
-/** How strongly someone, or a door, shows through what hides them. */
-export const HIDDEN = { living: 0.45, door: 0.35 } as const;
+/** How strongly someone, a door, or something to take shows through what hides them. */
+export const HIDDEN = { living: 0.45, door: 0.35, thing: 0.6 } as const;
 export const WATER = { size: 1.2, speed: 1, flow: [0.05, 0.12], ripple: 0.6, glint: 0.6 } as const;
 export const LIGHTING: LightingInput = {
   ambient: [AMBIENT, AMBIENT, AMBIENT], steps: LOOK.steps, fade: LOOK.fade, fadeHeight: FADE_HEIGHT, tileHeight: LIGHT_TILE, facing: true,
