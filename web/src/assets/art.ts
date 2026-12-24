@@ -1,6 +1,7 @@
 import type { TextureHandle } from '@seraphinastudios/tilewright-render';
 import type { Colors } from './colors.ts';
 import { assetCrc } from './crc.ts';
+import { outline, points } from './outline.ts';
 
 /** A face of the server's own list. Numbers differ between servers. */
 export interface FaceEntry { readonly name: string; readonly size: number; readonly crc: number }
@@ -52,7 +53,12 @@ export interface ArtSource {
   readonly colors?: Colors;
 }
 
+/** What it takes to find a face behind something: its outline, which reaches `EDGE` beyond it, and some of its pixels. */
+export interface Outline { readonly sprite: Sprite; readonly points: readonly (readonly [number, number])[] }
+
 type Entry = Sprite | 'loading' | 'missing';
+/** The textures of outlines, by the numbers of their faces from here. */
+const OUTLINES = 200_000;
 
 /**
  * Finds the art of the server's faces: in the packed atlases if they hold the
@@ -64,6 +70,7 @@ export class Art {
   readonly #source: ArtSource;
   readonly #ready: () => void;
   readonly #sprites = new Map<number, Entry>();
+  readonly #outlines = new Map<number, Outline | undefined>();
   readonly #atlases = new Map<number, Promise<TextureHandle>>();
   readonly #uploaded = new Map<number, TextureHandle>();
   /** Faces that came from the server because the atlases lack them. */
@@ -124,13 +131,30 @@ export class Art {
         console.warn('an atlas is missing; asking the server instead:', error);
       }
     }
-    const png = await this.#source.face(face);
-    if (!isFace(png, entry)) throw new Error('the server sent another file');
-    const pixels = await this.#source.decode(png);
+    const pixels = await this.#file(face, entry);
     this.fetched += 1;
     this.#source.colors?.face(face, pixels);
     const texture = this.#source.upload(1_000 + face, pixels);
     return { texture, frame: { x: 0, y: 0, width: pixels.width, height: pixels.height } };
+  }
+
+  /** The outline of a face; undefined until it is there. Its file comes from the server, since the pixels of the atlases are not kept. */
+  outline(face: number): Outline | undefined {
+    const entry = this.#faces[face];
+    if (this.#outlines.has(face) || !entry) return this.#outlines.get(face);
+    this.#outlines.set(face, undefined);
+    this.#file(face, entry).then((pixels) => {
+      const line = outline(pixels);
+      const texture = this.#source.upload(OUTLINES + face, line);
+      this.#outlines.set(face, { sprite: { texture, frame: { x: 0, y: 0, width: line.width, height: line.height } }, points: points(pixels) });
+    }).catch((error: unknown) => console.warn(`no outline for ${entry.name}:`, error));
+    return undefined;
+  }
+
+  async #file(face: number, entry: FaceEntry): Promise<Pixels> {
+    const png = await this.#source.face(face);
+    if (!isFace(png, entry)) throw new Error('the server sent another file');
+    return this.#source.decode(png);
   }
 
   #atlas(number: number): Promise<TextureHandle> {

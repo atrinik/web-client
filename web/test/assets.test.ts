@@ -37,7 +37,7 @@ const settle = () => new Promise((done) => setTimeout(done, 5));
 
 function art(index: ArtIndex, png = Buffer.from('png')) {
   const log: string[] = [];
-  const pixels = { width: 48, height: 23, rgba: new Uint8Array(4) };
+  const pixels = { width: 48, height: 23, rgba: new Uint8Array(48 * 23 * 4) };
   const source: ArtSource = {
     atlas: async (file) => (log.push(file), pixels),
     face: async (number) => (log.push(`face ${number}`), png),
@@ -74,6 +74,16 @@ test('asks the server for faces that are missing or another file', async () => {
   const { find } = art(NO_ART);
   assert.equal(find.get(99), undefined);
   assert.equal(find.loading(99), false);
+});
+
+test('outlines come from the server\'s own file, once, also for packed faces', async () => {
+  const { find, log } = art(packed(assetCrc(Buffer.from('png'))));
+  assert.equal(find.outline(1), undefined);
+  assert.equal(find.outline(1), undefined, 'on its way');
+  await settle();
+  assert.deepEqual(log, ['face 1']);
+  assert.deepEqual(find.outline(1)?.sprite.frame, { x: 0, y: 0, width: 52, height: 27 });
+  assert.equal(find.outline(99), undefined);
 });
 
 test('refuses a face that is not the listed file', async (t) => {

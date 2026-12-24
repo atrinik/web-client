@@ -49,6 +49,8 @@ holds the ones that are known; the others show as "Desktop client only".
 Walk with the arrow keys or WASD, or click where to go; the wheel zooms. Click
 an enemy to attack it. In the inventory a click tells about an item and a
 second one uses it; on the ground and in containers the second click takes it.
+What lies behind a wall or a tree, such as loot, shows through it with a golden
+outline; a click there walks to it.
 A click on someone peaceful offers to talk; answers in the window can be clicked
 or, where it has a box, typed. Where a link stands for a text command, the command
 goes to the chat line first, to be looked at and sent with Enter.
