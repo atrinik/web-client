@@ -2,6 +2,8 @@
  * Walks about on a local new server, set up as the README says: logs in, waits for
  * the town, walks with keys, the mouse and clicks, meets a second player, opens the
  * windows there are, and comes back after a cut. Both accounts have the same password.
+ * If server and browser have WebTransport, it starts with that, and comes back over a
+ * WebSocket as well.
  *
  *   ATRINIK_NAME=someone ATRINIK_OTHER_NAME=friend ATRINIK_PASSWORD_FILE=path npm run e2e:new -- [chromium|firefox|webkit] [directory for screenshots]
  */
@@ -50,6 +52,36 @@ await page.routeWebSocket(/\/v1\/play/, (route) => {
   });
   [link, links] = [route, links + 1];
 });
+/** What the page's side of WebTransport is asked for. */
+interface Lines { open: WebTransport[]; sent: string[]; blocked: boolean }
+const lines = () => page.evaluate(() => {
+  const { open, sent } = (window as unknown as { lines: Lines }).lines;
+  return { count: open.length, sent };
+});
+await page.addInitScript(() => {
+  const lines: Lines = { open: [], sent: [], blocked: false };
+  Object.assign(window, { lines });
+  if (!('WebTransport' in window)) return;
+  const Native = window.WebTransport;
+  window.WebTransport = class extends Native {
+    constructor(url: string | URL, options?: WebTransportOptions) {
+      // Nobody answers there.
+      super(lines.blocked ? 'https://127.0.0.1:9/' : url, options);
+      lines.open.push(this);
+    }
+    override async createBidirectionalStream(): Promise<WebTransportBidirectionalStream> {
+      const stream = await super.createBidirectionalStream();
+      const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>({
+        transform(bytes, on) {
+          lines.sent.push(String.fromCharCode(...bytes));
+          on.enqueue(bytes);
+        },
+      });
+      void readable.pipeTo(stream.writable as WritableStream<Uint8Array>).catch(() => {});
+      return { readable: stream.readable, writable } as unknown as WebTransportBidirectionalStream;
+    }
+  };
+});
 const shot = (what: string) => page.screenshot({ path: `${out}/${name}-new-${what}.png` });
 const inTown = (of = page) => of.waitForFunction(() => window.atrinik?.game?.scene?.state !== undefined && window.atrinik.app.stage.value === 'game' && !window.atrinik.app.lost.value && window.atrinik.app.play.value!.loading.value === '');
 
@@ -62,6 +94,7 @@ try {
     await of.fill('[name=password]', word);
     await of.getByRole('button', { name: 'Log in' }).click();
   };
+  const isTransport = await page.evaluate(async (from) => 'WebTransport' in window && 'webtransport' in await (await fetch(from)).json(), new URL('info', server.replace(/^ws/, 'http')).href);
   await logIn(`${password}x`);
   await page.getByText('The name or the password is wrong.').waitFor();
   ok('a wrong password is refused');
@@ -208,24 +241,50 @@ try {
   for (const key of ['i', 'k', 'p', '1', 'Enter', 'Escape', ' ']) await page.keyboard.press(key);
   ok('only the windows for what this server can do are there, and other keys do nothing');
 
-  const before = sent.length;
+  /** Whether the character still walks, and both still see each other. */
+  const goesOn = async () => {
+    await inTown();
+    await page.keyboard.down('KeyD');
+    await page.waitForTimeout(500);
+    await page.keyboard.up('KeyD');
+    const again = await stands();
+    assert.ok(again.steps > 5 && again.corrections === 0, `walking goes on: ${JSON.stringify(again)}`);
+    await agree();
+  };
+  if (isTransport) {
+    const cut = () => page.evaluate(() => (window as unknown as { lines: Lines }).lines.open.at(-1)!.close());
+    const first = await lines();
+    assert.deepEqual([first.count, links], [2, 0], 'both logins went over WebTransport');
+    assert.ok(first.sent.some((message) => message.includes(password)), 'and this sees what is sent');
+    await cut();
+    await page.waitForFunction((count) => (window as unknown as { lines: Lines }).lines.open.length > count, first.count);
+    await goesOn();
+    await page.evaluate(() => ((window as unknown as { lines: Lines }).lines.blocked = true));
+    await cut();
+    for (let tries = 0; links < 1; tries += 1) {
+      assert.ok(tries < 200, 'a WebSocket takes over');
+      await page.waitForTimeout(50);
+    }
+    await goesOn();
+    const { count, sent: all } = await lines();
+    assert.deepEqual([count, links], [4, 1]);
+    assert.ok(![...all.slice(first.sent.length), ...sent].some((message) => message.includes(password)), 'the password is not sent again');
+    ok(`WebTransport carries the game, also after a cut; where it is blocked, a WebSocket takes over`);
+  }
+  const [before, had, tried] = [sent.length, links, (await lines()).count];
   await link!.close();
-  for (let tries = 0; links < 2; tries += 1) {
-    assert.ok(tries < 40, 'the page connects again');
+  for (let tries = 0; links === had; tries += 1) {
+    assert.ok(tries < 200, 'the page connects again');
     await page.waitForTimeout(50);
   }
-  await inTown();
+  await goesOn();
   assert.ok(sent.length > before && !sent.slice(before).some((message) => message.includes(password)), 'the password is not sent again');
-  await page.keyboard.down('KeyD');
-  await page.waitForTimeout(500);
-  await page.keyboard.up('KeyD');
-  const again = await stands();
-  assert.ok(again.steps > 5 && again.corrections === 0, 'and walking goes on');
-  await agree();
+  assert.equal((await lines()).count, tried, 'what did not work is not tried again');
   await shot('back');
   ok('a cut connection comes back by itself, without the password');
 
-  await second.context().close();
+  // As when a player closes the tab. A browser that is killed says no goodbye over WebTransport, and the server takes longer to notice.
+  await second.close({ runBeforeUnload: true });
   // The server keeps a character for a while when its line is cut.
   await page.waitForFunction(() => (window.atrinik.app.play.value as unknown as Play).world.others(performance.now()).length === 0, undefined, { timeout: 45_000 });
   ok('and whoever left the world is gone');

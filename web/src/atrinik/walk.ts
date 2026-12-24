@@ -1,5 +1,5 @@
 import { UNITS_PER_TILE, Walker, tileOf, type Ground, type TileXY } from '@seraphinastudios/tilewright-pack/walk';
-import type { Position, Self, Walking } from '@atrinik/play-protocol';
+import { MAXIMUM_CORRECTIONS, type Position, type Self, type Walking } from '@atrinik/play-protocol';
 
 /** One step takes so long; the server's clock has the same. */
 export const STEP_MS = 50;
@@ -9,6 +9,10 @@ const [REPEATED, MOST_SENT] = [5, 8];
 const MOST_LATE = 5;
 /** So many steps without an answer mean that the line hangs, and walking on would only lead to a long way back. */
 const MOST_WAITING = 20;
+/** How often the last ones are sent again then. The steps or the answers may be lost, and the server only answers when it hears something. */
+const AGAIN_MS = 200;
+/** So many positions are kept until the rest of what the server said then is here. */
+const MOST_ASIDE = 40;
 /** How long the character glides to where the server has it. */
 const GLIDE_MS = 150;
 /** One that is further away than so many tiles was taken there, and does not glide. */
@@ -22,6 +26,7 @@ const stands = ([x, y]: Direction): boolean => x === 0 && y === 0;
 /** Where a character is, in units on a level. */
 export interface Spot { readonly level: number; readonly x: number; readonly y: number }
 export const spotOf = ({ level, x, y }: Position): Spot => ({ level, x, y });
+const same = (a: Spot, b: Spot): boolean => a.level === b.level && a.x === b.x && a.y === b.y;
 
 /** What the world says about walking. */
 export interface Floor {
@@ -37,6 +42,9 @@ export interface Floor {
 
 interface Step { readonly number: number; readonly direction: Direction; after: Spot }
 interface Told { readonly tick: number; readonly sights: number; readonly self: Self }
+
+/** Corrections by how far away the character was: less than 1/8 tile, less than 1/2, up to 2, and more. */
+export interface Counted { tiny: number; small: number; large: number; huge: number }
 
 /** What a walk needs from around it. */
 export interface Around {
@@ -72,14 +80,16 @@ export class Walk {
   #sights = 0;
   /** The tick of the newest position. */
   #tick = 0;
-  /** A position that comes before what was in sight then. */
-  #aside: Told | undefined;
+  /** Positions that came before what was in sight then. */
+  #aside: Told[] = [];
   /** A position from a `Sight`, which does not say which steps it includes. */
   #remembered: { readonly tick: number; readonly spot: Spot } | undefined;
   /** The place was not known when the last position came, so nothing could be foreseen. */
   #blind = true;
   /** When the last step was made, and the next may be. */
   #stepped = -Infinity;
+  /** When steps were last sent. */
+  #sent = -Infinity;
   /** How far the character is drawn from where it is, since when. */
   #glide = { x: 0, y: 0, since: -Infinity };
   /** Which way it goes, and whether it gets anywhere. */
@@ -87,9 +97,15 @@ export class Walk {
   moving = false;
   /** Counts the times that it was taken to another place. */
   jumps = 0;
-  /** How often the server had it elsewhere than foreseen, and how far away at most, in tiles. */
+  /** How often the server had it elsewhere than foreseen, and how far away at most, in tiles. `spec/play.md` says under "Corrections" what counts. */
   corrections = 0;
   furthest = 0;
+  /** Those since the last report. */
+  #counted: Counted = { tiny: 0, small: 0, large: 0, huge: 0 };
+  /** It was taken somewhere, so the next answer is not compared with what was foreseen. */
+  #isTaken = true;
+  /** A step that led somewhere was confirmed since the last answer. */
+  #hasWalked = false;
 
   constructor(around: Around) { this.#around = around; }
 
@@ -104,8 +120,8 @@ export class Walk {
   arrived(tick: number, arrival: number, walking: Walking | undefined, self: Self): void {
     this.#walker = walking && new Walker(walking);
     [this.#arrival, this.#sights, this.#tick] = [arrival, 0, tick];
-    [this.#aside, this.#remembered] = [undefined, undefined];
-    this.#blind = true;
+    [this.#aside, this.#remembered] = [[], undefined];
+    this.#blind = this.#isTaken = true;
     this.#confirm(self.lastStep);
     this.#jump(spotOf(self.position!));
     this.#replay();
@@ -114,20 +130,24 @@ export class Walk {
   /** What is in sight has changed; `own` is where the character is, if that was said. */
   saw(tick: number, own: Position | undefined, now: number): void {
     this.#sights += 1;
-    if (own && tick >= this.#tick) this.#remembered = { tick, spot: spotOf(own) };
-    this.#remember(now);
-    if (this.#aside && this.#aside.sights <= this.#sights) {
-      const told = this.#aside;
-      this.#aside = undefined;
-      this.#take(told, now);
+    if (own && tick >= this.#tick) {
+      const spot = spotOf(own);
+      if (![this.#base, ...this.#waiting.map(({ after }) => after)].some((known) => same(known, spot))) this.#isTaken = true;
+      this.#remembered = { tick, spot };
     }
+    this.#remember(now);
+    const known = this.#aside.filter(({ sights }) => sights <= this.#sights);
+    if (known.length === 0) return;
+    this.#aside = this.#aside.filter(({ sights }) => sights > this.#sights);
+    this.#take(known.reduce((newest, told) => (told.tick >= newest.tick ? told : newest)), now);
   }
 
   /** The server's answer to steps. */
   told(tick: number, arrival: number, sights: number, self: Self | undefined, now: number): void {
     if (!self || arrival !== this.#arrival) return;
     if (sights <= this.#sights) this.#take({ tick, sights, self }, now);
-    else if (!this.#aside || tick >= this.#aside.tick) this.#aside = { tick, sights, self };
+    // All are kept, since each waits for something else.
+    else this.#aside = [...this.#aside, { tick, sights, self }].slice(-MOST_ASIDE);
   }
 
   #take({ tick, self }: Told, now: number): void {
@@ -137,7 +157,11 @@ export class Walk {
     // It is older than another position, but tells which steps that one holds.
     if (this.#remembered && tick < this.#remembered.tick) return this.#remember(now);
     this.#remembered = undefined;
-    this.#correct(spotOf(self.position!), foreseen, now);
+    const spot = spotOf(self.position!);
+    // Whoever stands can only have been pushed, or taken by an exit.
+    if (!this.#isTaken && this.#hasWalked) this.#compare(spot, foreseen);
+    this.#isTaken = this.#hasWalked = false;
+    this.#correct(spot, foreseen, now);
   }
 
   /** The position without a step counts once no step is waiting. */
@@ -153,9 +177,30 @@ export class Walk {
   #confirm(last: number): Spot {
     this.#confirmed = Math.max(this.#confirmed, last);
     let foreseen = this.#base;
-    while (this.#waiting[0] && this.#waiting[0].number <= last) foreseen = this.#waiting.shift()!.after;
+    while (this.#waiting[0] && this.#waiting[0].number <= last) {
+      const { after, direction } = this.#waiting.shift()!;
+      foreseen = after;
+      this.#hasWalked ||= !stands(direction);
+    }
     if (this.#waiting.every(({ direction }) => stands(direction))) this.#waiting = [];
     return foreseen;
+  }
+
+  /** Counts the answer if it is not what was foreseen. */
+  #compare(spot: Spot, foreseen: Spot): void {
+    if (this.#blind || spot.level !== foreseen.level || same(spot, foreseen)) return;
+    const away = Math.hypot(spot.x - foreseen.x, spot.y - foreseen.y) / UNITS_PER_TILE;
+    this.corrections += 1;
+    this.furthest = Math.max(this.furthest, away);
+    const { tiny, small, large, huge } = this.#counted;
+    if (tiny + small + large + huge < MAXIMUM_CORRECTIONS) this.#counted[away < 1 / 8 ? 'tiny' : away < 1 / 2 ? 'small' : away <= 2 ? 'large' : 'huge'] += 1;
+  }
+
+  /** The corrections since it was last asked; nothing if there were none. */
+  count(): Counted | undefined {
+    const counted = this.#counted;
+    this.#counted = { tiny: 0, small: 0, large: 0, huge: 0 };
+    return Object.values(counted).some((count) => count > 0) ? counted : undefined;
   }
 
   #correct(base: Spot, foreseen: Spot, now: number): void {
@@ -163,10 +208,6 @@ export class Walk {
     if (base.level !== foreseen.level || away > JUMP) {
       this.#jump(base);
       return this.#replay();
-    }
-    if (away > 0 && !this.#blind) {
-      this.corrections += 1;
-      this.furthest = Math.max(this.furthest, away);
     }
     const shown = this.shown(now);
     this.#base = base;
@@ -196,7 +237,7 @@ export class Walk {
     this.#blind = this.#around.floor.waits(this.#base);
     if (!this.#blind) for (const step of this.#waiting) this.#foresee(step, false);
     // Nothing is new, so the last step goes on as it is drawn.
-    if (this.#spot.level === spot.level && this.#spot.x === spot.x && this.#spot.y === spot.y) this.#before = before;
+    if (same(this.#spot, spot)) this.#before = before;
     this.#around.floor.open(this.#opened);
   }
 
@@ -240,9 +281,11 @@ export class Walk {
       this.moving = this.#going && (this.#spot.x !== this.#before.x || this.#spot.y !== this.#before.y);
     }
     if (made === 0) {
-      if (this.idle || this.#waiting.length >= MOST_WAITING) this.moving = false;
-      return;
+      const hangs = this.#waiting.length >= MOST_WAITING;
+      if (this.idle || hangs) this.moving = false;
+      if (!hangs || now - this.#sent < AGAIN_MS) return;
     }
+    this.#sent = now;
     this.#around.send(this.#last, this.#waiting.slice(-Math.min(MOST_SENT, Math.max(REPEATED, made))).map(({ direction }) => direction));
   }
 

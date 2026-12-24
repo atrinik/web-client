@@ -18,6 +18,8 @@ const TOKEN = new Uint8Array(32).fill(5);
 class Line implements Socket {
   binaryType = '';
   readyState = 1;
+  /** The messages that may be lost. */
+  readonly late: string[] = [];
   onopen: Socket['onopen'] = null;
   onmessage: Socket['onmessage'] = null;
   onclose: Socket['onclose'] = null;
@@ -27,9 +29,10 @@ class Line implements Socket {
   /** The features that the page named. */
   hello: readonly Feature[] = [];
   closed = false;
-  send(data: Uint8Array<ArrayBuffer>): void {
+  send(data: Uint8Array<ArrayBuffer>, isLatest = false): void {
     const { message } = decodeClient(data);
     this.heard.push(message.case!);
+    if (isLatest) this.late.push(message.case!);
     if (message.case === 'hello') this.hello = message.value.features;
     this.answer(message.case!, message.value as unknown as Record<string, unknown>);
   }
@@ -62,19 +65,30 @@ function normal(line: Line, features: Feature[] = [Feature.WORLD]): void {
   };
 }
 
-function start(t: TestContext, { prepare = normal as (line: Line) => void, info = {} as object, release = 'v1.0.0' } = {}) {
+function start(t: TestContext, { prepare = normal as (line: Line) => void, info = {} as object | (() => Promise<Response>), release = 'v1.0.0', transport = undefined as ((line: Line) => void) | undefined } = {}) {
   const lines: Line[] = [];
+  /** What the page tried, in order. */
+  const tried: string[] = [];
   const later: { run(): void; at: number }[] = [];
   const around = { now: 0, prepare };
   const part = atrinik({
-    dial: () => {
+    dialTransport: transport && ((url, certificates) => {
+      tried.push(`${url} ${certificates.length}`);
       const line = new Line();
       around.prepare(line);
       lines.push(line);
-      queueMicrotask(() => line.onopen?.(undefined as never));
+      queueMicrotask(() => transport(line));
+      return line;
+    }),
+    dial: (url) => {
+      tried.push(url);
+      const line = new Line();
+      around.prepare(line);
+      lines.push(line);
+      queueMicrotask(() => { if (line.readyState === 1) line.onopen?.(undefined as never); });
       return line;
     },
-    get: async () => new Response(JSON.stringify(info)), pack: async () => pack(release), now: () => around.now,
+    get: async () => (typeof info === 'function' ? info() : new Response(JSON.stringify(info))), pack: async () => pack(release), now: () => around.now,
   });
   const app = new App({
     servers: async () => [], extra: [SERVER], page: 'http://test/',
@@ -107,7 +121,7 @@ function start(t: TestContext, { prepare = normal as (line: Line) => void, info 
     await app.logIn('walker', password);
     await settle();
   };
-  return { app, lines, around, settle, pass, logIn };
+  return { app, lines, around, settle, pass, logIn, tried };
 }
 
 test('a login leads straight into the game', async (t) => {
@@ -315,10 +329,25 @@ test('a connection that ends stops the walk', async (t) => {
   assert.equal(asked, 1);
 });
 
+test('steps may be lost on the way, and nothing else', async (t) => {
+  const { app, lines, logIn, pass, settle } = start(t, { prepare: (line) => normal(line, [Feature.WORLD, Feature.WALKING]) });
+  await logIn();
+  const [line, play] = [lines[0]!, app.play.value as Play];
+  // The only piece is far away, so there is nothing to wait for.
+  line.say({ case: 'pieces', value: { chunks: [{ level: 0, x: 50, y: 50, names: [new Uint8Array(16).fill(1)] }] } });
+  await settle();
+  play.moving.push(1, 0);
+  await pass(300);
+  play.use();
+  line.say({ case: 'aliveCheck', value: { number: 1 } });
+  assert.ok(line.late.length > 3 && line.late.every((what) => what === 'steps'));
+  assert.equal(line.heard.filter((what) => what === 'steps').length, line.late.length);
+});
+
 test('the server hears which features the page has', async (t) => {
   const { lines, logIn } = start(t);
   await logIn();
-  assert.deepEqual(lines[0]!.hello, [Feature.WORLD, Feature.WALKING]);
+  assert.deepEqual(lines[0]!.hello, [Feature.WORLD, Feature.WALKING, Feature.CORRECTIONS]);
 });
 
 test('a server without a world, or without an answer, is refused with the reason', async (t) => {
@@ -360,7 +389,160 @@ test('nothing is said when the pictures match or the server does not tell', asyn
 });
 
 test('the addresses of a server come from the one given', () => {
-  assert.deepEqual(addresses('ws://127.0.0.1:1/v1/play', 'http://x/'), { play: 'ws://127.0.0.1:1/v1/play', files: 'http://127.0.0.1:1/v1/' });
-  assert.deepEqual(addresses('/v1/play', 'https://x/a?b#c'), { play: 'wss://x/v1/play', files: 'https://x/v1/' });
+  assert.deepEqual(addresses('ws://127.0.0.1:1/v1/play', 'http://x/'), { play: 'ws://127.0.0.1:1/v1/play', transport: 'https://127.0.0.1:1/v1/play', files: 'http://127.0.0.1:1/v1/' });
+  assert.deepEqual(addresses('/v1/play', 'https://x/a?b#c'), { play: 'wss://x/v1/play', transport: 'https://x/v1/play', files: 'https://x/v1/' });
+  assert.equal(addresses('ws://x/v1/play', 'http://x/').transport, 'https://x:80/v1/play', 'on the same port');
   for (const wrong of ['ftp://x/v1/play', 'ws://x/v1/connect', 'ws://a:b@x/v1/play']) assert.throws(() => addresses(wrong, 'http://x/'));
+});
+
+const OFFER = { webtransport: { certificate_sha256: ['ab'.repeat(32), 'cd'.repeat(32)] } };
+const [BETTER, PLAIN] = ['https://test:80/v1/play 2', 'ws://test/v1/play'];
+const opens = (line: Line) => line.onopen?.(undefined as never);
+
+test('WebTransport comes first where the server offers it', async (t) => {
+  const { app, lines, logIn, tried, pass } = start(t, { info: OFFER, transport: opens });
+  await logIn();
+  assert.deepEqual([app.stage.value, tried], ['game', [BETTER]]);
+  assert.deepEqual([lines[0]!.heard, lines[0]!.late], [['hello', 'login', 'tokenReceived'], []]);
+  lines[0]!.cut();
+  await pass(0);
+  assert.deepEqual([tried, lines[1]!.heard], [[BETTER, BETTER], ['hello', 'resume', 'tokenReceived']]);
+  await pass(5000);
+  assert.equal(tried.length, 2, 'the time to wait for it is over');
+});
+
+test('without an offer, or without an answer to the question, it is a WebSocket', async (t) => {
+  for (const info of [{}, { webtransport: { certificate_sha256: ['x'] } }, async () => new Response('', { status: 404 }), async () => { throw new Error('no line'); }]) {
+    const { app, logIn, tried } = start(t, { info, transport: opens });
+    await logIn();
+    assert.deepEqual([app.stage.value, tried], ['game', [PLAIN]]);
+  }
+  const { app, logIn, tried, pass, lines } = start(t, { info: () => new Promise(() => {}), transport: opens });
+  await logIn();
+  await pass(2900);
+  assert.deepEqual(tried, []);
+  await pass(100);
+  assert.deepEqual([app.stage.value, tried], ['game', [PLAIN]]);
+  lines[0]!.cut();
+  await pass(0);
+  assert.equal(tried.length, 1, 'WebTransport has not failed, so it is looked for again');
+});
+
+test('a WebSocket takes over after three seconds, and for the rest of the visit', async (t) => {
+  const { app, lines, logIn, tried, pass, settle } = start(t, { info: OFFER, transport: () => {} });
+  await logIn();
+  await pass(2900);
+  assert.deepEqual([tried, lines[0]!.closed], [[BETTER], false]);
+  await pass(100);
+  assert.deepEqual([app.stage.value, tried, lines[0]!.closed, lines[0]!.heard], ['game', [BETTER, PLAIN], true, []]);
+  // It is too late now.
+  opens(lines[0]!);
+  lines[0]!.cut();
+  assert.equal(app.lost.value, undefined);
+  lines[1]!.cut();
+  await pass(0);
+  assert.deepEqual(tried, [BETTER, PLAIN, PLAIN]);
+  assert.deepEqual(lines[2]!.heard, ['hello', 'resume', 'tokenReceived']);
+  app.leave();
+  await settle();
+});
+
+test('a slow answer about the server takes nothing from the time for WebTransport', async (t) => {
+  const around: { answer?: (response: Response) => void; line?: Line } = {};
+  const { app, logIn, tried, pass, settle } = start(t, { info: () => new Promise((done) => (around.answer = done)), transport: (line) => (around.line = line) });
+  await logIn();
+  await pass(2900);
+  around.answer!(new Response(JSON.stringify(OFFER)));
+  await settle();
+  await pass(2900);
+  assert.deepEqual(tried, [BETTER]);
+  opens(around.line!);
+  await settle();
+  assert.equal(app.stage.value, 'game');
+});
+
+test('a refusal needs no waiting', async (t) => {
+  const { app, logIn, tried } = start(t, { info: OFFER, transport: (line) => line.cut() });
+  await logIn();
+  assert.deepEqual([app.stage.value, tried], ['game', [BETTER, PLAIN]]);
+});
+
+test('coming back works over the other way', async (t) => {
+  let works = true;
+  const { app, lines, logIn, tried, pass } = start(t, { info: OFFER, transport: (line) => (works ? opens(line) : line.cut()) });
+  await logIn();
+  works = false;
+  lines[0]!.cut();
+  await pass(0);
+  assert.deepEqual([app.stage.value, app.lost.value, tried], ['game', undefined, [BETTER, BETTER, PLAIN]]);
+  assert.deepEqual(lines[2]!.heard, ['hello', 'resume', 'tokenReceived']);
+});
+
+test('a server that cannot be reached at all says nothing about WebTransport', async (t) => {
+  let there = false;
+  const { lines, logIn, tried, around } = start(t, { info: OFFER, transport: (line) => (there ? opens(line) : line.cut()), prepare: (line) => {
+    normal(line);
+    if (!there) queueMicrotask(() => line.cut());
+  } });
+  await logIn();
+  assert.ok(tried.includes(PLAIN) && lines.length >= 2);
+  there = true;
+  around.prepare = normal;
+  tried.length = 0;
+  await logIn();
+  assert.deepEqual(tried, [BETTER]);
+});
+
+test('a line that opens and lets nothing through is not taken again', async (t) => {
+  const { app, logIn, tried, pass, around } = start(t, { info: OFFER, transport: opens, prepare: () => {} });
+  await logIn();
+  await pass(15_000);
+  assert.deepEqual([app.stage.value === 'game', tried], [false, [BETTER]]);
+  around.prepare = normal;
+  await logIn();
+  assert.deepEqual([app.stage.value, tried], ['game', [BETTER, PLAIN]]);
+});
+
+test('leaving while WebTransport is tried ends that as well', async (t) => {
+  const { app, lines, logIn, tried, pass } = start(t, { info: OFFER, transport: () => {} });
+  await logIn();
+  app.leave();
+  await pass(5000);
+  assert.deepEqual([tried, lines[0]!.closed], [[BETTER], true]);
+});
+
+test('the server hears once a minute of corrections, if there were any and it wants to know', async (t) => {
+  for (const wants of [true, false]) {
+    const reports: unknown[] = [];
+    const { app, lines, logIn, pass } = start(t, { prepare: (line) => {
+      normal(line, [Feature.WORLD, Feature.WALKING, ...(wants ? [Feature.CORRECTIONS] : [])]);
+      const { answer } = line;
+      line.answer = (what, value) => (what === 'corrections' ? reports.push([value['tiny'], value['small'], value['large'], value['huge']]) : answer(what, value));
+    } });
+    await logIn();
+    const { walk } = (app.play.value as Play).world;
+    const count = walk.count.bind(walk);
+    let next: ReturnType<typeof count>;
+    let asked = 0;
+    walk.count = () => {
+      asked += 1;
+      return [next, next = undefined][0];
+    };
+    /** The server is heard often enough. */
+    const minute = async () => {
+      for (let i = 0; i < 6; i += 1) {
+        await pass(10_000);
+        lines[0]!.say({ case: 'aliveCheck', value: { number: i + 1 } });
+      }
+    };
+    await minute();
+    assert.deepEqual(reports, []);
+    next = { tiny: 1, small: 0, large: 2, huge: 0 };
+    await minute();
+    await minute();
+    assert.deepEqual([reports, asked], wants ? [[[1, 0, 2, 0]], 3] : [[], 0]);
+    app.leave();
+    await pass(200_000);
+    assert.equal(asked, wants ? 3 : 0, 'and nothing goes on after leaving');
+  }
 });

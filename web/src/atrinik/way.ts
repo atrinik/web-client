@@ -13,6 +13,8 @@ const AHEAD = 12;
 /** So many steps without getting anywhere end the walk. */
 const STUCK = 8;
 
+/** Whether an exit on a tile takes along whoever steps on it. */
+export type Exits = (x: number, y: number) => boolean;
 /** What the search knows of each tile of its window. */
 const Kind = { UNKNOWN: 0, FREE: 1, ROUND: 2, SOLID: 3 } as const;
 const [kinds, heights, costs, came, closed] = [new Uint8Array(WINDOW ** 2), new Int32Array(WINDOW ** 2), new Float32Array(WINDOW ** 2), new Int8Array(WINDOW ** 2), new Uint8Array(WINDOW ** 2)];
@@ -54,16 +56,19 @@ class Queue {
 /**
  * The tiles to walk over to another one, without the first, or to the nearest
  * one that can be reached. `ground` says what stops the body, `climb` how much
- * higher the next tile may be. Whoever has a better search can put it here.
+ * higher the next tile may be, and `takesAlong` where an exit takes whoever steps
+ * on it: no way leads over one, unless it is the goal. Whoever has a better search can put it here.
  */
-export function findWay(ground: Ground, from: TileXY, to: TileXY, climb: number): readonly TileXY[] {
+export function findWay(ground: Ground, from: TileXY, to: TileXY, climb: number, takesAlong: Exits = () => false): readonly TileXY[] {
   const [left, top] = [from.x - HALF, from.y - HALF];
   for (const list of [kinds, closed]) list.fill(0);
   costs.fill(Infinity);
   const look = (at: number): number => {
     if (kinds[at] === Kind.UNKNOWN) {
-      const { height, solid, radius } = ground(left + (at % WINDOW), top + Math.floor(at / WINDOW));
-      kinds[at] = solid ? Kind.SOLID : radius > 0 ? Kind.ROUND : Kind.FREE;
+      const [x, y] = [left + (at % WINDOW), top + Math.floor(at / WINDOW)];
+      const { height, solid, radius } = ground(x, y);
+      // The body's middle must not even touch its corner.
+      kinds[at] = solid || (takesAlong(x, y) && !(x === to.x && y === to.y)) ? Kind.SOLID : radius > 0 ? Kind.ROUND : Kind.FREE;
       heights[at] = height;
     }
     return kinds[at]!;
@@ -118,7 +123,15 @@ export function findWay(ground: Ground, from: TileXY, to: TileXY, climb: number)
 const middle = ({ x, y }: TileXY) => ({ x: (x + 0.5) * UNITS_PER_TILE, y: (y + 0.5) * UNITS_PER_TILE });
 
 /** What walking along a way takes: the rule, and the ground with all doors open that may open. */
-export interface Walkable { readonly walker: Walker; readonly ground: Ground; readonly speed: number; readonly climb: number }
+export interface Walkable {
+  readonly walker: Walker;
+  readonly ground: Ground;
+  readonly speed: number;
+  readonly climb: number;
+  readonly takesAlong: Exits;
+  /** Counts the changes of those exits. */
+  readonly exits: number;
+}
 
 /** A way that is being walked. It cuts corners where nothing is in the way. */
 export class Way {
@@ -128,18 +141,39 @@ export class Way {
   #last: Spot | undefined;
   #still = 0;
   #searched = 1;
+  /** The exits that were known at the last search. */
+  #exits: number;
   /** The place was reached, and not only one near it. */
   arrived = false;
 
-  constructor(from: Spot, goal: TileXY, { ground, climb }: Walkable) {
-    this.level = from.level;
-    this.#goal = goal;
-    this.#left = findWay(ground, tileOf(from), goal, climb);
+  constructor(from: Spot, goal: TileXY, walkable: Walkable) {
+    [this.level, this.#goal, this.#exits] = [from.level, goal, walkable.exits];
+    this.#left = this.#search(from, walkable);
+  }
+
+  #search(from: Spot, { ground, climb, takesAlong, exits }: Walkable): readonly TileXY[] {
+    this.#exits = exits;
+    return findWay(ground, tileOf(from), this.#goal, climb, takesAlong);
   }
 
   /** The next step; nothing at the end, or where there is no getting on. */
   next(at: Spot, walkable: Walkable): Direction | undefined {
     if (at.level !== this.level) return undefined;
+    const planned = this.#next(at, walkable);
+    if (!planned || !this.#leadsAlong(at, planned, walkable)) return planned;
+    // Whoever slid along a closed door is not where the way goes.
+    this.#left = this.#search(at, walkable);
+    const other = this.#next(at, walkable);
+    return other && this.#leadsAlong(at, other, walkable) ? undefined : other;
+  }
+
+  /** Whether a step ends on another tile with an exit that takes people along, and not on the goal. */
+  #leadsAlong(at: Spot, direction: Direction, { walker, ground, takesAlong }: Walkable): boolean {
+    const [from, to] = [tileOf(at), tileOf(walker.step(ground, at, ...direction))];
+    return (to.x !== from.x || to.y !== from.y) && (to.x !== this.#goal.x || to.y !== this.#goal.y) && takesAlong(to.x, to.y);
+  }
+
+  #next(at: Spot, walkable: Walkable): Direction | undefined {
     this.#still = this.#last && this.#last.x === at.x && this.#last.y === at.y ? this.#still + 1 : 0;
     this.#last = at;
     if (this.#still > STUCK) {
@@ -147,9 +181,11 @@ export class Way {
       if (this.#searched > 1) return undefined;
       this.#searched += 1;
       this.#still = 0;
-      this.#left = findWay(walkable.ground, tileOf(at), this.#goal, walkable.climb);
+      this.#left = this.#search(at, walkable);
     }
-    if (this.#left.length > 1 && straight(at, middle(this.#left[1]!), walkable)) this.#left = this.#left.slice(1);
+    // The server tells of an exit only once it was in sight, and that may be on the way.
+    if (this.#exits !== walkable.exits) this.#left = this.#search(at, walkable);
+    if (this.#left.length > 1 && straight(at, this.#left[1]!, this.#goal, walkable)) this.#left = this.#left.slice(1);
     while (this.#left[0]) {
       const aim = middle(this.#left[0]);
       // A step is never shorter than others, so half of one is as near as it gets.
@@ -162,14 +198,16 @@ export class Way {
   }
 }
 
-/** Whether nothing at all is in the way of a straight walk. */
-function straight(from: Spot, to: { readonly x: number; readonly y: number }, { walker, ground, speed }: Walkable): boolean {
+/** Whether nothing at all is in the way of a straight walk, exits that take people along included. */
+function straight(from: Spot, tile: TileXY, goal: TileXY, { walker, ground, speed, takesAlong }: Walkable): boolean {
   const step = speed * UNITS_PER_TILE;
+  const to = middle(tile);
   let at: { readonly x: number; readonly y: number } = from;
   for (let left = Math.ceil((AHEAD * UNITS_PER_TILE) / step); left > 0; left -= 1) {
     if (Math.hypot(to.x - at.x, to.y - at.y) <= step / 2) return true;
     const after = walker.step(ground, at, ...towards(at, to));
-    if (after.touched.length > 0) return false;
+    const { x, y } = tileOf(after);
+    if (after.touched.length > 0 || (takesAlong(x, y) && !(x === goal.x && y === goal.y))) return false;
     at = after;
   }
   return false;
