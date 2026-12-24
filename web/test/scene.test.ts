@@ -522,10 +522,31 @@ test('light: walls, lamps and darkness come from the server', () => {
   const lights = [...world.set['setLight']!.values()].filter((each) => each.position[0] > 1);
   assert.deepEqual(lights.map(({ position }) => position), [[3.5, 0.5], [4.5, 0.5]], 'also the one seen before');
   assert.ok(lights[0].color[0] > lights[0].color[1] && lights[0].color[1] > lights[0].color[2]);
-  const { tiles } = world.set['setAmbient']!.get(0);
-  assert.equal(tiles[index(0) * 3], 204, 'daylight is one, of 1.25 at most');
-  assert.equal(tiles[index(5) * 3], 1, 'darkness stays dark beside light');
+  const { tiles, origin, width } = world.set['setAmbient']!.get(0);
+  const share = (x: number) => tiles[(-origin[1] * width + x - origin[0]) * 3];
+  assert.equal(share(0), 204, 'daylight is one, of 1.25 at most');
+  assert.equal(share(5), 1, 'darkness stays dark beside light');
   assert.equal(world.set['setSky']!.get(''), null, 'no sky without a structure');
+});
+
+test('the light of what came far away is worked out with the next frame, or the next step', () => {
+  const { world, scene, show } = start();
+  const wall = () => tile([object(WALL, 2)], { occluder: { bits: 1, sides: 0xffff, down: 15 } });
+  const [here, near, far] = [tile([object(FLOOR, 1)]), wall(), wall()];
+  const has = (x: number) => { const { bodies, origin, width } = world.set['setWalls']!.get(0); return bodies[-origin[1] * width + x - origin[0]] === 255; };
+  const come = (tiles: Tiles, x: number, more: Partial<MapUpdate>) =>
+    scene.apply({ state: state(x, 0, { 0: tiles }), reset: false, changed: new Map([[0, new Set([tileKey(3, 0), tileKey(25, 0), tileKey(26, 0)])]]), hits: [], ...more }, new Set(), 0);
+  show(state(0, 0, { 0: { '0,0': here, '3,0': near } }));
+  come({ '0,0': here, '3,0': near, '25,0': far }, 0, { far: true });
+  assert.deepEqual([has(3), has(25)], [true, false]);
+  // The frame in which it came is still drawn.
+  scene.frame(0, undefined);
+  assert.equal(has(25), false);
+  scene.frame(16, undefined);
+  assert.equal(has(25), true);
+  come({ '0,0': here, '3,0': near, '25,0': far, '26,0': far }, 0, { far: true });
+  come({ '0,0': here, '3,0': near, '25,0': far, '26,0': far }, 1, {});
+  assert.equal(has(26), true);
 });
 
 test('lamps get stronger and reach further with the server\'s radius', () => {
@@ -685,6 +706,30 @@ test('stone walls above, what hangs on them and the wall over their doors go und
   assert.equal(shown().length, 2, 'nor do they come back with the next step');
   go(0, next(), 3000);
   assert.deepEqual(new Set(shown().map((each) => JSON.stringify(each))), new Set(outside.map((each) => JSON.stringify(each))));
+});
+
+test('what hangs on a wall follows it, also when only a wall without a picture comes to its tile', () => {
+  const { show, world } = masonry();
+  const [stone, sign] = [wall(SOUTH), object(6, 5)];
+  const hung = () => [...world.objects.values()].some(({ faces }) => faces);
+  const now = (...more: MapObject[]) => show(state(0, 0, { 0: { '3,3': tile([stone, sign, ...more]) } }));
+  now();
+  assert.equal(hung(), true);
+  now(object(WALL + 7, 0));
+  assert.equal(hung(), false);
+  now();
+  assert.equal(hung(), true);
+});
+
+test('the wall over a door comes and goes with the wall beside it', () => {
+  const { show, on } = masonry();
+  const door = tile([object(WALL, DOOR, { door: true })]);
+  const lintel = () => on(1, 0).some((each) => each['shapes']);
+  show(state(0, 0, { 0: { '1,0': door } }));
+  show(state(0, 0, { 0: { '1,0': door, '0,0': tile([wall(SOUTH)]), '2,0': tile([wall(SOUTH)]) } }));
+  assert.equal(lintel(), true);
+  show(state(0, 0, { 0: { '1,0': door } }));
+  assert.equal(lintel(), false);
 });
 
 test('light reaches the front of a stone wall, and a lamp on it hangs before it', () => {

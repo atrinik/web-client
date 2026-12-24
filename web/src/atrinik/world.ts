@@ -8,7 +8,7 @@ import { Atlas, showsFrom, type Cell } from './atlas.ts';
 import { Others } from './others.ts';
 import type { Pack } from './pack.ts';
 import type { Pieces } from './pieces.ts';
-import { clear, SIGHT } from './sight.ts';
+import { clear, remembered, SIGHT } from './sight.ts';
 import { tileOf, Walk, type Direction, type Floor, type Spot } from './walk.ts';
 import type { Walkable } from './way.ts';
 
@@ -21,6 +21,8 @@ const NEAR = 48;
 /** How much more than the screen is drawn: what is there throws shadows and light into it. The small map needs some of it as well. */
 const MARGIN = 8;
 const LEAST = 24;
+/** How many tiles the middle of what is drawn may be behind the player, along each axis. */
+const LAG = 1;
 /** How many tiles down the screen one level is further up. */
 const RISE = (2 * STOREY) / TILE_HEIGHT;
 /** Players have no picture of their own yet. */
@@ -113,6 +115,8 @@ export class World implements WorldSource {
   #dark = false;
   /** The place is new, and its pieces are on their way. */
   #waiting = true;
+  /** The middle of the tiles that are drawn. It follows the player a frame or two later: the new tiles are far off the screen. */
+  #middle: { readonly level: number; readonly x: number; readonly y: number } | undefined;
   #across = 2 * REACH;
   #down = 2 * REACH;
 
@@ -355,13 +359,35 @@ export class World implements WorldSource {
     this.#dirty = true;
   }
 
-  fill(): MapUpdate | undefined {
+  /** Whether the edge of what is drawn is off the screen on every level. With a large screen and a small picture it is not. */
+  #roomy({ level }: { readonly level: number }): boolean {
+    const deep = Math.max(0, ...[...this.#atlas.levels].map((other) => Math.abs(other - level)).filter((far) => far <= MAXIMUM_DEPTH));
+    return (this.#across + this.#down - 2 * MARGIN + deep * RISE) / 2 <= REACH - LAG;
+  }
+
+  fill(all = true): MapUpdate | undefined {
     this.#atlas.settleDoors();
-    if ((!this.#dirty && !this.#held && this.#atlas.doors === this.#doors) || this.#waiting) return undefined;
+    if (this.#waiting) return undefined;
+    if (!this.#dirty && !this.#held && this.#atlas.doors === this.#doors) {
+      if (!this.rest) return undefined;
+      const [at, { x, y }] = [this.#at!, this.#middle!];
+      this.#middle = x !== at.x ? { ...at, y } : at;
+      return this.#compose(true);
+    }
+    if (!all) return undefined;
+    const [at, last] = [this.#at, this.#middle];
+    const near = (from: number, to: number) => Math.max(to - LAG, Math.min(to + LAG, from));
+    const goesOn = at && last && this.#state?.generation === this.#generation && last.level === at.level && Math.abs(last.x - at.x) <= 2 * LAG && Math.abs(last.y - at.y) <= 2 * LAG && this.#roomy(at);
+    this.#middle = goesOn ? { level: at.level, x: near(last.x, at.x), y: near(last.y, at.y) } : at;
     this.#dirty = false;
     this.#doors = this.#atlas.doors;
     this.#held = undefined;
     return this.#compose();
+  }
+
+  get rest(): boolean {
+    const [at, middle] = [this.#at, this.#middle];
+    return !this.#waiting && at !== undefined && middle !== undefined && (at.level !== middle.level || at.x !== middle.x || at.y !== middle.y);
   }
 
   /** Nothing here can be found: things that lie around are not sent yet. */
@@ -376,6 +402,7 @@ export class World implements WorldSource {
     const all = this.#explored.get(this.#plane) ?? new Map<number, Set<number>>();
     this.#explored.set(this.#plane, all);
     const sight = new Set<number>();
+    const grid = remembered(this.#atlas, x, y);
     for (const other of this.#atlas.levels) if (Math.abs(other - level) <= MAXIMUM_DEPTH) {
       const known = all.get(other) ?? new Set<number>();
       all.set(other, known);
@@ -384,7 +411,7 @@ export class World implements WorldSource {
         const key = tileKey(x + dx, y + dy);
         // On other levels it only matters whether something was ever seen that does not show anyway.
         if (other !== level && (known.has(key) || !this.#atlas.cell(other, x + dx, y + dy) || this.#atlas.exposed(other, x + dx, y + dy))) continue;
-        if (!clear(this.#atlas, [level, x, y], [other, x + dx, y + dy])) continue;
+        if (!clear(grid, [level, x, y], [other, x + dx, y + dy])) continue;
         known.add(key);
         if (other === level) sight.add(key);
       }
@@ -398,9 +425,11 @@ export class World implements WorldSource {
     return Math.abs(dx - dy) <= this.#across && (Math.abs(down) <= this.#down || Math.abs(down - Math.round(level * RISE)) <= this.#down);
   }
 
-  #compose(): MapUpdate | undefined {
+  /** `far` if only the middle of what is drawn has moved on. */
+  #compose(far = false): MapUpdate | undefined {
     this.#look();
     const { level: own, x, y } = this.#at!;
+    const middle = this.#middle!;
     const before = this.#state?.generation === this.#generation ? this.#state : undefined;
     const levels = new Map<number, Level>();
     const changed = new Map<number, Set<number>>();
@@ -408,14 +437,16 @@ export class World implements WorldSource {
       const last = before?.levels.get(level);
       const [tiles, out] = [new Map<number, Tile>(), new Set<number>()];
       for (let dy = -REACH; dy <= REACH; dy += 1) for (let dx = -REACH; dx <= REACH; dx += 1) if (this.#shows(level - own, dx, dy)) {
-        const key = tileKey(x + dx, y + dy);
-        const tile = this.#tile(level, x + dx, y + dy, key, dx, dy);
+        const [tx, ty] = [middle.x + dx, middle.y + dy];
+        const key = tileKey(tx, ty);
+        const tile = this.#tile(level, tx, ty, key, tx - x, ty - y);
         if (!tile) continue;
         tiles.set(key, tile);
         if (last?.get(key) !== tile) out.add(key);
       }
       for (const key of last?.keys() ?? []) if (!tiles.has(key)) out.add(key);
-      if (tiles.size === 0 && level !== own) continue;
+      // A level goes with the player's next step: that changes the light of all the others, for which this is no time.
+      if (tiles.size === 0 && level !== own && !(far && last)) continue;
       levels.set(level, last && out.size === 0 ? last : tiles);
       if (out.size > 0) changed.set(level, out);
     }
@@ -428,7 +459,7 @@ export class World implements WorldSource {
       generation: this.#generation, info: { ...NOWHERE, path: this.#plane }, width: VIEW, height: VIEW, player, position: [x, y], levels, whole: true,
     };
     this.changed?.(this.#state);
-    return { state: this.#state, reset: before === undefined, changed, hits: [] };
+    return { state: this.#state, reset: before === undefined, changed, far, hits: [] };
   }
 
   /** `dx` and `dy` are how far the tile is from the player. */
