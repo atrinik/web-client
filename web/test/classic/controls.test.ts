@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { Controls, direction, letter, type Target } from '../../src/controls.ts';
+import { Controls, type Target } from '../../src/controls.ts';
 import type { MapObject, MapState } from '../../src/world/map.ts';
 import { Send } from '../../src/classic/protocol/commands.ts';
 import type { PacketWriter } from '../../src/classic/protocol/packet.ts';
 import type { Session } from '../../src/classic/session.ts';
+import { direction, Walker } from '../../src/classic/walker.ts';
 
 const state = (x = 100, y = 50, generation = 1): MapState => ({
   generation, info: { name: '', music: '', weather: '', region: '', regionId: '', path: '' }, width: 17, height: 17,
@@ -20,24 +21,17 @@ function start(context: TestContext) {
   const stop = new AbortController();
   const calls: unknown[] = [];
   const actions = { creature: ({ x, y }: { x: number; y: number }) => calls.push([x, y]), walk: () => calls.push('walk') };
-  const controls = new Controls(canvas as HTMLElement, session as unknown as Session, () => now, () => ({}), actions, stop.signal, canvas);
+  const walker = new Walker(session as unknown as Session, () => now, actions);
+  const controls = new Controls(canvas as HTMLElement, walker, () => ({}), stop.signal, canvas);
   const key = (type: string, code: string, more = {}) => canvas.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { code, ...more }));
   return {
-    sent, calls, controls, key, canvas, stop, session,
-    move: (next: MapState) => { now = next; controls.moved(next); },
+    sent, calls, controls, walker, key, canvas, stop, session,
+    move: (next: MapState) => { now = next; walker.moved(next); },
     tick: (ms: number) => context.mock.timers.tick(ms),
     take: () => sent.splice(0),
   };
 }
 const placed = (x: number, y: number, object: Partial<MapObject>, level = 0): Target => ({ placed: { id: 1, level, x, y, object: { layer: 4, face: 1, flags: 0, ...object } } });
-
-test('letters follow the labels of the keyboard, except those that walk', () => {
-  assert.equal(letter({ key: 'y', code: 'KeyZ' }), 'y');
-  assert.equal(letter({ key: 'C', code: 'KeyC' }), 'c');
-  assert.equal(letter({ key: 'с', code: 'KeyC' }), 'c');
-  assert.equal(letter({ key: 'q', code: 'KeyA' }), '');
-  assert.equal(letter({ key: 'Enter', code: 'Enter' }), '');
-});
 
 test('keys point where they do on the screen', () => {
   assert.deepEqual([[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, 0]].map(([x, y]) => direction(x!, y!)), [8, 1, 2, 3, 4, 5, 6, 7, 0]);
@@ -107,25 +101,25 @@ test('leaves other keys and shortcuts to the browser', (context) => {
 });
 
 test('clicks: creatures are left to the game, things and ground walked to', (context) => {
-  const { controls, take, session, calls } = start(context);
-  controls.click(placed(102, 49, { layer: 5, target: { id: 0x01020304, friend: false } }, 1));
-  controls.click({ ...placed(103, 50, { layer: 2 }), tile: [104, 51, 0] });
-  controls.click({ ...placed(103, 50, { layer: 4 }), tile: [104, 51, 0] });
-  controls.click({ tile: [100, 50, 0] });
+  const { walker, take, session, calls } = start(context);
+  walker.click(placed(102, 49, { layer: 5, target: { id: 0x01020304, friend: false } }, 1));
+  walker.click({ ...placed(103, 50, { layer: 2 }), tile: [104, 51, 0] });
+  walker.click({ ...placed(103, 50, { layer: 4 }), tile: [104, 51, 0] });
+  walker.click({ tile: [100, 50, 0] });
   assert.deepEqual(take().slice(0, 2), [[Send.MOVE_PATH, 11, 8], [Send.MOVE_PATH, 12, 9]]);
   assert.deepEqual(calls, [[102, 49], 'walk', 'walk', 'walk']);
-  controls.click({ tile: [109, 50, 0] });
-  controls.click({ tile: [101, 50, 1] });
-  controls.click({});
+  walker.click({ tile: [109, 50, 0] });
+  walker.click({ tile: [101, 50, 1] });
+  walker.click({});
   session.phase = 'closed';
-  controls.click({ tile: [101, 50, 0] });
+  walker.click({ tile: [101, 50, 0] });
   assert.deepEqual(take(), []);
 });
 
 test('uses a way out on arrival, unless it already worked', (context) => {
   const apply = [Send.PLAYER_CMD, ...Buffer.from('/apply\0')];
-  const { controls, take, tick, move } = start(context);
-  const walk = () => { controls.click(placed(102, 50, { exit: true })); take(); };
+  const { walker, take, tick, move } = start(context);
+  const walk = () => { walker.click(placed(102, 50, { exit: true })); take(); };
   walk();
   move(state(101));
   tick(5000);
@@ -140,5 +134,19 @@ test('uses a way out on arrival, unless it already worked', (context) => {
   move(state(102));
   move(state(102, 50, 2));
   tick(5000);
+  assert.deepEqual(take(), []);
+});
+
+test('nothing goes out by itself once the game is over', (context) => {
+  const { key, walker, take, tick, move } = start(context);
+  key('keydown', 'ArrowUp');
+  walker.stop();
+  tick(1000);
+  assert.deepEqual(take(), [[Send.MOVE, 8, 0, 0, 0, 0, 0]]);
+  walker.click(placed(102, 50, { exit: true }));
+  take();
+  move(state(102));
+  walker.stop();
+  tick(1000);
   assert.deepEqual(take(), []);
 });

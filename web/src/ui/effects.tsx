@@ -2,13 +2,12 @@ import { useSignal } from '@preact/signals';
 import { useEffect, useMemo } from 'preact/hooks';
 import type { Library } from '../assets/library.ts';
 import { brief, harmful, lasting, left } from '../play/effects.ts';
-import type { Cooldown } from '../play/play.ts';
-import type { Play } from '../classic/play/play.ts';
+import type { Cooldown, Having, Play } from '../play/play.ts';
 import { Icon } from './icon.tsx';
 import { keyOf } from './parts.tsx';
 
 /** What works on the player, with the time left. A click tells more. */
-export function EffectsBar({ play, library }: { play: Play; library: Library | undefined }) {
+export function EffectsBar({ play, library }: { play: Having<'effects'>; library: Library | undefined }) {
   const effects = play.effects.now.value;
   const chosen = useSignal('');
   const now = useSignal(performance.now());
@@ -68,6 +67,6 @@ function Shade({ since, seconds }: Cooldown) {
 
 /** Covers a button until the player can act again. */
 export function Cooling({ play }: { play: Play }) {
-  const cooldown = play.cooldown.value;
+  const cooldown = play.cooldown?.value;
   return cooldown ? <Shade key={keyOf(cooldown)} {...cooldown} /> : null;
 }

@@ -1,4 +1,6 @@
+import type { ReadonlySignal, Signal } from '@preact/signals';
 import type { Item } from './items.ts';
+import type { Link } from './markup.ts';
 
 /** What someone, or something, says and what can be answered. */
 export interface Dialogue {
@@ -23,3 +25,22 @@ export interface Page {
 }
 
 export interface Notice { readonly text: string; readonly action: string; readonly milliseconds: number }
+
+/** Conversations, and what there is to read. */
+export interface Talk {
+  readonly dialogue: ReadonlySignal<Dialogue | undefined>;
+  readonly page: ReadonlySignal<Page | undefined>;
+  readonly notice: Signal<Notice | undefined>;
+  /** Ends the conversation. */
+  close(): void;
+  /** Says something to whom the player talks with. */
+  answer(text: string): void;
+  /** Answers what was asked for in the box; returns whether it could be sent. */
+  type(typed: string): boolean;
+  /** Follows a link; returns a command for the player to complete, if it is one. */
+  follow(link: Link): string | undefined;
+  quests(): void;
+  /** Opens the server's own help. */
+  help(): Promise<void>;
+  closePage(): void;
+}

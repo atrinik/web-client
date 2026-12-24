@@ -1,3 +1,4 @@
+import type { ReadonlySignal, Signal } from '@preact/signals';
 import { Stat, type Stats } from './stats.ts';
 
 export const GROUND = 0;
@@ -157,4 +158,35 @@ export function facts(item: Item): string[] {
     ...(level > 0 ? [`needs level ${level}`] : []),
     ...told.filter(([flag]) => flags & flag).map(([, word]) => word),
   ];
+}
+
+/** What the player carries and may take, and what can be done with it. */
+export interface Items {
+  readonly now: ReadonlySignal<Belongings>;
+  /** What is in the quick slots. */
+  readonly quick: ReadonlySignal<ReadonlyMap<number, number>>;
+  /** The row of quick slots that shows. */
+  readonly row: Signal<number>;
+  /** The item that the player marked. */
+  readonly marked: ReadonlySignal<number | undefined>;
+  /** What the player carries. */
+  readonly own: Item[];
+  /** The open container. */
+  readonly open: Item | undefined;
+  get(id: number): Item | undefined;
+  in(place: number | undefined): Item[];
+  inSlot(slot: number): Item | undefined;
+  /** Does what is done most with it. */
+  use(item: Item): void;
+  examine(item: Item): void;
+  lock(item: Item): void;
+  mark(item: Item): void;
+  /** Moves so many of a pile, or all of it. */
+  move(item: Item, place: number, count?: number): void;
+  take(item: Item, count?: number): void;
+  /** Shows more of what lies there, or what came before. */
+  page(next: boolean): void;
+  assign(slot: number, id?: number): void;
+  /** Puts something into a quick slot, maybe from another one. */
+  put(slot: number, id: number, from?: number): void;
 }

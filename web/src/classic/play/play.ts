@@ -1,19 +1,22 @@
 import { signal } from '@preact/signals';
 import { Type, waits, type Item } from '../../play/items.ts';
 import { plain } from '../../play/markup.ts';
-import type { Cooldown } from '../../play/play.ts';
+import type { Cooldown, Line, Play as AnyPlay, WorldView } from '../../play/play.ts';
 import { Stat, type Stats } from '../../play/stats.ts';
 import type { Message, Self } from '../../server.ts';
 import { around } from '../../world/around.ts';
 import { Chart } from '../../world/chart.ts';
 import type { MapInfo, MapState } from '../../world/map.ts';
 import type { Placed } from '../../world/scene.ts';
+import type { WorldSource } from '../../world/source.ts';
 import { Receive, Send } from '../protocol/commands.ts';
 import type { Packet } from '../protocol/framer.ts';
 import { PacketReader, PacketWriter } from '../protocol/packet.ts';
 import type { Session } from '../session.ts';
+import { Walker } from '../walker.ts';
 import { Clock } from '../world/sky.ts';
-import { commandOf } from './chat.ts';
+import { ClassicWorld } from '../world/world.ts';
+import { commandOf, tellTo } from './chat.ts';
 import { Combat } from './combat.ts';
 import { Dressing } from './dressing.ts';
 import { Effects } from './effects.ts';
@@ -39,21 +42,8 @@ const HASTE_MS = 400;
 /** How long the server may take to tell that something is ready. */
 const READY_MS = 1500;
 
-/** What the world view tells and is told. `Game` is the real one; tests have their own. */
-export interface WorldView {
-  /** What to put on the page. */
-  readonly view: HTMLElement;
-  readonly state: MapState | undefined;
-  zoom: number;
-  receive(packet: Packet): boolean;
-  stop(): void;
-}
-
-
-export interface Line extends Message { readonly id: number }
-
 /** Everything the windows show about one character in the game. */
-export class Play {
+export class Play implements AnyPlay {
   readonly session: Session;
   readonly character: string;
   readonly self = signal<Self | undefined>(undefined);
@@ -82,7 +72,14 @@ export class Play {
   readonly dressing: Dressing;
   readonly party: Party;
   readonly talk: Talk;
-  world: WorldView | undefined;
+  readonly moving: Walker;
+  /** Tests have their own. */
+  world: WorldSource & { receive(packet: Packet): boolean };
+  view: WorldView | undefined;
+  readonly typing = {
+    hint: 'Say something, or /chat to everyone', party: '/gsay ', to: tellTo,
+    say: (text: string): boolean => this.say(text),
+  };
   #next = 1;
   #readied: { id: number; at: number } | undefined;
   #map: MapInfo | undefined;
@@ -90,7 +87,7 @@ export class Play {
   constructor(session: Session, character: string, help: () => Promise<string> = () => Promise.reject(new Error('no help'))) {
     this.session = session;
     this.character = character;
-    this.combat = new Combat(session, () => this.world?.state);
+    this.combat = new Combat(session, () => this.world.state);
     this.items = new Items(session, () => this.self.value?.id, (text) => this.note(text), (item) => this.firing.press(item.id));
     this.firing = new Firing({
       fire: (id) => { if (session.phase === 'playing') session.command(new PacketWriter(Send.FIRE).u8(0).u32(id).u32(0)); },
@@ -102,8 +99,15 @@ export class Play {
     this.exploration = new Exploration(session);
     this.dressing = new Dressing(this.items, () => this.stats.value);
     this.party = new Party(session, () => this.self.value?.name ?? character);
-    this.talk = new Talk(session, () => this.world?.state, { say: (text) => this.say(text), note: (text) => this.note(text), help });
+    this.talk = new Talk(session, () => this.world.state, { say: (text) => this.say(text), note: (text) => this.note(text), help });
+    this.moving = new Walker(session, () => this.world.state, { creature: (placed) => this.creature(placed), walk: () => this.combat.stop(false) });
+    this.world = new ClassicWorld(session, () => this.clock.read(performance.now()), (state) => {
+      this.entered(state.info);
+      this.moving.moved(state);
+    });
   }
+
+  get closed(): boolean { return this.session.phase === 'closed'; }
 
   message(message: Message): void {
     if (message.text.trim() === '') return;
@@ -146,11 +150,11 @@ export class Play {
       case Receive.REGION_EXPLORATION: this.exploration.receive(packet.body); return;
       case Receive.MAPSTATS: this.#mapStats(packet.body); return;
       default:
-        this.world?.receive(packet);
+        this.world.receive(packet);
         if (packet.command !== Receive.MAP) return;
         // Before the map changes, since whatever draws it reads both.
-        if (this.world?.state) this.chart.note(this.world.state);
-        this.map.value = this.world?.state;
+        if (this.world.state) this.chart.note(this.world.state);
+        this.map.value = this.world.state;
         this.combat.moved();
         this.talk.moved();
     }
@@ -196,6 +200,12 @@ export class Play {
     return true;
   }
 
+  /** Uses what the player stands on. */
+  use(): void { this.say('/apply'); }
+
+  /** Takes everything that lies there. */
+  takeAll(): void { this.say('/take all'); }
+
   #cast(type: number, name: string): boolean {
     const known = this.items.own.filter((item) => item.type === type);
     const item = known.find((one) => one.name.toLowerCase() === name) ?? known.find((one) => one.name.toLowerCase().startsWith(name));
@@ -234,7 +244,7 @@ export class Play {
 
   /** Greets the present target, or whoever is near. */
   greet(): void {
-    const [state, target] = [this.world?.state, this.combat.target.value];
+    const [state, target] = [this.world.state, this.combat.target.value];
     const someone = state && target && target.kind !== 'enemy' ? around(state).find(({ id }) => id === target.id) : undefined;
     if (someone) this.combat.approach(someone, (one) => this.talk.greet(one));
     else this.talk.answer('hello');
@@ -269,6 +279,7 @@ export class Play {
     this.exploration.stop();
     this.dressing.stop();
     this.firing.cancel();
-    this.world?.stop();
+    this.moving.stop();
+    this.view?.stop();
   }
 }

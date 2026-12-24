@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { chromium, firefox, webkit, type Browser, type Page } from 'playwright-core';
 import type { App } from '../src/app.ts';
+import type { Play } from '../src/classic/play/play.ts';
 import type { Game } from '../src/game.ts';
-import type { Session } from '../src/classic/session.ts';
 
+/** These runs play on Classic's server, so they may look inside its part. */
+type ClassicApp = Omit<App, 'play'> & { readonly play: { readonly value: Play | undefined } };
 declare global {
-  interface Window { atrinik: { app: App; game: Game; session: Session; command(text: string): void } }
+  interface Window { atrinik: { app: ClassicApp; game: Game; command(text: string): void } }
 }
 
 /** May carry a query of its own, such as the address of another gateway. */

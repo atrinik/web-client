@@ -3,8 +3,9 @@ import { useEffect, useRef } from 'preact/hooks';
 import { takesKeys } from '../controls.ts';
 import type { Library } from '../assets/library.ts';
 import type { Dialogue, Page } from '../play/talk.ts';
-import type { Play } from '../classic/play/play.ts';
+import { has, type Ability, type Having, type Play } from '../play/play.ts';
 import { Icon } from './icon.tsx';
+import { windowsOf } from './menu.tsx';
 import { keyOf, letGo, Window } from './parts.tsx';
 import { byTouch } from './phone.ts';
 import { Rich, type RichContext } from './rich.tsx';
@@ -12,7 +13,7 @@ import { Rich, type RichContext } from './rich.tsx';
 /** How long a notice stays that does not say it itself. */
 const NOTICE_MS = 10_000;
 
-function Input({ play, input }: { play: Play; input: NonNullable<Dialogue['input']> }) {
+function Input({ play, input }: { play: Having<'talk'>; input: NonNullable<Dialogue['input']> }) {
   const typed = useSignal(input.text);
   const field = useRef<HTMLInputElement>(null);
   // Not away from a message that the player is typing.
@@ -30,12 +31,12 @@ function Input({ play, input }: { play: Play; input: NonNullable<Dialogue['input
   );
 }
 
-export function DialogueWindow({ play, library, context }: { play: Play; library: Library | undefined; context: RichContext }) {
+export function DialogueWindow({ play, library, context }: { play: Having<'talk'>; library: Library | undefined; context: RichContext }) {
   const dialogue = play.talk.dialogue.value;
   return <div class="spoken" aria-live="polite">{dialogue && <Conversation play={play} library={library} context={context} dialogue={dialogue} />}</div>;
 }
 
-function Conversation({ play, library, context, dialogue }: { play: Play; library: Library | undefined; context: RichContext; dialogue: Dialogue }) {
+function Conversation({ play, library, context, dialogue }: { play: Having<'talk'>; library: Library | undefined; context: RichContext; dialogue: Dialogue }) {
   const text = useRef<HTMLDivElement>(null);
   useEffect(() => { if (text.current) text.current.scrollTop = 0; }, [dialogue]);
   const { title, icon, animation, answers, input } = dialogue;
@@ -56,11 +57,21 @@ function Conversation({ play, library, context, dialogue }: { play: Play; librar
   );
 }
 
-const KEYS = [
-  ['Arrows, W A S D', 'walk'], ['Enter, /', 'type a message or a command'], ['T', 'talk to your target, or to whoever is near'], ['C', 'fight or stop fighting'],
-  ['X, Y', 'target the nearest enemy or friend; again for the next'], ['R', 'shoot'], ['F', 'use what you stand on'], ['G', 'take everything you stand on'],
-  ['1 to 8', 'use what is in a quick slot'], ['Shift and 1 to 4', 'show another row of quick slots'], ['I, K, V, M', 'inventory, skills, character, map'], ['P, Q, H', 'party, quests, help'], ['Esc', 'close a window, or drop the target'],
-] as const;
+/** What the keys do, and what a server must be able to do for them. */
+const KEYS: readonly (readonly [keys: string, what: string, ...needs: Ability[]])[] = [
+  ['Arrows, W A S D', 'walk'], ['Enter, /', 'type a message or a command', 'typing'], ['T', 'talk to your target, or to whoever is near', 'greet'], ['C', 'fight or stop fighting', 'combat'],
+  ['X, Y', 'target the nearest enemy or friend; again for the next', 'combat'], ['R', 'shoot', 'shoot'], ['F', 'use what you stand on', 'use'], ['G', 'take everything you stand on', 'takeAll'],
+  ['1 to 8', 'use what is in a quick slot', 'quick'], ['Shift and 1 to 4', 'show another row of quick slots', 'quick'],
+];
+
+/** The keys of the windows, four in a line. */
+function windowKeys(play: Play): (readonly [string, string])[] {
+  const all = windowsOf(play).filter(([, , key]) => key !== '');
+  return Array.from({ length: Math.ceil(all.length / 4) }, (_, row) => {
+    const some = all.slice(row * 4, row * 4 + 4);
+    return [some.map(([, , key]) => key.toUpperCase()).join(', '), some.map(([, label]) => label.toLowerCase()).join(', ')];
+  });
+}
 
 /** A book, the quests or a help page. */
 export function PageWindow({ page, context, close }: { page: Page; context: RichContext; close: () => void }) {
@@ -72,20 +83,21 @@ export function PageWindow({ page, context, close }: { page: Page; context: Rich
   );
 }
 
-export function HelpWindow({ more, close }: { more: () => void; close: () => void }) {
+export function HelpWindow({ play, more, close }: { play: Play; more: (() => void) | undefined; close: () => void }) {
+  const keys = [...KEYS.filter(([, , ...needs]) => has(play, ...needs)), ...windowKeys(play), ['Esc', 'close a window, or drop the target']] as const;
   return (
     <Window title="Help" close={close}>
-      <p>{byTouch() ? 'Tap' : 'Click'} where to go, whom to talk to or whom to attack. In the inventory, a second {byTouch() ? 'tap' : 'click'} uses an item.</p>
+      <p>{byTouch() ? 'Tap' : 'Click'} where to go{has(play, 'combat') && ', whom to talk to or whom to attack'}.{has(play, 'items') && ` In the inventory, a second ${byTouch() ? 'tap' : 'click'} uses an item.`}</p>
       {byTouch() && <p>Hold a finger on the world to walk that way, and slide it to turn. Two fingers make the world larger or smaller. Tap a new message to see them all.</p>}
-      <dl class="keys">{KEYS.map(([key, what]) => <div key={key}><dt>{key}</dt><dd>{what}</dd></div>)}</dl>
-      <div class="foot"><button onClick={more}>The game’s own help</button></div>
-      <p class="quiet">Its pages name the keys of the desktop client.</p>
+      <dl class="keys">{keys.map(([key, what]) => <div key={key}><dt>{key}</dt><dd>{what}</dd></div>)}</dl>
+      {more && <div class="foot"><button onClick={more}>The game’s own help</button></div>}
+      {more && <p class="quiet">Its pages name the keys of the desktop client.</p>}
     </Window>
   );
 }
 
 /** A hint that the server shows for a while. */
-export function Notice({ play, context }: { play: Play; context: RichContext }) {
+export function Notice({ play, context }: { play: Having<'talk'>; context: RichContext }) {
   const notice = play.talk.notice.value;
   const close = () => (play.talk.notice.value = undefined);
   useEffect(() => {

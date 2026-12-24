@@ -2,7 +2,7 @@ import { useSignal, type Signal } from '@preact/signals';
 import { Component } from 'preact';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { shows, type Tab } from '../play/chat.ts';
-import type { Play } from '../classic/play/play.ts';
+import type { Play } from '../play/play.ts';
 import { letGo } from './parts.tsx';
 import { Rich, type RichContext } from './rich.tsx';
 
@@ -44,6 +44,7 @@ export function Log({ play, context, draft, input, open, close }: {
   open: boolean; close: () => void;
   play: Play; context: RichContext; draft: Signal<string>; input: { current: HTMLInputElement | null };
 }) {
+  const { typing } = play;
   const tab = useSignal<Tab>('all');
   const list = useRef<HTMLOListElement>(null);
   const typed = useRef<string[]>([]);
@@ -66,7 +67,7 @@ export function Log({ play, context, draft, input, open, close }: {
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
     const text = draft.value.trim();
-    if (text !== '' && !play.say(text)) return;
+    if (text !== '' && !typing?.say(text)) return;
     if (text !== '') typed.current = [...typed.current.filter((line) => line !== text), text].slice(-REMEMBERED);
     recalled.current = 0;
     draft.value = '';
@@ -93,10 +94,10 @@ export function Log({ play, context, draft, input, open, close }: {
           ))}
         </ol>
       </div>
-      <form onSubmit={submit}>
+      {typing && <form onSubmit={submit}>
         <input ref={input} value={draft.value} onInput={(event) => (draft.value = event.currentTarget.value)} onKeyDown={keys}
-          aria-label="Say something" placeholder="Say something, or /chat to everyone" autocomplete="off" maxLength={250} enterkeyhint="send" />
-      </form>
+          aria-label="Say something" placeholder={typing.hint} autocomplete="off" maxLength={250} enterkeyhint="send" />
+      </form>}
     </section>
   );
 }

@@ -4,7 +4,7 @@ import { deflateSync } from 'node:zlib';
 import { Receive } from '../../src/classic/protocol/commands.ts';
 import { PacketWriter } from '../../src/classic/protocol/packet.ts';
 import { Session, VIEW_SIZE } from '../../src/classic/session.ts';
-import { connectGateway, type SocketLike } from '../../src/classic/transport.ts';
+import { connectGateway, gatewayUrl, type SocketLike } from '../../src/classic/transport.ts';
 
 class FakeSocket implements SocketLike {
   binaryType = '';
@@ -148,4 +148,11 @@ test('knows whether the server gives whole maps', async (t) => {
     await settle(3);
     assert.deepEqual([session.phase, session.mapPieces], ['account', offered]);
   }
+});
+
+test('gateway addresses follow the page', () => {
+  assert.equal(gatewayUrl('/v1/connect', 'https://play.example/x?y'), 'wss://play.example/v1/connect');
+  assert.equal(gatewayUrl('/v1/connect', 'http://127.0.0.1:5173/'), 'ws://127.0.0.1:5173/v1/connect');
+  assert.equal(gatewayUrl('wss://other.example/v1/connect', 'https://play.example/'), 'wss://other.example/v1/connect');
+  assert.throws(() => gatewayUrl('javascript:1', 'https://play.example/'), /invalid/);
 });

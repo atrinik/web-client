@@ -4,13 +4,11 @@ import { render } from 'preact';
 import { App, type Surroundings } from './app.ts';
 import { Game, type GameOptions } from './game.ts';
 import { loadDirectory, type ServerEntry } from './net/directory.ts';
-import { connectGateway } from './classic/transport.ts';
 import { loadPage, Version } from './net/version.ts';
 import { music } from './music.ts';
 import { Stat } from './play/stats.ts';
-import { Send } from './classic/protocol/commands.ts';
-import { PacketWriter } from './classic/protocol/packet.ts';
 import { NAMES, renderers, type Backend } from './renderer.ts';
+import { partFor } from './servers.ts';
 import { change, settings, type Settings } from './settings.ts';
 import { Characters, Login, Servers } from './ui/entrance.tsx';
 import { GameView } from './ui/game.tsx';
@@ -32,7 +30,7 @@ function options(): GameOptions {
 /** A gateway on this machine, offered while developing only. */
 const LOCAL: ServerEntry = {
   id: 'local', name: 'Local test server', players: 0, version: '', comment: 'A gateway on this machine', accessRequired: false,
-  gateway: query.get('gateway') ?? 'ws://127.0.0.1:8730/v1/connect',
+  protocol: 'classic', address: query.get('gateway') ?? 'ws://127.0.0.1:8730/v1/connect',
 };
 
 /** The way to draw that the player has been told does not work. */
@@ -41,7 +39,7 @@ let told: Backend | undefined;
 const surroundings: Surroundings = {
   servers: () => loadDirectory(),
   extra: import.meta.env.DEV ? [LOCAL] : [],
-  connect: (url) => connectGateway(url),
+  part: partFor,
   page: location.href,
   now: () => performance.now(),
   later(run, milliseconds) {
@@ -49,17 +47,13 @@ const surroundings: Surroundings = {
     return () => clearTimeout(timer);
   },
   world(play, library, failed) {
-    const game = new Game(play.session, options(), {
+    const game = new Game(play.world, play.moving, options(), {
       hover: (text) => (play.hover.value = text),
-      creature: (placed) => play.creature(placed),
-      walk: () => play.combat.stop(false),
       target: () => {
-        const target = play.combat.target.value;
-        return target && { ...target, health: play.stats.value.get(Stat.TARGET_HEALTH) };
+        const target = play.combat?.target.value;
+        return target && { ...target, health: play.stats?.value.get(Stat.TARGET_HEALTH) };
       },
-      place: ({ info }) => play.entered(info),
-      filled: () => (play.map.value = play.world?.state),
-      time: () => play.clock.read(performance.now()),
+      filled: () => (play.map.value = play.world.state),
       zoomed: (zoom) => change({ zoom: zoom as Settings['zoom'] }),
       failed,
     });
@@ -76,8 +70,8 @@ const surroundings: Surroundings = {
       // The welcome of the server soon moves the messages on.
       play.announcement.value = { text, color: 'ffffff' };
     }, (error: unknown) => {
-      // The session tells why the connection was lost.
-      if (play.session.phase === 'closed' || !game.running) return;
+      // The connection tells why it was lost.
+      if (play.closed || !game.running) return;
       failed(error instanceof Error ? error.message : 'unknown error');
       console.error(error);
     });
@@ -93,8 +87,8 @@ effect(() => { if (app.error.value || app.lost.value) void version.check(); });
 
 effect(() => { document.documentElement.dataset['text'] = settings.value.textSize; });
 effect(() => {
-  const world = app.play.value?.world;
-  if (world) world.zoom = settings.value.zoom;
+  const view = app.play.value?.view;
+  if (view) view.zoom = settings.value.zoom;
 });
 
 /** Nobody wants to look for the tab that plays. */
@@ -126,7 +120,7 @@ effect(() => renderers.prepare(() => document.createElement('canvas'), backend.v
 // Lets a development page and its tests look inside.
 if (import.meta.env.DEV) Object.defineProperty(window, 'atrinik', {
   get: () => ({
-    app, game: app.play.value?.world, session: app.session,
-    command: (text: string) => app.session?.command(new PacketWriter(Send.PLAYER_CMD).string(text)),
+    app, game: app.play.value?.view,
+    command: (text: string) => app.connection?.command?.(text),
   }),
 });

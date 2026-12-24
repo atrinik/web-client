@@ -46,6 +46,15 @@ export interface SocketLike {
   close(code?: number, reason?: string): void;
 }
 
+/** The WebSocket address of a gateway, seen from this page. */
+export function gatewayUrl(gateway: string, page: string): string {
+  const url = new URL(gateway, page);
+  if (url.protocol === 'https:') url.protocol = 'wss:';
+  else if (url.protocol === 'http:') url.protocol = 'ws:';
+  if (url.protocol !== 'wss:' && url.protocol !== 'ws:') throw new Error('invalid gateway address');
+  return url.href;
+}
+
 /** Connects through a gateway; docs/GATEWAY.md is the contract. */
 export function connectGateway(
   url: string,

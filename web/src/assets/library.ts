@@ -4,8 +4,7 @@ import { Colors } from './colors.ts';
 import { check, decode } from './pixels.ts';
 import { parseRegion, type Region } from './region.ts';
 import { isFace, NO_ART, packedPlace, parseFaces, type ArtIndex, type FaceEntry } from './art.ts';
-import { Missing } from './files.ts';
-import type { AssetClient } from '../classic/assets.ts';
+import { Missing, type Files } from './files.ts';
 
 export const ART = 'art/';
 /** The largest region's picture has 1.4 MB and 2232 pixels. */
@@ -35,7 +34,7 @@ async function artIndex(): Promise<ArtIndex> {
 
 /** The art lists of one server, shared by the world and the windows. */
 export class Library {
-  readonly client: AssetClient;
+  readonly client: Files;
   readonly faces: readonly FaceEntry[];
   readonly animations: readonly AnimationEntry[];
   readonly index: ArtIndex;
@@ -50,7 +49,7 @@ export class Library {
   readonly #arrived = signal(0);
   #gone = false;
 
-  constructor(client: AssetClient, faces: readonly FaceEntry[], animations: readonly AnimationEntry[], index: ArtIndex, load = own) {
+  constructor(client: Files, faces: readonly FaceEntry[], animations: readonly AnimationEntry[], index: ArtIndex, load = own) {
     this.#own = load;
     this.client = client;
     this.faces = faces;
@@ -60,7 +59,7 @@ export class Library {
     faces.forEach(({ name }, number) => this.#numbers.set(name, number));
   }
 
-  static async load(client: AssetClient): Promise<Library> {
+  static async load(client: Files): Promise<Library> {
     const [faces, animations, index] = await Promise.all([
       client.text('bmaps').then(parseFaces), client.text('anims').then(parseAnimations), artIndex(),
     ]);

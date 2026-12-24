@@ -3,12 +3,13 @@ import { test, type TestContext } from 'node:test';
 import { App, RETRIES } from '../../src/app.ts';
 import { complaint } from '../../src/assets/rules.ts';
 import { change } from '../../src/settings.ts';
+import { classic } from '../../src/classic/index.ts';
 import { Receive } from '../../src/classic/protocol/commands.ts';
 import { PacketWriter } from '../../src/classic/protocol/packet.ts';
 import { parseRules } from '../../src/classic/rules.ts';
 import { FakeServer, SETTINGS, until } from './fake-server.ts';
 
-const SERVER = { id: 'x', name: 'Test', players: 0, version: '', comment: '', accessRequired: false, gateway: 'ws://test/' };
+const SERVER = { id: 'x', name: 'Test', players: 0, version: '', comment: '', accessRequired: false, protocol: 'classic', address: 'ws://test/' } as const;
 
 /** A server that knows one account with these characters. */
 function normal(server: FakeServer, names: string[]): void {
@@ -29,18 +30,18 @@ function normal(server: FakeServer, names: string[]): void {
 function start(t: TestContext, names = ['Zed']) {
   const servers: FakeServer[] = [];
   const later: { run(): void; milliseconds: number }[] = [];
-  const clock = { now: 0, refuse: false, prepare: (_: FakeServer) => {} };
+  const clock = { now: 0, refuse: false, missing: false, prepare: (_: FakeServer) => {} };
   const app = new App({
     servers: () => Promise.reject(new Error('offline')), extra: [SERVER], page: 'http://test/',
-    connect: async () => {
+    part: async () => { if (clock.missing) throw new Error('a part of the game could not be loaded'); return classic(async () => {
       if (clock.refuse) throw new Error('could not reach the gateway');
       const server = new FakeServer();
       normal(server, names);
       clock.prepare(server);
       servers.push(server);
       return server;
-    },
-    world: () => ({ view: undefined as never, state: undefined, zoom: 1, receive: () => true, stop() {} }),
+    }); },
+    world: () => ({ view: undefined as never, zoom: 1, stop() {} }),
     now: () => clock.now,
     later(run, milliseconds) {
       const entry = { run, milliseconds };
@@ -237,12 +238,23 @@ test('a server that is lost or talks nonsense is told from one that ends the gam
 });
 
 test('leaving while connecting ends the connection that arrives late', async (t) => {
-  const { app, servers } = start(t);
-  const pending = app.logIn('zeds', 'secret');
-  app.backToServers();
-  await pending;
-  assert.ok(servers[0]!.ended);
+  const { app, servers, clock } = start(t);
+  clock.prepare = () => app.backToServers();
+  await app.logIn('zeds', 'secret');
+  await until(() => servers[0]?.ended === true, 'the end');
   assert.deepEqual([app.stage.value, app.busy.value, app.error.value], ['servers', '', '']);
+});
+
+test('without its part of the client, a server cannot be reached, and the next try asks for it again', async (t) => {
+  const { app, clock } = start(t);
+  clock.missing = true;
+  await app.loadServers();
+  assert.equal(app.error.value, '', 'nobody has asked for it yet');
+  await app.logIn('zeds', 'secret');
+  assert.deepEqual([app.stage.value, app.busy.value, app.error.value], ['login', '', 'Could not connect: a part of the game could not be loaded']);
+  clock.missing = false;
+  await app.logIn('zeds', 'secret');
+  await until(() => app.stage.value === 'characters', 'the login');
 });
 
 test('changing the character goes through a new connection', async (t) => {
