@@ -278,6 +278,7 @@ test('what is said of exits reaches the search for a way, also beside a door', (
   tell(3, 3, { takesAlong: true });
   assert.equal(world.walkable!.exits, exits + 1, 'nothing new');
   tell(10, 12, { takesAlong: true, door: Tile_Door.CLOSED });
+  assert.deepEqual([world.walkable!.ground(10, 12).solid, world.walkable!.groundNow(10, 12).solid], [false, true], 'a way may lead through, but the door is still shut');
   tell(10, 12, { takesAlong: true, door: Tile_Door.OPEN });
   assert.deepEqual([knows(10, 12), world.walkable!.exits], [true, exits + 2]);
   tell(3, 3, {});
