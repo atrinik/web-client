@@ -23,7 +23,7 @@ function Problem({ app }: { app: App }) {
 
 function Server({ app, server }: { app: App; server: ServerEntry }) {
   const about = <><strong>{server.name}</strong><span>{server.players === 1 ? '1 player' : `${server.players} players`}</span><small>{server.comment}</small></>;
-  if (server.gateway === undefined) return <li class="off">{about}<small>Desktop client only</small></li>;
+  if (server.address === undefined) return <li class="off">{about}<small>Desktop client only</small></li>;
   return <li><button onClick={() => app.choose(server)}>{about}</button></li>;
 }
 
@@ -125,7 +125,7 @@ export function Characters({ app }: { app: App }) {
   const choosing = app.characters.value.length > 0 && creating.value !== app.characters.value.length;
   useEffect(() => { if (choosing) first.current?.focus(); }, [choosing]);
   const characters = app.characters.value;
-  if (app.session?.phase !== 'characters' && characters.length === 0) {
+  if (!app.connection?.ready && characters.length === 0) {
     return <main class="entrance"><h1>{app.server.value?.name}</h1><Problem app={app} /><div><button onClick={() => app.leave()}>Log out</button></div></main>;
   }
   if (characters.length === 0 || creating.value === characters.length) {

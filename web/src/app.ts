@@ -1,12 +1,10 @@
 import { signal } from '@preact/signals';
-import { AssetClient } from './assets/client.ts';
-import { Library } from './assets/library.ts';
-import { complaint, parseRules, type Rules } from './assets/rules.ts';
-import { GATEWAYS, gatewayUrl, type ServerEntry } from './net/directory.ts';
-import type { Transport } from './net/transport.ts';
-import { Play, type WorldView } from './play/play.ts';
-import { plain } from './play/markup.ts';
-import { Session, type Character, type End } from './session.ts';
+import type { Library } from './assets/library.ts';
+import { complaint, type Rules } from './assets/rules.ts';
+import { GATEWAYS, type ServerEntry } from './net/directory.ts';
+import type { Play, WorldView } from './play/play.ts';
+import type { Character, Connection, End, Login, Part } from './server.ts';
+import type { Protocol } from './servers.ts';
 import { change, settings } from './settings.ts';
 
 export type Stage = 'servers' | 'login' | 'characters' | 'game';
@@ -16,7 +14,8 @@ export interface Surroundings {
   servers(): Promise<ServerEntry[]>;
   /** Servers to offer besides the list. */
   readonly extra: readonly ServerEntry[];
-  connect(url: string): Promise<Transport>;
+  /** Loads what a kind of server needs. */
+  part(protocol: Protocol): Promise<Part>;
   /** The address of this page. */
   readonly page: string;
   world(play: Play, library: Promise<Library>, failed: (reason: string) => void): WorldView;
@@ -25,18 +24,10 @@ export interface Surroundings {
   later(run: () => void, milliseconds: number): () => void;
 }
 
-interface Login { readonly account: string; readonly password: string; readonly code: string }
-
 /** Waits before each try to get back into the game. */
 export const RETRIES = [1000, 2000, 4000, 8000, 15_000, 30_000] as const;
 /** A game that ends sooner than this after coming back is not tried again: another device may be playing the character. */
 const STEADY_MS = 30_000;
-const REFUSED = 'ff3030';
-/** After a refusal to enter the game, how long the server has to close or let the player in after all. */
-const REFUSAL_MS = 3000;
-/** Refusals that trying again does not change. */
-const FINAL = /access code|no such account|invalid password/i;
-
 /** From the server list into the game and back. */
 export class App {
   readonly stage = signal<Stage>('servers');
@@ -55,9 +46,9 @@ export class App {
   /** The game was lost; `retrying` while the app tries to come back by itself. */
   readonly lost = signal<{ readonly reason: string; readonly retrying: boolean } | undefined>(undefined);
   readonly #around: Surroundings;
-  #session: Session | undefined;
+  #connection: Connection | undefined;
   /** Kept in memory only, to come back after a lost connection. */
-  #login: Login | undefined;
+  #login: Omit<Login, 'register'> | undefined;
   #attempt = 0;
   #tries = 0;
   #entered = 0;
@@ -69,7 +60,7 @@ export class App {
     this.#around = around;
   }
 
-  get session(): Session | undefined { return this.#session; }
+  get connection(): Connection | undefined { return this.#connection; }
 
   async loadServers(): Promise<void> {
     this.listError.value = '';
@@ -78,13 +69,15 @@ export class App {
     } catch (error) {
       this.listError.value = `Could not load the server list: ${reasonOf(error)}`;
       // The servers this client knows by itself can be played without the list.
-      const known = Object.entries(GATEWAYS).map(([id, { name, gateway }]) => ({ id, name, gateway, players: 0, version: '', comment: '', accessRequired: false }));
+      const known = Object.entries(GATEWAYS).map(([id, { name, gateway }]) => ({ id, name, protocol: 'classic' as const, address: gateway, players: 0, version: '', comment: '', accessRequired: false }));
       this.servers.value = [...this.#around.extra, ...known];
     }
+    // By the time a player has logged in, it is there. If not, connecting tries again and tells why.
+    for (const protocol of new Set(this.servers.value.flatMap((server) => (server.address === undefined ? [] : [server.protocol])))) this.#around.part(protocol).catch(() => {});
   }
 
   choose(server: ServerEntry): void {
-    if (server.gateway === undefined) return;
+    if (server.address === undefined) return;
     this.server.value = server;
     this.error.value = '';
     this.needsCode.value = false;
@@ -100,15 +93,14 @@ export class App {
 
   /** Enters the game. */
   enter(name: string): void {
-    const session = this.#session;
+    const connection = this.#connection;
     const library = this.#library;
-    if (session?.phase !== 'characters' || library === undefined) return;
+    if (!connection?.ready || library === undefined) return;
     this.error.value = '';
     this.busy.value = 'Entering the game…';
-    const play = new Play(session, name, () => library.then(({ client }) => client.text('hfiles')));
-    session.play(name);
+    const play = connection.enter(name);
     // The map comes before the server says that the game has begun.
-    play.world = this.#around.world(play, library, (reason) => {
+    play.view = this.#around.world(play, library, (reason) => {
       if (this.play.value === play) this.#fail(`Cannot show the world: ${reason}`);
     });
     this.play.value = play;
@@ -116,12 +108,12 @@ export class App {
 
   /** Says why a name or race will not do, or asks the server for the character. */
   create(name: string, archetype: string): void {
-    if (this.busy.value || this.#session?.phase !== 'characters') return;
+    if (this.busy.value || !this.#connection?.ready) return;
     const rules = this.rules.value;
     this.error.value = rules ? complaint('A character name', name, rules.character) : '';
     if (this.error.value) return;
     this.busy.value = 'Creating the character…';
-    this.#session.createCharacter(name, archetype);
+    this.#connection.create(name, archetype);
   }
 
   /** Leaves the game for the character list, which needs a new connection. */
@@ -173,8 +165,8 @@ export class App {
   }
 
   #hangUp(): void {
-    this.#session?.close();
-    this.#session = undefined;
+    this.#connection?.close();
+    this.#connection = undefined;
     this.library.value?.release();
     this.library.value = undefined;
     this.#library = undefined;
@@ -191,44 +183,27 @@ export class App {
   async #connect(register: boolean, back?: string): Promise<void> {
     const server = this.server.value;
     const login = this.#login;
-    if (server?.gateway === undefined || !login) return;
+    if (server?.address === undefined || !login) return;
     const mine = ++this.#attempt;
     const stale = () => mine !== this.#attempt;
     this.#hangUp();
     this.error.value = '';
     this.busy.value = 'Connecting…';
-    let session: Session | undefined;
-    let refusal = '';
-    /** The login did not work, although the connection does. */
-    const refused = (reason: string) => {
-      if (back === undefined) return this.#fail(reason);
-      this.#hangUp();
-      this.#ended(reason, FINAL.test(reason) ? 'server' : 'lost');
-    };
+    /** Passes on what the present connection tells. */
+    const mind = <Told extends unknown[]>(run: (...told: Told) => void) => (...told: Told): void => { if (!stale()) run(...told); };
     try {
-      const transport = await this.#around.connect(gatewayUrl(server.gateway, this.#around.page));
-      if (stale()) return transport.close();
-      const assets = new AssetClient(transport);
-      const current = session = new Session(transport, {
-        phase: (phase) => {
-          if (stale()) return;
-          if (phase === 'access') {
-            if (login.code === '') {
-              refused('This server needs an access code.');
-              this.needsCode.value = true;
-              return;
-            }
-            try { current.sendAccessCode(login.code); } catch { refused('That is not an access code: it has 16 letters and digits.'); }
-          } else if (phase === 'account') {
-            this.busy.value = register ? 'Creating the account…' : 'Logging in…';
-            this.#authenticate(assets, current, login, register).catch((error: unknown) => {
-              if (!stale()) refused(reasonOf(error));
-            });
-          }
-        },
-        characters: (account, characters) => {
-          if (stale()) return;
-          refusal = '';
+      const part = await this.#around.part(server.protocol);
+      if (stale()) return;
+      this.#connection = part.connect(server.address, { ...login, register }, { address: this.#around.page, later: this.#around.later }, {
+        busy: mind((text) => (this.busy.value = text)),
+        rules: mind((rules) => (this.rules.value = rules)),
+        library: mind((library) => {
+          this.#library = library;
+          library.then((loaded) => {
+            if (this.#library === library) this.library.value = loaded;
+          }, () => { /* Entering the game reports it. */ });
+        }),
+        characters: mind((account, characters) => {
           this.account.value = account;
           change({ account });
           this.characters.value = characters;
@@ -247,69 +222,31 @@ export class App {
             this.play.value = this.lost.value = undefined;
           }
           this.stage.value = 'characters';
-        },
-        loginFailed: () => {
-          if (!stale()) refused(refusal || 'The server refused the login.');
-        },
-        playing: (self) => {
-          if (stale()) return;
-          refusal = '';
-          this.play.value!.begin(self);
+        }),
+        complaint: mind((text) => {
+          this.busy.value = '';
+          this.error.value = text;
+        }),
+        refused: mind((reason, { final, code }) => {
+          if (back === undefined) this.#fail(reason);
+          else {
+            this.#hangUp();
+            this.#ended(reason, final ? 'server' : 'lost');
+          }
+          if (code) this.needsCode.value = true;
+        }),
+        entered: mind(() => {
           this.busy.value = '';
           this.lost.value = undefined;
           this.#entered = this.#around.now();
           this.#returned = back !== undefined;
           this.stage.value = 'game';
-        },
-        message: (message) => {
-          if (stale()) return;
-          if (current.phase === 'playing') return this.play.value?.message(message);
-          if (current.phase === 'entering') this.play.value?.message(message);
-          if (message.color.toLowerCase() === REFUSED) {
-            refusal = plain(message.text);
-            if (current.phase === 'entering') {
-              this.#cancel?.();
-              this.#cancel = this.#around.later(() => {
-                if (!stale() && current.phase === 'entering') refused(refusal);
-              }, REFUSAL_MS);
-            }
-            // These come without any other answer.
-            if (current.phase === 'account' && register) refused(refusal);
-            else if (current.phase === 'characters') {
-              this.busy.value = '';
-              this.error.value = refusal;
-              refusal = ''; // It has been told, and is no reason for what comes later.
-            }
-          }
-        },
-        packet: (packet) => {
-          if (!stale()) this.play.value?.receive(packet);
-        },
-        closed: (reason, end) => {
-          if (stale()) return;
-          this.#ended(refusal || reason, end);
-        },
+        }),
+        closed: mind((reason, end) => this.#ended(reason, end)),
       });
-      this.#session = current;
     } catch (error) {
-      if (stale()) return session?.close();
-      this.#ended(reasonOf(error), 'lost');
+      if (!stale()) this.#ended(reasonOf(error), 'lost');
     }
-  }
-
-  /** Checks the login against the server's own rules, since it does not answer some mistakes. */
-  async #authenticate(assets: AssetClient, session: Session, { account, password }: Login, register: boolean): Promise<void> {
-    const rules = parseRules(await assets.text('settings'));
-    if (session.phase !== 'account') return;
-    this.rules.value = rules;
-    const wrong = complaint('An account name', account, rules.account) || complaint('A password', password, rules.password);
-    if (wrong) throw new Error(wrong);
-    const library = this.#library = Library.load(assets);
-    library.then((loaded) => {
-      if (this.#library === library) this.library.value = loaded;
-    }, () => { /* Entering the game reports it. */ });
-    if (register) session.register(account, password);
-    else session.login(account, password);
   }
 
   #ended(reason: string, end: End): void {
@@ -317,7 +254,7 @@ export class App {
     this.#cancel?.();
     this.#cancel = undefined;
     this.busy.value = '';
-    this.#session = undefined;
+    this.#connection = undefined;
     if (this.stage.value !== 'game') return this.#fail(this.play.value || this.characters.value.length > 0 ? `Disconnected: ${reason}` : `Could not connect: ${reason}`);
     // The world stays as it was seen last, behind the notice.
     let again = true;

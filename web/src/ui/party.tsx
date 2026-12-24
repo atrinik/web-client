@@ -1,9 +1,8 @@
 import { useSignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useRef } from 'preact/hooks';
-import { tellTo } from '../play/chat.ts';
 import { LOOT, type Loot, type Party } from '../play/party.ts';
-import type { Play } from '../play/play.ts';
+import type { Having, Play } from '../play/play.ts';
 import { Bar, Window } from './parts.tsx';
 
 /** A field and its button. */
@@ -53,7 +52,7 @@ function Alone({ party }: { party: Party }) {
   );
 }
 
-function Together({ party, self, type }: { party: Party; self: string; type: (text: string) => void }) {
+function Together({ party, self, typing, type }: { party: Party; self: string; typing: Play['typing']; type: (text: string) => void }) {
   const { leads } = party;
   const [leader, loot] = [party.leader.value, party.loot.value];
   /** Asks once more before somebody is removed. */
@@ -65,7 +64,7 @@ function Together({ party, self, type }: { party: Party; self: string; type: (te
           <div class="row">
             <span>{name}{name === leader && <small>leads the party</small>}</span>
             {name !== self && <span class="row">
-              <button aria-label={`Write to ${name}`} onClick={() => type(tellTo(name))}>Write</button>
+              {typing && <button aria-label={`Write to ${name}`} onClick={() => type(typing.to(name))}>Write</button>}
               {leads && <button aria-label={`Let ${name} lead`} onClick={() => party.promote(name)}>Let lead</button>}
               {leads && <button aria-label={doubted.value === name ? `Really remove ${name}` : `Remove ${name}`} onBlur={() => (doubted.value = '')}
                 onClick={() => { if (doubted.value === name) party.remove(name); doubted.value = doubted.value === name ? '' : name; }}>{doubted.value === name ? 'Really?' : 'Remove'}</button>}
@@ -88,12 +87,12 @@ function Together({ party, self, type }: { party: Party; self: string; type: (te
           <small>Everybody in the party is told it.</small>
         </Ask>
       )}
-      <div class="row"><button onClick={() => type('/gsay ')}>Write to the party</button><button onClick={() => party.leave()}>Leave the party</button></div>
+      <div class="row">{typing && <button onClick={() => type(typing.party)}>Write to the party</button>}<button onClick={() => party.leave()}>Leave the party</button></div>
     </div>
   );
 }
 
-export function PartyWindow({ play, type, close }: { play: Play; type: (text: string) => void; close: () => void }) {
+export function PartyWindow({ play, type, close }: { play: Having<'party'>; type: (text: string) => void; close: () => void }) {
   const { party } = play;
   const name = party.name.value;
   // Also after a lost connection, once the character is back.
@@ -101,7 +100,7 @@ export function PartyWindow({ play, type, close }: { play: Play; type: (text: st
   useEffect(() => party.look(), [playing]);
   return (
     <Window title={name ?? 'Party'} close={close}>
-      {name === undefined ? <Alone party={party} /> : <Together party={party} self={play.self.value?.name ?? play.character} type={type} />}
+      {name === undefined ? <Alone party={party} /> : <Together party={party} self={play.self.value?.name ?? play.character} typing={play.typing} type={type} />}
     </Window>
   );
 }

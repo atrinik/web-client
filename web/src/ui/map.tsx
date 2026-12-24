@@ -1,12 +1,12 @@
 import { batch, effect, useComputed, useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { framesOf } from '../assets/animations.ts';
-import { Missing } from '../assets/client.ts';
+import { Missing } from '../assets/files.ts';
 import type { Library, RegionMap } from '../assets/library.ts';
 import { Uncovered, type Spot } from '../assets/region.ts';
-import { around } from '../play/combat.ts';
+import { around } from '../world/around.ts';
 import { Type } from '../play/items.ts';
-import type { Play } from '../play/play.ts';
+import { has, type Having, type Play } from '../play/play.ts';
 import type { MapObject, Tile } from '../world/map.ts';
 import { leads } from '../world/chart.ts';
 import { paint, RADIUS, SIDE, tileColor } from '../world/minimap.ts';
@@ -161,15 +161,16 @@ export function MapWindow({ play, library, close }: { play: Play; library: Libra
     return () => { gone = true; };
   }, [library, id.value]);
   // In dungeons, houses and on other floors the region's map does not help.
-  const shown = wanted.value ?? (ground.value.has(path.value) ? 'region' : 'place');
+  const regions = has(play, 'exploration') ? play : undefined;
+  const shown = regions && (wanted.value ?? (ground.value.has(path.value) ? 'region' : 'place'));
   return (
     <div class="region">
       <Window title={name.value || 'Map'} close={close}>
-        <div class="tabs" role="group" aria-label="Which map">
+        {regions && <div class="tabs" role="group" aria-label="Which map">
           {([['place', 'This place'], ['region', 'Region']] as const).map(([which, label]) => <button key={which} aria-pressed={shown === which} onClick={() => (wanted.value = which)}>{label}</button>)}
-        </div>
+        </div>}
         {/* Another region or place starts afresh, so that nothing of one shows by the rules of the other. */}
-        {shown === 'place' ? <PlaceSheet key={`place ${world.value}`} play={play} library={library} /> : <RegionSheet key={id.value} id={id.value} name={name.value} play={play} library={library} />}
+        {regions && shown === 'region' ? <RegionSheet key={id.value} id={id.value} name={name.value} play={regions} library={library} /> : <PlaceSheet key={`place ${world.value}`} play={play} library={library} />}
       </Window>
     </div>
   );
@@ -259,9 +260,9 @@ function PlaceSheet({ play, library }: { play: Play; library: Library | undefine
 }
 
 /** One region, north up: what the account has seen of it, or all with the item that shows it. */
-function RegionSheet({ id, name, play, library }: { id: string; name: string; play: Play; library: Library | undefined }) {
+function RegionSheet({ id, name, play, library }: { id: string; name: string; play: Having<'exploration'>; library: Library | undefined }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const whole = useComputed(() => play.items.own.some(({ type, name: its }) => type === Type.REGION_MAP && its === id));
+  const whole = useComputed(() => play.items?.own.some(({ type, name: its }) => type === Type.REGION_MAP && its === id) ?? false);
   const region = useSignal<RegionMap | undefined>(undefined);
   const problem = useSignal('');
   const pointed = useSignal('');

@@ -1,12 +1,15 @@
 import type { ComponentChildren } from 'preact';
+import { has, type Ability, type Play } from '../play/play.ts';
 import { phone } from './phone.ts';
 
-/** Every window with its key. */
-export const WINDOWS = [
-  ['inventory', 'Inventory', 'i'], ['skills', 'Skills', 'k'], ['character', 'Character', 'v'], ['map', 'Map', 'm'], ['party', 'Party', 'p'],
-  ['quests', 'Quests', 'q'], ['help', 'Help', 'h'], ['settings', 'Settings', ''],
-] as const;
+/** Every window with its key, and with what a server must be able to do for it. */
+const WINDOWS = [
+  ['inventory', 'Inventory', 'i', 'items', 'dressing', 'stats'], ['skills', 'Skills', 'k', 'items', 'firing', 'stats'], ['character', 'Character', 'v', 'stats'], ['map', 'Map', 'm'], ['party', 'Party', 'p', 'party'],
+  ['quests', 'Quests', 'q', 'talk'], ['help', 'Help', 'h'], ['settings', 'Settings', ''],
+] as const satisfies readonly (readonly [name: string, label: string, key: string, ...needs: Ability[]])[];
 export type WindowName = (typeof WINDOWS)[number][0];
+/** The windows that there are in this game. */
+export const windowsOf = (play: Play) => WINDOWS.filter(([, , , ...needs]) => has(play, ...needs));
 /** What a phone shows over the world besides: the messages and the rest of the menu. */
 export type Shown = WindowName | 'chat' | 'more' | '';
 
@@ -21,17 +24,18 @@ const FIRST = {
 const isFirst = (name: Shown): boolean => Object.hasOwn(FIRST, name);
 
 /** The buttons for the windows. A phone shows four and the others behind the last one. */
-export function Menu({ shown, toggle }: { shown: Shown; toggle: (name: Exclude<Shown, ''>) => void }) {
+export function Menu({ play, shown, toggle }: { play: Play; shown: Shown; toggle: (name: Exclude<Shown, ''>) => void }) {
+  const windows = windowsOf(play);
   if (!phone.value) return (
     <nav class="menu panel" aria-label="Windows">
-      {WINDOWS.map(([name, label]) => <button key={name} aria-pressed={shown === name} onClick={() => toggle(name)}>{label}</button>)}
+      {windows.map(([name, label]) => <button key={name} aria-pressed={shown === name} onClick={() => toggle(name)}>{label}</button>)}
     </nav>
   );
-  const others: ComponentChildren = WINDOWS.filter(([name]) => !isFirst(name)).map(([name, label]) => <button key={name} onClick={() => toggle(name)}>{label}</button>);
+  const others: ComponentChildren = windows.filter(([name]) => !isFirst(name)).map(([name, label]) => <button key={name} onClick={() => toggle(name)}>{label}</button>);
   return (
     <nav class="menu panel" aria-label="Windows">
       {shown === 'more' && <div class="more" id="more">{others}</div>}
-      {(Object.keys(FIRST) as (keyof typeof FIRST)[]).map((name) => {
+      {(Object.keys(FIRST) as (keyof typeof FIRST)[]).filter((name) => name === 'chat' || name === 'more' || windows.some(([its]) => its === name)).map((name) => {
         const pressed = shown === name || (name === 'more' && shown !== '' && !isFirst(shown));
         return (
           <button key={name} {...(name === 'more' ? { 'aria-expanded': shown === 'more', class: pressed ? 'on' : '' } : { 'aria-pressed': pressed })} onClick={() => toggle(name)}>

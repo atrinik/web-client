@@ -2,34 +2,25 @@ import type { TilewrightRenderer, World } from '@seraphinastudios/tilewright-ren
 import { Art, type Pixels } from './assets/art.ts';
 import { decode } from './assets/pixels.ts';
 import { ART, type Library } from './assets/library.ts';
-import { Controls, type Actions } from './controls.ts';
+import { Controls, type Moving } from './controls.ts';
 import { fingers } from './fingers.ts';
 import type { WorldView } from './play/play.ts';
-import { Receive } from './protocol/commands.ts';
-import type { Packet } from './protocol/framer.ts';
 import { renderers, type Backend } from './renderer.ts';
-import { VIEW_SIZE, type Session } from './session.ts';
 import { ZOOMS } from './settings.ts';
-import { Area, canCheck } from './world/area.ts';
-import { Composer, REACH } from './world/compose.ts';
-import { Cover, readCover, type Structure } from './world/cover.ts';
 import { Finds, type Screen } from './world/finds.ts';
-import { LayerKind, MapDecoder, type MapState, type MapUpdate } from './world/map.ts';
+import { LayerKind, type MapState, type MapUpdate } from './world/map.ts';
 import { Overlay, type Spot } from './world/overlay.ts';
 import { Mason } from './world/walls.ts';
-import { BrowserStore } from './world/store.ts';
-import { fixed, Sky, type SkyTime } from './world/sky.ts';
-import { Scene, TILE_HEIGHT, TILE_WIDTH, type Placed } from './world/scene.ts';
+import { fixed, type SkyTime } from './world/sky.ts';
+import type { WorldSource } from './world/source.ts';
+import { Scene, type Placed } from './world/scene.ts';
+import { TILE_HEIGHT, TILE_WIDTH } from './world/grid.ts';
 
 const CLIFF = 26;
-/** How much further than it shows the maps are asked for: the length of a map, since a new list comes with each. */
-const AHEAD = 26;
-/** Milliseconds between two takings-up of pieces, which cast the shadows anew. */
+/** Milliseconds between two takings-up of more of the world, which cast the shadows anew. */
 const FILL_MS = 100;
 /** And between two rounds of looking at what is hidden behind the scenery. */
 const LOOK_MS = 250;
-/** The pieces that this browser keeps, for all characters. */
-const pieces = new BrowserStore();
 
 export interface GameOptions {
   /** A time of day to stay at, instead of the server's. */
@@ -37,16 +28,13 @@ export interface GameOptions {
   readonly backend?: Backend;
 }
 
-export interface GameEvents extends Actions {
+export interface GameEvents {
   /** Whom to mark. */
   target(): { readonly id: number; readonly name: string; readonly color: string; readonly health: number | undefined } | undefined;
   /** What is under the pointer, or nothing. */
   hover(text: string): void;
-  place(state: MapState): void;
   /** More of the world is known, without a word from the server. */
   filled(): void;
-  /** The game's time in seconds, once it is known. */
-  time(): number | undefined;
   /** The player chose another size with the wheel or two fingers. */
   zoomed(zoom: number): void;
   failed(reason: string): void;
@@ -72,17 +60,8 @@ export class Game implements WorldView {
   readonly controls: Controls;
   readonly #events: GameEvents;
   readonly #options: GameOptions;
-  readonly #decoder = new MapDecoder(VIEW_SIZE, VIEW_SIZE);
-  /** The maps around the player as a whole, where the server gives them. */
-  readonly #area: Area | undefined;
-  readonly #composer: Composer;
-  readonly #cover: Cover;
-  /** A list of maps that came between the parts of a map update. */
-  #list: Uint8Array | undefined;
   #filled = 0;
-  /** The roofs that belong to the next map update. */
-  #structure: Structure | undefined;
-  readonly #sky = new Sky();
+  readonly #source: WorldSource;
   #renderer: TilewrightRenderer | undefined;
   #world: World | undefined;
   #scene: Scene | undefined;
@@ -97,15 +76,12 @@ export class Game implements WorldView {
   #zoom: number = 2;
   readonly #abort = new AbortController();
 
-  constructor(session: Session, options: GameOptions, events: GameEvents) {
-    const area = new Area({
-      send: (packet) => { if (session.phase === 'playing') session.command(packet); },
-      store: pieces,
-      ready: () => this.#composer.changed(),
-    });
-    this.#area = session.mapPieces && canCheck() ? area : undefined;
-    this.#composer = new Composer(this.#area);
-    this.#cover = new Cover(this.#composer);
+  constructor(source: WorldSource, moving: Moving, options: GameOptions, events: GameEvents) {
+    this.#source = source;
+    source.shows = (update, covered) => {
+      if (this.#scene) this.#scene.time = this.time;
+      this.#show(update, covered);
+    };
     const surface = this.#surface;
     surface.className = 'surface';
     this.#fresh();
@@ -113,7 +89,7 @@ export class Game implements WorldView {
     this.view.append(surface, this.overlay.element);
     this.#events = events;
     this.#options = options;
-    this.controls = new Controls(surface, session, () => this.state, (x, y) => this.#pick(x, y), events, this.#abort.signal);
+    this.controls = new Controls(surface, moving, (x, y) => this.#pick(x, y), this.#abort.signal);
     surface.addEventListener('pointermove', (event) => { if (event.pointerType !== 'touch') events.hover(this.#hover(event)); }, { signal: this.#abort.signal });
     surface.addEventListener('pointerleave', () => events.hover(''), { signal: this.#abort.signal });
     surface.addEventListener('wheel', (event) => {
@@ -121,7 +97,7 @@ export class Game implements WorldView {
       this.#resize(event.deltaY < 0 ? 1 : -1);
     }, { signal: this.#abort.signal, passive: false });
     fingers(surface, {
-      tap: (x, y) => this.controls.click(this.#pick(x, y)),
+      tap: (x, y) => moving.click(this.#pick(x, y)),
       steer: (right, down) => this.controls.steer(right, down),
       resize: (step) => this.#resize(step),
       middle: () => {
@@ -134,7 +110,7 @@ export class Game implements WorldView {
   get scene(): Scene | undefined { return this.#scene; }
   get renderer(): TilewrightRenderer | undefined { return this.#renderer; }
   get world(): World | undefined { return this.#world; }
-  get state(): MapState | undefined { return this.#composer.state; }
+  get state(): MapState | undefined { return this.#source.state; }
   get zoom(): number { return this.#zoom; }
   set zoom(zoom: number) { this.#zoom = zoom; }
   get running(): boolean { return this.#running; }
@@ -179,10 +155,10 @@ export class Game implements WorldView {
       upload,
       colors,
     }, () => (this.#artReady = true));
-    this.#scene = new Scene(this.#world, art, animations, this.#cover, new Mason(upload));
-    this.#finds = new Finds(this.#scene, ({ level, x, y, object }) => this.#composer.fixed(level, x, y, object));
+    this.#scene = new Scene(this.#world, art, animations, this.#source.cover, new Mason(upload));
+    this.#finds = new Finds(this.#scene, ({ level, x, y, object }) => this.#source.fixed(level, x, y, object));
     this.#scene.time = this.time;
-    while (this.#composer.fill());
+    while (this.#source.fill());
     const { state } = this;
     // Whatever arrived while loading shows at once.
     if (state) this.#show({ state, reset: true, changed: new Map(), hits: [] }, new Set());
@@ -196,52 +172,9 @@ export class Game implements WorldView {
     this.#renderer = undefined;
   }
 
-  /** Takes the packets that belong to the world; returns whether this was one. */
-  receive(packet: Packet): boolean {
-    if (packet.command === Receive.CELESTIAL_STRUCTURE) {
-      this.#structure = readCover(packet.body);
-      return true;
-    }
-    if (packet.command === Receive.CELESTIAL) {
-      this.#sky.receive(packet.body);
-      return true;
-    }
-    if (packet.command === Receive.MAP_AREA) {
-      this.#list = packet.body;
-      this.#take();
-      return true;
-    }
-    if (packet.command === Receive.MAP_PIECE) {
-      void this.#area?.receivePiece(packet.body).catch(() => {}); // Too short to be for anything.
-      return true;
-    }
-    if (packet.command !== Receive.MAP) return false;
-    const read = this.#decoder.read(packet.body);
-    if (read === undefined) return true;
-    this.#area?.reach(REACH + AHEAD);
-    const update = this.#composer.update(read);
-    this.#take();
-    const covered = this.#cover.apply(this.#structure, update.state);
-    this.#sky.arrive(this.#structure?.skies, update.state);
-    this.#structure = undefined;
-    if (this.#scene) this.#scene.time = this.time;
-    this.#show(update, covered);
-    this.#events.place(update.state);
-    this.controls.moved(update.state);
-    return true;
-  }
-
-  /** Takes the last list of maps once the map it belongs to is known. */
-  #take(): void {
-    const state = this.#decoder.state;
-    if (!this.#list || !state || this.#decoder.unfinished) return;
-    this.#area?.receiveList(this.#list, state);
-    this.#list = undefined;
-  }
-
   /** Where sun and moon stand now. */
   get time(): SkyTime {
-    return this.#options.hour === undefined ? this.#sky.at(this.#events.time()) : fixed(this.#options.hour);
+    return this.#options.hour === undefined ? this.#source.time : fixed(this.#options.hour);
   }
 
   #show(update: MapUpdate, covered: ReadonlySet<number>): void {
@@ -257,7 +190,7 @@ export class Game implements WorldView {
     if (!this.#running) return;
     requestAnimationFrame(this.#frame);
     if (now - this.#filled > FILL_MS) {
-      const update = this.#composer.fill();
+      const update = this.#source.fill();
       if (update) {
         this.#filled = now;
         this.#show(update, new Set(update.state.levels.keys()));
@@ -278,7 +211,7 @@ export class Game implements WorldView {
       const [width, height] = [this.canvas.clientWidth, this.canvas.clientHeight].map((side) => Math.max(1, Math.round(side * scale)));
       rendering = true;
       if (width !== renderer.width || height !== renderer.height) renderer.resize(width!, height!);
-      this.#composer.view(width! / this.#zoom, height! / this.#zoom);
+      this.#source.view(width! / this.#zoom, height! / this.#zoom);
       rendering = false;
       if (this.#artReady) {
         this.#artReady = false;

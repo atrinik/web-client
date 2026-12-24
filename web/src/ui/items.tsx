@@ -5,7 +5,7 @@ import type { Library } from '../assets/library.ts';
 import { PLACES, type Place } from '../play/equipment.ts';
 import type { Rules } from '../assets/rules.ts';
 import { aim, called, facts, Flag, GROUND, hindered, isUsable, kilograms, onShelf, price, QUICK_ROWS, QUICK_SLOTS, sorted, Type, verb, waits, weigh, type Item, type Shelf } from '../play/items.ts';
-import type { Play } from '../play/play.ts';
+import type { Ability, Having } from '../play/play.ts';
 import { progress, Stat } from '../play/stats.ts';
 import { change, settings } from '../settings.ts';
 import { carry } from './drag.ts';
@@ -14,7 +14,7 @@ import { Icon } from './icon.tsx';
 import { Bar, Window } from './parts.tsx';
 import { onSecond } from './twice.ts';
 
-interface Around { readonly play: Play; readonly library: Library | undefined }
+interface Around<Needs extends Ability> { readonly play: Having<Needs>; readonly library: Library | undefined }
 
 const amount = (count: number): string => (count < 10_000 ? String(count) : `${Math.floor(count / 1000)}k`);
 
@@ -25,7 +25,7 @@ function look({ flags }: Item): string {
 
 /** Items to choose from. A second click on one does what is done most with it. */
 function Slots({ play, items, library, chosen, choose, act, label }: {
-  play: Play; items: readonly Item[]; library: Library | undefined; chosen: number | undefined; choose: (id: number) => void; act: (item: Item) => void; label: string;
+  play: Having<'items' | 'stats'>; items: readonly Item[]; library: Library | undefined; chosen: number | undefined; choose: (id: number) => void; act: (item: Item) => void; label: string;
 }) {
   return (
     <div class="slots" role="group" aria-label={label}>
@@ -69,7 +69,7 @@ function Amount({ item, children }: { item: Item; children: (count: number, wron
   );
 }
 
-function QuickChoice({ play, item }: { play: Play; item: Item }) {
+function QuickChoice({ play, item }: { play: Having<'items'>; item: Item }) {
   const { quick, row } = play.items;
   return (
     <div class="row choice" role="group" aria-label="Quick slot">
@@ -97,7 +97,7 @@ function Details({ item, more = [], children }: { item: Item; more?: readonly st
 }
 
 /** Everything to do with something the player carries. */
-function OwnDetails({ play, item }: { play: Play; item: Item }) {
+function OwnDetails({ play, item }: { play: Having<'items'>; item: Item }) {
   const { items } = play;
   const open = items.open;
   return (
@@ -125,7 +125,7 @@ const SHELVES = [['all', 'All'], ['worn', 'Worn'], ['food', 'Food'], ['magic', '
 const LIST_PX = 90;
 
 /** The places on the body, what is in them and what could be. */
-function Worn({ play, library }: Around) {
+function Worn({ play, library }: Around<'items' | 'dressing' | 'stats'>) {
   const at = useSignal<Place | undefined>(undefined);
   const chosen = useSignal<number | undefined>(undefined);
   const byKey = useRef(false);
@@ -222,7 +222,7 @@ function Worn({ play, library }: Around) {
   );
 }
 
-export function InventoryWindow({ play, library, close }: Around & { close: () => void }) {
+export function InventoryWindow({ play, library, close }: Around<'items' | 'dressing' | 'stats'> & { close: () => void }) {
   const tab = useSignal<Shelf | 'worn'>('all');
   const chosen = useSignal<number | undefined>(undefined);
   const { items } = play;
@@ -264,7 +264,7 @@ function Growth({ item, rules }: { item: Item; rules: Rules | undefined }) {
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 const pathOf = ({ path }: Item, rules: Rules | undefined): string => (path === 0 ? '' : (rules?.paths[31 - Math.clz32(path)] ?? ''));
 
-export function SkillsWindow({ play, library, rules, close }: Around & { rules: Rules | undefined; close: () => void }) {
+export function SkillsWindow({ play, library, rules, close }: Around<'items' | 'firing' | 'stats'> & { rules: Rules | undefined; close: () => void }) {
   const chosen = useSignal<number | undefined>(undefined);
   const tab = useSignal<'spells' | 'skills'>('spells');
   const { items } = play;
@@ -319,7 +319,7 @@ export function SkillsWindow({ play, library, rules, close }: Around & { rules: 
 }
 
 /** Things to take from one place. */
-function Pickings({ play, library, list, label }: Around & { list: readonly Item[]; label: string }) {
+function Pickings({ play, library, list, label }: Around<'items' | 'stats'> & { list: readonly Item[]; label: string }) {
   const chosen = useSignal<number | undefined>(undefined);
   const { items } = play;
   const item = list.find(({ id }) => id === chosen.value);
@@ -345,7 +345,7 @@ function Pickings({ play, library, list, label }: Around & { list: readonly Item
  * What lies under the player, and what the open container holds. These windows grow upwards and tell about an item
  * above the others, so that no item moves from under the pointer between two clicks.
  */
-export function Nearby({ play, library }: Around) {
+export function Nearby({ play, library }: Around<'items' | 'stats'>) {
   const { items } = play;
   const [open, ground, { next, previous }] = [items.open, items.in(GROUND), items.now.value];
   const inside = open ? items.in(open.id) : [];
@@ -363,7 +363,7 @@ export function Nearby({ play, library }: Around) {
           <Window title="On the ground">
             <Pickings play={play} library={library} list={ground} label="On the ground" />
             {(ground.length > 1 || previous || next) && <div class="foot">
-              {ground.length > 1 && <button title="Take everything here (G)" onClick={() => play.say('/take all')}>Take all</button>}
+              {play.takeAll && ground.length > 1 && <button title="Take everything here (G)" onClick={() => play.takeAll?.()}>Take all</button>}
               {previous && <button onClick={() => items.page(false)}>Earlier</button>}
               {next && <button onClick={() => items.page(true)}>More</button>}
             </div>}
@@ -374,7 +374,7 @@ export function Nearby({ play, library }: Around) {
   );
 }
 
-export function QuickSlots({ play, library }: Around) {
+export function QuickSlots({ play, library }: Around<'items' | 'firing' | 'stats' | 'quick' | 'fires'>) {
   const { items } = play;
   const [row, waiting, stats] = [items.row.value, play.firing.waiting.value, play.stats.value];
   const turn = (by: number) => (items.row.value = (row + by + QUICK_ROWS) % QUICK_ROWS);

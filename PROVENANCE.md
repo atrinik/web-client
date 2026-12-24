@@ -9,7 +9,7 @@ client is not a source for this repository.
 - Wire facts come from Classic's documented contracts (`protocol/README.md`,
   `server/doc/`), the MIT-licensed `atrinik/playtester`, and observing a running
   server.
-- `web/src/protocol/commands.ts` holds only command names, numbers and the
+- `web/src/classic/protocol/commands.ts` holds only command names, numbers and the
   protocol version, generated from Classic's published command schema.
 - The login sequence and packet framing follow `atrinik/playtester`
   (`client.py`, `protocol.py`, `transport.py`).
@@ -20,7 +20,7 @@ client is not a source for this repository.
   worked from the notes, and added to `effects.md` and
   `equipment.md` what their own test
   characters saw on a local server.
-- `web/test/recorded/` holds map packets that a local server sent to a throwaway
+- `web/test/classic/recorded/` holds map packets that a local server sent to a throwaway
   character, recorded with the gateway's `-record`. They describe parts of nine
   Atrinik maps (names, paths, face numbers and heights), which keep the licence
   of Atrinik's content; there are no pictures or whole maps.

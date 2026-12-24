@@ -13,7 +13,7 @@ import { Grid, Sent, STOREY, TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
 import { heightOfRoof, isRoof, Roofer, roofOf, type Fall, type Roof } from './roofs.ts';
 import { Quarry, rockOf, type Rock } from './rocks.ts';
 import { hang, heightOf, isDoor, isPlain, LINTEL, pieceOf, type Joins, type Mason, type Piece } from './walls.ts';
-import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Tile } from './map.ts';
+import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Off, type Tile } from './map.ts';
 
 export { TILE_HEIGHT, TILE_WIDTH };
 const TICK_MS = 125;
@@ -60,6 +60,8 @@ export interface Placed {
 interface Point3 { x: number; y: number; height: number }
 interface Actor {
   readonly id: number;
+  /** The tile that it is on, or walks to. */
+  tile: readonly [number, number];
   from: Point3;
   to: Point3;
   start: number;
@@ -103,6 +105,10 @@ interface Rocky {
   around?: string;
 }
 const AROUND = [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] as const;
+
+const MIDDLE: Off = [0, 0];
+/** The art pixels, right and down, of so many tiles along x and y. */
+const onScreen = (x: number, y: number): readonly [number, number] => [(x - y) * (TILE_WIDTH / 2), (x + y) * (TILE_HEIGHT / 2)];
 
 type Loose = Map<string, { actor: Actor; object: MapObject }>;
 /** An item that was on a tile before an update. */
@@ -316,7 +322,8 @@ export class Scene implements Drawn {
     const state = this.#state;
     if (state === undefined) return [0, 0];
     const own = this.#actors.get('self');
-    const at = own ? this.#at(own, now) : { x: state.player.x, y: state.player.y, height: this.#height(state.player.level, tileKey(state.player.x, state.player.y)) + state.player.level * STOREY };
+    const { x, y, off: [dx, dy] = MIDDLE } = state.player;
+    const at = own ? this.#at(own, now) : { x: x + dx, y: y + dy, height: this.#height(state.player.level, tileKey(state.player.x, state.player.y)) + state.player.level * STOREY };
     this.#lighting.frame(now, at.x + 0.5, at.y + 0.5);
     // The camera looks at the flat ground, so it climbs with the player.
     const up = at.height / TILE_HEIGHT;
@@ -651,7 +658,7 @@ export class Scene implements Drawn {
     const drawn = ready && this.#input(level, x, y, z, object, frames, shown, footprint, key, id);
     if (drawn) this.#fades.put(who ?? '', drawn, this.#shows(level, key, tile!, object, who, known !== undefined || atOnce, lost), now);
     // Faces can have neither several pictures nor another size.
-    if (drawn && kind === LayerKind.EFFECT && drawn.anchor === 'standing' && drawn.frame && !footprint && !object.double
+    if (drawn && kind === LayerKind.EFFECT && drawn.anchor === 'standing' && drawn.frame && !footprint && !object.double && !object.off
       && !(drawn.scale || drawn.rotation || drawn.glow || drawn.showThrough || drawn.emissive || drawn.overhead)) this.#hung.set(id, { input: drawn, text: '' });
     const placed = { id, level, x: tileX(key), y: tileY(key), object };
     this.#placed.set(id, placed);
@@ -666,7 +673,7 @@ export class Scene implements Drawn {
     if (layers === undefined) this.#tiles.set(level, (layers = new Map()));
     const here = layers.get(key) ?? new Map<number, number>();
     layers.set(key, here.set(object.layer, id));
-    if (who !== undefined) this.#walk(who, id, known, { x, y, height: wanted + level * STOREY }, object.align ?? 0, z, now);
+    if (who !== undefined) this.#walk(who, id, known, [x, y], object.off, wanted + level * STOREY, object.align ?? 0, z, now);
   }
 
   /** How much of an object shows at first: all of it, unless it has just come into sight. */
@@ -698,11 +705,12 @@ export class Scene implements Drawn {
     const subLayer = Math.floor(object.layer / LAYER_KINDS);
     const living = kind === LayerKind.LIVING;
     const first = shown[0]!;
-    const flat = (kind === LayerKind.FLOOR || kind === LayerKind.FLOOR_MASK) && z === 0 && !footprint && !object.align
+    const flat = (kind === LayerKind.FLOOR || kind === LayerKind.FLOOR_MASK) && z === 0 && !footprint && !object.align && !object.off
       && !object.rotate && !object.zoom && first.frame.width <= TILE_WIDTH + 4 && first.frame.height <= FLAT;
     const zoom = object.zoom?.map((percent) => (percent === 0 ? 1 : Math.min(MAXIMUM_SCALE, percent / 100)));
     let alpha = (object.alpha ?? 255) / 255;
     if (object.flags & (State.INVISIBLE | State.ETHEREAL)) alpha *= 0.5;
+    const [right, down] = onScreen(...object.off ?? MIDDLE);
     const least = Math.min(...shown.map(({ frame }) => Math.min(frame.width, frame.height)));
     return {
       id, level, tile: [x, y], anchor: flat ? 'ground' : 'standing', rank: kind, subLayer: subLayer * 2,
@@ -718,7 +726,7 @@ export class Scene implements Drawn {
       ...(object.roof && { overhead: true }),
       ...(flat && /^water_/.test(this.#art.name(frames[0]!)) && { water: WATER }),
       ...(!flat && {
-        z, offset: [object.align ?? 0, 0],
+        z, offset: [right + (object.align ?? 0), down],
         ...(footprint && { footprint }),
         ...((living || object.door) && { showThrough: living ? HIDDEN.living : HIDDEN.door }),
         ...(zoom && { scale: [zoom[0]!, zoom[1]!] }),
@@ -749,11 +757,13 @@ export class Scene implements Drawn {
     this.#upper.delete(id);
   }
 
-  #walk(who: string, id: number, known: Actor | undefined, to: Point3, align: number, base: number, now: number): void {
+  #walk(who: string, id: number, known: Actor | undefined, tile: readonly [number, number], [dx, dy]: Off = MIDDLE, height: number, align: number, base: number, now: number): void {
+    const to = { x: tile[0] + dx, y: tile[1] + dy, height };
     if (known === undefined || Math.max(Math.abs(known.to.x - to.x), Math.abs(known.to.y - to.y)) > STRIDE) {
-      this.#actors.set(who, { id, from: to, to, start: now, duration: 1, stepped: now, pace: PACE_MS, settled: true, align, base });
+      this.#actors.set(who, { id, tile, from: to, to, start: now, duration: 1, stepped: now, pace: PACE_MS, settled: true, align, base });
       return;
     }
+    known.tile = tile;
     known.align = align;
     known.base = base;
     known.settled = false;
@@ -779,17 +789,17 @@ export class Scene implements Drawn {
   #glide(actor: Actor, now: number): void {
     const { x, y, height } = this.#at(actor, now);
     actor.settled = now >= actor.start + actor.duration;
-    const { to } = actor;
+    const { to, tile: own } = actor;
     // Drawn from the nearer of the two tiles, or the ground there would cover it.
     const from: readonly [number, number] = [Math.round(actor.from.x), Math.round(actor.from.y)];
-    const near = !actor.settled && from[0] + from[1] > to.x + to.y;
-    const tile: readonly [number, number] = near ? from : [to.x, to.y];
+    const near = !actor.settled && from[0] + from[1] > own[0] + own[1];
+    const tile: readonly [number, number] = near ? from : own;
     const placed = this.#placed.get(actor.id)!;
-    const change = near ? this.#terrain(placed.level, tileKey(to.x, to.y)) - this.#terrain(placed.level, tileKey(...from)) : 0;
-    const [dx, dy] = [x - tile[0], y - tile[1]];
+    const change = near ? this.#terrain(placed.level, tileKey(...own)) - this.#terrain(placed.level, tileKey(...from)) : 0;
+    const [right, down] = onScreen(x - tile[0], y - tile[1]);
     this.#world.update(actor.id, {
       tile, level: placed.level, z: actor.base + change,
-      offset: [(dx - dy) * (TILE_WIDTH / 2) + actor.align, (dx + dy) * (TILE_HEIGHT / 2) - (height - to.height)],
+      offset: [right + actor.align, down - (height - to.height)],
     });
   }
 

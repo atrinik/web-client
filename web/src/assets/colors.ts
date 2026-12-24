@@ -1,6 +1,5 @@
 import { signal } from '@preact/signals';
-import type { ArtIndex, FaceEntry, Pixels } from './art.ts';
-import { packedPlace } from './art.ts';
+import { type ArtIndex, type FaceEntry, packedPlace, type Pixels } from './art.ts';
 
 /** The average of a face, 0 to 255, and how much of a tile's floor it would cover, 0 to 1. */
 export interface Color { readonly red: number; readonly green: number; readonly blue: number; readonly cover: number }

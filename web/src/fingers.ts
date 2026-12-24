@@ -1,4 +1,4 @@
-import { TILE_HEIGHT, TILE_WIDTH } from './world/scene.ts';
+import { TILE_HEIGHT, TILE_WIDTH } from './world/grid.ts';
 
 /** A finger that stays longer than this is there to walk, not to tap. */
 const TAP_MS = 250;
