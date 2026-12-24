@@ -272,6 +272,8 @@ export class App {
             if (before) this.play.value?.resume(before);
             return;
           }
+          // Whoever enters from here on starts anew.
+          cameBack = false;
           this.#leavePlay();
           if (this.stage.value !== 'characters') this.#listed = undefined;
           this.#listed ??= this.#around.now();

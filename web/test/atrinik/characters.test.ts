@@ -557,10 +557,11 @@ test('whoever was leaving when the line broke gets to the list', async (t) => {
   assert.deepEqual([...shows(), app.lost.value, app.play.value, server.inside], ['characters', '', '', undefined, undefined, undefined]);
   // The server never heard of it, so the character is still there.
   await enter();
+  server.instead = () => {};
   await app.changeCharacter();
   server.line.cut();
   await pass(0);
-  assert.deepEqual([app.stage.value, app.play.value!.character], ['game', 'Mira']);
+  assert.deepEqual([app.stage.value, app.lost.value, app.play.value!.character], ['game', undefined, 'Mira']);
   // That was then: after the next cut nobody is leaving.
   server.inside = undefined;
   server.line.cut();
