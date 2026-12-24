@@ -104,6 +104,8 @@ test('a hidden thing can be pointed at, until it is gone', () => {
   assert.equal(finds.at(250, 245, wall, screen), 1);
   assert.equal(finds.at(300, 245, wall, screen), undefined, 'beside it');
   assert.equal(finds.at(250, 245, at(9, 3, 3, object(WALL, { door: true })), screen), 1, 'through a door');
+  assert.equal(finds.at(250, 245, at(9, 0, 0, object(FLOOR), 1), screen), 1, 'through the floor above');
+  assert.equal(finds.at(250, 245, at(9, 1, 1, object(WALL, { door: true })), screen), undefined, 'a door behind it');
   for (const other of [object(FLOOR), object(ITEM), object(LIVING), object(WALL, { exit: true })]) assert.equal(finds.at(250, 245, at(9, 3, 3, other), screen), undefined);
   all.pop();
   finds.look(screen);
