@@ -99,13 +99,13 @@ the new place is still loading, until its pictures are there, too.
 **Others.** They are drawn 0.1 seconds after the quickest messages of the last second or two, so one that is lost or that much late does
 not show. One that comes later makes them glide for 150 ms, but on another level, or put more than two tiles
 away, they fade out and in. With `gone` or `Arrived` all that was known is forgotten at once; only the
-picture that fades remains, for a quarter of a second. The server gives them no names yet, and everybody has the same picture.
+picture that fades remains, for a quarter of a second. The server gives players no names yet, and they all have the same picture.
 A name would show under the pointer. Whoever is seen also makes the ground under them known.
 
 **Creatures.** They are kept and drawn like other players, but with the picture and the name that the server gives them, and
 they stop nobody. They are slower, so the page learns the pace of each from its positions. Those that stand close
 together are pushed apart. The server does not say so, so the page tells it by the speed and by where they face, and they do not
-move their feet. How long each picture of an animation shows is not told either: it is half a second, as for nearly all creatures in the
+move their feet, unless they are pushed straight ahead: that looks like a slow walk. How long each picture of an animation shows is not told either: it is half a second, as for nearly all creatures in the
 content. The page knows of a creature only while it is in sight.
 
 **Pictures.** The server names pictures and animations; the files come with the page.

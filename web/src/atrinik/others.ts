@@ -58,8 +58,8 @@ interface Sample extends Spot {
 export interface Look { readonly name: string; readonly creature: { readonly image: string; readonly animation: string } | undefined }
 interface Person {
   look: Look;
-  /** The furthest that a creature was seen to walk in a tick, in tiles. */
-  pace: number;
+  /** How far a creature walked in the last two ticks that it was seen to walk in, in tiles. The last step before it stands may be short. */
+  paces: readonly [number, number];
   /** Where they were, oldest first: one place not later than what is drawn, and what follows. */
   samples: Sample[];
   /** How far from there they are drawn, since when. */
@@ -82,10 +82,10 @@ export interface Shown extends Spot {
 const STILL = { x: 0, y: 0, since: -Infinity };
 const apart = (a: Spot, b: Spot): number => Math.hypot(a.x - b.x, a.y - b.y) / UNITS_PER_TILE;
 /** Whether a creature goes from one place to the other by itself, and is not pushed there. */
-function isWalk(from: Spot, to: Sample, ticks: number): boolean {
+function isWalk(from: Sample, to: Sample): boolean {
   const [away, facing] = [apart(from, to), (to.facing / 128) * Math.PI];
   const ahead = ((to.x - from.x) * Math.sin(facing) - (to.y - from.y) * Math.cos(facing)) / UNITS_PER_TILE;
-  return away > 0 && (away > PUSHED * ticks || ahead >= AHEAD * away);
+  return away > 0 && (away > PUSHED * (to.tick - from.tick) || ahead >= AHEAD * away);
 }
 
 /**
@@ -114,7 +114,7 @@ export class Others {
     const known = this.#people.get(id);
     const look: Look = { name, creature: kind === Thing_Kind.CREATURE ? { image, animation } : undefined };
     if (known) known.look = look;
-    else this.#people.set(id, { look, pace: 0, samples: [], glide: STILL, drawn: -Infinity, walked: -Infinity });
+    else this.#people.set(id, { look, paces: [0, 0], samples: [], glide: STILL, drawn: -Infinity, walked: -Infinity });
     this.move(tick, { id, position, facing }, now, true);
   }
 
@@ -127,9 +127,10 @@ export class Others {
     const spot = spotOf(position);
     const before = last && this.#between(person, at);
     const key = last && !this.#isTaken(last, spot, tick, put) ? last.key : this.#keys += 1;
-    if (person.look.creature && last?.tick === tick - 1 && last.key === key) person.pace = Math.max(person.pace, apart(last, spot));
+    const sample = { ...spot, tick, facing, key };
+    if (person.look.creature && last?.tick === tick - 1 && last.key === key && isWalk(last, sample)) person.paces = [person.paces[1], apart(last, spot)];
     if (last?.tick === tick && person.samples.length > 1) person.samples.pop();
-    person.samples.push({ ...spot, tick, facing, key });
+    person.samples.push(sample);
     // The next frame may be of a moment before this one. Pages in the background draw nothing for hours, and still must not pile this up.
     while (person.samples[1] && person.samples[1].tick <= at - 1) person.samples.shift();
     if (!before) return;
@@ -152,15 +153,15 @@ export class Others {
 
   #left({ glide }: Person, now: number): number { return Math.max(0, Math.min(1, 1 - (now - glide.since) / GLIDE_MS)); }
 
-  #between({ samples, look: { creature }, pace }: Person, at: number): Sample & { readonly moving: boolean } {
+  #between({ samples, look: { creature }, paces }: Person, at: number): Sample & { readonly moving: boolean } {
     const next = samples.findIndex(({ tick }) => tick > at);
     const [from, to] = [samples[next < 0 ? samples.length - 1 : Math.max(0, next - 1)]!, samples[next]];
     if (!to || to === from || to.key !== from.key) return { ...from, moving: false };
     // Whoever stood for a while has only just set out.
-    const took = Math.min(to.tick - from.tick, Math.max(1, Math.ceil(apart(from, to) / (pace || this.speed) - 0.01)));
+    const took = Math.min(to.tick - from.tick, Math.max(1, Math.ceil(apart(from, to) / (Math.max(...paces) || this.speed) - 0.01)));
     const part = 1 - (to.tick - at) / took;
     if (part <= 0) return { ...from, moving: false };
-    return { ...to, x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part, moving: creature ? isWalk(from, to, took) : to.x !== from.x || to.y !== from.y };
+    return { ...to, x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part, moving: creature ? isWalk(from, to) : to.x !== from.x || to.y !== from.y };
   }
 
   /** Everybody as they are to be drawn now. */

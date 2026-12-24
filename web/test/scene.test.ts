@@ -1102,7 +1102,10 @@ test('figures of a kind do not move their feet in step', () => {
     return [...world.objects.values()].flatMap(({ animation }) => animation?.phaseMillis ?? []);
   };
   const [one, two] = phases(0, 1);
-  assert.notEqual(one, two);
+  for (const round of [1000, 1500, 2000]) {
+    const away = Math.abs(one! - two!) % round;
+    assert.ok(Math.min(away, round - away) > round / 4, `${round}`);
+  }
   assert.deepEqual(phases(16, 1.5), [one, two], 'and each goes on where it was');
 });
 

@@ -413,9 +413,9 @@ export class Scene implements Drawn {
         waits = sprites.length === 0 || sprites.length < frames.length;
         if (!waits) {
           const input = this.#input(level, ...tile, z, object, frames, sprites, undefined, at, id);
-          // A pack of them does not march in step.
+          // A pack of them does not march in step: neighbours are far apart in rounds of 1, 1.5 and 2 seconds.
           const { animation } = input;
-          this.#fades.put(`figure ${key}`, { ...input, ...(animation && { animation: { ...animation, phaseMillis: (key * 7919) % 10_000 } }), ...place }, known || atOnce ? 1 : 0, now);
+          this.#fades.put(`figure ${key}`, { ...input, ...(animation && { animation: { ...animation, phaseMillis: (key * 618) % 6000 } }), ...place }, known || atOnce ? 1 : 0, now);
         } else if (!known) continue;
       }
       if (looks || waits) this.#world.update(id, place);

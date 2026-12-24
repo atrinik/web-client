@@ -205,7 +205,7 @@ export class World implements WorldSource {
   /** Asks for the pieces, near ones first. */
   #fetch(): void { this.#pieces.want([...this.#atlas.sheets()].sort((a, b) => this.#far(a) - this.#far(b)).flatMap(({ names }) => names)); }
 
-  /** What is in sight. So far only players and doors are drawn; the rest is only in the way. */
+  /** What is in sight. So far only players, creatures and doors are drawn; the rest is only in the way. */
   see({ tick, things, moved, gone, tiles }: Sight): void {
     for (const { level, x, y, door, blocked, takesAlong } of tiles) this.#atlas.tell(level, x, y, { door: door === Tile_Door.OPEN ? 'open' : door === Tile_Door.CLOSED ? 'closed' : 'none', blocked, takesAlong });
     let own: Sight['moved'][number]['position'];

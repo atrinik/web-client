@@ -190,6 +190,23 @@ test('a creature that is pushed does not move its feet either when the message c
   assert.deepEqual([moving, y > 0 && y < 0.04 * 1024], [false, true]);
 });
 
+test('a creature that is pushed straight ahead looks like one that walks slowly', () => {
+  assert.equal(creature(times(6, [0.04, 0]), 64)(105.5).moving, true);
+});
+
+test('a creature that gave up the chase walks evenly and is pushed as before, even where a position is lost', () => {
+  const chase = times(3, [0.085, 0] as const);
+  const calm = creature([...chase, ...times(6, [0.0425, 0] as const)], 64, [107]);
+  for (const tick of [106.5, 107, 107.5, 108]) assert.ok(Math.abs(calm(tick).x / 1024 - (3 * 0.085 + (tick - 103) * 0.0425)) < 1e-9, `${tick}`);
+  const pushed = creature([...chase, ...times(6, [0, 0.04] as const)], 64, [107]);
+  assert.equal(pushed(107.5).moving, false);
+});
+
+test('a short last step does not make a creature set out slowly', () => {
+  const shown = creature([...times(2, [0.085, 0] as const), [0.01, 0], ...times(3, [0, 0] as const), [0.085, 0]], 64, [104, 105, 106]);
+  assert.ok(Math.abs(shown(106).x / 1024 - 0.18) < 1e-9);
+});
+
 test('a creature is slower than a player, so a lost position does not make it wait and hurry', () => {
   const shown = creature(times(8, [0.085, 0]), 64, [107]);
   for (const tick of [105.5, 106, 106.5, 107, 107.5, 108]) assert.ok(Math.abs(shown(tick).x / 1024 - (tick - 100) * 0.085) < 1e-9, `${tick}`);
