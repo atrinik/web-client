@@ -62,6 +62,6 @@ the sky and roofs that belong to the map before it.
 
 - WebAssembly: `'wasm-unsafe-eval'` in the `script-src` of a Content-Security-Policy.
 - `application/wasm` as the type of the `.wasm` files.
-- The classes `world`, `surface`, `overlay`, `mark`, `marks` and `watch`, and the id
+- The classes `world`, `surface`, `overlay`, `mark`, `marks`, `square` and `watch`, and the id
   `world`, are the scene's own: the page should not use or style them.
 - WebGL 2. It does not need HTTPS, as WebGPU would.

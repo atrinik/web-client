@@ -113,6 +113,7 @@ export class Watch {
 
   /** One step larger or smaller, or 0 for the whole view. */
   resize(step: number): void {
+    if (step !== 0 && !this.#shown) return;
     // From the size that shows, which may be a limit.
     this.#scale = step === 0 ? 1 : sizeOf(this.#whole(), (this.#game.zoom * STEP ** Math.sign(step)) / this.#whole()) / this.#whole();
     this.#fit();
@@ -134,9 +135,11 @@ export class Watch {
     return Math.max(0.01, Math.min(clientWidth / (tiles * TILE_WIDTH), clientHeight / (tiles * TILE_HEIGHT + HEADROOM)) * devicePixelRatio);
   }
 
+  /** Hidden or not on the page yet, it has no size, and nothing to fit. */
+  get #shown(): boolean { return this.element.clientWidth > 0 && this.element.clientHeight > 0; }
+
   #fit(): void {
-    // Hidden, it has no size, and nothing to fit.
-    if (this.element.clientWidth > 0 && this.element.clientHeight > 0) this.#game.zoom = sizeOf(this.#whole(), this.#scale);
+    if (this.#shown) this.#game.zoom = sizeOf(this.#whole(), this.#scale);
   }
 
   /** Puts the names and the marked square where the last frame has them. */
