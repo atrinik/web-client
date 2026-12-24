@@ -356,6 +356,27 @@ export function onShelf(shelf: Shelf, { type, flags }: Item): boolean {
   return shelf === 'all' || MAGIC.includes(type) || (flags & Flag.MAGICAL) !== 0;
 }
 
+/** Types in the order in which they are sorted, a line for each kind. */
+const KINDS = [
+  15, 14, 13, // weapons, bows and what they shoot
+  33, 16, 34, 87, 104, 100, 113, 35, 99, // what is worn, from shields to boots
+  39, 70, 45, // jewellery
+  74, Type.SKILL_ITEM, // lights and tools
+  6, 54,
+  5, 111, 109, 3, // potions, scrolls, wands and rods
+  85, 8, Type.REGION_MAP,
+  21, Type.CONTAINER,
+  60, 36, // gems and money
+];
+
+/** Items sorted by kind and then by name. What is of no known kind comes last; the rest stays in the server's order. */
+export function sorted(items: readonly Item[]): Item[] {
+  const rank = ({ type }: Item) => (KINDS.includes(type) ? KINDS.indexOf(type) : KINDS.length + type);
+  // One more of a pile changes its name, but not its place.
+  const names = new Map(items.map((item) => [item, single(item.name.toLowerCase())]));
+  return [...items].sort((a, b) => rank(a) - rank(b) || names.get(a)!.localeCompare(names.get(b)!, 'en'));
+}
+
 /** Whether using an item has to wait until the player can act again. */
 export const waits = ({ type }: Item): boolean => type === Type.SPELL || type === Type.SKILL;
 

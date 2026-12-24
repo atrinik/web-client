@@ -4,9 +4,10 @@ import { useEffect, useRef } from 'preact/hooks';
 import type { Library } from '../assets/library.ts';
 import { PLACES, type Place } from '../play/equipment.ts';
 import type { Rules } from '../assets/rules.ts';
-import { aim, called, facts, Flag, GROUND, hindered, isUsable, kilograms, onShelf, price, QUICK_ROWS, QUICK_SLOTS, Type, verb, waits, weigh, type Item, type Shelf } from '../play/items.ts';
+import { aim, called, facts, Flag, GROUND, hindered, isUsable, kilograms, onShelf, price, QUICK_ROWS, QUICK_SLOTS, sorted, Type, verb, waits, weigh, type Item, type Shelf } from '../play/items.ts';
 import type { Play } from '../play/play.ts';
 import { progress, Stat } from '../play/stats.ts';
+import { change, settings } from '../settings.ts';
 import { carry } from './drag.ts';
 import { Cooling } from './effects.tsx';
 import { Icon } from './icon.tsx';
@@ -227,13 +228,18 @@ export function InventoryWindow({ play, library, close }: Around & { close: () =
   const { items } = play;
   const own = items.own;
   const shelf = tab.value;
-  const shown = shelf === 'worn' ? [] : own.filter((item) => onShelf(shelf, item));
+  const byKind = settings.value.sorted;
+  const some = shelf === 'worn' ? [] : own.filter((item) => onShelf(shelf, item));
+  const shown = byKind ? sorted(some) : some;
   const item = shown.find(({ id }) => id === chosen.value);
   const limit = play.stats.value.get(Stat.WEIGHT_LIMIT);
   return (
     <Window title="Inventory" close={close}>
       <div class="tabs" role="group" aria-label="Which items">
         {SHELVES.map(([name, label]) => <button key={name} aria-pressed={shelf === name} onClick={() => (tab.value = name)}>{label}</button>)}
+        {shelf !== 'worn' && (
+          <button class="sort" aria-pressed={byKind} title={byKind ? 'Show things in the order they came' : 'Keep weapons, armour, food and so on together'} onClick={() => change({ sorted: !byKind })}>Sort by kind</button>
+        )}
       </div>
       {shelf === 'worn' ? <Worn play={play} library={library} /> : (
         <>
