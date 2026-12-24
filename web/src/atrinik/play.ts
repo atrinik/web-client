@@ -1,16 +1,28 @@
 import { signal } from '@preact/signals';
 import type { Place } from '@atrinik/play-protocol';
-import type { Moving } from '../controls.ts';
 import type { Line, Play as AnyPlay, WorldView } from '../play/play.ts';
 import type { Message, Self } from '../server.ts';
 import { Chart } from '../world/chart.ts';
 import type { MapState } from '../world/map.ts';
+import { Steering } from './steering.ts';
+import { STEP_MS, type Spot } from './walk.ts';
 import type { World } from './world.ts';
 
 /** Messages kept. */
 const MESSAGES = 300;
 
-/** A character on the new server. So far it can only look around, so all that a server may offer besides is left out. */
+/** A locked door says so again only after a while. */
+const LOCKED_MS = 3000;
+
+/** What the character needs from the connection. */
+export interface Link {
+  now(): number;
+  later(run: () => void, milliseconds: number): () => void;
+  /** Uses the exit on the tile that the character is on. */
+  use(arrival: number, at: Spot): void;
+}
+
+/** A character on the new server. So far it can only walk, so all that a server may offer besides is left out. */
 export class Play implements AnyPlay {
   readonly character: string;
   readonly self = signal<Self | undefined>(undefined);
@@ -22,21 +34,57 @@ export class Play implements AnyPlay {
   readonly music = signal('');
   readonly map = signal<MapState | undefined>(undefined);
   readonly world: World;
-  /** Walking comes later. */
-  readonly moving: Moving = { push() {}, click() {} };
+  readonly moving: Steering;
   chart = new Chart();
   view: WorldView | undefined;
   closed = false;
   #next = 1;
+  readonly #link: Link;
+  #cancel: (() => void) | undefined;
+  #locked: { readonly door: string; readonly at: number } | undefined;
 
-  constructor(character: string, world: World) {
+  constructor(character: string, world: World, link: Link) {
     this.character = character;
     this.world = world;
+    this.#link = link;
+    this.moving = new Steering({
+      get spot() { return world.walk.spot; },
+      get walkable() { return world.walkable; },
+      changed: () => this.#run(),
+      use: () => this.use(),
+      stopped: ({ x, y }) => {
+        const { level } = world.walk.spot;
+        if (world.isLocked(level, x, y)) this.#refuse(`${level} ${x} ${y}`);
+      },
+    });
+    world.player = {
+      want: (at) => this.moving.want(at), locked: (level, x, y) => this.#refuse(`${level} ${x} ${y}`), jumped: () => this.moving.forget(),
+    };
     world.changed = (state) => {
       // Before the map changes, since whatever draws it reads both.
       this.chart.note(state);
       this.map.value = state;
     };
+  }
+
+  /** Walks, also while no frames are drawn. */
+  #run(): void {
+    this.#cancel?.();
+    this.#cancel = undefined;
+    if (this.closed) return;
+    this.world.advance();
+    if (this.moving.active || !this.world.walk.idle) this.#cancel = this.#link.later(() => this.#run(), STEP_MS);
+  }
+
+  /** Uses the stairs or whatever else the character stands on. */
+  use(): void { this.#link.use(this.world.walk.arrival, this.world.walk.spot); }
+
+  #refuse(door: string): void {
+    const at = this.#link.now();
+    const again = this.#locked?.door === door && at - this.#locked.at < LOCKED_MS;
+    // Whoever goes on pushing is told once.
+    this.#locked = { door, at };
+    if (!again) this.note('This door does not open for you.');
   }
 
   /** The character is in the game. */
@@ -72,6 +120,7 @@ export class Play implements AnyPlay {
 
   stop(): void {
     this.closed = true;
+    this.#cancel?.();
     this.world.stop();
     this.view?.stop();
   }

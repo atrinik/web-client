@@ -16,6 +16,8 @@ export interface Touched {
   tap(x: number, y: number): void;
   /** Walk to where this points on the screen, both -1 to 1; twice 0 stops. */
   steer(right: number, down: number): void;
+  /** The same in any direction, in pixels, for a game that can. */
+  readonly aim?: ((right: number, down: number) => void) | undefined;
   /** One size larger, 1, or smaller, -1. */
   resize(step: 1 | -1): void;
   /** Where the character stands on the page. */
@@ -43,6 +45,7 @@ export function fingers(surface: HTMLElement, touched: Touched, signal: AbortSig
 
   const steer = ([x, y]: readonly [number, number]) => {
     const [middleX, middleY] = touched.middle();
+    if (touched.aim) return touched.aim(...(Math.hypot(x - middleX, y - middleY) < NEAR ? [0, 0] as const : [x - middleX, y - middleY] as const));
     eighth = towards(x - middleX, y - middleY, eighth);
     const angle = (eighth ?? 0) * (Math.PI / 4);
     touched.steer(...(eighth === undefined ? [0, 0] as const : [Math.round(Math.cos(angle)), Math.round(Math.sin(angle))] as const));
@@ -55,7 +58,7 @@ export function fingers(surface: HTMLElement, touched: Touched, signal: AbortSig
   const halt = () => {
     clearTimeout(hold);
     eighth = undefined;
-    if (doing === 'walking') touched.steer(0, 0);
+    if (doing === 'walking') (touched.aim ?? touched.steer)(0, 0);
   };
   const forget = () => {
     halt();

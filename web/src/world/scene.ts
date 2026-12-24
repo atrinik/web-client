@@ -9,6 +9,7 @@ import type { Drawn, Stand } from './finds.ts';
 import { fogAround, HIDDEN, WATER } from './look.ts';
 import { Lighting } from './light.ts';
 import type { SkyTime } from './sky.ts';
+import type { Live } from './source.ts';
 import { Grid, Sent, STOREY, TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
 import { heightOfRoof, isRoof, Roofer, roofOf, type Fall, type Roof } from './roofs.ts';
 import { Quarry, rockOf, type Rock } from './rocks.ts';
@@ -39,6 +40,8 @@ const State = { INVISIBLE: 32, ETHEREAL: 64 } as const;
 const STRIDE = 3;
 /** How long a step takes until an actor has shown its own pace. */
 const PACE_MS = 200;
+/** After so long, somebody who walks onto higher or lower ground has gone most of the way up or down. */
+const CLIMB_MS = 60;
 
 /** The part of `Art` a scene needs. */
 export interface Sprites {
@@ -315,15 +318,39 @@ export class Scene implements Drawn {
     this.#draw(dirty, now, true);
   }
 
-  /** Moves walking actors, and gives the camera's centre. */
-  frame(now: number): readonly [number, number] {
+  /** Where the player is drawn, for a source that says so for each frame, and at which height. */
+  #live: (Live & { height: number; readonly at: number }) | undefined;
+
+  /** Draws the player's character where it is right now. The ground goes up and down from tile to tile, but nobody jumps there. */
+  #follow(live: Live, now: number): Point3 {
+    const { level, x, y } = live;
+    const tile: readonly [number, number] = [Math.round(x), Math.round(y)];
+    const [key, before] = [tileKey(...tile), this.#live];
+    let height = this.#height(level, key) + level * STOREY;
+    if (before?.jump === live.jump) {
+      const next = height + (before.height - height) * Math.exp((before.at - now) / CLIMB_MS);
+      if (Math.abs(next - height) > 0.05) height = next;
+    }
+    this.#live = { ...live, height, at: now };
+    const own = this.#actors.get('self');
+    if (own) {
+      own.from = own.to = { x, y, height };
+      own.settled = true;
+      const [right, down] = onScreen(x - tile[0], y - tile[1]);
+      this.#world.update(own.id, { tile, level, z: height - level * STOREY - this.#terrain(level, key), offset: [right + own.align, down] });
+    }
+    return { x, y, height };
+  }
+
+  /** Moves walking actors, and gives the camera's centre. `live` is where the player is, if that is known better than by tiles. */
+  frame(now: number, live?: Live): readonly [number, number] {
     for (const actor of this.#actors.values()) if (!actor.settled) this.#glide(actor, now);
     this.#fades.frame(now);
     const state = this.#state;
     if (state === undefined) return [0, 0];
     const own = this.#actors.get('self');
     const { x, y, off: [dx, dy] = MIDDLE } = state.player;
-    const at = own ? this.#at(own, now) : { x: x + dx, y: y + dy, height: this.#height(state.player.level, tileKey(state.player.x, state.player.y)) + state.player.level * STOREY };
+    const at = live ? this.#follow(live, now) : own ? this.#at(own, now) : { x: x + dx, y: y + dy, height: this.#height(state.player.level, tileKey(state.player.x, state.player.y)) + state.player.level * STOREY };
     this.#lighting.frame(now, at.x + 0.5, at.y + 0.5);
     // The camera looks at the flat ground, so it climbs with the player.
     const up = at.height / TILE_HEIGHT;
@@ -759,6 +786,10 @@ export class Scene implements Drawn {
 
   #walk(who: string, id: number, known: Actor | undefined, tile: readonly [number, number], [dx, dy]: Off = MIDDLE, height: number, align: number, base: number, now: number): void {
     const to = { x: tile[0] + dx, y: tile[1] + dy, height };
+    if (who === 'self' && this.#live) {
+      this.#actors.set(who, { id, tile, from: this.#live, to: this.#live, start: now, duration: 1, stepped: now, pace: PACE_MS, settled: true, align, base });
+      return;
+    }
     if (known === undefined || Math.max(Math.abs(known.to.x - to.x), Math.abs(known.to.y - to.y)) > STRIDE) {
       this.#actors.set(who, { id, tile, from: to, to, start: now, duration: 1, stepped: now, pace: PACE_MS, settled: true, align, base });
       return;

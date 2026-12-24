@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decodeServer, encodeServer, type Arrived, type Pieces as List, type Sight } from '@atrinik/play-protocol';
+import { decodeServer, encodeServer, Thing_Body, Tile_Door, type Arrived, type Pieces as List, type Positions, type Sight } from '@atrinik/play-protocol';
 import type { Piece } from '@seraphinastudios/tilewright-pack/piece';
 import { Atlas, showsFrom } from '../../src/atrinik/atlas.ts';
 import { World, type Stock } from '../../src/atrinik/world.ts';
@@ -150,7 +150,7 @@ const hex = (digit: number) => digit.toString(16).padStart(2, '0').repeat(16);
 const position = (level: number, x: number, y: number) => ({ level, x: x * 1024, y: y * 1024, aboveGround: 0 });
 const arrived = (level: number, x: number, y: number, plane = 'town') =>
   message<Arrived>({ case: 'arrived', value: { tick: 1, arrival: 1, plane, chunkTiles: SIZE, ownId: 7, self: { lastStep: 0, position: position(level, x, y) }, walking: { speed: 4, radius: 0.25 } } });
-const moved = (x: number, y: number, facing = 0) => message<Sight>({ case: 'sight', value: { things: [{ id: 7, position: position(0, x, y), facing }] } });
+const moved = (x: number, y: number, facing = 0) => message<Sight>({ case: 'sight', value: { tick: 2, things: [{ id: 7, position: position(0, x, y), facing }] } });
 const LIST = message<List>({ case: 'pieces', value: { chunks: [{ level: 0, x: 0, y: 0, names: [name(1)] }, { level: 1, x: 0, y: 0, names: [name(2)] }] } });
 
 function start(level = 0, x = 10.5, y = 10.5) {
@@ -219,10 +219,12 @@ test('the player stands on their tile, turned as the server says', () => {
   const { world, all } = start();
   all();
   world.see(moved(11.25, 10.5, 64));
+  const later = performance.now() + 1000;
+  assert.deepEqual([world.own(later)!.x, world.own(later)!.y], [10.75, 10], 'after a short glide');
   const update = world.fill()!;
-  assert.deepEqual(update.state.player, { x: 11, y: 10, level: 0, subLayer: 0, off: [-0.25, 0] });
+  assert.deepEqual(update.state.player, { x: 11, y: 10, level: 0, subLayer: 0 });
   const own = tile(world, 0, 11, 10)!.objects.get(LayerKind.LIVING)!;
-  assert.deepEqual([own.animated!.direction, own.off], [4, [-0.25, 0]], 'a quarter of a turn from north is east, the fourth');
+  assert.equal(own.animated!.direction, 4, 'a quarter of a turn from north is east, the fourth');
   assert.equal(tile(world, 0, 10, 10)!.objects.has(LayerKind.LIVING), false);
   assert.ok([...update.changed.get(0)!].length < 200, 'only what differs is told');
 });
@@ -243,4 +245,114 @@ test('other players and what moves is not drawn yet', () => {
   all();
   world.see(message<Sight>({ case: 'sight', value: { things: [{ id: 9, position: position(0, 12, 12), facing: 0 }] } }));
   assert.equal(world.fill(), undefined);
+});
+
+// Walking in the world.
+const DOOR = { layer: 'wall', tag: 'door', body: 'square' as const, opaque: true, fields: { animation: 'door' } };
+/** A wall along y = 12 with a door at x = 10, and a bush and a step. */
+const YARD = piece((x, y) => (y === 12 ? { ground: GRASS, things: [x === 10 ? DOOR : WALL] } : x === 5 && y === 5 ? { ground: GRASS, things: [{ layer: 'item', body: 'round', fields: { image: 'table' } }] } : { ground: GRASS, height: x === 6 ? 20 : 0 }));
+const doors = (door: Tile_Door, blocked = false, tick = 2) => message<Sight>({ case: 'sight', value: { tick, tiles: [{ level: 0, x: 10, y: 12, door, blocked }] } });
+
+function yard(direction: readonly [number, number], walks = true) {
+  const around = { now: 0, sent: [] as number[], locked: 0 };
+  const stock: Stock = { want() {}, get: () => YARD, settled: () => true, all: () => new Map(), adopt() {}, stop() {} };
+  const world = new World(stock, { walks, now: () => around.now, send: (last) => around.sent.push(last) });
+  world.player = { want: () => direction, locked: () => (around.locked += 1), jumped() {} };
+  world.arrived(arrived(0, 10.5, 10.5));
+  world.list(message<List>({ case: 'pieces', value: { chunks: [{ level: 0, x: 0, y: 0, names: [name(1)] }] } }));
+  world.use(pack());
+  world.fill();
+  const walk = (milliseconds: number) => { for (const end = around.now + milliseconds; around.now < end; world.own(around.now)) around.now += 10; };
+  return { world, around, walk };
+}
+const doorFace = (world: World) => pack().library.faces[tile(world, 0, 10, 12)!.objects.get(LayerKind.WALL)!.face]!.name;
+
+test('a door opens at the first touch, in the picture as well as to sight', () => {
+  const { world, walk } = yard([0, 1]);
+  world.see(doors(Tile_Door.CLOSED));
+  world.fill();
+  assert.deepEqual([doorFace(world), tile(world, 0, 10, 16)!.fog], ['door.1', true]);
+  walk(300);
+  world.fill();
+  assert.deepEqual([doorFace(world), tile(world, 0, 10, 16)!.fog], ['door.2', false]);
+  assert.equal(tile(world, 0, 10, 12)!.occluder.bits & (1 << LayerKind.WALL), 0, 'and light falls through');
+  world.see(doors(Tile_Door.OPEN));
+  assert.equal(world.fill(), undefined, 'the server says the same, so nothing changes');
+  // It closes behind the player, who has not gone through after all.
+  world.see(doors(Tile_Door.CLOSED, false, 3));
+  world.player!.want = () => undefined;
+  walk(100);
+  world.positions(message<Positions>({ case: 'positions', value: { tick: 4, arrival: 1, sights: 3, self: { lastStep: world.walk.steps, position: position(0, 10.5, 10.5) } } }));
+  world.fill();
+  assert.equal(doorFace(world), 'door.1');
+});
+
+test('without the rule for walking on both sides the page sends no steps and shows where the server has the player', () => {
+  const { world, around, walk } = yard([0, 1], false);
+  walk(500);
+  assert.deepEqual([around.sent, world.walkable], [[], undefined]);
+  world.see(moved(13.5, 10.5));
+  walk(200);
+  world.fill();
+  assert.equal(world.state!.player.x, 13);
+});
+
+test('a door that stays closed says so and stops the player', () => {
+  const { world, around, walk } = yard([0, 1]);
+  world.see(doors(Tile_Door.CLOSED, true));
+  walk(1000);
+  world.fill();
+  assert.ok(around.locked > 0 && world.isLocked(0, 10, 12));
+  assert.deepEqual([world.state!.player.y, doorFace(world)], [11, 'door.1']);
+});
+
+test('a door that the server said nothing about stays closed', () => {
+  const { world, around, walk } = yard([0, 1]);
+  walk(1000);
+  world.fill();
+  assert.deepEqual([around.locked, world.state!.player.y], [0, 11]);
+});
+
+test('ledges stop who goes up, and bushes make them go round', () => {
+  const { world, walk } = yard([-1, 0]);
+  walk(1000);
+  world.fill();
+  assert.equal(world.state!.player.x, 7);
+});
+
+test('the character turns to where it goes and moves its feet', () => {
+  const { world, walk } = yard([1, 0]);
+  const own = () => [...world.state!.levels.get(0)!.values()].map(({ objects }) => objects.get(LayerKind.LIVING)).find(Boolean)!.animated!;
+  walk(200);
+  world.fill();
+  assert.deepEqual([own().direction, own().flags], [4, 1]);
+  world.player!.want = () => undefined;
+  walk(200);
+  world.fill();
+  assert.deepEqual([own().direction, own().flags], [4, 0]);
+});
+
+test('other bodies stop the player, and no more once they are gone', () => {
+  const { world, walk } = yard([1, 0]);
+  world.see(message<Sight>({ case: 'sight', value: { tick: 2, things: [{ id: 9, position: position(0, 13.5, 10.5), facing: 0, body: Thing_Body.SQUARE }] } }));
+  walk(500);
+  world.fill();
+  assert.equal(world.state!.player.x, 12);
+  world.see(message<Sight>({ case: 'sight', value: { tick: 3, gone: [9] } }));
+  walk(500);
+  world.fill();
+  assert.ok(world.state!.player.x > 13);
+});
+
+test('taken to a place without pieces, the player stays in the old picture until the new one is there', () => {
+  const { world, all } = start();
+  all();
+  const before = world.own(0)!;
+  world.arrived(arrived(0, 23.5, 23.5, 'cave'));
+  assert.deepEqual([world.hidden, world.own(10)!.x], [true, before.x]);
+  world.list(LIST);
+  assert.equal(world.hidden, false);
+  world.fill();
+  const after = world.own(20)!;
+  assert.deepEqual([after.x, after.jump === before.jump], [23, false]);
 });

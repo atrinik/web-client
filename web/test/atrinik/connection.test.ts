@@ -24,10 +24,13 @@ class Line implements Socket {
   /** What the page sent, in words. */
   readonly heard: string[] = [];
   answer: (what: string, value: Record<string, unknown>) => void = () => {};
+  /** The features that the page named. */
+  hello: readonly Feature[] = [];
   closed = false;
   send(data: Uint8Array<ArrayBuffer>): void {
     const { message } = decodeClient(data);
     this.heard.push(message.case!);
+    if (message.case === 'hello') this.hello = message.value.features;
     this.answer(message.case!, message.value as unknown as Record<string, unknown>);
   }
   close(): void {
@@ -283,6 +286,27 @@ test('messages about the world before the character is in it are ignored', async
   t.after(() => { Line.prototype.arrive = arrive; });
   await logIn();
   assert.equal(app.stage.value, 'game');
+});
+
+test('nobody walks where no piece is here yet, and using something names the tile', async (t) => {
+  const { app, lines, logIn, pass } = start(t, { prepare: (line) => normal(line, [Feature.WORLD, Feature.WALKING]) });
+  await logIn();
+  const line = lines[0]!;
+  let used: Record<string, unknown> = {};
+  line.answer = (what, value) => { if (what === 'useExit') used = value; };
+  app.play.value!.moving.push(1, 0);
+  await pass(200);
+  app.play.value!.moving.push(0, 0);
+  await pass(200);
+  assert.equal(line.heard.includes('steps'), false);
+  (app.play.value as Play).use();
+  assert.deepEqual([used['arrival'], used['level'], used['x'], used['y']], [1, 0, 0, 0]);
+});
+
+test('the server hears which features the page has', async (t) => {
+  const { lines, logIn } = start(t);
+  await logIn();
+  assert.deepEqual(lines[0]!.hello, [Feature.WORLD, Feature.WALKING]);
 });
 
 test('a server without a world, or without an answer, is refused with the reason', async (t) => {

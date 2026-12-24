@@ -14,7 +14,16 @@ export interface Moving {
   push(right: number, down: number): void;
   /** Acts on an object or a tile: targets creatures, and walks to anything else. */
   click(target: Target): void;
+  /** Walks to where this points on the screen, in pixels from the character, until it says otherwise; twice 0 stops. Without it only eight directions count. */
+  aim?(right: number, down: number): void;
+  /** The page is in the background, so nothing goes on. */
+  rest?(): void;
 }
+
+/** A button of the mouse held for longer than this is there to walk, not to click. */
+const HOLD_MS = 250;
+/** So close to the character there is no direction. */
+const NEAR = 22;
 
 /** Whether keys typed here mean text and not the game. */
 export const takesKeys = (element: EventTarget | null): boolean =>
@@ -54,10 +63,46 @@ export class Controls {
     };
     typed('keyup', (event) => release(event.code));
     keys.addEventListener('blur', () => release(), { signal });
+    if (moving.rest) document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) return;
+      release();
+      moving.rest!();
+    }, { signal });
     canvas.addEventListener('pointerdown', (event) => {
       // Fingers do more than that; see `fingers.ts`.
-      if (event.button === 0 && event.pointerType !== 'touch') moving.click(pick(event.clientX, event.clientY));
+      if (event.button !== 0 || event.pointerType === 'touch') return;
+      moving.click(pick(event.clientX, event.clientY));
+      if (moving.aim) this.#hold(canvas, event, signal);
     }, { signal });
+  }
+
+  /** Walks towards the pointer for as long as the button is held. */
+  #hold(canvas: HTMLElement, { pointerId, clientX, clientY }: PointerEvent, signal: AbortSignal): void {
+    const over = new AbortController();
+    const until = AbortSignal.any([signal, over.signal]);
+    let [at, walks]: [readonly [number, number], boolean] = [[clientX, clientY], false];
+    const aim = () => {
+      const { left, top, width, height } = canvas.getBoundingClientRect();
+      const [right, down] = [at[0] - left - width / 2, at[1] - top - height / 2];
+      this.#moving.aim!(...(Math.hypot(right, down) < NEAR ? [0, 0] as const : [right, down] as const));
+    };
+    const timer = setTimeout(() => {
+      walks = true;
+      aim();
+    }, HOLD_MS);
+    const end = () => {
+      over.abort();
+      clearTimeout(timer);
+      if (walks) this.#moving.aim!(0, 0);
+    };
+    addEventListener('pointermove', (event) => {
+      if (event.pointerId !== pointerId) return;
+      at = [event.clientX, event.clientY];
+      if (walks) aim();
+    }, { signal: until });
+    for (const type of ['pointerup', 'pointercancel'] as const) addEventListener(type, (event) => { if (event.pointerId === pointerId) end(); }, { signal: until });
+    addEventListener('blur', end, { signal: until });
+    signal.addEventListener('abort', () => clearTimeout(timer), { signal: over.signal });
   }
 
   /** Walks where a finger points, both -1 to 1, until it says otherwise. */

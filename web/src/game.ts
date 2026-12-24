@@ -21,6 +21,8 @@ const CLIFF = 26;
 const PICTURES_MS = 15_000;
 /** Milliseconds between two takings-up of more of the world, which cast the shadows anew. */
 const FILL_MS = 100;
+/** How long the view takes to go dark before another place shows, and to come back. */
+const [DARKEN_MS, LIGHTEN_MS] = [150, 250];
 /** And between two rounds of looking at what is hidden behind the scenery. */
 const LOOK_MS = 250;
 
@@ -73,6 +75,10 @@ export class Game implements WorldView {
   #center: readonly [number, number] = [0, 0];
   #running = true;
   #artReady = false;
+  /** How dark the view is, from 0 to 1, and when that was last worked out. */
+  #dark = 0;
+  #darkens = false;
+  #veiled = 0;
   /** Something was drawn, so there is something to point at. */
   #drawn = false;
   #zoom: number = 2;
@@ -101,6 +107,7 @@ export class Game implements WorldView {
     fingers(surface, {
       tap: (x, y) => moving.click(this.#pick(x, y)),
       steer: (right, down) => this.controls.steer(right, down),
+      ...(moving.aim && { aim: (right: number, down: number) => moving.aim!(right, down) }),
       resize: (step) => this.#resize(step),
       middle: () => {
         const { left, top, width, height } = surface.getBoundingClientRect();
@@ -204,7 +211,8 @@ export class Game implements WorldView {
   readonly #frame = (now: number): void => {
     if (!this.#running) return;
     requestAnimationFrame(this.#frame);
-    if (now - this.#filled > FILL_MS) {
+    this.#veil(now);
+    if (now - this.#filled > FILL_MS && !this.#darkens) {
       const update = this.#source.fill();
       if (update) {
         this.#filled = now;
@@ -214,6 +222,18 @@ export class Game implements WorldView {
     }
     this.draw(now);
   };
+
+  /** Darkens the view while the player is taken to a place that cannot be shown yet, and lightens it once that is there. */
+  #veil(now: number): void {
+    const passed = now - this.#veiled;
+    this.#veiled = now;
+    // Once it goes dark it does so all the way, or the other place would jump in.
+    this.#darkens = this.#source.hidden === true || (this.#darkens && this.#dark < 1);
+    const dark = Math.max(0, Math.min(1, this.#dark + (this.#darkens ? passed / DARKEN_MS : -passed / LIGHTEN_MS)));
+    if (dark === this.#dark) return;
+    this.#dark = dark;
+    this.canvas.style.opacity = dark === 0 ? '' : `${1 - dark}`;
+  }
 
   /** Draws one frame. */
   draw(now: number): void {
@@ -233,7 +253,7 @@ export class Game implements WorldView {
         scene.refresh(performance.now());
       }
       scene.time = this.time;
-      const center = scene.frame(performance.now());
+      const center = scene.frame(performance.now(), this.#source.own?.(now));
       world.setCamera({ center, zoom: this.#zoom, sampling: 'nearest' });
       rendering = true;
       renderer.submitWorld(world, { clockMillis: Math.floor(now) });
