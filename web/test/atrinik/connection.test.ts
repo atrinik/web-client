@@ -303,6 +303,18 @@ test('nobody walks where no piece is here yet, and using something names the til
   assert.deepEqual([used['arrival'], used['level'], used['x'], used['y']], [1, 0, 0, 0]);
 });
 
+test('a connection that ends stops the walk', async (t) => {
+  const { app, lines, logIn } = start(t, { prepare: (line) => normal(line, [Feature.WORLD, Feature.WALKING]) });
+  await logIn();
+  const { world } = app.play.value as Play;
+  let asked = 0;
+  world.walk.advance = () => void (asked += 1);
+  world.own(0);
+  lines[0]!.bye(Goodbye_Reason.TAKEN_OVER);
+  world.own(100);
+  assert.equal(asked, 1);
+});
+
 test('the server hears which features the page has', async (t) => {
   const { lines, logIn } = start(t);
   await logIn();

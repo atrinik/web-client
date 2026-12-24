@@ -105,6 +105,8 @@ export class World implements WorldSource {
   #doors = 0;
   #dirty = false;
   #stopped = false;
+  /** The player sees nothing yet. */
+  #dark = false;
   /** The place is new, and its pieces are on their way. */
   #waiting = true;
   #across = 2 * REACH;
@@ -126,7 +128,7 @@ export class World implements WorldSource {
       open: (doors) => this.#atlas.open(doors.values()),
     };
     this.walk = new Walk({
-      floor, want: (at) => this.player?.want(at), send: link.send,
+      floor, want: (at) => (this.#dark ? undefined : this.player?.want(at)), send: link.send,
       locked: (level, { x, y }) => this.player?.locked(level, x, y),
       jumped: () => {
         this.#held ??= this.#drawn;
@@ -249,7 +251,8 @@ export class World implements WorldSource {
   }
 
   /** Where the character is drawn now, while the place shows. */
-  own(now: number): Live | undefined {
+  own(now: number, dark = false): Live | undefined {
+    this.#dark = dark;
     this.advance(now);
     this.#follow(now);
     return this.#held ?? this.#drawn;

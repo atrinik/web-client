@@ -77,7 +77,9 @@ export class Steering implements Moving {
   #means({ object, x, y }: Placed, { ground }: Walkable): boolean {
     const kind = object.layer % SUB_LAYERS;
     if (kind === LayerKind.ITEM || kind === LayerKind.ITEM2) return true;
-    return kind === LayerKind.WALL && (!ground(x, y).solid || this.#wheel.isLocked({ x, y }));
+    if (kind !== LayerKind.WALL) return false;
+    const { solid, radius } = ground(x, y);
+    return (!solid && radius === 0) || this.#wheel.isLocked({ x, y });
   }
 
   /** The way that was being walked leads nowhere now. */

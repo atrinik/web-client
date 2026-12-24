@@ -297,6 +297,15 @@ test('without the rule for walking on both sides the page sends no steps and sho
   assert.equal(world.state!.player.x, 13);
 });
 
+test('nobody walks while the view is dark, and a held key goes on afterwards', () => {
+  const { world, around } = yard([1, 0]);
+  const wait = (dark: boolean) => { for (let i = 0; i < 40; i += 1) world.own(around.now += 10, dark); };
+  wait(true);
+  assert.equal(world.walk.steps, 0);
+  wait(false);
+  assert.ok(world.walk.steps > 5);
+});
+
 test('when the connection is gone nobody walks on', () => {
   const { world, around, walk } = yard([1, 0]);
   walk(300);

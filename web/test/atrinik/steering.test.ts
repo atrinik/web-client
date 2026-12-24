@@ -11,7 +11,7 @@ function start() {
   const did: string[] = [];
   const around = { spot: { level: 0, x: 5.5 * UNITS_PER_TILE, y: 5.5 * UNITS_PER_TILE } as Spot };
   const walker = new Walker(RULE);
-  const ground = (x: number) => ({ height: 0, solid: x === 8, radius: 0 });
+  const ground = (x: number, y: number) => ({ height: 0, solid: x === 8, radius: x === 3 && y === 6 ? 358 : 0 });
   const steering = new Steering({
     get spot() { return around.spot; }, walkable: { walker, ground, speed: RULE.speed, climb: RULE.maxClimb },
     changed: () => {}, use: () => did.push('use'), isLocked: ({ x, y }) => x === 8 && y === 6, stopped: ({ x, y }) => did.push(`stopped ${x} ${y}`),
@@ -82,6 +82,12 @@ test('a click on a wall, a roof or the character means the ground behind', () =>
     steering.click({ ...thing(x, 5, kind), tile: [2, 2, 0] });
     assert.deepEqual([walk(), did], [[2, 2], []]);
   }
+});
+
+test('a click on a tree means the ground behind', () => {
+  const { steering, walk, did } = start();
+  steering.click({ ...thing(3, 6, LayerKind.WALL), tile: [2, 2, 0] });
+  assert.deepEqual([walk(), did], [[2, 2], []]);
 });
 
 test('stairs in the layer of walls are used', () => {

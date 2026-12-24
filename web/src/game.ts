@@ -242,7 +242,7 @@ export class Game implements WorldView {
         scene.refresh(performance.now());
       }
       scene.time = this.time;
-      const center = scene.frame(performance.now(), this.#source.own?.(now));
+      const center = scene.frame(performance.now(), this.#source.own?.(now, this.#veil.dark === 1));
       world.setCamera({ center, zoom: this.#zoom, sampling: 'nearest' });
       rendering = true;
       renderer.submitWorld(world, { clockMillis: Math.floor(now) });

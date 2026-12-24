@@ -24,8 +24,8 @@ export interface WorldSource {
   shows: ((update: MapUpdate, covered: ReadonlySet<number>) => void) | undefined;
   /** Tells how large the world is on the screen, in art pixels. Not much more than that is needed. */
   view(width: number, height: number): void;
-  /** Where to draw the player's character and what the view centres on, asked for each frame. Without it both glide from tile to tile. */
-  own?(now: number): Live | undefined;
+  /** Where to draw the player's character and what the view centres on, asked for each frame. Without it both glide from tile to tile. Nobody walks while the view is `dark`. */
+  own?(now: number, dark: boolean): Live | undefined;
   /** The player is somewhere else, of which nothing can be shown yet. */
   readonly hidden?: boolean;
   /** Takes up more of the world that is there without a word from the server; nothing if there is no more for now. */
