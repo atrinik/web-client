@@ -80,6 +80,8 @@ export interface Page {
 
 /** Everything that is different for one kind of server. `servers.ts` knows them all. */
 export interface Part {
+  /** The player has left, so nothing of the login may be kept for coming back. */
+  forget?(): void;
   /** Connects to such a server and logs in. The events come later, never during the call. */
   connect(address: string, login: Login, page: Page, events: Events): Connection;
 }

@@ -47,10 +47,11 @@ export class Play implements AnyPlay {
     this.music.value = music;
   }
 
-  /** Something the player should know, in large words and among the messages. */
-  tell(text: string): void {
+  /** Tells the player something, but not again after each lost connection; `large` also in large words. */
+  once(text: string, large = false): void {
+    if (this.lines.value.some((line) => line.text === text)) return;
     this.note(text);
-    this.announcement.value = { text, color: 'ffffff' };
+    if (large) this.announcement.value = { text, color: 'ffffff' };
   }
 
   note(text: string): void {

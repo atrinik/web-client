@@ -255,6 +255,36 @@ test('a login after leaving never uses the old token', async (t) => {
   assert.deepEqual(lines[1]!.heard, ['hello', 'login']);
 });
 
+test('leaving from the notice of a lost connection forgets the token as well', async (t) => {
+  const { app, lines, around, logIn, pass } = start(t);
+  await logIn();
+  around.prepare = (line) => { line.answer = () => line.cut(); };
+  lines[0]!.cut();
+  await pass(1000);
+  app.leave();
+  around.prepare = normal;
+  await pass(90_000);
+  await logIn();
+  assert.deepEqual([app.stage.value, app.error.value], ['game', '']);
+  assert.deepEqual(lines.at(-1)!.heard.slice(0, 2), ['hello', 'login']);
+});
+
+test('messages about the world before the character is in it are ignored', async (t) => {
+  const { app, lines, logIn } = start(t);
+  await logIn();
+  const chunk = (x: number) => ({ level: 0, x, y: 0, names: [new Uint8Array(16)] });
+  const { arrive } = lines[0]!;
+  assert.ok(arrive);
+  app.leave();
+  Line.prototype.arrive = function early(this: Line) {
+    this.say({ case: 'pieces', value: { chunks: [chunk(0), chunk(1)] } });
+    arrive.call(this);
+  };
+  t.after(() => { Line.prototype.arrive = arrive; });
+  await logIn();
+  assert.equal(app.stage.value, 'game');
+});
+
 test('a server without a world, or without an answer, is refused with the reason', async (t) => {
   const { app, logIn, around, pass } = start(t, { prepare: (line) => normal(line, []) });
   await logIn();
@@ -273,6 +303,15 @@ test('the player is told when the server has the pictures of another release', a
   await logIn();
   await settle();
   assert.match(app.play.value!.announcement.value!.text, /v2\.0\.0, but this page has those of v1\.0\.0/);
+  assert.equal(app.play.value!.lines.value.length, 1);
+});
+
+test('the player is not told so again after a lost connection', async (t) => {
+  const { app, lines, logIn, pass } = start(t, { info: { art_release: 'v2.0.0' } });
+  await logIn();
+  lines[0]!.cut();
+  await pass(2000);
+  assert.equal(lines.length, 2);
   assert.equal(app.play.value!.lines.value.length, 1);
 });
 

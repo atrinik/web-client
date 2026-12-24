@@ -174,8 +174,9 @@ class AtrinikConnection implements Connection {
         this.#world?.arrived(message.value);
         this.#own = message.value.ownId;
         return this.#begin();
-      case 'pieces': return this.#world?.list(message.value);
-      case 'sight': return this.#world?.see(message.value);
+      // Before the character has arrived, these belong nowhere.
+      case 'pieces': return this.#own === undefined ? undefined : this.#world?.list(message.value);
+      case 'sight': return this.#own === undefined ? undefined : this.#world?.see(message.value);
       case 'place': return this.#play?.at(message.value);
       // Positions belong to walking, and what is not known is ignored.
       default:
@@ -242,7 +243,7 @@ class AtrinikConnection implements Connection {
     this.#page.later(() => {
       if (missing.size === 0 || play.closed) return;
       console.warn(`missing pictures (${missing.size}):`, [...missing].map((name) => name || '(one without a name)').join(', '));
-      play.note(missing.size === 1 ? 'A picture is missing and shows as a grey block.' : `${missing.size} pictures are missing and show as grey blocks.`);
+      play.once(missing.size === 1 ? 'A picture is missing and shows as a grey block.' : `${missing.size} pictures are missing and show as grey blocks.`);
     }, 1000);
   }
 
@@ -252,7 +253,7 @@ class AtrinikConnection implements Connection {
       const response = await this.#browser.get(`${this.#files}info`, { credentials: 'omit' });
       const wanted = response.ok ? (await response.json() as { art_release?: unknown }).art_release : undefined;
       if (typeof wanted !== 'string' || wanted === '' || wanted === release || play.closed) return;
-      play.tell(`The world of this server is made for the pictures of ${wanted.slice(0, 40)}, but this page has ${release === '' ? 'others' : `those of ${release}`}. Some may be missing or wrong.`);
+      play.once(`The world of this server is made for the pictures of ${wanted.slice(0, 40)}, but this page has ${release === '' ? 'others' : `those of ${release}`}. Some may be missing or wrong.`, true);
     } catch { /* It is only a hint. */ }
   }
 
@@ -278,5 +279,8 @@ class AtrinikConnection implements Connection {
 
 export const atrinik = (browser = BROWSER): Part => {
   const pocket: Pocket = { ticket: undefined };
-  return { connect: (address, login, page, events) => new AtrinikConnection(browser, pocket, address, login, page, events) };
+  return {
+    forget: () => { pocket.ticket = undefined; },
+    connect: (address, login, page, events) => new AtrinikConnection(browser, pocket, address, login, page, events),
+  };
 };

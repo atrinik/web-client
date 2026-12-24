@@ -99,6 +99,32 @@ test('a roof that is still on its way does not let the sky in', () => {
   assert.deepEqual([atlas.stops(0, 5, 5), atlas.exposed(0, 5, 5)], [undefined, false]);
 });
 
+test('where a roof could not be had, no room shows and no light comes in', () => {
+  const atlas = new Atlas(SIZE);
+  atlas.pack = pack();
+  // Rooms in the real world are often joined with the sky above.
+  const linked = piece(() => ({ ground: GRASS, zone: 1 }));
+  atlas.list({ level: 0, x: 0, y: 0, names: ['a'] });
+  atlas.list({ level: 1, x: 0, y: 0, names: ['b'] });
+  atlas.take((name) => (name === 'a' ? linked : undefined), settled);
+  assert.deepEqual([atlas.exposed(0, 5, 5), atlas.stops(0, 5, 5), atlas.opaque(1, 5, 5), atlas.ground(1, 5, 5)], [false, 255, true, true]);
+});
+
+test('a chunk that is listed anew keeps what it had until the new is there', () => {
+  const atlas = atlasOf({ a: STREET, b: ROOFS }, [[0, 0, 0, 'a'], [1, 0, 0, 'b']]);
+  const { version } = atlas;
+  atlas.list({ level: 1, x: 0, y: 0, names: ['b'] });
+  assert.equal(atlas.version, version, 'the same again changes nothing');
+  const known: Record<string, Piece> = { a: STREET, b: ROOFS };
+  const take = () => atlas.take((name) => known[name], (name) => name in known);
+  atlas.list({ level: 1, x: 0, y: 0, names: ['b', 'c'] });
+  take();
+  assert.deepEqual([atlas.stops(0, 5, 5), atlas.stops(0, 23, 23), atlas.exposed(0, 5, 5)], [0, 255, true]);
+  known['c'] = piece((x, y) => (x === 5 && y === 5 ? { things: [ROOF] } : undefined));
+  take();
+  assert.deepEqual([atlas.stops(0, 5, 5), atlas.stops(0, 23, 23)], [255, 255]);
+});
+
 test('what hangs on a wall shows from its side only', () => {
   assert.ok(showsFrom(0, -1, -1) && showsFrom(3, 0, 0));
   assert.deepEqual([showsFrom(1, 2, -2), showsFrom(1, -2, 2), showsFrom(3, -2, 2), showsFrom(3, 2, 2)], [true, false, true, false]);

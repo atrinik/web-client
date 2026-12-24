@@ -49,8 +49,12 @@ export interface Chunk { readonly level: number; readonly x: number; readonly y:
 interface Sheet extends Chunk {
   /** Those that have arrived. */
   pieces: readonly { readonly piece: Piece; readonly starts: Uint32Array }[];
-  /** Nothing more is on its way. */
+  /** Nothing more is worth waiting for. Some of it may be missing for good. */
   settled: boolean;
+  /** All of it is here. Until then a tile without anything is dark and solid. */
+  complete: boolean;
+  /** Listed anew: what was here before stays until all of the new is settled, so that nothing blinks. */
+  kept: boolean;
   /** Some zone in it has a sky. */
   sky: boolean;
   /** Null for a tile without anything. */
@@ -101,11 +105,14 @@ export class Atlas implements Grid {
   list(chunk: Chunk): void {
     const key = tileKey(chunk.x, chunk.y);
     const level = this.#levels.get(chunk.level) ?? new Map<number, Sheet>();
+    const before = level.get(key);
+    if (before?.names.join() === chunk.names.join()) return;
     this.#levels.set(chunk.level, level);
     this.#last.delete(chunk.level);
     if (chunk.names.length > 0) {
       const tiles = this.size ** 2;
-      level.set(key, { ...chunk, pieces: [], settled: false, sky: false, cells: [], open: new Uint8Array(tiles), exposed: new Uint8Array(tiles) });
+      level.set(key, before ? { ...before, names: chunk.names, settled: false, kept: true }
+        : { ...chunk, pieces: [], settled: false, complete: false, kept: false, sky: false, cells: [], open: new Uint8Array(tiles), exposed: new Uint8Array(tiles) });
     } else level.delete(key);
     if (level.size === 0) this.#levels.delete(chunk.level);
     this.#changed();
@@ -115,10 +122,12 @@ export class Atlas implements Grid {
   take(get: (name: string) => Piece | undefined, settled: (name: string) => boolean): void {
     let changed = false;
     for (const sheet of this.sheets()) {
-      if (sheet.settled && sheet.pieces.length === sheet.names.length) continue;
+      if (sheet.settled && sheet.complete) continue;
       const pieces = sheet.names.flatMap((name) => get(name) ?? []).filter(({ chunkSize }) => chunkSize === this.size);
       const done = sheet.names.every(settled);
-      if (pieces.length === sheet.pieces.length && done === sheet.settled) continue;
+      if (sheet.kept ? !done : pieces.length === sheet.pieces.length && done === sheet.settled) continue;
+      sheet.kept = false;
+      sheet.complete = pieces.length === sheet.names.length;
       sheet.pieces = pieces.map((piece) => ({ piece, starts: startsOf(piece) }));
       sheet.sky = pieces.some(({ zones }) => zones.some(hasSky));
       sheet.settled = done;
@@ -153,20 +162,23 @@ export class Atlas implements Grid {
     const sheet = this.#sheet(level, x, y);
     if (!sheet) return undefined;
     const at = this.#at(sheet, x, y);
-    return (sheet.cells[at] ??= this.#read(sheet, at)) ?? undefined;
+    let cell = sheet.cells[at];
+    if (cell === undefined) sheet.cells[at] = cell = this.#read(sheet, at);
+    return cell ?? undefined;
   }
 
-  opaque(level: number, x: number, y: number): boolean { return this.cell(level, x, y)?.opaque === true; }
-  ground(level: number, x: number, y: number): boolean { return this.cell(level, x, y)?.ground === true; }
+  /** Whether a piece that is listed but not here may hold the tile. */
+  #unknown(level: number, x: number, y: number): boolean { return this.#sheet(level, x, y)?.complete === false && !this.cell(level, x, y); }
+
+  opaque(level: number, x: number, y: number): boolean { return this.cell(level, x, y)?.opaque ?? this.#unknown(level, x, y); }
+  ground(level: number, x: number, y: number): boolean { return this.cell(level, x, y)?.ground ?? this.#unknown(level, x, y); }
+  #covers(level: number, x: number, y: number): boolean { return this.cell(level, x, y)?.covers ?? this.#unknown(level, x, y); }
 
   /** What stops the light of the sky right above a tile, 0 to 255; undefined while a piece is on its way. */
   stops(level: number, x: number, y: number): number | undefined {
-    const sheet = this.#sheet(level, x, y);
-    if (sheet && !sheet.settled) return undefined;
-    const above = this.#sheet(level + 1, x, y);
-    if (above && !above.settled) return undefined;
-    if (this.cell(level + 1, x, y)?.covers) return 255;
-    return this.#sky(level, x, y, sheet) ? 0 : 255;
+    for (const at of [level, level + 1]) if (this.#unknown(at, x, y) && !this.#sheet(at, x, y)!.settled) return undefined;
+    if (this.#covers(level + 1, x, y)) return 255;
+    return this.#sky(level, x, y, this.#sheet(level, x, y)) ? 0 : 255;
   }
 
   /** Whether a tile is in a place with a sky. */
@@ -174,7 +186,7 @@ export class Atlas implements Grid {
     const cell = this.cell(level, x, y);
     if (cell) return cell.sky;
     // Nothing is there, which is like the rest of the place: air over a town, and rock around a cave.
-    if (sheet) return sheet.sky;
+    if (sheet) return sheet.complete && sheet.sky;
     const others = this.#levels.get(level);
     return !others || [...others.values()].some(({ sky }) => sky);
   }
@@ -190,10 +202,7 @@ export class Atlas implements Grid {
 
   /** Whether nothing covers a tile, however many levels up. */
   #free(level: number, x: number, y: number): boolean {
-    for (const above of this.#levels.keys()) if (above > level) {
-      const sheet = this.#sheet(above, x, y);
-      if (sheet && (!sheet.settled || this.cell(above, x, y)?.covers)) return false;
-    }
+    for (const above of this.#levels.keys()) if (above > level && this.#covers(above, x, y)) return false;
     return true;
   }
 

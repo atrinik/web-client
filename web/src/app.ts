@@ -52,6 +52,8 @@ export class App {
   #connection: Connection | undefined;
   /** Kept in memory only, to come back after a lost connection. */
   #login: Omit<Login, 'register'> | undefined;
+  /** What the last connection was made with. */
+  #part: Part | undefined;
   #attempt = 0;
   #tries = 0;
   #entered = 0;
@@ -160,6 +162,7 @@ export class App {
     this.#cancel = undefined;
     this.#tries = 0;
     this.#hangUp();
+    this.#part?.forget?.();
     this.play.value?.stop();
     this.play.value = undefined;
     this.lost.value = undefined;
@@ -197,6 +200,7 @@ export class App {
     try {
       const part = await this.#around.part(server.protocol);
       if (stale()) return;
+      this.#part = part;
       this.#connection = part.connect(server.address, { ...login, register }, { address: this.#around.page, later: this.#around.later }, {
         busy: mind((text) => (this.busy.value = text)),
         rules: mind((rules) => (this.rules.value = rules)),
