@@ -119,6 +119,41 @@ test('creatures glide from tile to tile and keep their identity', () => {
   assert.equal(drawn(7).length, 0);
 });
 
+test('what is between two tiles is drawn there, and walks from there', () => {
+  const { show, drawn, scene, world } = start();
+  const light = { radius: 5, flicker: false, color: [255, 200, 100] as const };
+  const wolf = object(LIVING, 7, { target: { id: 42, friend: false }, off: [0.25, -0.5] });
+  const here = (its: MapObject, at = '3,3') => state(0, 0, { 0: { [at]: tile([its]), '5,5': tile([object(ITEM, 8, { off: [-0.5, 0.25], align: 3, emitter: light })]), '0,0': tile([me]) } });
+  show(here(wolf), 1000);
+  assert.deepEqual([drawn(7)[0]!['tile'], drawn(7)[0]!['offset']], [[3, 3], [18, -3]]);
+  assert.deepEqual([drawn(8)[0]!['tile'], drawn(8)[0]!['offset']], [[5, 5], [-15, -3]]);
+  assert.ok([...world.set['setLight']!.values()].some(({ position }) => position[0] === 5 && position[1] === 5.75), 'its light is with it');
+  assert.deepEqual(scene.actor(42), { x: 3.25, y: 2.5, height: 0 });
+  // To another place on the same tile, and over its edge.
+  show(here({ ...wolf, off: [0.25, 0.25] }), 5000);
+  assert.deepEqual(drawn(7)[0]!['offset'], [18, -3], 'still where it was');
+  scene.frame(6000);
+  assert.deepEqual([drawn(7)[0]!['tile'], drawn(7)[0]!['offset']], [[3, 3], [0, 6]]);
+  show(here({ ...wolf, off: [-0.5, 0.25] }, '4,3'), 9000);
+  assert.deepEqual([drawn(7)[0]!['tile'], drawn(7)[0]!['offset']], [[4, 3], [-24, -6]], 'the same place, seen from the next tile');
+  scene.frame(10_000);
+  assert.deepEqual(drawn(7)[0]!['offset'], [-18, -3]);
+});
+
+test('the view is on the player, also between two tiles', () => {
+  const { show, scene } = start();
+  const at = (off: readonly [number, number], ...self: MapObject[]): MapState => {
+    const now = state(2, 2, { 0: { '2,2': tile([object(FLOOR, 1), ...self]) } });
+    return { ...now, player: { ...now.player, off } };
+  };
+  show(at([0.25, -0.25]), 0);
+  assert.deepEqual(scene.frame(0), [2.75, 2.25], 'before their own picture is there');
+  show(at([0.25, -0.25], { ...me, off: [0.25, -0.25] }), 1000);
+  assert.deepEqual(scene.frame(1000), [2.75, 2.25]);
+  show(at([-0.25, -0.25], { ...me, off: [-0.25, -0.25] }), 2000);
+  assert.deepEqual(scene.frame(9000), [2.25, 2.25]);
+});
+
 test('creatures and items fade in and out, and what is going cannot be picked or marked', () => {
   const { show, drawn, scene, world } = start();
   const wolf = object(LIVING, 7, { target: { id: 42, friend: false } });

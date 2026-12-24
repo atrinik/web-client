@@ -12,8 +12,13 @@ export interface Emitter {
   readonly color: readonly [number, number, number];
 }
 
+/** How far something is from the middle of its tile, along x and y: from -0.5 to just below 0.5, since its tile is the nearest one. */
+export type Off = readonly [number, number];
+
 export interface MapObject {
   readonly layer: number;
+  /** Where it is on its tile; nothing for the middle. Walls, roofs, rocks and floors have none. */
+  readonly off?: Off;
   /** A face number, or an animation number if `animated`. */
   readonly face: number;
   readonly flags: number;
@@ -99,8 +104,8 @@ export interface MapState {
   readonly info: MapInfo;
   readonly width: number;
   readonly height: number;
-  /** The player's tile and level. */
-  readonly player: { readonly x: number; readonly y: number; readonly level: number; readonly subLayer: number };
+  /** The player's tile and level, and where they are on that tile, as their own object says too. */
+  readonly player: { readonly x: number; readonly y: number; readonly off?: Off; readonly level: number; readonly subLayer: number };
   /** The player's place in the server's own coordinates of this map. */
   readonly position: readonly [number, number];
   readonly levels: ReadonlyMap<number, Level>;

@@ -202,6 +202,7 @@ export class Lighting {
         // What is drawn after a wall hangs on its front.
         const front = kind === LayerKind.EFFECT || kind === LayerKind.WALL ? this.#pieces(tile) : undefined;
         const [dx, dy] = front?.some(({ south }) => south) ? [0, FRONT] : front?.some(({ east }) => east) ? [FRONT, 0] : [0, 0];
+        const [right, down] = object.off ?? [0, 0];
         const name = `${level} ${x} ${y}${ground ? ' ground' : dx || dy ? ' front' : ''}`;
         const known = lamps.get(name);
         if (known) {
@@ -214,7 +215,7 @@ export class Lighting {
           continue;
         }
         lamps.set(name, {
-          level, x: tileX(key) + 0.5 + dx, y: tileY(key) + 0.5 + dy, radius: emitter.radius, color: [...emitter.color], count: 1, before: [dx, dy],
+          level, x: tileX(key) + 0.5 + right + dx, y: tileY(key) + 0.5 + down + dy, radius: emitter.radius, color: [...emitter.color], count: 1, before: [dx, dy],
           height: (kind === LayerKind.WALL ? 44 : ground ? 6 : 20) + (object.height ?? 0),
           flicker: emitter.flicker || (object.animated !== undefined && emitter.color[0] > emitter.color[1] && emitter.color[1] > emitter.color[2]),
         });
