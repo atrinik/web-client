@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { setTimeout as pause } from 'node:timers/promises';
+import { createHash } from 'node:crypto';
+import { mock, test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { Pieces } from '../../src/atrinik/pieces.ts';
 
 /** Two of the samples of tilewright-world, by their names. */
@@ -9,6 +10,9 @@ const DATA = new Map([
   [EMPTY, 'VFdQQwEBAAAAAAAAAA=='],
   [ODD, 'VFdQQwEBAAQEaGlnaANsb3cEdGlueQR2YXN0AQQAAv////////8PAQP/////////DwIEAQAAAAAAAAADBP///////+//AQAA/v8DCAD/////DwECAAD+////DwAA/////w8='],
 ].map(([name, data]) => [name!, Uint8Array.from(atob(data!), (letter) => letter.charCodeAt(0))]));
+
+// A checksum is made on another thread, which takes as long as it takes. Here it is made at once.
+mock.method(crypto.subtle, 'digest', (_: string, data: Uint8Array) => Promise.resolve(Uint8Array.from(createHash('sha256').update(data).digest()).buffer));
 
 function start(answer: (name: string, options: RequestInit, asked: number) => Response | Promise<Response>) {
   const asked: string[] = [];
@@ -26,8 +30,7 @@ function start(answer: (name: string, options: RequestInit, asked: number) => Re
       return () => void later.splice(later.indexOf(entry) >>> 0, 1);
     },
   }, () => (changes += 1));
-  // The checksums are made on another thread.
-  const settle = () => pause(20);
+  const settle = async () => { for (let i = 0; i < 20; i += 1) await setImmediate(); };
   return { pieces, asked, later, settle, changes: () => changes };
 }
 const good = (name: string) => new Response(DATA.get(name));
