@@ -411,8 +411,12 @@ export class Scene implements Drawn {
         const frames = object.animated ? framesOf(this.#animations[object.face], object.animated.direction, object.animated.flags) : [object.face];
         const sprites = frames.flatMap((face) => this.#art.get(face) ?? []);
         waits = sprites.length === 0 || sprites.length < frames.length;
-        if (!waits) this.#fades.put(`figure ${key}`, { ...this.#input(level, ...tile, z, object, frames, sprites, undefined, at, id), ...place }, known || atOnce ? 1 : 0, now);
-        else if (!known) continue;
+        if (!waits) {
+          const input = this.#input(level, ...tile, z, object, frames, sprites, undefined, at, id);
+          // A pack of them does not march in step: neighbours are far apart in rounds of 1, 1.5 and 2 seconds.
+          const { animation } = input;
+          this.#fades.put(`figure ${key}`, { ...input, ...(animation && { animation: { ...animation, phaseMillis: (key * 618) % 6000 } }), ...place }, known || atOnce ? 1 : 0, now);
+        } else if (!known) continue;
       }
       if (looks || waits) this.#world.update(id, place);
       this.#figures.set(key, { id, figure, height, z, at: now, waits });

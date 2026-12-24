@@ -1090,6 +1090,25 @@ test('figures that come later fade in, and fade out where they were', () => {
   assert.equal(world.objects.size, count);
 });
 
+test('figures of a kind do not move their feet in step', () => {
+  const animations = [{ name: '', facings: 1, faces: [] }, { name: 'walk', facings: 1, faces: [7, 8] }];
+  const world = new FakeWorld();
+  const art: Sprites = { get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: face === 1 ? 23 : 60 } }), loading: () => false, outline: () => undefined, name: () => 'x' };
+  const scene = new Scene(world as unknown as World, art, animations, new Cover(), new Mason((id) => ({ id }) as never));
+  scene.apply({ state: state(0, 0, { 0: field() }), reset: true, changed: new Map(), hits: [] }, new Set(), 0);
+  const walking = object(LIVING, 1, { animated: { speed: 4, direction: 1, flags: 1, state: 0 } });
+  const phases = (now: number, x: number) => {
+    scene.frame(now, undefined, [1, 2].map((key) => ({ key, level: 0, x: x + key, y: 0, object: walking })));
+    return [...world.objects.values()].flatMap(({ animation }) => animation?.phaseMillis ?? []);
+  };
+  const [one, two] = phases(0, 1);
+  for (const round of [1000, 1500, 2000]) {
+    const away = Math.abs(one! - two!) % round;
+    assert.ok(Math.min(away, round - away) > round / 4, `${round}`);
+  }
+  assert.deepEqual(phases(16, 1.5), [one, two], 'and each goes on where it was');
+});
+
 test('figures go with their level and with the world, and nobody stands where nothing is known', () => {
   const { scene, show, drawn, cover } = start();
   cover.apply(over(0), state(0, 0, { 0: {} }));
