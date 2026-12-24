@@ -120,6 +120,8 @@ export interface MapUpdate {
   readonly reset: boolean;
   /** Per level, the keys of its changed or forgotten tiles. A level not in the state is gone. */
   readonly changed: ReadonlyMap<number, ReadonlySet<number>>;
+  /** Those are all far off the screen. */
+  readonly far?: boolean;
   readonly hits: readonly Hit[];
 }
 

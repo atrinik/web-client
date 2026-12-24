@@ -9,7 +9,7 @@ import { Type } from '../play/items.ts';
 import { has, type Having, type Play } from '../play/play.ts';
 import type { MapObject, Tile } from '../world/map.ts';
 import { leads } from '../world/chart.ts';
-import { paint, RADIUS, SIDE, tileColor } from '../world/minimap.ts';
+import { paint, RADIUS, SIDE, tileColor, type Painted } from '../world/minimap.ts';
 import { Window } from './parts.tsx';
 
 const FRIEND = '#8fc88a';
@@ -51,13 +51,14 @@ export function MiniMap({ play, library, open }: { play: Play; library: Library 
     const color = painter(library);
     const ground = document.createElement('canvas');
     ground.width = ground.height = SIDE;
+    let [painted, version] = [new WeakMap() as Painted, colors.changed.value];
     const draw = () => {
-      void colors.changed.value;
+      if (version !== colors.changed.value) [painted, version] = [new WeakMap(), colors.changed.value];
       const state = play.map.value;
       const sheet = state && canvas.current && sharpen(canvas.current);
       if (!sheet) return;
       const { context, width } = sheet;
-      ground.getContext('2d')!.putImageData(new ImageData(paint(state, color), SIDE, SIDE), 0, 0);
+      ground.getContext('2d')!.putImageData(new ImageData(paint(state, color, painted), SIDE, SIDE), 0, 0);
       // The corners of the turned square lie outside the round frame.
       const tile = (width / 2) / RADIUS;
       context.save();

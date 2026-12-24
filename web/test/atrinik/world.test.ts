@@ -4,7 +4,7 @@ import { decodeServer, encodeServer, Thing_Body, Thing_Kind, Tile_Door, type Arr
 import type { Piece } from '@seraphinastudios/tilewright-pack/piece';
 import { Atlas, showsFrom } from '../../src/atrinik/atlas.ts';
 import { World, type Stock } from '../../src/atrinik/world.ts';
-import { LayerKind, tileKey } from '../../src/world/map.ts';
+import { LayerKind, tileKey, tileX, tileY } from '../../src/world/map.ts';
 import { GRASS, pack, piece, ROOF, ROOFS, SIZE, STREET, WALL, type Spot } from './town.ts';
 
 const settled = () => true;
@@ -227,6 +227,73 @@ test('the player stands on their tile, turned as the server says', () => {
   assert.equal(own.animated!.direction, 4, 'a quarter of a turn from north is east, the fourth');
   assert.equal(tile(world, 0, 10, 10)!.objects.has(LayerKind.LIVING), false);
   assert.ok([...update.changed.get(0)!].length < 200, 'only what differs is told');
+});
+
+test('the far edge of the view follows a frame or two after the player, and nothing near does', () => {
+  const { world, all } = start(0, 3.5, 3.5);
+  world.view(200, 200);
+  all();
+  let now = performance.now();
+  /** There the glide has ended. */
+  const go = (x: number, y: number) => { world.see(moved(x, y)); world.own(now += 1000); };
+  const corners = () => { const at = [...world.state!.levels.get(0)!.keys()].map((key) => [tileX(key), tileY(key)] as const); return [Math.max(...at.map(([x]) => x)), Math.max(...at.map(([, y]) => y))]; };
+  const [right, bottom] = corners();
+  go(4.5, 4.5);
+  const first = world.fill()!;
+  assert.deepEqual([first.state.player.x, first.far, world.rest], [4, false, true]);
+  assert.deepEqual(corners(), [right, bottom]);
+  const next = world.fill()!;
+  assert.deepEqual([next.far, corners()], [true, [right! + 1, bottom]]);
+  const last = world.fill()!;
+  assert.deepEqual([last.far, corners(), world.rest, world.fill()], [true, [right! + 1, bottom! + 1], false, undefined]);
+  for (const { changed } of [next, last]) for (const key of changed.get(0)!) assert.ok(Math.abs(tileX(key) - 4) + Math.abs(tileY(key) - 4) > 15);
+  // Whoever goes on before that stays at most one tile ahead of it.
+  go(5.5, 5.5);
+  world.fill();
+  go(6.5, 6.5);
+  world.fill();
+  assert.deepEqual(corners(), [right! + 2, bottom! + 2]);
+  // A step while some is left waits for its time, and nothing of it shows before.
+  assert.ok(world.rest);
+  go(7.5, 6.5);
+  assert.equal(world.fill(false), undefined);
+  assert.equal(world.fill()!.state.player.x, 7);
+  // Taken far away, the player is not waited for.
+  go(20.5, 5.5);
+  world.fill();
+  assert.equal(world.rest, false);
+});
+
+test('where the far edge could be seen it is never late', () => {
+  for (const [width, height, late] of [[640, 360, true], [1920, 1080, false]] as const) {
+    const { world, all } = start(0, 3.5, 3.5);
+    world.view(width, height);
+    all();
+    world.see(moved(4.5, 4.5));
+    world.own(performance.now() + 1000);
+    world.fill();
+    assert.equal(world.rest, late, `${width}`);
+  }
+});
+
+test('a level that is left behind goes with the next step', () => {
+  const tower = piece((x, y) => (x === 28 && y === 3 ? { things: [ROOF] } : undefined));
+  const { world, deliver } = start(0, 4.5, 3.5);
+  world.view(200, 200);
+  world.list(LIST);
+  world.use(pack());
+  deliver(1, STREET);
+  deliver(2, tower);
+  world.fill();
+  assert.equal(world.state!.levels.get(1)?.size, 1);
+  let now = performance.now();
+  const go = (x: number) => { world.see(moved(x, 3.5)); world.own(now += 1000); return world.fill(); };
+  go(3.5);
+  assert.equal(world.state!.levels.get(1)?.size, 1);
+  const { far, changed } = world.fill()!;
+  assert.deepEqual([far, changed.get(1)?.size, world.state!.levels.get(1)?.size], [true, 1, 0]);
+  go(2.5);
+  assert.equal(world.state!.levels.has(1), false);
 });
 
 test('another place starts anew', () => {

@@ -180,11 +180,15 @@ export class Scene implements Drawn {
   /** What each tile was drawn on. */
   readonly #ground = new Map<number, Map<number, string>>();
   readonly #levels = new Set<number>();
+  /** Tiles that had a part of a larger object, by level. */
+  readonly #large = new Map<number, Set<number>>();
   readonly #sent = new Sent();
   readonly #fades: Fades;
   #state: MapState | undefined;
   /** The highest level that is drawn: with a roof or the ground over the player, their own. */
   #top = Infinity;
+  /** With which frame from now on the light is worked out for what came far off the screen; 0 if it is. */
+  #unlit = 0;
   #next = 1;
 
   constructor(world: World, art: Sprites, animations: readonly AnimationEntry[], cover: Cover, mason: Mason) {
@@ -332,8 +336,15 @@ export class Scene implements Drawn {
     this.#fades.drop((level) => !state.levels.has(level) || !this.shows(level));
     this.#grid.follow(state);
     this.#settings();
-    this.#lighting.apply(state, this.#grid, this.#ownEmitter(), top, (tile) => this.#pieces(tile));
+    // Both together would make for a long frame, so the light waits for the next one.
+    if (update.far && !update.reset && before && [...before.levels.keys()].every((level) => state.levels.has(level))) this.#unlit = 2;
+    else this.#light();
     this.#world.setCutaway({ tile: [state.player.x, state.player.y], level: state.player.level });
+  }
+
+  #light(): void {
+    this.#unlit = 0;
+    this.#lighting.apply(this.#state!, this.#grid, this.#ownEmitter(), this.#top, (tile) => this.#pieces(tile));
   }
 
   /** Draws what was waiting for art that has arrived. */
@@ -423,6 +434,7 @@ export class Scene implements Drawn {
     this.#fades.frame(now);
     const state = this.#state;
     if (state === undefined) return [0, 0];
+    if (this.#unlit > 0 && (this.#unlit -= 1) === 0) this.#light();
     const own = this.#actors.get('self');
     const { x, y, off: [dx, dy] = MIDDLE } = state.player;
     const at = live ? this.#follow(live, now) : own ? this.#at(own, now) : { x: x + dx, y: y + dy, height: this.#height(state.player.level, tileKey(state.player.x, state.player.y)) + state.player.level * STOREY };
@@ -442,7 +454,7 @@ export class Scene implements Drawn {
       this.#world.setFog(level, null);
       if (level !== 0) this.#world.setLevel(level, null);
     }
-    for (const map of [this.#tiles, this.#placed, this.#upper, this.#built, this.#roofed, this.#rocky, this.#frames, this.#hung, this.#actors, this.#figures, this.#waiting, this.#ground, this.#lying, this.#revealed]) map.clear();
+    for (const map of [this.#tiles, this.#placed, this.#upper, this.#built, this.#roofed, this.#rocky, this.#frames, this.#hung, this.#actors, this.#figures, this.#waiting, this.#ground, this.#lying, this.#revealed, this.#large]) map.clear();
     this.#levels.clear();
     this.#solid = new Set();
     this.#figured = -Infinity;
@@ -483,12 +495,13 @@ export class Scene implements Drawn {
     for (const [level, keys] of dirty) {
       const [tiles, drawn, found] = [this.#shown(level), this.#tiles.get(level), new Set<number>()];
       all.set(level, found);
-      if (!tiles || !drawn) continue;
+      const large = this.#large.get(level);
+      if (!tiles || !drawn || !large) continue;
       for (const key of keys) {
         if (this.#ground.get(level)?.get(key) === this.#footing(level, key)) continue;
         for (let dy = 0; dy < LARGEST; dy += 1) for (let dx = 0; dx < LARGEST; dx += 1) {
           const near = tileKey(tileX(key) + dx, tileY(key) + dy);
-          for (const id of drawn.get(near)?.values() ?? []) if (this.#placed.get(id)!.object.part !== undefined) found.add(near);
+          if (large.has(near)) for (const id of drawn.get(near)?.values() ?? []) if (this.#placed.get(id)!.object.part !== undefined) found.add(near);
         }
       }
     }
@@ -502,6 +515,8 @@ export class Scene implements Drawn {
     const loose: Loose = new Map();
     const lost: Lost[] = [];
     const redraw: [number, number, Tile | undefined][] = [];
+    /** Where something came or went that others go on from. */
+    const joins = new Map([...dirty.keys()].map((level) => [level, new Set<number>()]));
     for (const [level, keys] of dirty) {
       const tiles = this.#shown(level);
       if (level !== 0 && state.levels.has(level) && !this.#levels.has(level)) this.#world.setLevel(level, { elevation: level * STOREY });
@@ -516,6 +531,7 @@ export class Scene implements Drawn {
           const placed = this.#placed.get(id)!;
           if (object === placed.object && !moved && !again && !(object.part !== undefined && lifted.get(level)!.has(key))) continue;
           drawn!.get(key)!.delete(layer);
+          if (this.#isJoined(id, placed.object)) joins.get(level)!.add(key);
           this.#placed.delete(id);
           this.#lying.delete(id);
           this.#conceal(id);
@@ -537,7 +553,11 @@ export class Scene implements Drawn {
       for (const object of tile?.objects.values() ?? []) {
         if (this.#tiles.get(level)?.get(key)?.has(object.layer)) continue;
         this.#put(level, key, tile!, object, loose, lost, now, atOnce);
+        const id = this.#tiles.get(level)?.get(key)?.get(object.layer);
+        if (id !== undefined && this.#isJoined(id, object)) joins.get(level)!.add(key);
       }
+      // What hangs there goes by all of the tile's walls, also those that have no picture.
+      for (const id of this.#tiles.get(level)?.get(key)?.values() ?? []) if (this.#hung.has(id)) joins.get(level)!.add(key);
     }
     for (const { id, spot, object } of lost) this.#fades.leave(`${spot} ${object.face}`, id, now);
     for (const [who, { actor }] of loose) {
@@ -545,12 +565,18 @@ export class Scene implements Drawn {
       else this.#fades.leave(who, actor.id, now);
       if (this.#actors.get(who) === actor) this.#actors.delete(who);
     }
-    this.#join(dirty);
+    this.#join(joins);
     for (const level of dirty.keys()) {
       if (state.levels.has(level)) continue;
       this.#tiles.delete(level);
       this.#ground.delete(level);
+      this.#large.delete(level);
     }
+  }
+
+  /** Whether an object looks as what is around it lets it, or the other way round. */
+  #isJoined(id: number, { layer, roof, door }: MapObject): boolean {
+    return roof === true || door === true || layer % LAYER_KINDS === LayerKind.WALL || this.#built.has(id) || this.#roofed.has(id) || this.#rocky.has(id) || this.#hung.has(id);
   }
 
   /** Creatures keep their identity from tile to tile; the player's own has none on the wire. */
@@ -630,9 +656,9 @@ export class Scene implements Drawn {
     return found;
   }
 
-  /** Draws the walls and roofs on changed tiles, and those that end there. */
-  #join(dirty: ReadonlyMap<number, ReadonlySet<number>>): void {
-    for (const [level, keys] of dirty) {
+  /** Draws the walls and roofs on these tiles, and those that end there. */
+  #join(changed: ReadonlyMap<number, ReadonlySet<number>>): void {
+    for (const [level, keys] of changed) {
       const around = new Set<number>();
       for (const key of keys) for (const [dx, dy] of AROUND) around.add(tileKey(tileX(key) + dx, tileY(key) + dy));
       for (const key of around) {
@@ -747,6 +773,7 @@ export class Scene implements Drawn {
     const kind = object.layer % LAYER_KINDS;
     const subLayer = Math.floor(object.layer / LAYER_KINDS);
     const footprint = object.part === undefined ? undefined : SHAPES[object.part >> 4];
+    if (object.part !== undefined) this.#large.set(level, (this.#large.get(level) ?? new Set<number>()).add(key));
     const [x, y] = firstTile(key, object);
     // Tilewright adds the height of the tile the art stands on, its first one.
     const wanted = this.#rest(level, key) + (kind === LayerKind.FLOOR ? 0 : floorOf(tile, subLayer, false) ?? 0) + (object.height ?? 0);
@@ -915,28 +942,29 @@ export class Scene implements Drawn {
     const state = this.#state!;
     const grid = this.#grid;
     for (const [level, tiles] of state.levels) {
+      const part = grid.part(tiles);
+      const place = [...part.origin, part.width];
       // Levels above follow the ground of the player's.
-      const heights = new Array<number | null>(grid.size).fill(null);
+      const heights = new Array<number | null>(part.width * part.height).fill(null);
       const fog = new Uint8Array(grid.size);
       const tall = new Uint8Array(grid.size);
       for (const [key, tile] of tiles) {
         const at = grid.at(key);
         if (at < 0) continue;
-        if (floorOf(tile, 0, true) !== undefined) heights[at] = this.#height(level, key);
+        const floor = floorOf(tile, 0, true);
+        if (floor !== undefined) heights[(tileY(key) - part.origin[1]) * part.width + tileX(key) - part.origin[0]] = this.#rest(level, key) + floor;
         if (tile.objects.size === 0) continue;
         this.#see(fog, at, key, tile);
         for (const layer of tile.objects.keys()) if (layer % LAYER_KINDS > LayerKind.FLOOR_MASK) tall[at] = 1;
       }
-      const values = { ...grid.place, values: heights };
-      if (!this.#sent.changed(`${level}`, grid.place.origin, heights)) {
+      const values = { ...part, values: heights };
+      if (!this.#sent.changed(`${level}`, place, heights)) {
         // The same ground as before.
       } else if (level === 0) this.#world.setHeights(values);
       else this.#world.setLevel(level, { elevation: level * STOREY, heights: values });
       // Open ground fades out where the known ends; trees, walls and upper floors do not.
-      const from = level === state.player.level ? tall : undefined;
-      if (this.#sent.changed(`fog ${level}`, grid.place.origin, fog, from ?? [])) {
-        this.#world.setFog(level, { ...grid.place, tiles: grid.spread(fog, 1, from) });
-      }
+      const spread = grid.spread(fog, part, 1, level === state.player.level ? tall : undefined);
+      if (this.#sent.changed(`fog ${level}`, place, spread)) this.#world.setFog(level, { ...part, tiles: spread });
     }
     for (const level of [...this.#levels]) {
       if (state.levels.has(level)) continue;
