@@ -522,10 +522,30 @@ test('light: walls, lamps and darkness come from the server', () => {
   const lights = [...world.set['setLight']!.values()].filter((each) => each.position[0] > 1);
   assert.deepEqual(lights.map(({ position }) => position), [[3.5, 0.5], [4.5, 0.5]], 'also the one seen before');
   assert.ok(lights[0].color[0] > lights[0].color[1] && lights[0].color[1] > lights[0].color[2]);
-  const { tiles } = world.set['setAmbient']!.get(0);
-  assert.equal(tiles[index(0) * 3], 204, 'daylight is one, of 1.25 at most');
-  assert.equal(tiles[index(5) * 3], 1, 'darkness stays dark beside light');
+  const { tiles, origin, width } = world.set['setAmbient']!.get(0);
+  const share = (x: number) => tiles[(-origin[1] * width + x - origin[0]) * 3];
+  assert.equal(share(0), 204, 'daylight is one, of 1.25 at most');
+  assert.equal(share(5), 1, 'darkness stays dark beside light');
   assert.equal(world.set['setSky']!.get(''), null, 'no sky without a structure');
+});
+
+test('the light of what came far away is worked out two frames later, or with the next step', () => {
+  const { world, scene, show } = start();
+  const wall = () => tile([object(WALL, 2)], { occluder: { bits: 1, sides: 0xffff, down: 15 } });
+  const [here, near, far] = [tile([object(FLOOR, 1)]), wall(), wall()];
+  const has = (x: number) => { const { bodies, origin, width } = world.set['setWalls']!.get(0); return bodies[-origin[1] * width + x - origin[0]] === 255; };
+  const come = (tiles: Tiles, x: number, more: Partial<MapUpdate>) =>
+    scene.apply({ state: state(x, 0, { 0: tiles }), reset: false, changed: new Map([[0, new Set([tileKey(3, 0), tileKey(25, 0), tileKey(26, 0)])]]), hits: [], ...more }, new Set(), 0);
+  show(state(0, 0, { 0: { '0,0': here, '3,0': near } }));
+  come({ '0,0': here, '3,0': near, '25,0': far }, 0, { far: true });
+  assert.deepEqual([has(3), has(25)], [true, false]);
+  scene.frame(0, undefined);
+  assert.equal(has(25), false);
+  scene.frame(16, undefined);
+  assert.equal(has(25), true);
+  come({ '0,0': here, '3,0': near, '25,0': far, '26,0': far }, 0, { far: true });
+  come({ '0,0': here, '3,0': near, '25,0': far, '26,0': far }, 1, {});
+  assert.equal(has(26), true);
 });
 
 test('lamps get stronger and reach further with the server\'s radius', () => {

@@ -38,15 +38,22 @@ export function tileColor(tile: Tile, color: (object: MapObject) => Color | unde
   return covered ? mixed : undefined;
 }
 
+/** The colours of tiles that were painted before, for as long as `color` gives the same ones. */
+export type Painted = WeakMap<Tile, readonly number[] | null>;
+
 /** The ground around the player from straight above, a pixel per tile, north up. What was never seen stays clear. */
-export function paint({ levels, player }: MapState, color: (object: MapObject) => Color | undefined): Uint8ClampedArray<ArrayBuffer> {
+export function paint({ levels, player }: MapState, color: (object: MapObject) => Color | undefined, painted: Painted = new WeakMap()): Uint8ClampedArray<ArrayBuffer> {
   const out = new Uint8ClampedArray(SIDE * SIDE * 4);
   const level = levels.get(player.level);
   for (let at = 0; at < SIDE * SIDE; at += 1) {
     const tile = level?.get(tileKey(player.x - RADIUS + (at % SIDE), player.y - RADIUS + Math.floor(at / SIDE)));
-    const mixed = tile && tileColor(tile, color);
+    if (!tile) continue;
+    let mixed = painted.get(tile);
+    if (mixed === undefined) painted.set(tile, (mixed = tileColor(tile, color) ?? null));
     if (!mixed) continue;
-    out.set([...mixed.map((value) => value * (tile.fog ? REMEMBERED : 1)), 255], at * 4);
+    const light = tile.fog ? REMEMBERED : 1;
+    for (let part = 0; part < 3; part += 1) out[at * 4 + part] = mixed[part]! * light;
+    out[at * 4 + 3] = 255;
   }
   return out;
 }

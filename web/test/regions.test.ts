@@ -85,5 +85,7 @@ test('the small map shows the ground, walls and ways out around the player', () 
   assert.deepEqual(at(1, 0), [55, 44, 33, 255], 'darker when remembered');
   assert.deepEqual(at(0, 1), [76, 76, 76, 255], 'a wall hides the ground and is lighter than its art');
   assert.deepEqual([at(-1, 0), at(0, -1)], [[214, 150, 84, 255], [255, 214, 90, 255]]);
+  const known = new WeakMap();
+  for (let time = 0; time < 2; time += 1) assert.deepEqual(paint(state, ({ face }) => (time === 0 ? colors[face] : assert.fail('asked again')), known), pixels);
   assert.deepEqual([at(-2, 0)[3], at(5, 5)[3], pixels.filter((value, i) => i % 4 === 3 && value > 0).length], [0, 0, 5]);
 });

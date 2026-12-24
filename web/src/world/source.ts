@@ -40,6 +40,8 @@ export interface WorldSource {
   readonly hidden?: boolean;
   /** Takes up more of the world that is there without a word from the server; nothing if there is no more for now. */
   fill(): MapUpdate | undefined;
+  /** The last `fill` left something for the next frame that does not show yet, so that no frame has all of the work. */
+  readonly rest?: boolean;
   /** Whether something that is in sight belongs to the place, as its author built it; undefined where nothing tells. */
   fixed(level: number, x: number, y: number, object: MapObject): boolean | undefined;
 }

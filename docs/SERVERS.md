@@ -43,6 +43,11 @@ objects of each kind, one for each sub-layer. A source with `others` gives every
 apart from the tiles, so the world is not composed anew when somebody walks. A `key` that is new fades in, and
 one that is missing fades out where it was.
 
+**One tile, several frames.** A frame at a new tile has the most to do. A source with `rest` says that `fill`
+left some of it for the next frame: the new server's far edge of the world follows the player like that. An
+update that is `far` changes only what is well off the screen, and the scene works out its light two frames
+later. Whatever is on the screen changes at once.
+
 `test/boundaries.test.ts` fails when shared code or a shared test imports from a
 server's folder, types included. Only `servers.ts` may, with `import()`.
 

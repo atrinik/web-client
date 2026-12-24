@@ -10,6 +10,22 @@ export type Spot = readonly [level: number, x: number, y: number];
 /** How far one sees, in tiles from one middle to the other. */
 export const SIGHT = 18;
 
+/** The same grid around a tile, which is asked only once about each tile. */
+export function remembered(grid: Grid, x: number, y: number): Grid {
+  const side = 2 * SIGHT + 1;
+  const memo = (ask: (level: number, x: number, y: number) => boolean) => {
+    const levels = new Map<number, Uint8Array>();
+    return (level: number, tx: number, ty: number) => {
+      let known = levels.get(level);
+      if (!known) levels.set(level, (known = new Uint8Array(side * side)));
+      const at = (ty - y + SIGHT) * side + tx - x + SIGHT;
+      if (known[at] === 0) known[at] = ask(level, tx, ty) ? 2 : 1;
+      return known[at] === 2;
+    };
+  };
+  return { opaque: memo((...tile) => grid.opaque(...tile)), ground: memo((...tile) => grid.ground(...tile)) };
+}
+
 const [STEP_X, STEP_Y, STEP_LEVEL] = [1, 2, 4] as const;
 
 /**
@@ -21,6 +37,7 @@ const [STEP_X, STEP_Y, STEP_LEVEL] = [1, 2, 4] as const;
  * - It changes level halfway from one to the next, and the higher one must have no ground there.
  */
 export function clear(grid: Grid, from: Spot, to: Spot): boolean {
+  if (from[0] === to[0]) return flat(grid, from, to);
   let [level, x, y] = from;
   const [levels, across, down] = to.map((end, i) => Math.abs(end - from[i]!)) as [number, number, number];
   const [up, right, below] = to.map((end, i) => Math.sign(end - from[i]!)) as [number, number, number];
@@ -51,5 +68,23 @@ export function clear(grid: Grid, from: Spot, to: Spot): boolean {
     if (steps & STEP_LEVEL) [level, nextLevel] = [level + up, nextLevel + 2 * stepLevel];
     if (steps & STEP_X) [x, nextX] = [x + right, nextX + 2 * stepX];
     if (steps & STEP_Y) [y, nextY] = [y + below, nextY + 2 * stepY];
+  }
+}
+
+/** The same rule on one level, which is most of the work of looking around. */
+function flat(grid: Grid, [level, x, y]: Spot, [, toX, toY]: Spot): boolean {
+  const [across, down] = [Math.abs(toX - x), Math.abs(toY - y)];
+  const [right, below] = [Math.sign(toX - x), Math.sign(toY - y)];
+  let [nextX, nextY] = [across === 0 ? Infinity : down || 1, down === 0 ? Infinity : across || 1];
+  const [stepX, stepY] = [2 * nextX, 2 * nextY];
+  if (across === 0 && down === 0) return true;
+  for (;;) {
+    const [goesX, goesY] = [nextX <= nextY, nextY <= nextX];
+    // Between two tiles that meet at a corner nothing passes.
+    if (goesX && goesY && grid.opaque(level, x + right, y) && grid.opaque(level, x, y + below)) return false;
+    if (goesX) [x, nextX] = [x + right, nextX + stepX];
+    if (goesY) [y, nextY] = [y + below, nextY + stepY];
+    if (x === toX && y === toY) return true;
+    if (grid.opaque(level, x, y)) return false;
   }
 }

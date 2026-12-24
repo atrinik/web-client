@@ -53,6 +53,8 @@ export class Lighting {
   #outdoors: MapState | undefined;
   /** What stops the sky over each cell of the grid, by level. */
   #roofs = new Map<number, Uint8Array>();
+  /** The cells of the grid with walls that are shapes, by level. */
+  #shapes = new Map<number, ReadonlySet<number>>();
   readonly #walled = new Set<number>();
   /** Levels that are only the roof of the one below; the scene has no tiles there. */
   readonly #bare = new Set<number>();
@@ -120,7 +122,8 @@ export class Lighting {
     const outdoors = above === 0 || state.whole ? undefined : this.#outdoors;
     // Under a roof the server takes the storeys above out of the view, but outside they still cast their shadows.
     const levels = new Set([...state.levels.keys(), ...[...(outdoors?.levels.keys() ?? [])].filter((level) => level > player.level)]);
-    this.#roofs = new Map([...levels].map((level) => [level, this.#cover.spread(level, grid, player.level, this.#shapes(state, grid, level))]));
+    this.#shapes = new Map([...levels].map((level) => [level, this.#shaped(state, grid, level)]));
+    this.#roofs = new Map([...levels].map((level) => [level, this.#cover.spread(level, grid, player.level, this.#shapes.get(level))]));
     const sky = state.whole ? this.#roofs.get(player.level)?.some((stop) => stop < 200) === true : this.#cover.open(player.level);
     if (sky !== this.#sky) {
       this.#sky = sky;
@@ -146,8 +149,7 @@ export class Lighting {
     }
   }
 
-  /** The cells of the grid with walls that are shapes. */
-  #shapes(state: MapState, grid: Grid, level: number): Set<number> {
+  #shaped(state: MapState, grid: Grid, level: number): Set<number> {
     const found = new Set<number>();
     for (const [key, tile] of state.levels.get(level) ?? []) if (this.#pieces(tile)) found.add(grid.at(key));
     return found;
@@ -320,13 +322,13 @@ export class Lighting {
     }
     // A wall shows the light before it, also where the player never saw the ground: at least the light of the sky there.
     const before = new Uint8Array(shares.length);
-    for (const at of this.#shapes(state, grid, level)) for (const front of [at + 1, at + grid.place.width]) {
+    for (const at of this.#shapes.get(level)!) for (const front of [at + 1, at + grid.place.width]) {
       if (at >= 0 && front < grid.size && shares[front * 3] === 0) put(before, front, 0);
     }
-    if (!this.#sent.changed(`ambient ${level}`, grid.place.origin, shares, before)) return;
-    const tiles = grid.spread(shares, 3);
-    for (let at = 0; at < tiles.length; at += 1) tiles[at] = Math.max(tiles[at]!, before[at]!);
-    this.#world.setAmbient(level, { ...grid.place, tiles });
+    const part = grid.part(state.levels.get(level)!);
+    const [tiles, front] = [grid.spread(shares, part, 3), grid.cut(before, part, 3)];
+    for (let at = 0; at < tiles.length; at += 1) if (front[at]! > tiles[at]!) tiles[at] = front[at]!;
+    if (this.#sent.changed(`ambient ${level}`, [...part.origin, part.width], tiles)) this.#world.setAmbient(level, { ...part, tiles });
   }
 }
 
