@@ -49,7 +49,7 @@ export interface Cell {
 }
 
 /** What the server said about a tile. */
-export interface Told { readonly door: 'none' | 'open' | 'closed'; readonly blocked: boolean }
+export interface Told { readonly door: 'none' | 'open' | 'closed'; readonly blocked: boolean; readonly takesAlong: boolean }
 /** Where nothing is, nobody can stand. */
 const NOTHING: WalkTile = { height: 0, solid: true, radius: 0 };
 
@@ -107,6 +107,9 @@ export class Atlas implements Grid {
   version = 0;
   /** And those of doors, which change neither the sky nor the roofs. */
   doors = 0;
+
+  /** And those of exits that take people along. */
+  exits = 0;
 
   constructor(size: number) { this.size = size; }
 
@@ -191,7 +194,8 @@ export class Atlas implements Grid {
     const tiles = this.#told.get(level) ?? new Map<number, Told>();
     this.#told.set(level, tiles);
     const key = tileKey(x, y);
-    if (told.door === 'none' && !told.blocked) tiles.delete(key);
+    if (told.takesAlong !== (tiles.get(key)?.takesAlong ?? false)) this.exits += 1;
+    if (told.door === 'none' && !told.blocked && !told.takesAlong) tiles.delete(key);
     else tiles.set(key, told);
     this.#stale.add(`${level} ${x} ${y}`);
   }

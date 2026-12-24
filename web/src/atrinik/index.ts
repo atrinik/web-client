@@ -4,11 +4,16 @@ import type { Connection, End, Events, Login, Page, Part } from '../server.ts';
 import { loadPack, type Pack } from './pack.ts';
 import { Pieces } from './pieces.ts';
 import { Play } from './play.ts';
+import { dialTransport, offered } from './transport.ts';
 import { tileOf } from './walk.ts';
 import { World } from './world.ts';
 
 /** How long the server may take to answer at all. */
 const HELLO_MS = 15_000;
+/** How long WebTransport is waited for. Some networks let nothing of it through, and never say so. */
+const TRY_MS = 3000;
+/** How often the server is told of corrections. */
+const REPORT_MS = 60_000;
 /** The part of `WebSocket` that a connection needs. */
 export interface Socket {
   binaryType: string;
@@ -16,18 +21,22 @@ export interface Socket {
   onopen: ((event: never) => void) | null;
   onmessage: ((event: { readonly data: unknown }) => void) | null;
   onclose: ((event: never) => void) | null;
-  send(data: Uint8Array<ArrayBuffer>): void;
+  /** `isLatest` marks what the next one replaces, so that it may be lost. */
+  send(data: Uint8Array<ArrayBuffer>, isLatest?: boolean): void;
   close(): void;
 }
 /** What this part needs from the browser; tests have their own. */
 export interface Browser {
   dial(url: string): Socket;
+  /** The same over WebTransport, with the fingerprints of the server's own certificates; missing where the browser has none. */
+  dialTransport?: ((url: string, certificates: readonly string[]) => Socket) | undefined;
   get(url: string, options?: RequestInit): Promise<Response>;
   pack(): Promise<Pack>;
   now(): number;
 }
 const BROWSER: Browser = {
-  dial: (url) => new WebSocket(url) as Socket, get: (url, options) => fetch(url, options), pack: loadPack, now: () => performance.now(),
+  dial: (url) => new WebSocket(url) as Socket, dialTransport: 'WebTransport' in globalThis ? dialTransport : undefined,
+  get: (url, options) => fetch(url, options), pack: loadPack, now: () => performance.now(),
 };
 const OPEN = 1;
 
@@ -42,7 +51,11 @@ interface Ticket {
   cut?: number;
 }
 /** Holds the one ticket of the page. */
-interface Pocket { ticket: Ticket | undefined }
+interface Pocket {
+  ticket: Ticket | undefined;
+  /** Servers that only a WebSocket reaches from here. */
+  readonly plain: Set<string>;
+}
 
 const GOODBYE: Readonly<Record<number, readonly [reason: string, end: End]>> = {
   [Goodbye_Reason.FEATURE_MISSING]: ['this page is too old for the server. Please reload it', 'broken'],
@@ -55,15 +68,17 @@ const GOODBYE: Readonly<Record<number, readonly [reason: string, end: End]>> = {
 };
 const AWAY = 'You were away for too long. Please log in again.';
 
-/** The address of the game and the one that everything else on the server begins with. */
-export function addresses(address: string, page: string): { readonly play: string; readonly files: string } {
+/** The addresses of the game, for a WebSocket and for WebTransport, and the one that everything else on the server begins with. */
+export function addresses(address: string, page: string): { readonly play: string; readonly transport: string; readonly files: string } {
   const url = new URL(address, page);
   if (!/^(ws|http)s?:$/.test(url.protocol) || !url.pathname.endsWith('/play') || url.username !== '' || url.password !== '') throw new Error('this is not the address of a server');
   [url.search, url.hash] = ['', ''];
   const [play, files] = [new URL(url), new URL('.', url)];
   play.protocol = play.protocol.replace('http', 'ws');
+  // It is always encrypted, but on the same port.
+  const transport = new URL(`https://${url.hostname}:${url.port || (/^(ws|http):$/.test(url.protocol) ? 80 : 443)}${url.pathname}`);
   files.protocol = files.protocol.replace('ws', 'http');
-  return { play: play.href, files: files.href };
+  return { play: play.href, transport: transport.href, files: files.href };
 }
 
 /** One connection to the new server, as `spec/play.md` in `atrinik/protocol` describes it. */
@@ -82,6 +97,11 @@ class AtrinikConnection implements Connection {
   #asked: 'login' | 'resume' | undefined;
   #heard = 0;
   #cancel: (() => void) | undefined;
+  /** Stops waiting for WebTransport, while it is tried. */
+  #cancelTry: (() => void) | undefined;
+  #info: Promise<unknown> | undefined;
+  /** The connection goes over WebTransport. */
+  #isTransport = false;
   #pack: Promise<Pack> | undefined;
   #files = '';
   #world: World | undefined;
@@ -90,6 +110,9 @@ class AtrinikConnection implements Connection {
   #play: Play | undefined;
   #own: number | undefined;
   #entered = false;
+  /** Stops the reports of corrections; missing until the first one is due. */
+  #cancelReport: (() => void) | undefined;
+  #counts = false;
 
   constructor(browser: Browser, pocket: Pocket, address: string, login: Login, page: Page, events: Events) {
     [this.#browser, this.#pocket, this.#address, this.#login, this.#page, this.#events] = [browser, pocket, address, login, page, events];
@@ -133,16 +156,70 @@ class AtrinikConnection implements Connection {
       return this.#events.refused(AWAY, { final: true, code: false });
     }
     try {
-      const { play, files } = addresses(this.#address, this.#page.address);
+      const { play, transport, files } = addresses(this.#address, this.#page.address);
       this.#files = files;
-      const socket = this.#socket = this.#browser.dial(play);
-      socket.binaryType = 'arraybuffer';
-      socket.onopen = () => this.#send({ case: 'hello', value: { features: [Feature.WORLD, Feature.WALKING] } });
-      socket.onmessage = ({ data }) => this.#receive(data);
-      socket.onclose = () => this.#end(this.#reached ? 'the connection was cut' : 'the server cannot be reached', 'cut');
+      if (this.#browser.dialTransport && !this.#pocket.plain.has(this.#address)) return this.#try(transport, play);
+      this.#use(this.#browser.dial(play));
     } catch (error) {
-      return this.#end(error instanceof Error ? error.message : 'unknown error', 'broken');
+      this.#end(error instanceof Error ? error.message : 'unknown error', 'broken');
     }
+  }
+
+  /** Goes over WebTransport if the server offers it and it answers soon, and else over a WebSocket. */
+  #try(transport: string, play: string): void {
+    let tried: Socket | undefined;
+    const settle = () => {
+      this.#cancelTry?.();
+      this.#cancelTry = undefined;
+      if (tried) [tried.onopen, tried.onclose] = [null, null];
+    };
+    const instead = () => {
+      if (this.#over || !this.#cancelTry) return;
+      settle();
+      tried?.close();
+      try {
+        const socket = this.#browser.dial(play);
+        // Only a server that answers this way shows that the other one is what fails.
+        this.#use(socket, () => { if (tried) this.#pocket.plain.add(this.#address); });
+      } catch (error) {
+        this.#end(error instanceof Error ? error.message : 'unknown error', 'broken');
+      }
+    };
+    this.#cancelTry = this.#page.later(instead, TRY_MS);
+    // The fingerprints change every few days, so they are asked for each time.
+    void this.#ask().then((info) => {
+      const certificates = offered(info);
+      if (this.#over || !this.#cancelTry) return;
+      if (!certificates) return instead();
+      // The question took its own time.
+      this.#cancelTry();
+      this.#cancelTry = this.#page.later(instead, TRY_MS);
+      tried = this.#socket = this.#browser.dialTransport!(transport, certificates);
+      tried.onclose = instead;
+      tried.onopen = () => {
+        settle();
+        this.#isTransport = true;
+        this.#use(tried!);
+        tried!.onopen!(undefined as never);
+      };
+    }).catch(instead);
+  }
+
+  /** What the server says about itself. */
+  #ask(): Promise<unknown> {
+    return this.#info ??= this.#browser.get(`${this.#files}info`, { credentials: 'omit', cache: 'no-store' }).then((response) => (response.ok ? response.json() : undefined));
+  }
+
+  /** Says hello as soon as the line is open, and hears what comes. */
+  #use(socket: Socket, opened?: () => void): void {
+    this.#socket = socket;
+    socket.binaryType = 'arraybuffer';
+    socket.onopen = () => {
+      opened?.();
+      this.#send({ case: 'hello', value: { features: [Feature.WORLD, Feature.WALKING, Feature.CORRECTIONS] } });
+    };
+    socket.onmessage = ({ data }) => this.#receive(data);
+    socket.onclose = () => this.#end(this.#reached ? 'the connection was cut' : 'the server cannot be reached', 'cut');
     this.#heard = this.#browser.now();
     this.#listen(HELLO_MS);
   }
@@ -156,7 +233,7 @@ class AtrinikConnection implements Connection {
   }
 
   #send(message: { [Case in NonNullable<ClientMessage['message']['case']>]: { case: Case; value: Omit<Extract<ClientMessage['message'], { case: Case }>['value'], '$typeName' | '$unknown'> } }[NonNullable<ClientMessage['message']['case']>]): void {
-    if (this.#socket?.readyState === OPEN) this.#socket.send(encodeClient({ message }, this.#limits?.maxMessageBytes));
+    if (this.#socket?.readyState === OPEN) this.#socket.send(encodeClient({ message }, this.#limits?.maxMessageBytes), message.case === 'steps');
   }
 
   #receive(data: unknown): void {
@@ -180,6 +257,7 @@ class AtrinikConnection implements Connection {
         if (!this.#world) return;
         this.#world.arrived(message.value);
         this.#own = message.value.ownId;
+        if (this.#counts && !this.#cancelReport) this.#report();
         return this.#begin();
       // Before the character has arrived, these belong nowhere.
       case 'pieces': return this.#own === undefined ? undefined : this.#world?.list(message.value);
@@ -196,6 +274,7 @@ class AtrinikConnection implements Connection {
     this.#limits = limits;
     this.#listen(limits.silenceSeconds * 1000);
     this.#walks = features.includes(Feature.WALKING);
+    this.#counts = this.#walks && features.includes(Feature.CORRECTIONS);
     if (!features.includes(Feature.WORLD)) return this.#end('this server has no world to show', 'broken');
     const { ticket } = this.#pocket;
     // Everything takes a while, so it begins now.
@@ -249,6 +328,15 @@ class AtrinikConnection implements Connection {
     this.#entered = true;
   }
 
+  /** Tells the server once a minute how often it had to correct the player's steps. */
+  #report(): void {
+    this.#cancelReport = this.#page.later(() => {
+      const counted = this.#world!.walk.count();
+      if (counted) this.#send({ case: 'corrections', value: counted });
+      this.#report();
+    }, REPORT_MS);
+  }
+
   #tellMissing(play: Play, { missing }: Pack): void {
     // The first picture is made right after this.
     this.#page.later(() => {
@@ -261,8 +349,7 @@ class AtrinikConnection implements Connection {
   /** Tells the player if the server's world was made for other pictures than this page has. */
   async #compare(play: Play, { release }: Pack): Promise<void> {
     try {
-      const response = await this.#browser.get(`${this.#files}info`, { credentials: 'omit' });
-      const wanted = response.ok ? (await response.json() as { art_release?: unknown }).art_release : undefined;
+      const wanted = (await this.#ask() as { art_release?: unknown } | undefined)?.art_release;
       if (typeof wanted !== 'string' || wanted === '' || wanted === release || play.closed) return;
       play.once(`The world of this server is made for the pictures of ${wanted.slice(0, 40)}, but this page has ${release === '' ? 'others' : `those of ${release}`}. Some may be missing or wrong.`, true);
     } catch { /* It is only a hint. */ }
@@ -270,8 +357,8 @@ class AtrinikConnection implements Connection {
 
   #stop(): void {
     this.#over = true;
-    this.#cancel?.();
-    this.#cancel = undefined;
+    for (const cancel of [this.#cancel, this.#cancelTry, this.#cancelReport]) cancel?.();
+    this.#cancel = this.#cancelTry = undefined;
     this.#world?.stop();
     if (this.#play) this.#play.closed = true;
     this.#socket?.close();
@@ -280,6 +367,8 @@ class AtrinikConnection implements Connection {
   #end(reason: string, end: End): void {
     if (this.#over) return;
     this.#stop();
+    // It opened and then let nothing through.
+    if (this.#isTransport && !this.#reached) this.#pocket.plain.add(this.#address);
     const { ticket } = this.#pocket;
     const back = end === 'cut' || end === 'lost';
     if (!back) this.#pocket.ticket = undefined;
@@ -289,7 +378,7 @@ class AtrinikConnection implements Connection {
 }
 
 export const atrinik = (browser = BROWSER): Part => {
-  const pocket: Pocket = { ticket: undefined };
+  const pocket: Pocket = { ticket: undefined, plain: new Set() };
   return {
     forget: () => { pocket.ticket = undefined; },
     connect: (address, login, page, events) => new AtrinikConnection(browser, pocket, address, login, page, events),

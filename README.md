@@ -151,7 +151,8 @@ the game to come back and to offer the new version.
 it logs in, walks with keys and the mouse, meets a second player, opens the windows, cuts the connection and expects to be back without
 the password. `ATRINIK_NAME` and `ATRINIK_OTHER_NAME` name two accounts and `ATRINIK_PASSWORD_FILE` a file with the
 password of both. Nobody else may be near. It tells how long the town took to show, how much was loaded and how long frames take
-while walking, and fails if the server has to correct a step.
+while walking, and fails if the server has to correct a step. Where the browser and the server have WebTransport, it starts with that and
+comes back over a WebSocket as well.
 
 The gateway's `-record DIRECTORY` keeps what a local server sends, for decoder
 tests. Use it with throwaway accounts only.

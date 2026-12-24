@@ -54,13 +54,14 @@ server's folder, types included. Only `servers.ts` may, with `import()`.
 
 ## The new server
 
-`web/src/atrinik/` follows [`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.34.0/spec/play.md). People
+`web/src/atrinik/` follows [`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.37.0/spec/play.md). People
 can walk through the world so far and see each other: the time of day is not there.
 It is offered only while developing, by an address given by hand ([README](../README.md#the-new-server)).
 
 | File | What it does |
 |---|---|
 | `index.ts` | One connection: the login, signs of life, coming back with the token, and why it ended |
+| `transport.ts` | WebTransport in the form of a `WebSocket`: one stream, and datagrams for steps and positions |
 | `pieces.ts` | Fetches the listed pieces of the world, near ones first, and checks each against its name. The browser's ordinary cache keeps them |
 | `atlas.ts` | Lays the pieces side by side and turns what is on each tile into `Tile` and `MapObject` |
 | `sight.ts` | The server's rule for what one sees |
@@ -72,6 +73,13 @@ It is offered only while developing, by an address given by hand ([README](../RE
 | `pack.ts`, `blocks.ts` | Pictures by name, and the grey block for one that is missing |
 | `play.ts` | The character, with only what this server can do |
 
+**Two ways.** If the browser has WebTransport, the page asks `/v1/info` before each connection whether the server offers it, and for the
+fingerprints of a certificate that no authority has signed, and tries it first.
+Without an answer to the question or then from WebTransport within three seconds each, or with an error, a WebSocket takes its place. When that one opens, the page keeps to it for this server
+until it is loaded again. The messages are the same, and coming back works from one way to the other. Over
+WebTransport a lost message holds up no newer position. No step is sent while the last message has not left: each holds
+the last five, and older ones come too late anyway.
+
 **What shows.** Everything under the open sky and the walls beside it, near or far; the rest only
 once it was in sight. What is out of sight is darker on the small map; the view fades by distance only, as in Classic. Tiles below the player show only where
 nothing lies above them. The server sends hidden rooms only to whoever is inside. Where a
@@ -81,10 +89,11 @@ ones are there.
 **Walking.** `Walk` makes a step every 50 ms and sends it with the four before it. It keeps those that the
 server has not confirmed. Every answer sets the character to where the server has it and makes the waiting
 steps again, which normally ends in the same place. If not, the character glides there within 150 ms, or is there at once if it is
-more than two tiles away. After 20 steps without an answer it stands still. `corrections` and `furthest` count
-what went wrong; while somebody just walks they stay 0. `Atlas.walk` says what stops people; doors that a step touched count as open
-until the server confirms that step. The page is not told which things are exits, so it asks to use whatever was
-clicked or is underfoot (F), and the server ignores the rest. After an exit the old picture stays, and goes dark (`veil.ts`) if
+more than two tiles away. After 20 steps without an answer it stands still and sends the last five again every 0.2 seconds, since those or the answers may be lost. `corrections` and `furthest` count
+what went wrong; while somebody just walks they stay 0. If the server wants to know, it hears once a minute how many there were, by size. `Atlas.walk` says what stops people; doors that a step touched count as open
+until the server confirms that step. The server tells of exits in sight that take along whoever steps on them; a clicked way leads around them, unless
+one was clicked itself, and is looked for again when another comes into sight. Where there is no other way, it ends before the exit. Keys and a held button lead anywhere. Of other exits
+the page is not told, so it asks to use whatever was clicked or is underfoot (F), and the server ignores the rest. After an exit the old picture stays, and goes dark (`veil.ts`) if
 the new place is still loading, until its pictures are there, too.
 
 **Others.** They are drawn 0.1 seconds after the quickest messages of the last second or two, so one that is lost or that much late does

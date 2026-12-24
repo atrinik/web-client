@@ -7,13 +7,13 @@ import { LayerKind } from '../../src/world/map.ts';
 
 const RULE = { radius: 0.3, speed: 0.34, maxClimb: 12 };
 /** Open ground with a wall along x = 8. */
-function start() {
+function start(exits: readonly string[] = []) {
   const did: string[] = [];
   const around = { spot: { level: 0, x: 5.5 * UNITS_PER_TILE, y: 5.5 * UNITS_PER_TILE } as Spot };
   const walker = new Walker(RULE);
   const ground = (x: number, y: number) => ({ height: 0, solid: x === 8, radius: x === 3 && y === 6 ? 358 : 0 });
   const steering = new Steering({
-    get spot() { return around.spot; }, walkable: { walker, ground, speed: RULE.speed, climb: RULE.maxClimb },
+    get spot() { return around.spot; }, walkable: { walker, ground, groundNow: ground, speed: RULE.speed, climb: RULE.maxClimb, takesAlong: (x, y) => exits.includes(`${x} ${y}`), exits: 0 },
     changed: () => {}, use: () => did.push('use'), isLocked: ({ x, y }) => x === 8 && y === 6, stopped: ({ x, y }) => did.push(`stopped ${x} ${y}`),
   });
   /** Walks until there is nowhere to go. */
@@ -117,4 +117,23 @@ test('a page in the background goes nowhere', () => {
   steering.click({ tile: [2, 2, 0] });
   steering.rest();
   assert.equal(steering.active, false);
+});
+
+test('a click on an exit leads onto it, and one behind it leads around', () => {
+  const { steering, walk, around } = start(['5 3']);
+  const over: string[] = [];
+  steering.click({ tile: [5, 1, 0] });
+  const wanted = steering.want.bind(steering);
+  steering.want = (at) => {
+    over.push(`${Math.floor(at.x / UNITS_PER_TILE)} ${Math.floor(at.y / UNITS_PER_TILE)}`);
+    return wanted(at);
+  };
+  assert.deepEqual(walk(), [5, 1]);
+  assert.ok(!over.includes('5 3'));
+  steering.click({ tile: [5, 3, 0] });
+  assert.deepEqual(walk(), [5, 3]);
+  // Whoever stands on one gets away from it.
+  steering.click({ tile: [5, 5, 0] });
+  assert.deepEqual(walk(), [5, 5]);
+  assert.equal(around.spot.level, 0);
 });

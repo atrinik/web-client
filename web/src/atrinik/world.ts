@@ -205,7 +205,7 @@ export class World implements WorldSource {
 
   /** What is in sight. So far only players and doors are drawn; the rest is only in the way. */
   see({ tick, things, moved, gone, tiles }: Sight): void {
-    for (const { level, x, y, door, blocked } of tiles) this.#atlas.tell(level, x, y, { door: door === Tile_Door.OPEN ? 'open' : door === Tile_Door.CLOSED ? 'closed' : 'none', blocked });
+    for (const { level, x, y, door, blocked, takesAlong } of tiles) this.#atlas.tell(level, x, y, { door: door === Tile_Door.OPEN ? 'open' : door === Tile_Door.CLOSED ? 'closed' : 'none', blocked, takesAlong });
     let own: Sight['moved'][number]['position'];
     let bodies = false;
     const now = this.#link.now();
@@ -255,7 +255,11 @@ export class World implements WorldSource {
   /** What a search for a way needs to know. */
   get walkable(): Walkable | undefined {
     const { walker, spot: { level } } = this.walk;
-    return walker && this.#walking && { walker, speed: this.#walking.speed, climb: this.#walking.maxClimb, ground: (x, y) => this.#atlas.walk(level, x, y, true) };
+    return walker && this.#walking && {
+      walker, speed: this.#walking.speed, climb: this.#walking.maxClimb, ground: (x, y) => this.#atlas.walk(level, x, y, true),
+      groundNow: (x, y) => this.#atlas.walk(level, x, y),
+      takesAlong: (x, y) => this.#atlas.told(level, x, y)?.takesAlong === true, exits: this.#atlas.exits,
+    };
   }
 
   /** Whether a door is closed and will not open. */

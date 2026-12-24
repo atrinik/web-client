@@ -335,6 +335,24 @@ function yard(direction: readonly [number, number], walks = true) {
 }
 const doorFace = (world: World) => pack().library.faces[tile(world, 0, 10, 12)!.objects.get(LayerKind.WALL)!.face]!.name;
 
+test('what is said of exits reaches the search for a way, also beside a door', () => {
+  const { world } = yard([0, 0]);
+  const tell = (x: number, y: number, more: object) => world.see(message<Sight>({ case: 'sight', value: { tick: 2, tiles: [{ level: 0, x, y, ...more }] } }));
+  const knows = (x: number, y: number) => world.walkable!.takesAlong(x, y);
+  const { exits } = world.walkable!;
+  tell(3, 3, { takesAlong: true });
+  assert.deepEqual([knows(3, 3), knows(4, 3), world.walkable!.exits], [true, false, exits + 1]);
+  tell(3, 3, { takesAlong: true });
+  assert.equal(world.walkable!.exits, exits + 1, 'nothing new');
+  tell(10, 12, { takesAlong: true, door: Tile_Door.CLOSED });
+  assert.deepEqual([world.walkable!.ground(10, 12).solid, world.walkable!.groundNow(10, 12).solid], [false, true], 'a way may lead through, but the door is still shut');
+  tell(10, 12, { takesAlong: true, door: Tile_Door.OPEN });
+  assert.deepEqual([knows(10, 12), world.walkable!.exits], [true, exits + 2]);
+  tell(3, 3, {});
+  assert.deepEqual([knows(3, 3), world.walkable!.exits], [false, exits + 3]);
+  assert.equal(world.walkable!.ground(3, 3).solid, false, 'it is no wall');
+});
+
 test('a door opens at the first touch, in the picture as well as to sight', () => {
   const { world, walk } = yard([0, 1]);
   world.see(doors(Tile_Door.CLOSED));
