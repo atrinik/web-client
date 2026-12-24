@@ -28,8 +28,8 @@ new character can be comes with `rules` or, on a server without those, with `mak
 says how long, until `stay` ends it, the list comes, or the character has entered; without `leave` the page connects again.
 
 **Ends.** `closed` tells how a connection ended. After `cut` the character still waits in the
-game, so the page comes back at once, and with growing pauses if that fails; at the list as well. After
-`lost` it always pauses first. After the others it waits for the player.
+game, so the page comes back at once, and with growing pauses if that fails. After
+`lost` it always pauses first. At the list it also comes back after `cut`, but `lost` leads to the login. After the others it waits for the player.
 
 **A steady start.** A `WorldSource` with a promise `ready` shows nothing until that is
 kept and the pictures of the first view are there, for at most 15 seconds.

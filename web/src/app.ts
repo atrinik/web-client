@@ -67,6 +67,10 @@ export class App {
   #listed: number | undefined;
   /** A character is on its way into the game, or in it. */
   #way: 'entering' | 'inside' | undefined;
+  /** The player has asked to leave for the list. */
+  #leaving = false;
+  /** The present account has a list of characters. It is still known when the connection is gone. */
+  #lists = false;
   /** The present game came back after a loss. */
   #returned = false;
   #cancel: (() => void) | undefined;
@@ -76,6 +80,8 @@ export class App {
   }
 
   get connection(): Connection | undefined { return this.#connection; }
+  /** Whether the player can leave the game for a list of characters. */
+  get lists(): boolean { return this.#lists; }
 
   async loadServers(): Promise<void> {
     this.listError.value = '';
@@ -147,7 +153,10 @@ export class App {
 
   /** Leaves the game for the character list, which may need a new connection. */
   async changeCharacter(): Promise<void> {
-    if (this.#connection?.leave && this.#way === 'inside') return this.#connection.leave();
+    if (this.#connection?.leave && this.#way === 'inside') {
+      this.#leaving = true;
+      return this.#connection.leave();
+    }
     if (!this.#login) return this.leave();
     this.#drop();
     this.stage.value = 'characters';
@@ -197,6 +206,7 @@ export class App {
   #leavePlay(): void {
     this.play.value?.stop();
     this.play.value = this.lost.value = this.#way = undefined;
+    this.#leaving = false;
   }
 
   #hangUp(): void {
@@ -224,7 +234,7 @@ export class App {
     const mine = ++this.#attempt;
     const stale = () => mine !== this.#attempt;
     /** Which character to go on with, and whether the first to enter does so after a loss. */
-    let [returning, cameBack] = [back, back !== undefined];
+    let [returning, cameBack] = [this.#leaving ? undefined : back, back !== undefined];
     this.#hangUp();
     this.error.value = '';
     this.busy.value = 'Connecting…';
@@ -248,8 +258,6 @@ export class App {
           this.account.value = account;
           change({ account });
           this.characters.value = characters;
-          // Something else in the list has changed, and the character is still on its way.
-          if (this.#way === 'entering' && !this.#connection?.ready) return;
           this.busy.value = '';
           this.error.value = '';
           this.waiting.value = undefined;
@@ -269,7 +277,9 @@ export class App {
           this.#listed ??= this.#around.now();
           this.stage.value = 'characters';
         }),
+        changed: mind((characters) => (this.characters.value = characters)),
         complaint: mind((text) => {
+          this.#leaving = false;
           this.busy.value = '';
           this.waiting.value = undefined;
           if (this.#way === 'inside') {
@@ -297,6 +307,8 @@ export class App {
           this.busy.value = '';
           this.lost.value = this.waiting.value = undefined;
           this.#way = 'inside';
+          this.#leaving = false;
+          this.#lists = this.#connection?.lists ?? false;
           this.#entered = this.#around.now();
           this.#returned = cameBack;
           cameBack = false;

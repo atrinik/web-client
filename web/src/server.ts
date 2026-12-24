@@ -52,8 +52,10 @@ export interface Events {
   making?(making: Making): void;
   /** The art and lists of the server are on their way. */
   library(library: Promise<Library>): void;
-  /** The player is at the list, or something in it has changed. `straight`: there is nothing to choose, and the one character enters at once. */
+  /** The player is at the list, or what they asked for there is done. `straight`: there is nothing to choose, and the one character enters at once. */
   characters(account: string, characters: readonly Character[], straight?: boolean): void;
+  /** Something in the list is different, though the player asked for nothing. Whatever is under way goes on. */
+  changed?(characters: readonly Character[]): void;
   /** What was asked for last is not possible, or no longer wanted if there is no text, and the connection goes on. */
   complaint(text: string): void;
   /** The way into the game or out of it takes so many seconds, and can be given up. */

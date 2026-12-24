@@ -91,8 +91,8 @@ interface Drawing {
   at: number;
   /** The picture is of an earlier look, since the one for this is on its way. */
   readonly waits: boolean;
-  /** How high the picture is, in art pixels. */
-  readonly tall: number;
+  /** How high the picture of this face is, in art pixels. */
+  readonly tall: { readonly face: number; readonly height: number } | undefined;
 }
 
 /** A wall that is drawn as a shape and not as its picture. */
@@ -225,7 +225,7 @@ export class Scene implements Drawn {
   *labels(): Generator<Label> {
     const aside = ASIDE / TILE_WIDTH;
     // A picture stands on the near corner of its tile, not on the middle.
-    for (const [key, { figure: { x, y, label }, height, tall }] of this.#figures) if (label) yield { key, text: label, spot: { x: x + aside, y: y - aside, height: height + tall - TILE_HEIGHT / 2 } };
+    for (const [key, { figure: { x, y, label }, height, tall }] of this.#figures) if (label) yield { key, text: label, spot: { x: x + aside, y: y - aside, height: height + (tall?.height ?? 0) - TILE_HEIGHT / 2 } };
   }
 
   /** The ground of a tile. */
@@ -419,14 +419,14 @@ export class Scene implements Drawn {
       const id = known?.id ?? this.#next++;
       const [right, down] = onScreen(x - tile[0], y - tile[1]);
       const place = { tile, level, z, subLayer: depthOf(figure, tile), offset: [right + (object.align ?? 0), down] as const };
-      let [waits, tall] = [false, known?.tall ?? 0];
+      let [waits, tall] = [false, known?.tall];
       if (!looks) {
         const frames = object.animated ? framesOf(this.#animations[object.face], object.animated.direction, object.animated.flags) : [object.face];
         const sprites = frames.flatMap((face) => this.#art.get(face) ?? []);
         waits = sprites.length === 0 || sprites.length < frames.length;
         if (!waits) {
           // It stays the same while they walk, or the name above would nod.
-          if (before?.object.face !== object.face) tall = Math.max(...sprites.map(({ frame }) => frame.height));
+          if (tall?.face !== object.face) tall = { face: object.face, height: Math.max(...sprites.map(({ frame }) => frame.height)) };
           const input = this.#input(level, ...tile, z, object, frames, sprites, undefined, at, id);
           // A pack of them does not march in step: neighbours are far apart in rounds of 1, 1.5 and 2 seconds.
           const { animation } = input;

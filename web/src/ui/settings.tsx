@@ -52,7 +52,7 @@ export function SettingsWindow({ app, close }: { app: App; close: () => void }) 
         <MusicChoice />
         <label class="check"><input type="checkbox" checked={reconnect} onChange={(event) => change({ reconnect: event.currentTarget.checked })} /> Reconnect by itself</label>
         {/* Leaving may take a while, and on a phone this window would cover the way back. */}
-        {app.connection?.lists && <button onClick={() => { close(); void app.changeCharacter(); }}>Change character</button>}
+        {app.lists && <button onClick={() => { close(); void app.changeCharacter(); }}>Change character</button>}
         <button onClick={() => app.leave()}>Log out</button>
         <News />
       </div>

@@ -332,13 +332,20 @@ test('after a cut at the list the page comes back to it by itself', async (t) =>
   assert.deepEqual(shows(), ['game', '', '']);
 });
 
-test('whoever stays away from the list for too long logs in again', async (t) => {
-  const { app, lines, around, pass } = await atList(t);
-  around.prepare = (line) => { line.readyState = 3; queueMicrotask(() => line.cut()); };
-  lines[0]!.cut();
-  await pass(120_000);
-  assert.equal(app.stage.value, 'login');
-  assert.match(app.error.value, /away for too long|Disconnected/);
+test('the page gives up in the end, and whoever was away for too long logs in again', async (t) => {
+  const one = await atList(t);
+  one.around.prepare = (line) => { line.readyState = 3; queueMicrotask(() => line.cut()); };
+  one.lines[0]!.cut();
+  await one.pass(120_000);
+  assert.deepEqual([one.app.stage.value, one.app.error.value], ['login', 'Disconnected: the server cannot be reached']);
+  const two = await atList(t);
+  two.lines[0]!.cut();
+  // The computer slept.
+  two.around.now += LIMITS.resumeSeconds * 1000 + 1;
+  await two.pass(0);
+  assert.equal(two.app.stage.value, 'login');
+  assert.match(two.app.error.value, /away for too long/);
+  assert.equal(two.lines.length, 1);
 });
 
 test('nobody comes back to the list who does not want that, or whom the server ended', async (t) => {
@@ -462,4 +469,113 @@ test('a server without the list lets the one character in, and makes no accounts
   assert.match(app.error.value, /makes no accounts/);
   await logIn();
   assert.deepEqual([app.stage.value, app.connection!.lists, app.play.value!.character], ['game', false, 'walker']);
+});
+
+test('what comes right after a list does not overtake it, as when WebTransport brings both at once', async (t) => {
+  const { app, server, shows, settle, enter } = await atList(t);
+  server.instead = () => {};
+  await enter();
+  queueMicrotask(() => server.list());
+  queueMicrotask(() => server.arrive('Mira'));
+  await settle();
+  assert.deepEqual([...shows(), app.play.value!.character], ['game', '', '', 'Mira']);
+  await app.changeCharacter();
+  await settle();
+  server.instead = () => {};
+  await enter();
+  queueMicrotask(() => server.list());
+  queueMicrotask(() => server.refuse(3, Refused_Reason.CANNOT_SAVE));
+  await settle();
+  assert.equal(app.stage.value, 'characters');
+  assert.match(app.error.value, /cannot save/);
+});
+
+test('a list that nobody asked for ends no waiting and takes no message away', async (t) => {
+  const { app, server, shows, settle } = await atList(t);
+  server.instead = (request) => server.refuse(request, Refused_Reason.NAME_TAKEN);
+  app.create('Good Name', '1');
+  await settle();
+  server.characters[0]!.place = 'Tavern';
+  server.list();
+  await settle();
+  assert.match(app.error.value, /already has this name/);
+  assert.equal(app.characters.value[0]!.region, 'Tavern');
+  server.instead = () => {};
+  app.create('Good Name', '1');
+  server.list();
+  await settle();
+  assert.deepEqual(shows(), ['characters', 'Creating the character…', '']);
+  server.list(2);
+  await settle();
+  assert.equal(app.busy.value, '');
+});
+
+test('if the line breaks between the login and the list, a new account is not lost either', async (t) => {
+  const server = new Server();
+  const { app, around, lines, settle } = start(t, { prepare: server.prepare });
+  around.prepare = (line) => {
+    server.prepare(line);
+    const { answer } = line;
+    line.answer = (what, value) => {
+      if (what !== 'register') return answer(what, value);
+      server.accounts.set('newcomer', 'long enough');
+      queueMicrotask(() => { server.let(); line.cut(); });
+    };
+  };
+  await app.logIn('newcomer', 'long enough', true, 'GOOD');
+  await settle();
+  assert.match(app.error.value, /Try again/);
+  around.prepare = server.prepare;
+  await app.logIn('newcomer', 'long enough', true, 'USED UP');
+  await settle();
+  assert.deepEqual([lines.at(-1)!.heard, app.stage.value], [['hello', 'login', 'tokenReceived'], 'characters']);
+});
+
+test('an arrival or a list before the login is ignored', async (t) => {
+  const server = new Server();
+  const { app, settle } = start(t, { prepare: (line) => {
+    server.prepare(line);
+    const { answer } = line;
+    line.answer = (what, value) => {
+      if (what === 'login') { server.arrive('Mira'); server.list(); }
+      answer(what, value);
+    };
+  } });
+  await app.logIn('walker', 'secret');
+  await settle();
+  assert.deepEqual([app.stage.value, app.busy.value, app.play.value], ['characters', '', undefined]);
+});
+
+test('whoever was leaving when the line broke gets to the list', async (t) => {
+  const { app, server, shows, enter, settle, pass } = await atList(t);
+  await enter();
+  server.instead = () => { server.inside = undefined; };
+  await app.changeCharacter();
+  await settle();
+  server.line.cut();
+  await pass(0);
+  assert.deepEqual([...shows(), app.lost.value, app.play.value, server.inside], ['characters', '', '', undefined, undefined, undefined]);
+  // The server never heard of it, so the character is still there.
+  await enter();
+  await app.changeCharacter();
+  server.line.cut();
+  await pass(0);
+  assert.deepEqual([app.stage.value, app.play.value!.character], ['game', 'Mira']);
+  // That was then: after the next cut nobody is leaving.
+  server.inside = undefined;
+  server.line.cut();
+  await pass(5000);
+  assert.deepEqual([app.stage.value, server.inside], ['game', 'Mira']);
+});
+
+test('the way to the list is there while the connection is gone, and a code that is too long is named', async (t) => {
+  const { app, server, enter } = await atList(t);
+  await enter();
+  assert.equal(app.lists, true);
+  server.line.bye(Goodbye_Reason.TAKEN_OVER);
+  assert.deepEqual([app.connection, app.lists], [undefined, true]);
+  app.leave();
+  await app.logIn('newcomer', 'long enough', true, 'X'.repeat(65));
+  await new Promise((done) => setTimeout(done, 5));
+  assert.match(app.error.value, /invite code has 16/);
 });

@@ -269,7 +269,9 @@ export class Game implements WorldView {
       if (now - this.#looked > LOOK_MS && this.#finds!.look(this.#screen(renderer, scene))) this.#looked = now;
       const target = this.#events.target();
       const spot = target && scene.actor(target.id);
-      this.#names.draw(now, scene.labels(), (at) => this.#place(at, center), { width: this.canvas.clientWidth, height: this.canvas.clientHeight });
+      // Asked for once: with each new name in between, the page would be laid out anew.
+      const size = { width: this.canvas.clientWidth, height: this.canvas.clientHeight };
+      this.#names.draw(now, scene.labels(), (at) => this.#place(at, center, size), size);
       this.overlay.draw(performance.now(), (at) => this.#place(at, center), spot && { ...target, spot });
       this.#events.drawn?.();
     } catch (error) {
@@ -281,12 +283,12 @@ export class Game implements WorldView {
   }
 
   /** Where a spot is on the page, seen from the canvas's corner. */
-  #place({ x, y, height }: Spot, center: readonly [number, number]): readonly [number, number] {
+  #place({ x, y, height: up }: Spot, center: readonly [number, number], { width, height } = { width: this.canvas.clientWidth, height: this.canvas.clientHeight }): readonly [number, number] {
     const scale = this.#zoom / devicePixelRatio;
     const [dx, dy] = [x + 0.5 - center[0], y + 0.5 - center[1]];
     return [
-      this.canvas.clientWidth / 2 + (dx - dy) * (TILE_WIDTH / 2) * scale,
-      this.canvas.clientHeight / 2 + ((dx + dy) * (TILE_HEIGHT / 2) - height) * scale,
+      width / 2 + (dx - dy) * (TILE_WIDTH / 2) * scale,
+      height / 2 + ((dx + dy) * (TILE_HEIGHT / 2) - up) * scale,
     ];
   }
 

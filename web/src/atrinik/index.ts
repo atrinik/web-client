@@ -117,6 +117,8 @@ class AtrinikConnection implements Connection {
   /** The connection goes over WebTransport. */
   #isTransport = false;
   #pack: Promise<Pack> | undefined;
+  /** The same once it has come, or has failed to. */
+  #opened: { readonly pack: Pack | undefined } | undefined;
   #files = '';
   #world: World | undefined;
   /** The server knows the rule for walking. */
@@ -128,6 +130,8 @@ class AtrinikConnection implements Connection {
   #lists = false;
   /** What it said last; nothing before that, or if the player came straight back into the world. */
   #list: Characters | undefined;
+  /** The page has a list already. */
+  #told = false;
   #requests = 0;
   /** What the player wants from the server, until it answers. */
   #wish: { readonly request: number; readonly what: Wish; waits: boolean } | undefined;
@@ -311,7 +315,7 @@ class AtrinikConnection implements Connection {
       case 'aliveCheck': return this.#send({ case: 'alive', value: { number: message.value.number } });
       case 'goodbye': return this.#end(...GOODBYE[message.value.reason] ?? ['the server ended the connection', 'broken'] as const);
       case 'arrived': {
-        if (!this.#world && (!this.#lists || this.#list)) return;
+        if (!this.#world && (!this.#lists || this.#list || this.#asked || !this.#pocket.ticket)) return;
         // The player was in the world when the connection broke, and is there again.
         const isBack = !this.#world;
         this.#world ??= this.#newWorld();
@@ -351,7 +355,7 @@ class AtrinikConnection implements Connection {
     if (this.#login.register && !this.#lists) return this.#events.refused('This server makes no accounts here. Ask whoever runs it for one.', { final: true, code: false });
     // Everything takes a while, so it begins now.
     this.#pack = this.#browser.pack();
-    this.#pack.catch(() => {});
+    this.#pack.then((pack) => (this.#opened = { pack }), () => (this.#opened = { pack: undefined }));
     if (ticket) {
       this.#asked = 'resume';
       return this.#send({ case: 'resume', value: { token: ticket.token } });
@@ -372,7 +376,7 @@ class AtrinikConnection implements Connection {
     try {
       this.#send(asked === 'register' ? { case: 'register', value: { invite, name, password } } : { case: 'login', value: { name, password } });
     } catch {
-      this.#events.refused('A name may be 64 characters long and a password 256. Neither may be empty.', { final: true, code: false });
+      this.#events.refused(`A name may be 64 characters long and a password 256${asked === 'register' ? ', and an invite code has 16' : ''}. ${asked === 'register' ? 'None' : 'Neither'} may be empty.`, { final: true, code: false });
     }
   }
 
@@ -386,20 +390,21 @@ class AtrinikConnection implements Connection {
 
   #loggedIn(token: Uint8Array): void {
     if (!this.#asked || !this.#limits || !this.#pack) return;
-    this.#asked = this.#pocket.doubt = undefined;
+    this.#asked = undefined;
     const { account, password } = this.#login;
     this.#pocket.ticket = { address: this.#address, account, password, token, seconds: this.#limits.resumeSeconds, character: this.#pocket.ticket?.character ?? '' };
     this.#send({ case: 'tokenReceived', value: {} });
     this.#events.library(this.#pack.then(({ library }) => library));
     // Otherwise the server says next whether the player is at the list or in the world.
     if (this.#lists) return;
+    this.#pocket.doubt = undefined;
     this.#world = this.#newWorld();
     this.#events.characters(account, [{ id: account, name: account, region: '', animation: 0, level: 0 }], true);
   }
 
   /** The player is at the list, or something in it has changed. */
   #listed(list: Characters): void {
-    if (!this.#lists || !this.#pocket.ticket) return;
+    if (!this.#lists || this.#asked || !this.#pocket.ticket) return;
     const isAnswer = this.#wish !== undefined && this.#wish.request === list.request;
     if (isAnswer) this.#wish = undefined;
     if (this.#own !== undefined) {
@@ -412,12 +417,19 @@ class AtrinikConnection implements Connection {
     // The pictures are known by name only once their list is there.
     const tell = (pack?: Pack) => {
       if (this.#over || this.#list !== list) return;
-      this.#events.making?.(makingOf(list.looks, pack));
-      this.#events.characters(this.#login.account, list.characters.map(({ number, name, look, level, place, inWorld }) => ({
+      const characters = list.characters.map(({ number, name, look, level, place, inWorld }) => ({
         id: `${number}`, name, region: place, animation: pack?.animation(look!.animation) ?? 0, level, inWorld,
-      })));
+      }));
+      this.#events.making?.(makingOf(list.looks, pack));
+      const isNews = this.#told && !isAnswer;
+      this.#told = true;
+      this.#pocket.doubt = undefined;
+      if (isNews) this.#events.changed?.(characters);
+      else this.#events.characters(this.#login.account, characters);
     };
-    this.#pack!.then(tell, () => tell());
+    // At once if possible: what comes next, such as the arrival, must not overtake it.
+    if (this.#opened) tell(this.#opened.pack);
+    else this.#pack!.then(tell, () => tell());
   }
 
   /** The player is not in the world any more, or did not get in. */
@@ -496,7 +508,7 @@ class AtrinikConnection implements Connection {
   #end(reason: string, end: End): void {
     if (this.#over) return;
     this.#stop();
-    if (this.#asked === 'register' && end === 'cut') reason += ' before the server answered. Try again: if your account was made, you will be logged in';
+    if (this.#login.register && this.#pocket.doubt === this.#isFor && end === 'cut') reason += ' before you were logged in. Try again: if your account was made, you will be logged in';
     // It opened and then let nothing through.
     if (this.#isTransport && !this.#reached) this.#pocket.plain.add(this.#address);
     const { ticket } = this.#pocket;
