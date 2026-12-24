@@ -28,13 +28,13 @@ const TYPES: Readonly<Record<string, string>> = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.wasm': 'application/wasm',
 };
 
-/** After a deployment the page names another script, and the files of the old renderer and art are gone. */
+/** After a deployment the page names another script, and the files of the old renderer, of Classic's part and the art are gone. */
 let deployed = false;
 const site = createServer((request, response) => {
   const path = new URL(request.url!, 'http://site').pathname;
   const file = path === '/' ? '/index.html' : path;
   try {
-    if (deployed && /tilewright|\.png$/.test(path)) throw new Error('gone');
+    if (deployed && /tilewright|\/classic-|\.png$/.test(path)) throw new Error('gone');
     const data = readFileSync(root + file);
     response.setHeader('Content-Security-Policy', policy);
     response.setHeader('Content-Type', TYPES[extname(file)] ?? 'text/plain');
