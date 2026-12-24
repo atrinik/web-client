@@ -53,7 +53,7 @@ interface Sheet extends Chunk {
   settled: boolean;
   /** All of it is here. Until then a tile without anything is dark and solid. */
   complete: boolean;
-  /** Listed anew: what was here before stays until all of the new is settled, so that nothing blinks. */
+  /** Listed anew: what was here before stays until all of the new is here, so that nothing blinks. */
   kept: boolean;
   /** Some zone in it has a sky. */
   sky: boolean;
@@ -122,10 +122,14 @@ export class Atlas implements Grid {
   take(get: (name: string) => Piece | undefined, settled: (name: string) => boolean): void {
     let changed = false;
     for (const sheet of this.sheets()) {
-      if (sheet.settled && sheet.complete) continue;
+      if (sheet.settled && sheet.complete && !sheet.kept) continue;
       const pieces = sheet.names.flatMap((name) => get(name) ?? []).filter(({ chunkSize }) => chunkSize === this.size);
       const done = sheet.names.every(settled);
-      if (sheet.kept ? !done : pieces.length === sheet.pieces.length && done === sheet.settled) continue;
+      if (sheet.kept && pieces.length < sheet.names.length) {
+        sheet.settled = done;
+        continue;
+      }
+      if (!sheet.kept && pieces.length === sheet.pieces.length && done === sheet.settled) continue;
       sheet.kept = false;
       sheet.complete = pieces.length === sheet.names.length;
       sheet.pieces = pieces.map((piece) => ({ piece, starts: startsOf(piece) }));

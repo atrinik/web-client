@@ -171,7 +171,8 @@ class AtrinikConnection implements Connection {
       case 'aliveCheck': return this.#send({ case: 'alive', value: { number: message.value.number } });
       case 'goodbye': return this.#end(...GOODBYE[message.value.reason] ?? ['the server ended the connection', 'broken'] as const);
       case 'arrived':
-        this.#world?.arrived(message.value);
+        if (!this.#world) return;
+        this.#world.arrived(message.value);
         this.#own = message.value.ownId;
         return this.#begin();
       // Before the character has arrived, these belong nowhere.

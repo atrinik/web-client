@@ -119,7 +119,10 @@ test('a chunk that is listed anew keeps what it had until the new is there', () 
   const take = () => atlas.take((name) => known[name], (name) => name in known);
   atlas.list({ level: 1, x: 0, y: 0, names: ['b', 'c'] });
   take();
-  assert.deepEqual([atlas.stops(0, 5, 5), atlas.stops(0, 23, 23), atlas.exposed(0, 5, 5)], [0, 255, true]);
+  const old = () => [atlas.stops(0, 5, 5), atlas.stops(0, 23, 23), atlas.exposed(0, 5, 5)];
+  assert.deepEqual(old(), [0, 255, true]);
+  atlas.take((name) => known[name], settled);
+  assert.deepEqual(old(), [0, 255, true], 'also if the new one fails at first');
   known['c'] = piece((x, y) => (x === 5 && y === 5 ? { things: [ROOF] } : undefined));
   take();
   assert.deepEqual([atlas.stops(0, 5, 5), atlas.stops(0, 23, 23)], [255, 255]);
