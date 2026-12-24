@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { Receive } from '../../src/classic/protocol/commands.ts';
-import { pointedAt, squareAt, Watched } from '../../src/classic/watched.ts';
+import { pointedAt, sizeOf, squareAt, Watched } from '../../src/classic/watched.ts';
 import { MapDecoder } from '../../src/classic/world/map.ts';
 import type { MapObject, MapState, MapUpdate } from '../../src/world/map.ts';
 
@@ -86,4 +86,12 @@ test('starts again with a new map after a packet that does not fit', () => {
   watched.world.shows = (update) => updates.push(update);
   watched.receive(walk.subarray(fresh[1]));
   assert.equal(updates[0]!.reset, true);
+});
+
+test('keeps the size within what can be drawn, also on fine and small screens', () => {
+  assert.equal(sizeOf(1.5, 1), 1.5);
+  assert.equal(sizeOf(2.7, 1.35 ** 5), 8);
+  assert.equal(sizeOf(12, 1), 8, 'a large and fine screen');
+  assert.equal(sizeOf(1, 0.1), 0.25);
+  assert.equal(sizeOf(0.1, 0.5), 0.1, 'a small one still shows the whole view');
 });

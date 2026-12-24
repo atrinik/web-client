@@ -34,6 +34,9 @@ place.append(watch.element);   // it fills a positioned element, and may move to
 watch.receive(records);
 ```
 
+`new Watch` throws if one of the lists cannot be read. After `stop` or `failed`,
+nothing is called any more.
+
 A `square` has `x` and `y` in the coordinates of the character's map, `own` for where
 they stand, and `named`, the names and health of who and what is there.
 
@@ -52,10 +55,13 @@ The first MAP has to be one of a new map. A page that joins later needs one made
 from what is known of the map by then; it may be longer than a server's packet. After
 one, all that was there before is gone.
 
-`receive` throws at a packet that does not fit. Then start over the same way.
+`receive` throws at a packet that does not fit. Then start over the same way, with
+the sky and roofs that belong to the map before it.
 
 ## What the page has to allow
 
 - WebAssembly: `'wasm-unsafe-eval'` in the `script-src` of a Content-Security-Policy.
 - `application/wasm` as the type of the `.wasm` files.
+- The classes `world`, `surface`, `overlay`, `mark`, `marks` and `watch`, and the id
+  `world`, are the scene's own: the page should not use or style them.
 - WebGL 2. It does not need HTTPS, as WebGPU would.

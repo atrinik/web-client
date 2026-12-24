@@ -22,6 +22,13 @@ export interface Square {
   readonly named: readonly Someone[];
 }
 
+/** The renderer refuses a view with larger pixels, whatever the screen's own are. */
+const LARGEST = 8;
+const SMALLEST = 0.25;
+
+/** The size to draw in, in the screen's pixels: so much larger than what shows the whole view, within limits. */
+export const sizeOf = (whole: number, scale: number): number => Math.min(LARGEST, Math.max(Math.min(SMALLEST, whole), whole * scale));
+
 /** What a square of the player's own level holds; its place is that of the scene. */
 export function squareAt(state: MapState, x: number, y: number): Square {
   const { player, position } = state;

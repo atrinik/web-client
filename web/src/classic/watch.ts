@@ -9,14 +9,12 @@ import { TILE_HEIGHT, TILE_WIDTH } from '../world/grid.ts';
 import { LayerKind, tileX, tileY, type MapState } from '../world/map.ts';
 import '../world/world.css';
 import './watch.css';
-import { pointedAt, Watched, type Square } from './watched.ts';
+import { pointedAt, sizeOf, Watched, type Square } from './watched.ts';
 
 /** Room over the last row of the view, for what is tall. */
 const HEADROOM = 72;
 /** One step of `resize`. */
 const STEP = 1.35;
-const SMALLEST = 0.25;
-const LARGEST = 8;
 /** Names shown at once. */
 const LABELS = 60;
 
@@ -56,10 +54,14 @@ export class Watch {
   readonly #square = document.createElement('div');
   readonly #labels: HTMLElement[] = [];
   readonly #observer: ResizeObserver;
-  /** Steps larger than what shows the whole view. */
-  #steps = 0;
+  /** How much larger than what shows the whole view. */
+  #scale = 1;
+  #stopped = false;
 
+  /** Throws if one of the lists is not what it should be. */
   constructor(options: WatchOptions) {
+    const [faces, animations] = [parseFaces(options.faces), parseAnimations(options.animations)];
+    const failed = (reason: string) => { if (!this.#stopped) { this.stop(); options.failed(reason); } };
     this.#size = options.size;
     this.#watched = new Watched(options.size);
     this.#game = new Game(this.#watched.world, {
@@ -74,7 +76,7 @@ export class Watch {
       target: () => this.target && { ...this.target, color: 'ff4b3e' },
       hover() {}, filled() {}, zoomed() {},
       resize: (step) => this.resize(step),
-      failed: options.failed,
+      failed,
       drawn: () => this.#mark(),
     });
     this.element = this.#game.view;
@@ -92,16 +94,14 @@ export class Watch {
     this.#observer = new ResizeObserver(() => this.#fit());
     this.#observer.observe(this.element);
 
-    const faces = parseFaces(options.faces);
     const files: Files = {
       face: (number) => options.face(faces[number]!.name),
       text: (name) => Promise.reject(new Missing(name)),
       get: (path) => Promise.reject(new Missing(path)),
     };
-    const library = new Library(files, faces, parseAnimations(options.animations), NO_ART);
+    const library = new Library(files, faces, animations, NO_ART);
     this.#game.start(Promise.resolve(library)).catch((error: unknown) => {
-      this.stop();
-      options.failed(error instanceof Error ? error.message : 'drawing failed');
+      failed(error instanceof Error ? error.message : 'drawing failed');
     });
   }
 
@@ -113,14 +113,13 @@ export class Watch {
 
   /** One step larger or smaller, or 0 for the whole view. */
   resize(step: number): void {
-    const [fit, steps] = [this.#whole(), step === 0 ? 0 : this.#steps + Math.sign(step)];
-    const zoom = fit * STEP ** steps;
-    if (steps !== 0 && (zoom < SMALLEST || zoom > LARGEST * devicePixelRatio)) return;
-    this.#steps = steps;
+    // From the size that shows, which may be a limit.
+    this.#scale = step === 0 ? 1 : sizeOf(this.#whole(), (this.#game.zoom * STEP ** Math.sign(step)) / this.#whole()) / this.#whole();
     this.#fit();
   }
 
   stop(): void {
+    this.#stopped = true;
     this.#observer.disconnect();
     this.#game.stop();
     this.element.remove();
@@ -132,10 +131,13 @@ export class Watch {
   #whole(): number {
     const { clientWidth, clientHeight } = this.element;
     const tiles = (this.#size[0] + this.#size[1]) / 2;
-    return Math.max(SMALLEST, Math.min(clientWidth / (tiles * TILE_WIDTH), clientHeight / (tiles * TILE_HEIGHT + HEADROOM)) * devicePixelRatio);
+    return Math.max(0.01, Math.min(clientWidth / (tiles * TILE_WIDTH), clientHeight / (tiles * TILE_HEIGHT + HEADROOM)) * devicePixelRatio);
   }
 
-  #fit(): void { this.#game.zoom = this.#whole() * STEP ** this.#steps; }
+  #fit(): void {
+    // Hidden, it has no size, and nothing to fit.
+    if (this.element.clientWidth > 0 && this.element.clientHeight > 0) this.#game.zoom = sizeOf(this.#whole(), this.#scale);
+  }
 
   /** Puts the names and the marked square where the last frame has them. */
   #mark(): void {
