@@ -186,13 +186,14 @@ try {
   await walk(ada, 35, 1626);
   await until(ada, 'the end of the talk', ({ text }) => text === undefined);
   assert.equal(await ada.locator('.dialogue').count(), 0);
-  // The merchant behind the counter is nearer now. They trade, which the server does not do yet, so they say no more than that.
+  // The merchant behind the counter is nearer now, and trades. That ends on the way back.
   await until(ada, 'the merchant', ({ beings }) => beings.find(({ canTalk }) => canTalk)?.name === 'Kestrei', 20);
   await ada.keyboard.press('t');
-  await until(ada, 'plain words', ({ said, text }) => text === undefined && said.some((line) => line.includes('still to come')), 20);
+  await ada.getByRole('region', { name: 'Kestrei' }).and(ada.locator('.trade')).waitFor();
   await walk(ada, 27, 1626, 1.5);
   await click(ada, (await melanye(ada)).id);
   await until(ada, 'the same talk', ({ text }) => text === hello.text);
+  assert.equal(await ada.locator('.trade').count(), 0);
   ok('a second press answers nothing, and walking away ends the talk');
 
   for (let n = 0; n < 4; n += 1) await Promise.all([answer(ada, 'key'), answer(bo, 'finger')]);

@@ -26,6 +26,14 @@ export function coins(copper: bigint): string {
   return parts.join(', ') || 'none';
 }
 
+/** A price in thousandths of a copper coin, exactly. */
+export function priceOf(price: bigint): string {
+  const [whole, rest] = [price / 1000n, Number(price % 1000n)];
+  if (rest === 0) return coins(whole);
+  const [silver, copper] = [whole - (whole % 100n), Number(whole % 100n) + rest / 1000];
+  return `${silver > 0n ? `${coins(silver)}, ` : ''}${copper.toLocaleString('en', { maximumFractionDigits: 3 })} copper`;
+}
+
 const signed = (value: string): string => (value.startsWith('-') ? value : `+${value}`);
 const words = (name: string): string => name.replace(/^skill_/, '').replaceAll('_', ' ');
 /** How each fact reads, by the names of `docs/WORLD_FIELDS.md` in `atrinik/content`. Those that are missing are left out. */

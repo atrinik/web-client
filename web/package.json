@@ -21,6 +21,7 @@
     "e2e:items": "node e2e/items.ts",
     "e2e:fights": "node e2e/fights.ts",
     "e2e:talks": "node e2e/talks.ts",
+    "e2e:trade": "node e2e/trade.ts",
     "pack-art": "node tools/pack-art.mjs",
     "fetch-music": "node tools/fetch-music.mjs"
   },

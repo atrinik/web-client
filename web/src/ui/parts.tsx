@@ -26,9 +26,9 @@ export function Bar({ label, value, maximum, fill, text, thin = false }: {
 }
 
 /** A window; `below` stays in sight while the rest scrolls. */
-export function Window({ title, close, below, children }: { title: string; close?: () => void; below?: ComponentChildren; children: ComponentChildren }) {
+export function Window({ title, close, below, kind = '', children }: { title: string; close?: () => void; below?: ComponentChildren; kind?: string; children: ComponentChildren }) {
   return (
-    <section class={below ? 'window long' : 'window'} aria-label={title}>
+    <section class={`window${below ? ' long' : ''}${kind && ` ${kind}`}`} aria-label={title}>
       <header>
         <h2>{title}</h2>
         {close && <button class="close" aria-label={`Close ${title}`} onClick={close}>×</button>}

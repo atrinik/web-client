@@ -14,6 +14,7 @@ Everything else is shared: drawing, sky, light, sound, controls and windows.
 | `server.ts` | `Part` connects and logs in; `Connection` makes and names characters, takes one into the game, and out of it again; `Events` is what it tells |
 | `play/play.ts` | `Play`, a character in the game: what every server has, and the abilities that only some have |
 | `play/talk.ts` | `Talk`, what somebody says to the player and the answers to it; `Reading`, the pages that Classic's server writes; `Notice`, a hint |
+| `play/trade.ts` | `Trade`, the window for goods and services: what there is, what it costs, and what would happen for how many |
 | `play/journal.ts` | `Journal`, the quests with their parts, and which of them have news |
 | `play/inventory.ts` | `Inventory`, what one carries, wears and can reach, and what can be done with it, as the windows show it |
 | `world/source.ts`, `world/map.ts` | `WorldSource`, what there is to draw |
@@ -80,7 +81,7 @@ server's folder, types included. Only `servers.ts` may, with `import()`.
 ## The new server
 
 `web/src/atrinik/` follows [`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.42.0/spec/play.md). People
-can make characters and walk through the world so far, see each other and the creatures in it, carry and wear things, fight, talk and do quests: trade and the time of day are not there.
+can make characters and walk through the world so far, see each other and the creatures in it, carry and wear things, fight, talk, do quests and trade: casting, shooting and the time of day are not there.
 It is offered only while developing, by an address given by hand ([README](../README.md#the-new-server)).
 
 | File | What it does |
@@ -99,6 +100,7 @@ It is offered only while developing, by an address given by hand ([README](../RE
 | `own.ts` | How the character is: health, experience, skills, effects |
 | `combat.ts` | Whom to fight, and walking after them |
 | `talks.ts` | Talking: walking there, the text that is open and the answers to it |
+| `trades.ts` | Buying, selling and services: the open window, put together from its messages, and the requests for it |
 | `quests.ts` | The `Journal`: what the server tells of quests, put together, and what is new in it |
 | `facts.ts` | What the page says about an item, in plain words |
 | `way.ts` | `findWay`, the way to a place that was clicked, and `Way`, which walks it. A better search can take the place of `findWay` |
@@ -149,7 +151,7 @@ content. The page knows of a creature only while it is in sight.
 
 **Things.** All that is carried comes after each arrival in the world, in parts that show together, and then what has changed. What is open is only
 what the server's messages say, in their order; a window that is closed goes at once, but the messages count until the
-answer. At most 14 requests wait, since the server allows 16, and one each is for choosing a target and for talking, and six of those are for looking things up, which happens once for each thing that is
+answer. At most 12 requests wait, since the server allows 16, and one each is for choosing a target and for talking, and two are for trading, and six of those are for looking things up, which happens once for each thing that is
 chosen. A refusal shows for six seconds where the player looks, and stays among the messages. Of the things on a tile the server tells only the newest and
 how many others there are; opening it shows all. A click on a thing walks there and takes or opens it once it is
 within 1.5 tiles with nothing solid between and the server has answered the last step, since a request may overtake steps, and G takes all that is, opening each heap unseen for a moment. Chests and furniture are listed only
@@ -168,6 +170,13 @@ after the answer. `Arrived` and a new connection end every talk without a word; 
 within 2.5 tiles and in sight; the server allows three. They may be out of sight on the way and get another number, so the page goes to where they were last and looks for the same name there.
 What others say aloud is among the chat and for a few seconds above their heads. Whoever can be talked to has a small sign there (`world/signs.ts`),
 and a click on it means them, also where a wall is before them. A click on the wall itself does not.
+
+**Trade.** The server opens the window, mostly after a talk, and ends it; the page only asks to close it. A window in parts shows with its last one. One purchase, sale or service
+is on its way at a time, and names the price for one that showed when the button was drawn, so the server refuses if it has changed; the new price comes with the
+refusal, and the page never tries again by itself. The page works out the sum as the server does, in whole numbers: up to the next copper coin for what the player pays, down for what
+they get. The button takes no click for 0.4 seconds after an answer, another price or a new window. A thing without a price is not in the list of what can be sold, and the page does not say why, since a reason could
+tell what the player does not know about it. After a cut the window is closed, and the page says that it does not know whether a purchase on its way has worked.
+The window has the inventory's place and waits while another one is open there. On a phone it lies over the text that opened it.
 
 **The journal.** All of it comes after each arrival at a new connection, perhaps in several messages of which only the first is marked. So nothing within two seconds of that one is
 news. After that each change is told in a line and marks the quest until the player opens the journal. After a cut, what is not as it was before is marked, too. A quest that begins again has another number.
