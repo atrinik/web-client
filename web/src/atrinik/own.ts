@@ -1,4 +1,4 @@
-import { batch, signal } from '@preact/signals';
+import { batch, computed, signal, type ReadonlySignal } from '@preact/signals';
 import { Effect_Kind, type Effect as ToldEffect, type Own as Told, type Progress, type Skill, type Vitals } from '@atrinik/play-protocol';
 import type { Amount, Condition, Growth, Row, Section } from '../play/condition.ts';
 import type { Effect } from '../play/effects.ts';
@@ -6,7 +6,7 @@ import type { Effect } from '../play/effects.ts';
 /** What this needs from around it. */
 export interface Holder {
   now(): number;
-  /** The number of a picture. */
+  /** The number of a picture, once there are any. */
   face(image: string): number | undefined;
   note(text: string): void;
   /** Tells it in large words. */
@@ -28,7 +28,8 @@ const growthOf = ({ experience, levelFrom, nextLevel }: Progress): Growth =>
 /** The state of the player's own character, as `spec/play.md` has it under "The own state". */
 export class Own implements Condition {
   /** What works on the character, in the order in which it came. */
-  readonly now = signal<readonly Effect[]>([]);
+  readonly now: ReadonlySignal<readonly Effect[]> = computed(() => [...this.#effects.value.values()].map(({ image, ...effect }) => ({ ...effect, face: image === '' ? undefined : this.#holder.face(image) })));
+  readonly #effects = signal<ReadonlyMap<string, Omit<Effect, 'face'> & { readonly image: string }>>(new Map());
   readonly #vitals = signal<Vitals | undefined>(undefined);
   readonly #progress = signal<Progress | undefined>(undefined);
   readonly #skills = signal<ReadonlyMap<number, Skill>>(new Map());
@@ -50,20 +51,20 @@ export class Own implements Condition {
       if (isStart || facts.length > 0) {
         this.#facts.value = new Map([...(isStart ? [] : this.#facts.value), ...facts.flatMap(({ name, value }) => (value.case === 'number' ? [[name, value.value] as const] : []))]);
       }
-      if (isStart || effects.length + effectsGone.length > 0) this.#affect(isStart ? [] : this.now.value, effects, effectsGone);
+      if (isStart || effects.length + effectsGone.length > 0) this.#affect(isStart, effects, effectsGone);
       if (progress && before) this.#tell(before, progress);
       for (const { name, progress } of grown) this.#holder.note(`Your skill ${name} is level ${progress!.level} now.`);
     });
   }
 
-  #affect(before: readonly Effect[], news: readonly ToldEffect[], gone: readonly number[]): void {
-    const all = new Map(before.map((effect) => [effect.key, effect]));
+  #affect(isStart: boolean, news: readonly ToldEffect[], gone: readonly number[]): void {
+    const all = new Map(isStart ? [] : this.#effects.value);
     for (const id of gone) all.delete(`${id}`);
     for (const { id, kind, name, description, image, seconds, isHarmful } of news) all.set(`${id}`, {
-      key: `${id}`, face: image === '' ? undefined : this.#holder.face(image), name: title(name), text: description,
+      key: `${id}`, image, name: title(name), text: description,
       ends: seconds === 0 ? undefined : this.#holder.now() + seconds * 1000, isHarmful: isHarmful || kind === Effect_Kind.WEAKNESS || kind === Effect_Kind.POISON,
     });
-    this.now.value = [...all.values()];
+    this.#effects.value = all;
   }
 
   #tell(before: Progress, { level, experience }: Progress): void {

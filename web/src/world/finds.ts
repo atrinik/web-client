@@ -10,7 +10,7 @@ export interface Stand { readonly foot: Spot; readonly offset: readonly [number,
 export interface Drawn {
   /** What lies in sight on the player's level. */
   lying(): Iterable<Placed>;
-  /** Those who are drawn apart from the tiles and can be a target. They show through walls anyway. */
+  /** Those who are drawn apart from the tiles and can be attacked. They show through walls anyway. */
   living?(): Iterable<Placed>;
   stand(id: number): Stand | undefined;
   /** The outline of its art, once there is one. */

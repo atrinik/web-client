@@ -151,7 +151,7 @@ while the inventory is open, since a house is full of them. The numbers of items
 A click on an enemy also walks after it (`follows` of a goal): the way is looked for anew when it gets to another tile, and the player stands once it is within 1.2 tiles,
 until it is out of reach. A key or another click ends the walking, not the fight. The server turns a standing character only, so the page
 turns the player to whom they strike while that is within two tiles. `Fight` is for showing only: numbers rise where somebody was hit, and whoever strikes shows it for up to 0.75 seconds,
-with the pictures of a strike if the animation has 25 facings, or else with a short jump forward. All that is known of the character comes again after each
+with the pictures of a strike if the animation has 25 facings and those differ from standing, or else with a short jump forward. All that is known of the character comes again after each
 arrival at a new connection. Whoever dies sees two seconds of darkness and then the safe place.
 
 **Speed.** Whoever carries too much gets slower. The server names the first step with the new speed; `Walk` keeps the

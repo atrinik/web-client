@@ -89,8 +89,8 @@ async function clickFoe(page: Page): Promise<void> {
     });
     if (at) await page.mouse.click(...at);
     await page.waitForTimeout(300);
-    const { foe, chasing } = await state(page);
-    if (foe !== undefined && at) return assert.ok(chasing || foe);
+    const { foe, chasing, foes } = await state(page);
+    if (at && foe !== undefined && (chasing || foes.some(({ id, far }) => id === foe && far < 1.5))) return;
   }
   throw new Error('no enemy could be clicked');
 }
@@ -156,7 +156,7 @@ try {
   // Leaving in a fight waits, and can be called off.
   await until(bo, 'the next rat', ({ foes }) => foes.some(({ far }) => far < 9), 90);
   await clickFoe(bo);
-  await until(bo, 'a fight', ({ foe, foes }) => foe === undefined || foes.some(({ id, far }) => id === foe && far < 1.5));
+  await until(bo, 'a fight', ({ foe, foes }) => foes.some(({ id, far }) => id === foe && far < 1.5));
   await bo.waitForTimeout(1500);
   await bo.getByRole('button', { name: 'Settings' }).click();
   await bo.getByRole('button', { name: 'Change character' }).click();

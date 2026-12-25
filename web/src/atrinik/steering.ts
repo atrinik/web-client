@@ -1,7 +1,7 @@
 import { LayerKind, SUB_LAYERS } from '../world/map.ts';
 import { STOREY, TILE_HEIGHT, TILE_WIDTH } from '../world/grid.ts';
 import type { Moving, Target } from '../controls.ts';
-import { tileOf, towards, type Direction, type Spot, type TileXY } from './walk.ts';
+import { tileOf, towards, UNITS_PER_TILE, type Direction, type Spot, type TileXY } from './walk.ts';
 import type { Placed } from '../world/scene.ts';
 import { Way, type Walkable } from './way.ts';
 
@@ -52,8 +52,8 @@ export class Steering implements Moving {
   #thing: TileXY | undefined;
   /** Or to be taken or opened as soon as it can be reached. */
   #goal: Goal | undefined;
-  /** Where somebody who is followed was when the way was last looked for, and how often it has led nowhere. */
-  #sought: { readonly tile: TileXY; readonly tries: number } | undefined;
+  /** Where somebody who is followed was when the way was last looked for, and how often it has ended without leading the player away from `from`. */
+  #sought: { readonly tile: TileXY; readonly from: Spot; readonly tries: number } | undefined;
 
   constructor(wheel: Wheel) { this.#wheel = wheel; }
 
@@ -165,15 +165,14 @@ export class Steering implements Moving {
     const { tile } = goal;
     if (!this.#way || this.#sought?.tile.x !== tile.x || this.#sought.tile.y !== tile.y) {
       this.#way = new Way(at, tile, walkable);
-      this.#sought = { tile, tries: this.#sought?.tries ?? 0 };
+      this.#sought = { tile, from: this.#sought?.from ?? at, tries: this.#sought?.tries ?? 0 };
     }
     const next = this.#way.next(at, walkable);
-    if (next) {
-      this.#sought = { tile, tries: 0 };
-      return next;
-    }
+    if (next) return next;
     this.#way = undefined;
-    this.#sought = { tile, tries: this.#sought.tries + 1 };
+    const { from, tries } = this.#sought;
+    const hasMoved = from.level !== at.level || Math.hypot(at.x - from.x, at.y - from.y) > UNITS_PER_TILE / 2;
+    this.#sought = { tile, ...(hasMoved ? { from: at, tries: 1 } : { from, tries: tries + 1 }) };
     if (this.#sought.tries < TRIES) return undefined;
     this.#drop();
     return void goal.fail();

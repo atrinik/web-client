@@ -81,8 +81,7 @@ interface Always {
   /** Why the world cannot be seen yet. */
   readonly loading: Signal<string>;
   readonly lines: ReadonlySignal<readonly Line[]>;
-  /** Large words for a moment, such as the name of a place. */
-  /** Large words. With `dark`, which says more in small ones, nothing else shows for a moment. */
+  /** Large words for a moment, such as the name of a place. With `dark`, which says more in small ones, nothing else shows meanwhile. */
   readonly announcement: Signal<{ readonly text: string; readonly color: string; readonly dark?: string } | undefined>;
   /** The file name of the music that belongs here, or nothing. */
   readonly music: ReadonlySignal<string>;

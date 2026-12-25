@@ -1377,8 +1377,9 @@ test('names go with the heads of those who have one', () => {
 test('health shows above heads, also without a name, and a figure is found by the number of its target', () => {
   const { scene, show } = start();
   show(state(1, 0, { 0: { ...field(20), '1,0': tile([object(FLOOR, 1), wolf]) } }));
-  scene.frame(1000, { level: 0, x: 1, y: 0, jump: 1, health: 90 }, [{ key: 1, who: 9, level: 0, x: 3.5, y: 0, object: wolf, health: 35 }, { key: 2, who: 10, level: 0, x: 5, y: 0, object: wolf }]);
+  scene.frame(1000, { level: 0, x: 1, y: 0, jump: 1, health: 90 }, [{ key: 1, who: 9, canBeAttacked: true, level: 0, x: 3.5, y: 0, object: wolf, health: 35 }, { key: 2, who: 10, level: 0, x: 5, y: 0, object: wolf }]);
   assert.deepEqual([...scene.labels()].map(({ key, text, health }) => [key, text, health]), [[1, undefined, 35], [0, undefined, 90]]);
+  assert.deepEqual([...scene.living()].map(({ object }) => object === wolf), [true], 'only one of them can be attacked');
   assert.deepEqual([scene.actor(9), scene.actor(10)?.x, scene.actor(11)], [{ x: 3.5, y: 0, height: 20 }, 5, undefined]);
 });
 

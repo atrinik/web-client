@@ -16,7 +16,7 @@ const rat = (id: number, x: number, y: number, more: Partial<Being> = {}): Being
 function start(...beings: Being[]) {
   const people = new Map(beings.map((one) => [one.id, one]));
   const [asked, notes]: [[number, boolean][], string[]] = [[], []];
-  const around = { now: 0, spot: at(2.5, 5.5) };
+  const around = { now: 0, spot: at(2.5, 5.5), isStuck: false };
   const walker = new Walker(RULE);
   const ground = (x: number) => ({ height: 0, solid: x === 8, radius: 0 });
   const combat: Combat = new Combat({
@@ -35,7 +35,7 @@ function start(...beings: Being[]) {
     for (let left = most; left > 0; left -= 1) {
       const direction = steering.want(around.spot);
       if (!direction) break;
-      around.spot = { level: 0, ...walker.step(ground, around.spot, ...direction) };
+      if (!around.isStuck) around.spot = { level: 0, ...walker.step(ground, around.spot, ...direction) };
     }
     return around.spot;
   };
@@ -110,6 +110,15 @@ test('walking after somebody ends when they are gone, and when no way leads ther
   agree();
   for (let i = 0; i < 5; i += 1) walk();
   assert.deepEqual([combat.chasing, steering.active, notes], [false, false, ['You cannot get to the rat from here.']]);
+});
+
+test('whoever is stuck on the way gives up', () => {
+  const { around, click, agree, walk, combat, notes } = start(rat(5, 6.5, 5.5));
+  click(5);
+  agree();
+  around.isStuck = true;
+  for (let i = 0; i < 5; i += 1) walk();
+  assert.deepEqual([combat.chasing, notes], [false, ['You cannot get to the rat from here.']]);
 });
 
 test('one request waits at a time, and then only the last wish counts', () => {

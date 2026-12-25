@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { signal } from '@preact/signals';
 import { decodeServer, Effect_Kind, encodeServer, type Own as Told } from '@atrinik/play-protocol';
 import { Own } from '../../src/atrinik/own.ts';
 import { partOf } from '../../src/play/condition.ts';
@@ -21,6 +22,15 @@ function start() {
   const tell = (value: Init) => own.receive(decodeServer(encodeServer({ message: { case: 'own', value } })).message.value as Told);
   return { own, tell, notes, large, around };
 }
+
+test('an effect gets its picture even if the pictures come later', () => {
+  const pictures = signal<number | undefined>(undefined);
+  const own = new Own({ now: () => 0, face: () => pictures.value, note: () => {}, announce: () => {} });
+  own.receive(decodeServer(encodeServer({ message: { case: 'own', value: { isStart: true, effects: [{ ...WEAK, image: 'weak.1' }] } } })).message.value as Told);
+  assert.equal(own.now.value[0]!.face, undefined);
+  pictures.value = 5;
+  assert.equal(own.now.value[0]!.face, 5);
+});
 
 test('the first word tells everything, and later ones only what has changed', () => {
   const { own, tell, notes } = start();

@@ -341,7 +341,7 @@ export class World implements WorldSource {
     if (this.#stopped) return;
     this.walk.advance(now);
     const [x, y] = this.walk.direction;
-    this.#turn(this.#toFoe ?? (x === 0 && y === 0 ? this.#facing : facingOf(x, y)), this.walk.moving);
+    this.#turn(this.#toFoe ?? (this.walk.idle || (x === 0 && y === 0) ? this.#facing : facingOf(x, y)), this.walk.moving);
   }
 
   /** What a search for a way needs to know. */
@@ -426,8 +426,8 @@ export class World implements WorldSource {
         this.#dirty = true;
       }
       const { x: right, y: down } = strikes.get(key)!;
-      const health = this.#others.get(id)?.health;
-      return { key, who: id, level, x: x / UNITS_PER_TILE - 0.5 + right, y: y / UNITS_PER_TILE - 0.5 + down, object: this.#met.get(key)!.object, ...(!look.isCreature && look.name && { label: look.name }), ...(health && { health }) };
+      const { health, canBeAttacked } = this.#others.get(id) ?? {};
+      return { key, who: id, level, x: x / UNITS_PER_TILE - 0.5 + right, y: y / UNITS_PER_TILE - 0.5 + down, object: this.#met.get(key)!.object, ...(!look.isCreature && look.name && { label: look.name }), ...(health && { health }), ...(canBeAttacked && { canBeAttacked }) };
     });
   }
 

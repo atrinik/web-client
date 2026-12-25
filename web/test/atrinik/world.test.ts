@@ -643,15 +643,17 @@ test('whoever strikes shows it, with pictures of it or with a jump', () => {
   around.now = 1000;
   world.see(comesTo(9, 8.5, 9.5));
   world.see(comesTo(10, 8.5, 11.5, 'guard'));
+  world.see(comesTo(11, 8.5, 13.5, 'bat'));
   const look = () => world.others(around.now).map(({ x, y, object }) => [x, y, object.animated!.flags]);
-  assert.deepEqual(look(), [[8, 9, 0], [8, 11, 0]]);
-  world.fight(strikes(9, 10, 99));
+  assert.deepEqual(look(), [[8, 9, 0], [8, 11, 0], [8, 13, 0]]);
+  world.fight(strikes(9, 10, 11, 99));
   around.now += 125;
-  const [[x, y, flags], guard] = look() as [[number, number, number], number[]];
+  const [[x, y, flags], guard, bat] = look() as [[number, number, number], number[], number[]];
   assert.ok(x > 8.25 && Math.abs(y - 9) < 0.01 && flags === 0, 'a rat has no pictures of a strike, and jumps to where it looks');
   assert.deepEqual(guard, [8, 11, 2]);
+  assert.ok(bat![0]! > 8.25 && bat![2] === 0, 'nor has a bat, whose pictures of one are those of standing');
   around.now += 700;
-  assert.deepEqual(look(), [[8, 9, 0], [8, 11, 0]]);
+  assert.deepEqual(look(), [[8, 9, 0], [8, 11, 0], [8, 13, 0]]);
 });
 
 test('numbers show where somebody was hit, and those on the player as their own', () => {
@@ -681,6 +683,19 @@ test('the player looks at whom they strike, also while walking, but only from ne
   walk(1500);
   world.fill();
   assert.equal(own(), 4, 'far away they look where they go');
+});
+
+test('whoever stands still looks where the last enemy was, and not where they walked before', () => {
+  const { world, around, walk } = yard([0, 0]);
+  world.walk.direction = [127, 0];
+  Object.assign(world.player!, { foe: 9 });
+  const { x, y } = world.walk.spot;
+  world.see(comesTo(9, x / 1024 - 1, y / 1024));
+  const own = () => { world.own(around.now); world.fill(); return tile(world, 0, world.state!.player.x, world.state!.player.y)!.objects.get(LayerKind.LIVING)!.animated!.direction; };
+  const west = own();
+  Object.assign(world.player!, { foe: undefined });
+  walk(200);
+  assert.deepEqual([west, own()], [8, 8]);
 });
 
 test('health and names of those in sight are known, and a picture tells whose it is', () => {

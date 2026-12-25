@@ -21,6 +21,8 @@ export interface Figure extends Omit<Live, 'jump'> {
   readonly key: number;
   /** The number by which the target of the game is named. */
   readonly who?: number;
+  /** A click means them even where only a wall shows before them. */
+  readonly canBeAttacked?: boolean;
   /** The same one for as long as they look the same. */
   readonly object: MapObject;
 }
