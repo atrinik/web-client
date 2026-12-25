@@ -5,6 +5,7 @@ import { EDGE } from '../assets/outline.ts';
 import type { Cover } from './cover.ts';
 import type { Spot } from './overlay.ts';
 import { Fades } from './fades.ts';
+import { baseOf, floorOf, floorsOf } from './ground.ts';
 import type { Drawn, Stand } from './finds.ts';
 import { fogAround, HIDDEN, WATER } from './look.ts';
 import { Lighting } from './light.ts';
@@ -320,7 +321,7 @@ export class Scene implements Drawn {
     for (let level = player.level + 1; level <= Math.max(...levels.keys()); level += 1) {
       const tiles = levels.get(level);
       const tile = tiles?.get(key);
-      if (!tiles || (this.#cover.get(level, key) ?? 0) > 0 || (tile && (floorOf(tile, 0, true) !== undefined || tile.occluder.bits & COVERS))) return player.level;
+      if (!tiles || (this.#cover.get(level, key) ?? 0) > 0 || (tile && (baseOf(tile) !== undefined || tile.occluder.bits & COVERS))) return player.level;
     }
     return Infinity;
   }
@@ -508,18 +509,19 @@ export class Scene implements Drawn {
   /** The height of a tile's lowest floor on its level, in art pixels. */
   #height(level: number, key: number): number {
     const tile = this.#state?.levels.get(level)?.get(key);
-    return this.#rest(level, key) + (tile ? floorOf(tile, 0, true) ?? 0 : 0);
+    return this.#rest(level, key) + (tile ? baseOf(tile) ?? 0 : 0);
   }
 
   /** The part of it that the renderer knows and adds by itself: nothing where a cell has no floor. */
   #terrain(level: number, key: number): number {
     const tile = this.#state?.levels.get(level)?.get(key);
-    return tile && floorOf(tile, 0, true) !== undefined ? this.#height(level, key) : 0;
+    return tile && baseOf(tile) !== undefined ? this.#height(level, key) : 0;
   }
 
   /** Whatever the height of a tile's objects depends on besides themselves. */
   #footing(level: number, key: number): string | undefined {
-    return this.#shown(level)?.has(key) ? `${this.#rest(level, key)} ${this.#terrain(level, key)}` : undefined;
+    const tile = this.#shown(level)?.get(key);
+    return tile && `${this.#rest(level, key)} ${this.#terrain(level, key)} ${floorsOf(tile)}`;
   }
 
   /** Levels above the player's rest on the ground there. */
@@ -646,7 +648,7 @@ export class Scene implements Drawn {
     if (!piece && !roof && !rock) return false;
     this.#art.get(object.face); // The small map takes its colour from the picture.
     const subLayer = Math.floor(object.layer / LAYER_KINDS);
-    const up = this.#rest(level, key) + (floorOf(tile, subLayer, false) ?? 0) + (object.height ?? 0);
+    const up = this.#rest(level, key) + floorOf(tile, subLayer) + (object.height ?? 0);
     const foot = up + level * STOREY;
     const id = this.#next++;
     const rest: WorldObjectInput = { id, level, tile: [tileX(key), tileY(key)], anchor: 'standing', rank: LayerKind.WALL, subLayer: subLayer * 2, z: up - this.#terrain(level, key) };
@@ -815,7 +817,7 @@ export class Scene implements Drawn {
     if (object.part !== undefined) this.#large.set(level, (this.#large.get(level) ?? new Set<number>()).add(key));
     const [x, y] = firstTile(key, object);
     // Tilewright adds the height of the tile the art stands on, its first one.
-    const wanted = this.#rest(level, key) + (kind === LayerKind.FLOOR ? 0 : floorOf(tile, subLayer, false) ?? 0) + (object.height ?? 0);
+    const wanted = this.#rest(level, key) + (kind === LayerKind.FLOOR ? 0 : floorOf(tile, subLayer)) + (object.height ?? 0);
     const z = wanted - this.#terrain(level, tileKey(x, y));
     const living = kind === LayerKind.LIVING;
     const who = living ? this.#identify(object, level, tileX(key), tileY(key)) : undefined;
@@ -990,7 +992,7 @@ export class Scene implements Drawn {
       for (const [key, tile] of tiles) {
         const at = grid.at(key);
         if (at < 0) continue;
-        const floor = floorOf(tile, 0, true);
+        const floor = baseOf(tile);
         if (floor !== undefined) heights[(tileY(key) - part.origin[1]) * part.width + tileX(key) - part.origin[0]] = this.#rest(level, key) + floor;
         if (tile.objects.size === 0) continue;
         this.#see(fog, at, key, tile);
@@ -1039,22 +1041,6 @@ function firstTile(key: number, { part }: MapObject): readonly [number, number] 
   return [tileX(key) - ((part! & 15) % shape[0]), tileY(key) - Math.floor((part! & 15) / shape[0])];
 }
 const spotOf = (level: number, key: number, object: MapObject) => `${level} ${firstTile(key, object)}`;
-
-/** The height of the floor an object of a sub-layer stands on: its own or the next below. */
-function floorOf(tile: Tile, subLayer: number, lowest: boolean): number | undefined {
-  if (lowest) {
-    for (let sub = 0; sub < SUB_LAYERS; sub += 1) {
-      const floor = tile.objects.get(sub * LAYER_KINDS + LayerKind.FLOOR);
-      if (floor) return floor.height ?? 0;
-    }
-    return undefined;
-  }
-  for (let sub = subLayer; sub >= 0; sub -= 1) {
-    const floor = tile.objects.get(sub * LAYER_KINDS + LayerKind.FLOOR);
-    if (floor) return floor.height ?? 0;
-  }
-  return undefined;
-}
 
 const hex = (color: string): [number, number, number] =>
   [0, 2, 4].map((at) => parseInt(color.slice(at, at + 2), 16) / 255) as [number, number, number];

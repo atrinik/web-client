@@ -31,6 +31,16 @@ test('a tile of a piece becomes the shared description', () => {
   assert.equal(cell.shown.length, 2);
 });
 
+test('things count from the floor of their own sub-layer, or from 0 without one', () => {
+  // A road at 48 over water, with a parapet and a pillar that begin at the water, and a lamp on the road.
+  const cell = one({
+    height: 48, ground: { ...GRASS, subLayer: 1 },
+    things: [{ ...WALL, z: -48 }, { ...WALL, subLayer: 2, z: -48 }, { layer: 'item', subLayer: 1, z: 2, fields: { image: 'table' } }, { layer: 'item', subLayer: 3, z: 0, fields: { image: 'table' } }, { layer: 'floor', z: -48, fields: { image: 'grass' } }],
+  });
+  const stands = Object.fromEntries(cell.shown.map(({ object }) => [object.layer, object.height ?? 0]));
+  assert.deepEqual(stands, { [LayerKind.FLOOR + 7]: 48, [LayerKind.FLOOR]: 0, [LayerKind.WALL]: 0, [LayerKind.WALL + 14]: 0, [LayerKind.ITEM + 7]: 2, [LayerKind.ITEM + 21]: 48 });
+});
+
 test('several things of a kind get layers above each other', () => {
   const item = { layer: 'item', fields: { image: 'table' } };
   assert.deepEqual(one({ things: [item, item, item] }).shown.map(({ object }) => object.layer), [2, 9, 16]);

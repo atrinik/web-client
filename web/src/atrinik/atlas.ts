@@ -343,18 +343,16 @@ export class Atlas implements Grid {
     if (!found) return null;
     const { piece, starts } = found;
     const zone = piece.zones[piece.zoneGrid[at]! - 1];
-    const floors = piece.ground.flatMap((layer) => (layer[at] ? [{ look: layer[at]! - 1, z: 0 }] : []));
-    const here = [...floors, ...piece.things.slice(starts[at], starts[at + 1])].map(({ look, z }) => ({ look: piece.looks[look]!, index: look, z }));
+    const grounds = piece.ground.flatMap((layer) => (layer[at] ? [{ look: layer[at]! - 1, z: 0 }] : []));
+    const here = [...grounds, ...piece.things.slice(starts[at], starts[at + 1])].map(({ look, z }) => ({ look: piece.looks[look]!, index: look, z }));
     const height = piece.heights[at]!;
-    const ground = floors.length > 0 || here.some(({ look }) => look.tag === 'ground');
+    const ground = grounds.length > 0 || here.some(({ look }) => look.tag === 'ground');
     const roof = here.some(({ look }) => look.roof);
     // An open door stops neither sight nor people; whatever else is there still does.
     const opaque = here.some(({ look }) => look.opaque && !(open && look.tag === 'door'));
     const hasDoor = here.some(({ look }) => look.tag === 'door');
     const taken = new Set<number>();
-    /** How high the floors are above the ground, by their sub-layers. What is on them is drawn from there. */
-    const raised = new Map<number, number>();
-    const shown: Shown[] = [];
+    const seen: { readonly look: PieceLook; readonly index: number; readonly z: number; readonly layer: number }[] = [];
     for (const { look, index, z } of here) {
       const kind = LAYERS[look.layer];
       if (kind === undefined) continue;
@@ -363,15 +361,14 @@ export class Atlas implements Grid {
       if (sub === SUB_LAYERS) continue;
       const layer = sub * SUB_LAYERS + kind;
       taken.add(layer);
-      if (kind === LayerKind.FLOOR) raised.set(sub, z);
-      let under = 0;
-      if (kind !== LayerKind.FLOOR) for (let below = sub; below >= 0; below -= 1) if (raised.has(below)) {
-        under = raised.get(below)!;
-        break;
-      }
-      const thing = this.#thing(piece, index, layer, kind === LayerKind.FLOOR ? height + z : z - under, look.tag === 'door' ? open ?? look.body === 'none' : false);
-      if (thing) shown.push(thing);
+      seen.push({ look, index, z, layer });
     }
+    // The piece has all heights above the ground of the tile, and the map those of things above the floor of their sub-layer.
+    const floors = new Map(seen.flatMap(({ layer, z }) => (layer % SUB_LAYERS === LayerKind.FLOOR ? [[Math.floor(layer / SUB_LAYERS), height + z] as const] : [])));
+    const shown = seen.flatMap(({ look, index, z, layer }) => {
+      const under = layer % SUB_LAYERS === LayerKind.FLOOR ? 0 : floors.get(Math.floor(layer / SUB_LAYERS)) ?? 0;
+      return this.#thing(piece, index, layer, height + z - under, look.tag === 'door' ? open ?? look.body === 'none' : false) ?? [];
+    });
     return {
       height, ground, opaque, covers: ground || roof, sky: hasSky(zone), light: number(zone?.get('light')) * LIGHT, shown,
       occluder: {

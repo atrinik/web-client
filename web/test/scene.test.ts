@@ -42,7 +42,7 @@ function start(missing = new Set<number>(), names: Record<number, string> = {}) 
     last = next;
     scene.apply(update, new Set(), now);
   };
-  const drawn = (face: number) => [...world.objects.values()].filter((each) => each['texture'].id === face);
+  const drawn = (face: number) => [...world.objects.values()].filter((each) => each['texture']?.id === face);
   return { world, scene, show, drawn, missing, cover };
 }
 /** The sky over the 17 by 17 cells of the view, or a ceiling with holes in it. */
@@ -74,6 +74,34 @@ test('things on a bridge stand on the bridge', () => {
   const { show, drawn } = start();
   show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), object(FLOOR + 7, 3, { height: 40 }), object(WALL, 2), object(WALL + 7, 4)]) } }));
   assert.deepEqual([drawn(3)[0]!['z'], drawn(2)[0]!['z'], drawn(4)[0]!['z']], [40, 0, 40]);
+});
+
+test('what is in a sub-layer without a floor stands at height 0, whatever is below', () => {
+  const [ROOF, ROCK, STONE] = [31, 32, 33];
+  const { world, show, drawn } = start(new Set(), { [ROOF]: 'roof_brick.111', [ROCK]: 'wall_cave1.111', [STONE]: 'wall_stone1.d.111' });
+  const emitter = { radius: 5, flicker: false, color: [255, 200, 100] as const };
+  const deck = [object(FLOOR, 1), object(FLOOR + 7, 3, { height: 48 })];
+  show(state(0, 0, { 0: {
+    // The road over the water is in sub-layer 1; the pillar, the lamp and the rest are in sub-layer 2.
+    '0,0': tile([...deck, object(WALL + 7, 5), object(WALL + 14, 2), object(ITEM + 14, 4, { height: 50, emitter }), object(1 + 14, 6), object(6 + 14, 7, { height: 3 })], { height: 48 }),
+    '3,0': tile([...deck, object(WALL + 14, ROOF, { roof: true })], { height: 48 }), '6,0': tile([...deck, object(WALL + 14, ROCK)], { height: 48 }), '9,0': tile([...deck, object(WALL + 14, STONE)], { height: 48 }),
+  } }));
+  assert.deepEqual([5, 2, 4, 6, 7].map((face) => drawn(face)[0]!['z'] ?? 0), [48, 0, 50, 0, 3]);
+  for (const x of [3, 6, 9]) {
+    const [shape] = [...world.objects.values()].filter((each) => each['tile'][0] === x && !each['texture']);
+    assert.equal(shape!['z'], 0, `the shape at ${x}`);
+  }
+  const [lamp] = [...world.set['setLight']!.values()].filter(({ radius, position }) => position[0] === 0.5 && radius > 2);
+  assert.equal(lamp.height, 20 + 2, 'its light starts above the road, not a storey higher');
+});
+
+test('what stands on a floor goes up and down with it', () => {
+  const { show, drawn } = start();
+  const [wall, water] = [object(WALL + 7, 2), object(FLOOR, 1)];
+  for (const height of [48, 40, undefined]) {
+    show(state(0, 0, { 0: { '0,0': tile([water, wall, ...(height ? [object(FLOOR + 7, 3, { height })] : [])]) } }));
+    assert.equal(drawn(2)[0]!['z'], height ?? 0);
+  }
 });
 
 test('levels above the player rest on the ground below them', () => {
