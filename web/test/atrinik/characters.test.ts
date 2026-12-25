@@ -569,6 +569,38 @@ test('whoever was leaving when the line broke gets to the list', async (t) => {
   assert.deepEqual([app.stage.value, server.inside], ['game', 'Mira']);
 });
 
+test('whoever wanted to stay when the line broke stays, and enters again if need be', async (t) => {
+  const { app, server, enter, settle, pass } = await atList(t);
+  await enter();
+  server.instead = (request) => server.line.say({ case: 'leaving', value: { request, seconds: 30 } });
+  await app.changeCharacter();
+  await settle();
+  server.instead = () => { server.inside = undefined; };
+  app.stay();
+  await settle();
+  server.line.cut();
+  await pass(0);
+  assert.deepEqual([app.stage.value, app.lost.value, server.inside], ['game', undefined, 'Mira']);
+});
+
+test('whoever enters from the list after a loss starts anew', async (t) => {
+  const { app, server, enter, pass } = await atList(t);
+  await enter();
+  // Back at the list, since the character cannot enter again.
+  server.inside = undefined;
+  server.instead = (request) => server.refuse(request, Refused_Reason.CANNOT_SAVE);
+  server.line.cut();
+  await pass(0);
+  server.characters = [entry(3, 'Tom Tailor')];
+  server.inside = undefined;
+  server.line.cut();
+  await pass(5000);
+  await enter('3');
+  server.line.cut();
+  await pass(0);
+  assert.deepEqual([app.stage.value, app.lost.value, app.play.value!.character], ['game', undefined, 'Tom Tailor']);
+});
+
 test('the way to the list is there while the connection is gone, and a code that is too long is named', async (t) => {
   const { app, server, enter } = await atList(t);
   await enter();

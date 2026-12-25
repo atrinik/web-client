@@ -1086,6 +1086,20 @@ test('names go with the heads of those who have one', () => {
   assert.deepEqual([...scene.labels()], []);
 });
 
+test('a name is as high as the new look once its picture is there', () => {
+  const missing = new Set([8]);
+  const { scene, show } = start(missing);
+  show(state(0, 0, { 0: field() }));
+  const at = (now: number, face: number) => {
+    scene.frame(now, undefined, [{ key: 1, level: 0, x: 1, y: 0, object: object(LIVING, face), label: 'Mira' }]);
+    return [...scene.labels()][0]!.spot.height;
+  };
+  const before = at(0, 1);
+  assert.equal(at(16, 8), before, 'the old picture still shows');
+  missing.clear();
+  assert.equal(at(32, 8), before + 60 - 23);
+});
+
 test('figures that come later fade in, and fade out where they were', () => {
   const { scene, show, drawn, world } = start();
   show(state(0, 0, { 0: field() }));

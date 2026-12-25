@@ -149,7 +149,10 @@ export class App {
   }
 
   /** Stays after all, in the game or at the list. */
-  stay(): void { this.#connection?.stay?.(); }
+  stay(): void {
+    this.#leaving = false;
+    this.#connection?.stay?.();
+  }
 
   /** Leaves the game for the character list, which may need a new connection. */
   async changeCharacter(): Promise<void> {
