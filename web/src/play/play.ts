@@ -13,6 +13,7 @@ import type { Journal } from './journal.ts';
 import type { Party } from './party.ts';
 import type { Stats } from './stats.ts';
 import type { NoticeSignal, Reading, Talk } from './talk.ts';
+import type { Trade } from './trade.ts';
 
 /** What the world view tells and is told. `Game` is the real one; tests have their own. */
 export interface WorldView {
@@ -132,6 +133,7 @@ interface Abilities {
   readonly exploration: Exploration;
   readonly party: Party;
   readonly talk: Talk;
+  readonly trade: Trade;
   readonly reading: Reading;
   readonly journal: Journal;
   /** A hint that the server shows for a while. */

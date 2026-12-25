@@ -91,7 +91,7 @@ yet; only the build for play.atrinik.com has it ([docs/DEPLOYMENT.md](docs/DEPLO
 ### The new server
 
 Atrinik's new server ([`atrinik/server`](https://github.com/atrinik/server)) has its own protocol and world.
-So far people can make an account with an invite code and up to 16 characters, walk through the world, see each other and the creatures in it, carry and wear things, fight, and talk to people who have quests for them. It answers on its own computer
+So far people can make an account with an invite code and up to 16 characters, walk through the world, see each other and the creatures in it, carry and wear things, fight, talk to people who have quests for them, and trade. It answers on its own computer
 only, and the page offers it only while developing and when the address names it.
 
 ```sh
@@ -109,7 +109,7 @@ npm run dev -- --host 127.0.0.1
 
 Open <http://127.0.0.1:5173/?server=ws://127.0.0.1:13327/v1/play> and choose "New test server".
 "New account" takes the invite code. For two players, open the page in two browsers, or in one and its private window.
-To fight, look for the rats in the sewers of Brynknot and click one. To talk, click Melanye in the tavern of Brynknot, who has a quest. `-art-release` lets the page warn when its pictures are from another release. A
+To fight, look for the rats in the sewers of Brynknot and click one. To talk, click Melanye in the tavern of Brynknot, who has a quest. To trade, click Conbran the smith, in the south-west of the town, or Conuld the priest, in the north-east. `-art-release` lets the page warn when its pictures are from another release. A
 picture that is missing shows as a grey block, and the messages say how many are.
 
 ## Checks
@@ -168,6 +168,10 @@ whose command puts all characters beside rats. The run adds one more word to it:
 `npm run e2e:talks -- chromium` does a quest on the new server: two people, one of them on a small screen with a finger, talk to Melanye in the tavern,
 read the journal, take her stick from the treant, each their own, and bring it back, also over a cut and a new start of the server. It needs the same two,
 and the command gets the word `treant`, for near the one with the stick and strong enough to win, or `tavern`, for beside Melanye.
+
+`npm run e2e:trade -- chromium` trades on the new server: two people, one of them on a small screen with a finger, buy a sword from the smith Conbran, sell loot, have
+something identified, let the priest Conuld end a weakness, and learn a spell from Feldain, also over a cut and a new start of the server. It needs the same two, and the command gets the word
+`smith`, `priest` or `teacher`. The head of `e2e/trade.ts` says what the characters are to have then.
 
 The gateway's `-record DIRECTORY` keeps what a local server sends, for decoder
 tests. Use it with throwaway accounts only.

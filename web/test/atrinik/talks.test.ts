@@ -255,6 +255,6 @@ test('whoever does not talk says so in plain words', () => {
     refuse(reason);
   }
   assert.ok(notes.length === 4 && new Set(notes).size === 4 && notes.every((note) => note.includes('Smith')));
-  assert.match(notes[0]!, /still to come/);
+  assert.match(notes[0]!, /^Smith cannot talk to you now\.$/);
   assert.deepEqual([text(), talks.refused.value], ['Hello', ''], 'the other talk goes on');
 });

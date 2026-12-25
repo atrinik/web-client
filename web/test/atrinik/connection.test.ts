@@ -230,7 +230,7 @@ test('steps may be lost on the way, and nothing else', async (t) => {
 test('the server hears which features the page has', async (t) => {
   const { lines, logIn } = start(t);
   await logIn();
-  assert.deepEqual(lines[0]!.hello, [Feature.WORLD, Feature.WALKING, Feature.CORRECTIONS, Feature.CHARACTERS, Feature.ITEMS, Feature.FIGHTING, Feature.SPEED, Feature.TALKING]);
+  assert.deepEqual(lines[0]!.hello, [Feature.WORLD, Feature.WALKING, Feature.CORRECTIONS, Feature.CHARACTERS, Feature.ITEMS, Feature.FIGHTING, Feature.SPEED, Feature.TALKING, Feature.TRADE]);
 });
 
 test('a server without a world, or without an answer, is refused with the reason', async (t) => {

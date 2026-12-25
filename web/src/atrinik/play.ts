@@ -14,6 +14,7 @@ import type { Pack } from './pack.ts';
 import { Quests } from './quests.ts';
 import { Steering } from './steering.ts';
 import { Talks } from './talks.ts';
+import { Trades } from './trades.ts';
 import { STEP_MS, type Spot } from './walk.ts';
 import type { World } from './world.ts';
 
@@ -30,6 +31,10 @@ type Speaking = Extract<ClientMessage['message'], { case: 'talk' | 'answer' | 'e
 /** A request of a talk. */
 export type Spoken = { [One in Speaking['case']]: { case: One; value: Omit<Extract<Speaking, { case: One }>['value'], '$typeName' | '$unknown'> } }[Speaking['case']];
 
+type Trading = Extract<ClientMessage['message'], { case: 'accept' | 'sell' | 'endTrade' }>;
+/** A request of a trade. */
+export type Traded = { [One in Trading['case']]: { case: One; value: Omit<Extract<Trading, { case: One }>['value'], '$typeName' | '$unknown'> } }[Trading['case']];
+
 /** What the character needs from the connection. */
 export interface Link {
   now(): number;
@@ -42,6 +47,8 @@ export interface Link {
   target?: ((thing: number, attack: boolean) => number) | undefined;
   /** Sends a request of a talk, which gets its number; missing if the server knows no talking. Returns the number. */
   talk?: ((message: (request: number) => Spoken) => number) | undefined;
+  /** The same for a trade. */
+  trade?: ((message: (request: number) => Traded) => number) | undefined;
 }
 
 /** A character on the new server. What it cannot do yet is left out. */
@@ -65,6 +72,7 @@ export class Play implements AnyPlay {
   readonly condition?: Own;
   readonly effects?: Own;
   readonly talk?: Talks;
+  readonly trade?: Trades;
   readonly journal?: Quests;
   /** Talks to the target, or to whoever is near. */
   readonly greet?: () => void;
@@ -82,7 +90,7 @@ export class Play implements AnyPlay {
     this.character = character;
     this.world = world;
     this.#link = link;
-    const { ask, target, talk: speak } = link;
+    const { ask, target, talk: speak, trade: deal } = link;
     if (ask) {
       const inventory = this.inventory = new Belongings({ ask, face: (item) => this.#pack.value && faceOf(this.#pack.value, item), note: (text) => this.note(text) });
       inventory.lying.value = world.within;
@@ -116,6 +124,16 @@ export class Play implements AnyPlay {
         const target = this.combat?.target.value;
         talk.greet(target?.canTalk ? target.id : undefined);
       };
+    }
+    const { inventory: things } = this;
+    if (deal && things) {
+      this.trade = new Trades({
+        now: link.now, carried: () => things.carried(), show: (item) => things.show(item), offered: (items) => things.offered(items), get money() { return things.copper; },
+        accept: (offer, count, price, item) => deal((request) => ({ case: 'accept', value: { request, offer, count, price, item } })),
+        sell: (thing, item, count, price) => deal((request) => ({ case: 'sell', value: { request, thing, item, count, price } })),
+        end: () => deal((request) => ({ case: 'endTrade', value: { request } })),
+        face: (image) => this.#pack.value?.face(image, false), note: (text) => this.note(text),
+      });
     }
     this.moving = new Steering({
       get spot() { return world.walk.spot; },
@@ -231,6 +249,7 @@ export class Play implements AnyPlay {
     this.lines.value = before.lines.value;
     this.#next = before.#next;
     if (before.journal) this.journal?.resume(before.journal);
+    if (before.trade?.doubt) this.note(before.trade.doubt);
   }
 
   stop(): void {

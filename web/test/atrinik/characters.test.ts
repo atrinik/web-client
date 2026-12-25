@@ -731,6 +731,45 @@ test('the server may begin a talk with the arrival, and a cut ends it without a 
   assert.deepEqual([lines.length, talk().dialogue.value], [2, undefined]);
 });
 
+const trade = { thing: 9, isStart: true, title: 'Mira', offers: [{ id: 1, price: 5000n, gets: { case: 'item' as const, value: { id: 70, name: 'sword', count: 1, image: 'sword' } } }] };
+
+test('a trade opens with or without a talk, and ends with a trip and with the connection', async (t) => {
+  const { app, lines, server, enter, pass, settle } = await atList(t, (one) => (one.features = [...one.features, Feature.ITEMS, Feature.TALKING, Feature.TRADE]));
+  server.instead = () => {
+    server.arrive('Mira');
+    server.line.say({ case: 'trade', value: trade });
+  };
+  await enter();
+  const play = () => app.play.value as Play;
+  assert.deepEqual([play().trade!.stall.value?.title, play().talk!.dialogue.value], ['Mira', undefined]);
+  await pass(1000);
+  server.instead = (request) => server.refuse(request, Refused_Reason.TOO_LITTLE_MONEY);
+  play().trade!.stall.value!.counters[0]!.wares[0]!.deal(1).run!();
+  await pass(0);
+  const [what, value] = server.asked.at(-1)!;
+  assert.deepEqual([what, value['offer'], value['count'], value['price'], value['item']], ['accept', 1, 1, 5000n, 0]);
+  assert.equal(play().trade!.news.value?.isBad, true);
+  server.line.say({ case: 'tradeEnded', value: {} });
+  assert.equal(play().trade!.stall.value, undefined);
+  server.line.say({ case: 'trade', value: trade });
+  await pass(1000);
+  // The connection breaks before the answer.
+  server.instead = () => undefined;
+  play().trade!.stall.value!.counters[0]!.wares[0]!.deal(1).run!();
+  await settle();
+  lines[0]!.cut();
+  await pass(5000);
+  assert.deepEqual([lines.length, play().trade!.stall.value], [2, undefined]);
+  assert.ok(play().lines.value.some(({ text }) => text.includes('lost before the server answered')));
+});
+
+test('a server without trade offers none, and what it says of it is ignored', async (t) => {
+  const { app, server, enter } = await atList(t, (one) => (one.features = [...one.features, Feature.ITEMS, Feature.TALKING]));
+  await enter();
+  server.line.say({ case: 'trade', value: trade });
+  assert.deepEqual([(app.play.value as Play).trade, app.stage.value], [undefined, 'game']);
+});
+
 test('a server without talks offers none, and what it says of them is ignored', async (t) => {
   const { app, server, enter } = await atList(t, (one) => (one.features = [...one.features, Feature.ITEMS]));
   await enter();
