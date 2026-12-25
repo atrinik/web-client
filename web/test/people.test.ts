@@ -205,6 +205,21 @@ test('steps go with the way: nobody walks on the spot, and whoever is quicker ta
   assert.equal(picture().length, 4, 'whoever does not move stands');
 });
 
+test('on a slow device, too, people walk and do not slide', async () => {
+  const { show, settle, frame, people } = start();
+  show(place());
+  const walker = somebody('human_female', { flags: MOVES });
+  let x = -6;
+  await settle([other(1, walker, x, 2)]);
+  const seen: number[] = [];
+  // Five frames a second at the full pace of the new server.
+  for (let i = 0; i < 9; i += 1) {
+    frame([other(1, walker, (x += 1.36), 2)], { passed: 200 });
+    seen.push(people()[0]!['animation'].frames.length);
+  }
+  assert.deepEqual(seen.slice(2), Array(7).fill(1));
+});
+
 test('on the live server people walk while they glide from tile to tile', async () => {
   const { show, settle, frame, people } = start();
   const who = somebody('human_male', { target: { id: 7, friend: true } });
@@ -277,6 +292,68 @@ test('without the pictures of a body its people show the old ones at once', asyn
   await settle();
   assert.deepEqual(people().map(({ animation }) => animation.frames[0].texture.id === 102), [true, false]);
   assert.deepEqual(people()[0]!['animation'].frames[0].pivot, [24, 60], 'where the old picture always stood');
+});
+
+test('while the pictures to stand cannot be loaded people show the old ones at once, though those to strike are there', async () => {
+  const { rules, show, settle, frame, people } = start();
+  rules.fails = (name) => name === 'woman.2.move.png';
+  show(place());
+  await settle([]);
+  for (let i = 0; i < 20; i += 1) {
+    frame([]);
+    await new Promise((done) => setTimeout(done, 1));
+  }
+  for (let i = 0; i < 3; i += 1) frame([other(1, somebody('human_female', { name: 'Ingrid' }))]);
+  assert.deepEqual(people().map(isOld), [true]);
+});
+
+test('the own character shows in every frame, also on a new map and with others who wait', async () => {
+  const { show, settle, frame, people } = start();
+  const own = (direction: number) => ({ '0,0': somebody('human_male', { name: 'Ingo', direction }) });
+  show(place(own(4)));
+  await settle();
+  show(place({ ...own(5), ...Object.fromEntries(Array.from({ length: 12 }, (_, at) => [`${at - 6},2`, somebody('human_male', { name: `n${at}`, target: { id: at + 1, friend: true } })])) }), true);
+  for (let i = 0; i < 30; i += 1) {
+    frame(undefined, { passed: 100 });
+    assert.ok(isNew(people().find(({ tile: [x, y] }) => x === 0 && y === 0)!), `frame ${i}`);
+  }
+});
+
+test('people keep their look when the server marks their name, and get another one with another name', async () => {
+  const { show, settle, people } = start();
+  const texture = async (name: string) => {
+    show(place({ '1,1': somebody('human_male', { name, target: { id: 1, friend: true } }) }));
+    await settle();
+    return people()[0]!['animation'].frames[0].texture.id;
+  };
+  const borin = await texture('Borin');
+  for (const name of ['Borin [AFK]', 'Borin [OP]', 'Borin [OP] [AFK]']) assert.equal(await texture(name), borin, name);
+  assert.notEqual(await texture('Ingo'), borin);
+});
+
+test('the size that does not show keeps little', async () => {
+  const { show, settle, figures } = start();
+  show(place({ '1,1': somebody('human_male') }));
+  await settle();
+  const { library } = figures.wear('fine', figures.look('man', '')).wardrobe;
+  const most = library.maximumBytes;
+  await settle(undefined, { zoom: 1 });
+  assert.ok(library.maximumBytes <= most / 8);
+  await settle();
+  assert.equal(library.maximumBytes, most);
+});
+
+test('the pictures can be let go of after the renderer broke down', async () => {
+  const { show, settle, figures, rules, asked } = start();
+  show(place({ '1,1': somebody('human_male') }));
+  await settle();
+  rules.breaks = true;
+  figures.destroy();
+  rules.breaks = false;
+  const before = asked.length;
+  figures.wear('half', figures.look('man', '')).figure.strip('idle', 1);
+  figures.work('half');
+  assert.equal(asked.length, before, 'and nothing is loaded any more');
 });
 
 test('whoever gets no picture for three seconds shows the old one, the own character sooner, and nobody goes back to it', async () => {
@@ -408,6 +485,17 @@ test('the files of the people are taken whole or not at all', async (context) =>
   assert.deepEqual(await figureFiles('https://play.test/x?y'), { ...FILES, base: 'https://play.test/figures/' });
   answers['outfits'] = { ...OUTFITS, version: 2 };
   assert.equal(await figureFiles('https://play.test/'), undefined, 'a new form of the lists');
+  answers['outfits'] = OUTFITS;
+  assert.ok(await figureFiles('https://play.test/'));
   delete answers['woman'];
   assert.equal(await figureFiles('https://play.test/'), undefined);
+});
+
+test('files that never arrive do not keep the game from beginning', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  context.mock.method(globalThis, 'fetch', (_: string, { signal }: RequestInit = {}) => new Promise((_done, fail) => signal?.addEventListener('abort', () => fail(signal.reason))));
+  // Such a clock alone does not keep the test running.
+  const running = setTimeout(() => {}, 1000);
+  assert.equal(await figureFiles('https://play.test/', 20), undefined);
+  clearTimeout(running);
 });

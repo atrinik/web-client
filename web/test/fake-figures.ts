@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { PNG } from 'pngjs';
-import type { TilewrightRenderer } from '@seraphinastudios/tilewright-render';
+import { TilewrightError, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
 import { Figures, type FigureFiles, type Outfits } from '../src/assets/figures.ts';
 
 const SHAPES = ['hair', 'shirt', 'sleeves', 'trousers', 'boots', 'gloves', 'sword'];
@@ -44,7 +44,7 @@ const png = new PNG({ width: 10, height: 4 });
 png.data.fill(255);
 const SHEET = new Blob([new Uint8Array(PNG.sync.write(png))]);
 
-/** The library of the renderer over a store that keeps no more than which textures there are. `fails` names the sheets that cannot be loaded, `waits` those on their way. */
+/** The library of the renderer over a store that keeps no more than which textures there are. `fails` names the sheets that cannot be loaded, `waits` those on their way. If it `breaks`, it refuses everything. */
 export function fakeFigures(bytes?: number) {
   const textures = new Set<number>();
   const composed: { readonly id: number; readonly layers: readonly { readonly dyes?: readonly unknown[] }[] }[] = [];
@@ -56,9 +56,12 @@ export function fakeFigures(bytes?: number) {
   const renderer = {
     maximumTextureSide: 8192, uploadTexture: store,
     composeTexture: (input: (typeof composed)[number]) => { composed.push(input); return store(input); },
-    removeTexture: ({ id }: { readonly id: number }) => assert.ok(textures.delete(id), `texture ${id} is gone already`),
+    removeTexture: ({ id }: { readonly id: number }) => {
+      if (rules.breaks) throw new TilewrightError('internal', 'broken down');
+      assert.ok(textures.delete(id), `texture ${id} is gone already`);
+    },
   } as unknown as TilewrightRenderer;
-  const rules = { fails: (_: string): boolean => false, waits: (_: string): boolean => false };
+  const rules = { fails: (_: string): boolean => false, waits: (_: string): boolean => false, breaks: false };
   const asked: string[] = [];
   const figures = new Figures(renderer, (id) => store({ id }), FILES, {
     ...(bytes !== undefined && { bytes }),

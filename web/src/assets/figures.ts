@@ -17,8 +17,10 @@ export const FEET = TILE_HEIGHT / 2;
 const FIRST = 1_000_000;
 /** What the pictures of one body may take in the size that shows, and in the other one. */
 const [MOST_BYTES, LEFT_BYTES] = [32 * 1024 * 1024, 4 * 1024 * 1024];
-/** How long one library may work in a frame. */
-const WORK_MS = 1;
+/** How long one library may work in a frame. It takes so long only while many wait: a picture takes about half a millisecond on a PC. */
+const WORK_MS = 4;
+/** How long the files that tell of the pictures may take. Nobody is to wait for them before a game. */
+const FILES_MS = 15_000;
 /** The line around people: a share of 256 of their own colour. */
 const OUTLINE = { shade: 165 } as const;
 
@@ -42,10 +44,11 @@ export interface FigureFiles {
 }
 
 /** Loads the files that tell of the pictures of people; nothing if there are none, and people look as they always did. */
-export async function figureFiles(page: string): Promise<FigureFiles | undefined> {
+export async function figureFiles(page: string, limit = FILES_MS): Promise<FigureFiles | undefined> {
   const base = new URL(FIGURES, page).href;
+  const signal = AbortSignal.timeout(limit);
   const load = async (name: string) => {
-    const response = await fetch(`${base}${name}.json`);
+    const response = await fetch(`${base}${name}.json`, { signal });
     if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error(`no ${name}`);
     return response.json() as Promise<unknown>;
   };
@@ -165,7 +168,7 @@ export class Figures {
     for (const wardrobe of both) {
       if (wardrobe.complete) continue;
       // First what everybody needs, and then what the first strike would have to wait for.
-      const strip = wardrobe.first.strip(this.opened ? 'strike' : 'idle', 4);
+      const strip = wardrobe.first.strip(this.opened && wardrobe.stands ? 'strike' : 'idle', 4);
       if (strip) [wardrobe.stands, wardrobe.failed] = [true, false];
       wardrobe.complete = strip?.action === 'strike';
     }
@@ -177,8 +180,14 @@ export class Figures {
     return { fine: of('fine'), half: of('half') };
   }
 
-  /** Stops loading. The renderer is gone already, with all of the pictures. */
+  /** Stops loading, whatever became of the renderer. That is gone already, with all of the pictures. */
   destroy(): void {
-    for (const size of SIZES) for (const { library } of Object.values(this.#wardrobes[size])) library.destroy();
+    for (const size of SIZES) for (const { library } of Object.values(this.#wardrobes[size])) {
+      try {
+        library.destroy();
+      } catch {
+        // After a breakdown the renderer refuses everything. The library has stopped loading before it asks.
+      }
+    }
   }
 }

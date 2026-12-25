@@ -16,6 +16,10 @@ const STOP_MS = 120;
 const STRIKE_MS = 63;
 /** How long somebody may be without a picture before the old one shows; the player's own character is not to be missing. */
 const [PATIENCE_MS, OWN_PATIENCE_MS] = [3000, 100];
+/** Whoever is so many tiles away at once did not walk. Slow devices draw five frames a second, and people go more than a tile in between. */
+const JUMP = 3;
+/** What the live server puts behind the names of some, which are still the same people. */
+const MARKS = /( \[(OP|AFK)\])+$/;
 /** Time without frames, as in a background tab, does not count. */
 const FRAME_MS = 100;
 
@@ -59,6 +63,8 @@ export class People {
   readonly #all = new Map<number, Person>();
   #clock = 0;
   #size: Size = 'fine';
+  /** The player's own character, which has another number on each map. */
+  #own: Person | undefined;
   /** How many pictures are waited for: of those who do not show yet, and before the game begins those that all need. */
   pending = 0;
 
@@ -86,7 +92,7 @@ export class People {
       this.#all.delete(input.id);
       return input;
     }
-    const look = this.#figures.look(body, object.name ?? '');
+    const look = this.#figures.look(body, (object.name ?? '').replace(MARKS, ''));
     const direction = object.animated!.direction;
     const now = { facing: direction > 1 ? Math.min(8, direction - 1) : VIEWER, strikes: (object.animated!.flags & Flag.ATTACKING) !== 0, isOwn, zoom: input.scale ?? [1, 1], old };
     const { texture: _, frame: __, pivot: ___, ...rest } = input;
@@ -94,7 +100,7 @@ export class People {
     if (!person) {
       const size = this.#size;
       person = {
-        ...now, look, size, worn: this.#figures.wear(size, look), before: undefined, x: NaN, y: NaN, way: 0, step: (input.id * 0.618) % 1, stood: Infinity,
+        ...now, look, size, worn: this.#figures.wear(size, look, isOwn ? this.#own?.worn : undefined), before: undefined, x: NaN, y: NaN, way: 0, step: (input.id * 0.618) % 1, stood: Infinity,
         until: 0, waited: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(look),
       };
       this.#all.set(input.id, person);
@@ -103,6 +109,7 @@ export class People {
       if (person.look !== look) this.#change(person, look, person.size);
       person.again = true;
     }
+    if (isOwn) this.#own = person;
     return { ...rest, ...person.picture };
   }
 
@@ -111,8 +118,7 @@ export class People {
     const person = this.#all.get(id);
     if (!person) return;
     const way = Math.hypot(x - person.x, y - person.y);
-    // Whoever is suddenly far away did not walk.
-    if (way < 1) person.way += way;
+    if (way < JUMP) person.way += way;
     [person.x, person.y] = [x, y];
   }
 
