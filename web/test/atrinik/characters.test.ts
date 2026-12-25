@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { Feature, Goodbye_Reason, Look_Gender, LoginRefused_Reason, Refused_Reason } from '@atrinik/play-protocol';
+import { ItemGroup, Feature, Goodbye_Reason, Look_Gender, LoginRefused_Reason, Refused_Reason } from '@atrinik/play-protocol';
 import type { Play } from '../../src/atrinik/play.ts';
 import { refusal } from '../../src/atrinik/words.ts';
 import { change } from '../../src/settings.ts';
@@ -20,6 +20,7 @@ class Server {
   /** Who is in the world. */
   inside: string | undefined;
   arrivals = 0;
+  features: Feature[] = [Feature.WORLD, Feature.WALKING, Feature.CHARACTERS];
   accounts = new Map([['walker', 'secret']]);
   /** The numbers of the steps that came, and what each request asked for. */
   readonly steps: number[] = [];
@@ -41,7 +42,7 @@ class Server {
     const { name, password } = value as { name: string; password: string };
     if (what === 'steps') this.steps.push(value['last'] as number);
     if (this.line.readyState !== 1) return;
-    if (what === 'hello') this.line.say({ case: 'hello', value: { features: [Feature.WORLD, Feature.WALKING, Feature.CHARACTERS], limits: LIMITS } });
+    if (what === 'hello') this.line.say({ case: 'hello', value: { features: this.features, limits: LIMITS } });
     if (what === 'login') {
       if (this.accounts.get(name) !== password) return this.no(LoginRefused_Reason.WRONG_NAME_OR_PASSWORD);
       this.let();
@@ -70,12 +71,13 @@ class Server {
     if (what === 'leave') this.inside = undefined;
     if (what === 'makeCharacter') this.characters = [...this.characters, entry(this.characters.length + 1, name)];
     if (what === 'nameCharacter') this.characters = this.characters.map((one) => (one.number === character ? { ...one, name } : one));
-    if (what !== 'stay') this.list(request);
+    if (['leave', 'makeCharacter', 'nameCharacter'].includes(what)) this.list(request);
   }
 }
 
-async function atList(t: TestContext) {
+async function atList(t: TestContext, prepare = (_: Server): unknown => undefined) {
   const server = new Server();
+  prepare(server);
   const all = start(t, { prepare: server.prepare });
   await all.logIn();
   const { app, settle } = all;
@@ -611,4 +613,41 @@ test('the way to the list is there while the connection is gone, and a code that
   await app.logIn('newcomer', 'long enough', true, 'X'.repeat(65));
   await new Promise((done) => setTimeout(done, 5));
   assert.match(app.error.value, /invite code has 16/);
+});
+
+test('things reach the game that they belong to, and refusals whoever asked', async (t) => {
+  const { app, lines, server, enter, settle, pass } = await atList(t, (one) => (one.features = [...one.features, Feature.ITEMS, Feature.SPEED]));
+  const bring = (name: string) => server.line.say({ case: 'inventory', value: { isStart: true, items: [{ id: 1, name, group: ItemGroup.FOOD, count: 1, grams: 100 }], money: { copper: 7n, grams: 1 }, load: { grams: 100, limitGrams: 1000 } } });
+  // What comes in the same moment as the arrival waits for the page.
+  server.instead = () => {
+    server.arrive('Mira');
+    bring('apple');
+  };
+  await enter();
+  const own = () => (app.play.value as unknown as Play).inventory!;
+  const food = () => own().shelves().flatMap(({ things }) => things.map(({ name }) => name));
+  assert.deepEqual([food(), own().money!.text], [['apple'], '7 copper']);
+  server.instead = (request) => server.refuse(request, Refused_Reason.CANNOT_DROP);
+  own().shelves()[0]!.things[0]!.deeds()[0]!.run(0);
+  await settle();
+  assert.deepEqual([server.asked.at(-1)![0], server.asked.at(-1)![1]['request'], own().refused.value!.text], ['drop', 2, 'The apple cannot be dropped here.']);
+  assert.equal(app.error.value, '');
+  // After a cut all of it comes again.
+  lines[0]!.cut();
+  await pass(0);
+  assert.deepEqual(own().shelves(), []);
+  bring('pear');
+  assert.deepEqual(food(), ['pear']);
+  await app.changeCharacter();
+  await settle();
+  bring('ghost');
+  server.instead = undefined;
+  await enter();
+  assert.deepEqual(food(), [], 'the next character has its own');
+});
+
+test('a server without items has no inventory', async (t) => {
+  const { app, enter } = await atList(t);
+  await enter();
+  assert.deepEqual([app.play.value!.inventory, app.play.value!.takeAll], [undefined, undefined]);
 });

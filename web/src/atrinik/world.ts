@@ -5,6 +5,7 @@ import { LayerKind, MAXIMUM_DEPTH, tileKey, type Level, type MapInfo, type MapOb
 import { fixed } from '../world/sky.ts';
 import type { Figure, Live, WorldSource } from '../world/source.ts';
 import { Atlas, showsFrom, type Cell } from './atlas.ts';
+import { Finds, type Found } from './found.ts';
 import { Others, type Look } from './others.ts';
 import type { Pack } from './pack.ts';
 import type { Pieces } from './pieces.ts';
@@ -61,6 +62,8 @@ export interface Player {
   locked(level: number, x: number, y: number): void;
   /** The player was taken to another place. */
   jumped(): void;
+  /** Other things than before are within reach. */
+  reaches(found: readonly Found[]): void;
 }
 const ALONE: Link = { walks: true, now: () => performance.now(), send() {} };
 
@@ -96,6 +99,10 @@ export class World implements WorldSource {
   readonly #others = new Others();
   /** Those who were drawn last, and how. */
   #met: ReadonlyMap<number, { readonly look: Look; readonly direction: number; readonly moving: boolean; readonly object: MapObject }> = new Map();
+  /** What can be taken or opened. */
+  readonly finds = new Finds();
+  /** What is within reach, and where the player and how the things were when that was found out. */
+  #reached: { readonly found: readonly Found[]; readonly version: number; readonly at: Spot } | undefined;
   /** What else stops people, by its number. */
   readonly #bodies = new Map<number, { readonly level: number; readonly x: number; readonly y: number; readonly body: 'square' | 'round' }>();
   /** Where the player was drawn before being taken away, until the new place shows. */
@@ -164,7 +171,7 @@ export class World implements WorldSource {
   /** The pictures have arrived. */
   use(pack: Pack): void {
     this.#pack = pack;
-    this.#atlas.pack = pack;
+    this.#atlas.pack = this.finds.pack = pack;
     this.#own = undefined;
     this.#met = new Map();
     this.#touch();
@@ -194,6 +201,7 @@ export class World implements WorldSource {
     this.#own = undefined;
     this.#bodies.clear();
     this.#others.clear();
+    this.finds.clear();
     this.#others.heard(tick, this.#link.now());
     if (walking) this.#others.speed = walking.speed;
     const { version } = this.#atlas;
@@ -217,8 +225,10 @@ export class World implements WorldSource {
   /** Asks for the pieces, near ones first. */
   #fetch(): void { this.#pieces.want([...this.#atlas.sheets()].sort((a, b) => this.#far(a) - this.#far(b)).flatMap(({ names }) => names)); }
 
-  /** What is in sight. So far only players, creatures and doors are drawn; the rest is only in the way. */
-  see({ tick, things, moved, gone, tiles }: Sight): void {
+  /** What is in sight. */
+  see({ tick, things, moved, gone, tiles, speed }: Sight): void {
+    if (speed && this.#walking) this.walk.change(speed.fromStep, speed.speed, this.#link.now());
+    const lay = this.finds.version;
     for (const { level, x, y, door, blocked, takesAlong } of tiles) this.#atlas.tell(level, x, y, { door: door === Tile_Door.OPEN ? 'open' : door === Tile_Door.CLOSED ? 'closed' : 'none', blocked, takesAlong });
     let own: Sight['moved'][number]['position'];
     let bodies = false;
@@ -232,6 +242,7 @@ export class World implements WorldSource {
         continue;
       }
       if ('kind' in thing && (thing.kind === Thing_Kind.PLAYER || thing.kind === Thing_Kind.CREATURE)) this.#others.see(tick, thing, now);
+      else if ('kind' in thing && Finds.has(thing.kind)) this.finds.see(thing);
       else this.#others.move(tick, thing, now, true);
       const { level, x, y } = thing.position!;
       const body = 'body' in thing ? (thing.body === Thing_Body.SQUARE ? 'square' : thing.body === Thing_Body.ROUND ? 'round' : undefined) : this.#bodies.get(thing.id)?.body;
@@ -242,9 +253,11 @@ export class World implements WorldSource {
     }
     for (const id of gone) {
       this.#others.forget(id);
+      this.finds.forget(id);
       bodies = this.#bodies.delete(id) || bodies;
     }
     if (bodies) this.#atlas.bodies = this.#bodies.values();
+    if (this.finds.version !== lay) this.#dirty = true;
     this.walk.saw(tick, own, now);
     this.#follow();
   }
@@ -271,7 +284,7 @@ export class World implements WorldSource {
   get walkable(): Walkable | undefined {
     const { walker, spot: { level } } = this.walk;
     return walker && this.#walking && {
-      walker, speed: this.#walking.speed, climb: this.#walking.maxClimb, ground: (x, y) => this.#atlas.walk(level, x, y, true),
+      walker, speed: this.walk.speed, climb: this.#walking.maxClimb, ground: (x, y) => this.#atlas.walk(level, x, y, true),
       groundNow: (x, y) => this.#atlas.walk(level, x, y),
       takesAlong: (x, y) => this.#atlas.told(level, x, y)?.takesAlong === true, exits: this.#atlas.exits,
     };
@@ -332,6 +345,7 @@ export class World implements WorldSource {
     const { level, x, y } = this.walk.shown(now);
     const { x: column, y: row } = tileOf({ x, y });
     this.#drawn = { level, x: x / UNITS_PER_TILE - 0.5, y: y / UNITS_PER_TILE - 0.5, jump: this.walk.jumps };
+    this.#reach();
     if (this.#at && this.#at.level === level && this.#at.x === column && this.#at.y === row) return;
     this.#at = { level, x: column, y: row };
     this.#dirty = true;
@@ -339,6 +353,19 @@ export class World implements WorldSource {
     if (!this.#held || this.#waiting || this.#complete()) return;
     this.#waiting = true;
     this.#fetch();
+  }
+
+  /** What is within reach. */
+  get within(): readonly Found[] { return this.#reached?.found ?? []; }
+
+  /** Finds out what is within reach. */
+  #reach(): void {
+    const [{ version }, at, last] = [this.finds, this.walk.spot, this.#reached];
+    if (last?.version === version && last.at.level === at.level && last.at.x === at.x && last.at.y === at.y) return;
+    const found = this.finds.near(at);
+    const isSame = last?.found.length === found.length && found.every((one, index) => one === last.found[index]);
+    this.#reached = { found: isSame ? last!.found : found, version, at };
+    if (!isSame) this.player?.reaches(found);
   }
 
   /** Something about the pieces is new. */
@@ -411,8 +438,8 @@ export class World implements WorldSource {
     return !this.#waiting && at !== undefined && middle !== undefined && (at.level !== middle.level || at.x !== middle.x || at.y !== middle.y);
   }
 
-  /** Nothing here can be found: things that lie around are not sent yet. */
-  fixed(): boolean { return true; }
+  /** Only what the server tells of can be taken; the rest belongs to the pieces. */
+  fixed(_level: number, _x: number, _y: number, object: MapObject): boolean { return this.finds.of(object)?.kind !== Thing_Kind.ITEM; }
 
   /** Works out what is in sight, from the middle of the player's tile. */
   #look(): void {
@@ -489,7 +516,8 @@ export class World implements WorldSource {
     const own = level === this.#at!.level;
     const cell = atlas.cell(level, x, y);
     const visible = cell && (atlas.exposed(level, x, y) || (this.#explored.get(this.#plane)?.get(level)?.has(key) === true && (level >= this.#at!.level || atlas.clear(level, x, y, this.#at!.level))));
-    const tile = visible ? this.#made(cell, !own || !this.#sight.has(key), own, dx, dy) : undefined;
+    const made = visible ? this.#made(cell, !own || !this.#sight.has(key), own, dx, dy) : undefined;
+    const tile = made && this.finds.on(made, level, x, y);
     if (!own || dx !== 0 || dy !== 0) return tile && (tile.objects.size > 0 || tile.lights) ? tile : undefined;
     return this.#withPlayer(tile ?? EMPTY);
   }

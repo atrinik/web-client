@@ -30,7 +30,7 @@ interface Conditions { readonly delay?: number; readonly loses?: (message: numbe
 
 /** A server and a line to it, by a clock that the test turns. It makes one step in each tick, or two if some wait, as the real one does. */
 function start(drawing: Drawing, from: Spot, { delay = 0, loses = () => false, frame = 10 }: Conditions = {}) {
-  const around = { now: 0, direction: undefined as Direction | undefined | ((at: Spot) => Direction | undefined), waits: false, cut: false, shove: undefined as Spot | undefined };
+  const around = { now: 0, direction: undefined as Direction | undefined | ((at: Spot) => Direction | undefined), waits: false, cut: false, shove: undefined as Spot | undefined, speed: undefined as number | undefined };
   const locked: string[] = [];
   let opened: ReadonlyMap<string, unknown> = new Map();
   const mail: { at: number; run(): void }[] = [];
@@ -63,10 +63,19 @@ function start(drawing: Drawing, from: Spot, { delay = 0, loses = () => false, f
   });
   walk.arrived(1, 1, RULE, self(0, from));
   walk.look();
-  const walker = new Walker(RULE);
+  let walker = new Walker(RULE);
   const tick = () => {
     server.tick += 1;
     let moved = false;
+    if (around.speed !== undefined) {
+      const [{ tick }, from, speed] = [server, server.last + 1, around.speed];
+      [walker, around.speed] = [new Walker({ ...RULE, speed }), undefined];
+      server.said += 1;
+      post(() => {
+        walk.change(from, speed, around.now);
+        walk.saw(tick, undefined, around.now);
+      });
+    }
     for (let left = server.queue.size > 1 ? 2 : 1; left > 0 && server.queue.size > 0; left -= 1) {
       const next = Math.min(...server.queue.keys());
       const direction = server.queue.get(next)!;
@@ -600,4 +609,39 @@ test('a clicked way ends where its steps lead to and fro over the middle of the 
     }
     assert.ok(way.arrived && steps < 10);
   }
+});
+
+for (const delay of [0, 120, 400]) test(`a change of speed counts from the step that the server names, ${delay} ms away`, () => {
+  const { around, walk, pass, server } = start(new Drawing(...FIELD), middle(2, 4), { delay });
+  around.direction = EAST;
+  pass(1000);
+  let furthest = 0;
+  let last = walk.shown(around.now).x;
+  const steady = () => {
+    const { x } = walk.shown(around.now);
+    furthest = Math.max(furthest, Math.abs(x - last));
+    last = x;
+  };
+  for (const speed of [RULE.speed / 2, RULE.speed * 0.75, RULE.speed]) {
+    around.speed = speed;
+    pass(1000 + delay, steady);
+    assert.equal(walk.speed, speed);
+  }
+  around.direction = undefined;
+  pass(2 * delay + 300, steady);
+  same(walk, server);
+  assert.deepEqual([walk.corrections, walk.count()], [0, undefined], 'the page has foreseen all of it');
+  assert.ok(furthest < RULE.speed * UNITS_PER_TILE, 'and nothing jumps');
+});
+
+test('an arrival ends every change of speed', () => {
+  const { walk } = start(new Drawing(...FIELD), middle(2, 4));
+  walk.change(1, 0.1, 0);
+  assert.equal(walk.speed, 0.1);
+  walk.change(1, 0.2, 0);
+  assert.equal(walk.speed, 0.2, 'the later one for the same step counts');
+  walk.change(5, 0.05, 0);
+  assert.equal(walk.speed, 0.2, 'its step is still to come');
+  walk.arrived(9, 2, RULE, self(0, middle(5, 4)));
+  assert.equal(walk.speed, RULE.speed);
 });

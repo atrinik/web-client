@@ -11,9 +11,11 @@ export async function check(png: Blob, maximum: number): Promise<Blob> {
   return png;
 }
 
-/** Reads a PNG's exact pixels. */
-export async function decode(png: Blob): Promise<Pixels> {
-  const image = await createImageBitmap(await check(png, MAXIMUM_SIDE), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+/** Reads a PNG's exact pixels, or those of a part of it: x, y, width and height. */
+export async function decode(png: Blob, part?: readonly [number, number, number, number]): Promise<Pixels> {
+  const how: ImageBitmapOptions = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
+  const checked = await check(png, MAXIMUM_SIDE);
+  const image = await (part ? createImageBitmap(checked, ...part, how) : createImageBitmap(checked, how));
   const context = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true })!;
   context.drawImage(image, 0, 0);
   const { data } = context.getImageData(0, 0, image.width, image.height);

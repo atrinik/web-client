@@ -48,6 +48,9 @@ type Case = NonNullable<ClientMessage['message']['case']>;
 /** What the page can send. */
 type Sent = { [One in Case]: { case: One; value: Omit<Extract<ClientMessage['message'], { case: One }>['value'], '$typeName' | '$unknown'> } }[Case];
 
+/** What the server says about items. */
+type ItemMessage = Extract<ServerMessage['message'], { case: 'inventory' | 'contents' | 'closed' | 'reading' | 'done' | 'itemDetails' }>;
+
 /** What lets a page back into the game without the password. It is never kept anywhere but here. */
 interface Ticket {
   readonly address: string;
@@ -128,11 +131,15 @@ class AtrinikConnection implements Connection {
   #entered = false;
   /** The server has a list of characters. */
   #lists = false;
+  /** The server knows items. */
+  #hasItems = false;
   /** What it said last; nothing before that, or if the player came straight back into the world. */
   #list: Characters | undefined;
   /** The page has a list already. */
   #told = false;
   #requests = 0;
+  /** What came about items before the page had taken the game. */
+  #early: ItemMessage[] = [];
   /** What the player wants from the server, until it answers. */
   #wish: { readonly request: number; readonly what: Wish; waits: boolean } | undefined;
   /** The number of the last step in the world before. */
@@ -190,13 +197,20 @@ class AtrinikConnection implements Connection {
     const play = this.#play = new Play(name, world, {
       now: this.#browser.now, later: this.#page.later,
       use: (arrival, { level, ...at }) => this.#send({ case: 'useExit', value: { arrival, level, ...tileOf(at) } }),
+      ask: this.#hasItems ? ({ case: what, value }) => {
+        const request = this.#requests += 1;
+        this.#send({ case: what, value: { ...value, request } } as Sent);
+        return request;
+      } : undefined,
     });
     void this.#pack!.then((pack) => {
       if (this.#over) return;
       world.use(pack);
+      play.pack = pack;
       void world.ready.then(() => this.#tellMissing(play, pack));
       void this.#compare(play, pack);
     }, () => { /* The view reports it. */ });
+    for (const message of this.#early.splice(0)) this.#items(message);
     // The world may have come before.
     void Promise.resolve().then(() => this.#begin());
     return play;
@@ -277,7 +291,7 @@ class AtrinikConnection implements Connection {
     socket.binaryType = 'arraybuffer';
     socket.onopen = () => {
       opened?.();
-      this.#send({ case: 'hello', value: { features: [Feature.WORLD, Feature.WALKING, Feature.CORRECTIONS, Feature.CHARACTERS] } });
+      this.#send({ case: 'hello', value: { features: [Feature.WORLD, Feature.WALKING, Feature.CORRECTIONS, Feature.CHARACTERS, Feature.ITEMS, Feature.SPEED] } });
     };
     socket.onmessage = ({ data }) => this.#receive(data);
     socket.onclose = () => this.#end(this.#reached ? 'the connection was cut' : 'the server cannot be reached', 'cut');
@@ -320,6 +334,7 @@ class AtrinikConnection implements Connection {
         const isBack = !this.#world;
         this.#world ??= this.#newWorld();
         this.#world.arrived(message.value);
+        this.#play?.inventory?.arrived();
         this.#own = message.value.ownId;
         if (this.#wish?.what === 'enter') this.#wish = undefined;
         if (this.#counts && !this.#cancelReport) this.#report();
@@ -332,6 +347,9 @@ class AtrinikConnection implements Connection {
         if (this.#wish?.request !== message.value.request) return;
         this.#wish.waits = true;
         return this.#events.waiting?.(message.value.seconds);
+      case 'inventory': case 'contents': case 'closed': case 'reading': case 'done': case 'itemDetails':
+        // The page takes the game a moment after the arrival, and must not miss what came in between.
+        return this.#own === undefined || !this.#hasItems ? undefined : this.#play ? this.#items(message) : void this.#early.push(message);
       case 'saving': return this.#events.failing?.(message.value.failing);
       // Before the character has arrived, these belong nowhere.
       case 'pieces': return this.#own === undefined ? undefined : this.#world?.list(message.value);
@@ -343,6 +361,19 @@ class AtrinikConnection implements Connection {
     }
   }
 
+  /** What the server says about items. */
+  #items(message: ItemMessage): void {
+    const inventory = this.#play!.inventory!;
+    switch (message.case) {
+      case 'inventory': return inventory.inventory(message.value);
+      case 'contents': return inventory.contents(message.value);
+      case 'closed': return inventory.closed(message.value.thing);
+      case 'reading': return inventory.reading(message.value);
+      case 'done': return void inventory.answered(message.value.request);
+      case 'itemDetails': return void inventory.answered(message.value.request, message.value);
+    }
+  }
+
   #greeted(features: readonly Feature[], limits: Limits | undefined): void {
     if (this.#limits || !limits) return;
     this.#limits = limits;
@@ -350,6 +381,7 @@ class AtrinikConnection implements Connection {
     this.#walks = features.includes(Feature.WALKING);
     this.#counts = this.#walks && features.includes(Feature.CORRECTIONS);
     this.#lists = features.includes(Feature.CHARACTERS);
+    this.#hasItems = this.#lists && features.includes(Feature.ITEMS);
     if (!features.includes(Feature.WORLD)) return this.#end('this server has no world to show', 'broken');
     const { ticket, doubt } = this.#pocket;
     if (this.#login.register && !this.#lists) return this.#events.refused('This server makes no accounts here. Ask whoever runs it for one.', { final: true, code: false });
@@ -438,10 +470,12 @@ class AtrinikConnection implements Connection {
     this.#world?.stop();
     if (this.#play) this.#play.closed = true;
     this.#world = this.#play = this.#own = undefined;
+    this.#early = [];
     this.#entered = false;
   }
 
   #denied({ request, reason, retrySeconds }: Refused): void {
+    if (this.#play?.inventory?.denied(request, reason)) return;
     const wish = this.#wish;
     if (!wish || wish.request !== request) return;
     this.#wish = undefined;

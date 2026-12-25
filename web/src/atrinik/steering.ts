@@ -5,6 +5,18 @@ import { tileOf, towards, type Direction, type Spot, type TileXY } from './walk.
 import type { Placed } from '../world/scene.ts';
 import { Way, type Walkable } from './way.ts';
 
+/** What a click on something is for, such as taking it. */
+export interface Goal {
+  readonly tile: TileXY;
+  readonly level: number;
+  /** Whether it is close enough from there. */
+  near(at: Spot): boolean;
+  /** Does it. */
+  meet(): void;
+  /** There is no way to it. */
+  fail(): void;
+}
+
 /** What steering takes from the game. */
 export interface Wheel {
   readonly spot: Spot;
@@ -13,6 +25,8 @@ export interface Wheel {
   changed(): void;
   /** Uses the stairs or whatever else is on the player's tile. */
   use(): void;
+  /** What a thing can be clicked for, if anything. */
+  goal(placed: Placed): Goal | undefined;
   /** Whether a door there will not open. */
   isLocked(at: TileXY): boolean;
   /** The player went to something, but cannot get onto its tile. */
@@ -27,6 +41,8 @@ export class Steering implements Moving {
   #way: Way | undefined;
   /** What was clicked, to be used at the end of the way. */
   #thing: TileXY | undefined;
+  /** Or to be taken or opened as soon as it can be reached. */
+  #goal: Goal | undefined;
 
   constructor(wheel: Wheel) { this.#wheel = wheel; }
 
@@ -54,6 +70,13 @@ export class Steering implements Moving {
     const { spot, walkable } = this.#wheel;
     if (!walkable) return;
     const { x, y } = tileOf(spot);
+    this.#goal = placed && this.#wheel.goal(placed);
+    if (this.#goal?.level === spot.level) {
+      [this.#thing, this.#way] = [undefined, new Way(spot, this.#goal.tile, walkable)];
+      this.#meet(spot);
+      return this.#wheel.changed();
+    }
+    this.#goal = undefined;
     const isThing = placed !== undefined && placed.level === spot.level && this.#means(placed, walkable);
     let goal: TileXY | undefined;
     if (isThing) goal = placed;
@@ -91,6 +114,15 @@ export class Steering implements Moving {
     this.#wheel.changed();
   }
 
+  /** Does what the player came for, if that is close enough by now. */
+  #meet(at: Spot): boolean {
+    const goal = this.#goal;
+    if (!goal?.near(at)) return false;
+    [this.#goal, this.#way] = [undefined, undefined];
+    goal.meet();
+    return true;
+  }
+
   /** Where the next step goes. */
   want(at: Spot): Direction | undefined {
     const led = this.#aimed ?? (this.#pushed[0] !== 0 || this.#pushed[1] !== 0 ? this.#pushed : undefined);
@@ -100,11 +132,12 @@ export class Steering implements Moving {
       return led;
     }
     const { walkable } = this.#wheel;
-    if (!this.#way || !walkable) return undefined;
+    if (!this.#way || !walkable || this.#meet(at)) return undefined;
     const next = this.#way.next(at, walkable);
     if (next) return next;
-    const [{ arrived }, thing] = [this.#way, this.#thing];
-    this.#way = undefined;
+    const [{ arrived }, thing, goal] = [this.#way, this.#thing, this.#goal];
+    [this.#way, this.#goal] = [undefined, undefined];
+    if (goal) return void goal.fail();
     if (thing) arrived ? this.#wheel.use() : this.#wheel.stopped(thing);
     return undefined;
   }

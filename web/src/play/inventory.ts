@@ -1,4 +1,5 @@
 import type { ReadonlySignal, Signal } from '@preact/signals';
+import type { Page } from './talk.ts';
 
 /** Something that can be done with a thing, or in a window. */
 export interface Deed {
@@ -104,8 +105,10 @@ export interface Inventory {
   readonly money?: { readonly text: string; readonly copper: number; drop(copper: number): void } | undefined;
   /** How much the player carries. */
   readonly load: { readonly text: string; readonly isTooMuch: boolean };
-  /** What is open comes first. */
-  readonly near: readonly Pile[];
+  /** What is near, with whatever is open first; `all` also tells of what one would not take in passing. */
+  near(all: boolean): readonly Pile[];
   /** Why the last thing did not work. */
   readonly refused?: Signal<{ readonly text: string } | undefined>;
+  /** What the player reads, on servers where that needs no talk. */
+  readonly page?: Signal<Page | undefined>;
 }

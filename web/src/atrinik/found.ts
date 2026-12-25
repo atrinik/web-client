@@ -1,0 +1,135 @@
+import { Thing_Kind, UNITS_PER_TILE, type Thing } from '@atrinik/play-protocol';
+import { LayerKind, SUB_LAYERS, tileKey, type MapObject, type Tile } from '../world/map.ts';
+import type { Pack } from './pack.ts';
+import { tileOf, type Spot } from './walk.ts';
+
+/** How far away something can be reached, in tiles. */
+const REACH = 1.5;
+
+/** Something that lies or stands around and can be taken or opened. */
+export interface Found {
+  readonly id: number;
+  readonly kind: Thing_Kind;
+  readonly name: string;
+  readonly count: number;
+  /** How many other stacks lie below it. */
+  readonly others: number;
+  readonly image: string;
+  readonly animation: string;
+  readonly at: Spot;
+  readonly tile: { readonly x: number; readonly y: number };
+  /** As it is drawn, once the pictures are there. */
+  readonly object: MapObject | undefined;
+}
+
+const NAMES: Readonly<Partial<Record<Thing_Kind, string>>> = { [Thing_Kind.ITEM]: 'thing', [Thing_Kind.CHEST]: 'chest', [Thing_Kind.CORPSE]: 'corpse' };
+const keyOf = (level: number, x: number, y: number): string => `${level} ${tileKey(x, y)}`;
+
+/** Whether something is close enough to somebody. */
+export const isNear = (one: Spot, other: Spot): boolean => one.level === other.level && Math.hypot(one.x - other.x, one.y - other.y) <= REACH * UNITS_PER_TILE;
+
+/** Items, chests and corpses in sight. The server tells of the newest item on each tile only. */
+export class Finds {
+  readonly #all = new Map<number, Found>();
+  readonly #tiles = new Map<string, readonly Found[]>();
+  readonly #drawn = new Map<string, { readonly under: Tile; readonly found: readonly Found[]; readonly tile: Tile }>();
+  #ids = new WeakMap<MapObject, number>();
+  #pack: Pack | undefined;
+  /** Counts the changes. */
+  version = 0;
+
+  static has(kind: Thing_Kind): boolean { return kind in NAMES; }
+
+  set pack(pack: Pack) {
+    this.#pack = pack;
+    const all = [...this.#all.values()];
+    this.clear();
+    for (const found of all) this.#put({ ...found, object: this.#look(found) });
+  }
+
+  see({ id, kind, name, image, animation, position, count, others }: Thing): void {
+    this.forget(id);
+    const { level, x, y } = position!;
+    const found = {
+      id, kind, name: name || NAMES[kind]!, count: kind === Thing_Kind.ITEM ? Math.max(1, count) : 1, others, image, animation, at: { level, x, y }, tile: tileOf({ x, y }), object: undefined,
+    };
+    this.#put({ ...found, object: this.#look(found) });
+  }
+
+  #put(found: Found): void {
+    this.#all.set(found.id, found);
+    const key = keyOf(found.at.level, found.tile.x, found.tile.y);
+    this.#tiles.set(key, [...this.#tiles.get(key) ?? [], found]);
+    this.version += 1;
+  }
+
+  forget(id: number): boolean {
+    const found = this.#all.get(id);
+    if (!found) return false;
+    this.#all.delete(id);
+    const key = keyOf(found.at.level, found.tile.x, found.tile.y);
+    const left = this.#tiles.get(key)!.filter((one) => one !== found);
+    if (left.length > 0) this.#tiles.set(key, left);
+    else {
+      this.#tiles.delete(key);
+      this.#drawn.delete(key);
+    }
+    this.version += 1;
+    return true;
+  }
+
+  clear(): void {
+    for (const map of [this.#all, this.#tiles, this.#drawn]) map.clear();
+    this.#ids = new WeakMap();
+    this.version += 1;
+  }
+
+  get(id: number): Found | undefined { return this.#all.get(id); }
+  /** What a drawn object is. */
+  of(object: MapObject): Found | undefined { return this.#all.get(this.#ids.get(object) ?? 0); }
+  /** What can be reached from a place, the nearest first. */
+  near(at: Spot): readonly Found[] {
+    const far = ({ at: { x, y } }: Found) => Math.hypot(x - at.x, y - at.y);
+    return [...this.#all.values()].filter((found) => isNear(found.at, at)).sort((a, b) => far(a) - far(b) || a.id - b.id);
+  }
+
+  #look({ id, kind, name, count, image, animation, at, tile }: Omit<Found, 'object'>): MapObject | undefined {
+    if (!this.#pack) return undefined;
+    const middle = (across: number, from: number) => Math.max(-0.5, Math.min(0.499, across / UNITS_PER_TILE - from - 0.5));
+    const off = [middle(at.x, tile.x), middle(at.y, tile.y)] as const;
+    const object: MapObject = {
+      layer: LayerKind.ITEM, flags: 0, face: faceOf(this.#pack, { image, animation }), name: count > 1 ? `${name} (${count})` : name,
+      ...(kind === Thing_Kind.ITEM && off.some((part) => part !== 0) && { off }),
+    };
+    this.#ids.set(object, id);
+    return object;
+  }
+
+  /** A tile with what lies on it, the same again for as long as nothing changes. */
+  on(under: Tile, level: number, x: number, y: number): Tile {
+    if (this.#tiles.size === 0) return under;
+    const key = keyOf(level, x, y);
+    const found = this.#tiles.get(key);
+    if (!found) return under;
+    const last = this.#drawn.get(key);
+    if (last?.under === under && last.found === found) return last.tile;
+    const objects = new Map(under.objects);
+    // Above the furniture that is there.
+    let layer = 1 + Math.max(LayerKind.ITEM - 1, ...[...objects.keys()].filter((one) => [LayerKind.ITEM, LayerKind.ITEM2].some((kind) => kind === one % SUB_LAYERS)));
+    for (const { id, object } of found) if (object) {
+      if (![LayerKind.ITEM, LayerKind.ITEM2].some((kind) => kind === layer % SUB_LAYERS)) layer += SUB_LAYERS + LayerKind.ITEM - (layer % SUB_LAYERS);
+      if (layer >= SUB_LAYERS * SUB_LAYERS) break;
+      const placed = { ...object, layer };
+      this.#ids.set(placed, id);
+      objects.set(layer, placed);
+      layer += 1;
+    }
+    const tile = { ...under, objects };
+    this.#drawn.set(key, { under, found, tile });
+    return tile;
+  }
+}
+
+/** The number of the picture of a thing: of the first one, if it is animated. */
+export const faceOf = (pack: Pack, { image, animation }: { readonly image: string; readonly animation: string }): number =>
+  (image === '' && animation !== '' ? pack.still(animation, 1) : undefined) ?? pack.face(image || animation, false);

@@ -65,6 +65,9 @@ export interface Around {
 export class Walk {
   readonly #around: Around;
   #walker: Walker | undefined;
+  #walking: Walking | undefined;
+  /** Changes of the speed, each from a step on. */
+  #speeds: { readonly from: number; readonly walker: Walker; readonly speed: number }[] = [];
   /** Where the server last had the character, and where it is with the steps since. */
   #base: Spot = { level: 0, x: 0, y: 0 };
   #spot: Spot = this.#base;
@@ -113,19 +116,32 @@ export class Walk {
   get spot(): Spot { return this.#spot; }
   get arrival(): number { return this.#arrival; }
   get steps(): number { return this.#last; }
-  get walker(): Walker | undefined { return this.#walker; }
+  get walker(): Walker | undefined { return this.#walkerOf(this.#last + 1); }
+  /** How far the next step goes, in tiles. */
+  get speed(): number { return this.#speeds.findLast(({ from }) => from <= this.#last + 1)?.speed ?? this.#walking?.speed ?? 0; }
+  #walkerOf(step: number): Walker | undefined { return this.#speeds.findLast(({ from }) => from <= step)?.walker ?? this.#walker; }
   /** Nothing is to be sent. */
   get idle(): boolean { return this.#waiting.length === 0 && !this.#going; }
 
   /** The character is on a plane, perhaps another one. */
   arrived(tick: number, arrival: number, walking: Walking | undefined, self: Self): void {
     this.#walker = walking && new Walker(walking);
+    [this.#walking, this.#speeds] = [walking, []];
     [this.#arrival, this.#sights, this.#tick] = [arrival, 0, tick];
     [this.#aside, this.#remembered] = [[], undefined];
     this.#blind = this.#isTaken = true;
     this.#confirm(self.lastStep);
     this.#jump(spotOf(self.position!));
     this.#replay();
+  }
+
+  /** The character goes faster or slower from a step on. Has to be told before `saw`. */
+  change(from: number, speed: number, now: number): void {
+    if (!this.#walking) return;
+    // Those that no step needs any more go, except for the one that still counts.
+    const old = this.#speeds.findLastIndex((one) => one.from <= this.#confirmed + 1);
+    this.#speeds = [...this.#speeds.slice(Math.max(0, old)).filter((one) => one.from < from), { from, speed, walker: new Walker({ ...this.#walking, speed }) }];
+    if (this.#waiting.some(({ number }) => number >= from)) this.#again(this.#base, now);
   }
 
   /** What is in sight has changed; `own` is where the character is, if that was said. */
@@ -210,6 +226,11 @@ export class Walk {
       this.#jump(base);
       return this.#replay();
     }
+    this.#again(base, now);
+  }
+
+  /** Makes the steps that wait once more, from a place that may be another one, without a jump in the picture. */
+  #again(base: Spot, now: number): void {
     const shown = this.shown(now);
     this.#base = base;
     this.#replay();
@@ -245,7 +266,7 @@ export class Walk {
   #foresee(step: Step, isNew: boolean): void {
     const { floor } = this.#around;
     const { level } = this.#spot;
-    const { x, y, touched } = this.#walker!.step(floor.ground(level), this.#spot, ...step.direction);
+    const { x, y, touched } = this.#walkerOf(step.number)!.step(floor.ground(level), this.#spot, ...step.direction);
     this.#before = this.#spot;
     this.#spot = step.after = { level, x, y };
     let opened = false;

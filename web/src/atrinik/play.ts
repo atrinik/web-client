@@ -4,6 +4,9 @@ import type { Line, Play as AnyPlay, WorldView } from '../play/play.ts';
 import type { Message, Self } from '../server.ts';
 import { Chart } from '../world/chart.ts';
 import type { MapState } from '../world/map.ts';
+import { Belongings, type Asked } from './belongings.ts';
+import { faceOf, isNear } from './found.ts';
+import type { Pack } from './pack.ts';
 import { Steering } from './steering.ts';
 import { STEP_MS, type Spot } from './walk.ts';
 import type { World } from './world.ts';
@@ -20,9 +23,11 @@ export interface Link {
   later(run: () => void, milliseconds: number): () => void;
   /** Uses the exit on the tile that the character is on. */
   use(arrival: number, at: Spot): void;
+  /** Asks for something with items; missing if the server has none. Returns the number of the request. */
+  ask?: ((asked: Asked) => number) | undefined;
 }
 
-/** A character on the new server. So far it can only walk, so all that a server may offer besides is left out. */
+/** A character on the new server. What it cannot do yet is left out. */
 export class Play implements AnyPlay {
   readonly character: string;
   readonly self = signal<Self | undefined>(undefined);
@@ -35,6 +40,11 @@ export class Play implements AnyPlay {
   readonly map = signal<MapState | undefined>(undefined);
   readonly world: World;
   readonly moving: Steering;
+  /** What the character has, if the server knows items. */
+  readonly inventory?: Belongings;
+  /** Takes what is open or within reach. */
+  readonly takeAll?: () => void;
+  readonly #pack = signal<Pack | undefined>(undefined);
   chart = new Chart();
   view: WorldView | undefined;
   closed = false;
@@ -47,11 +57,26 @@ export class Play implements AnyPlay {
     this.character = character;
     this.world = world;
     this.#link = link;
+    const { ask } = link;
+    if (ask) {
+      const inventory = this.inventory = new Belongings({ ask, face: (item) => this.#pack.value && faceOf(this.#pack.value, item), note: (text) => this.note(text) });
+      inventory.lying.value = world.within;
+      this.takeAll = () => inventory.takeAll();
+    }
     this.moving = new Steering({
       get spot() { return world.walk.spot; },
       get walkable() { return world.walkable; },
       changed: () => this.#run(),
       use: () => this.use(),
+      goal: ({ object }) => {
+        const found = world.finds.of(object);
+        const { inventory } = this;
+        return found && inventory && {
+          tile: found.tile, level: found.at.level, near: (at) => isNear(found.at, at),
+          meet: () => { if (world.finds.get(found.id)) inventory.meet(found); },
+          fail: () => this.note(`You cannot get to the ${found.name} from here.`),
+        };
+      },
       isLocked: ({ x, y }) => world.isLocked(world.walk.spot.level, x, y),
       stopped: ({ x, y }) => {
         const { level } = world.walk.spot;
@@ -60,6 +85,7 @@ export class Play implements AnyPlay {
     });
     world.player = {
       want: (at) => this.moving.want(at), locked: (level, x, y) => this.#refuse(`${level} ${x} ${y}`), jumped: () => this.moving.forget(),
+      reaches: (found) => { if (this.inventory) this.inventory.lying.value = found; },
     };
     world.changed = (state) => {
       // Before the map changes, since whatever draws it reads both.
@@ -90,6 +116,9 @@ export class Play implements AnyPlay {
 
   /** The character is in the game. */
   begin(id: number): void { this.self.value = { id, weight: 0, name: this.character }; }
+
+  /** The pictures have arrived. */
+  set pack(pack: Pack) { this.#pack.value = pack; }
 
   at({ name, music }: Place): void {
     this.place.value = name;

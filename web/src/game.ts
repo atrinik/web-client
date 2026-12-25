@@ -165,12 +165,15 @@ export class Game implements WorldView {
     });
     let complete = () => {};
     const upload = (id: number, pixels: Pixels) => renderer.uploadTexture({ id, ...pixels });
+    const atlas = async (file: string) => {
+      const response = await fetch(ART + file);
+      if (!response.ok) throw new Error(`no atlas ${file}`);
+      return response.blob();
+    };
     const art: Art = new Art(faces, index, {
-      atlas: async (file) => {
-        const response = await fetch(ART + file);
-        if (!response.ok) throw new Error(`no atlas ${file}`);
-        return decode(await response.blob());
-      },
+      atlas: async (file) => decode(await atlas(file)),
+      // The browser has kept the file.
+      cut: async (file, ...place) => decode(await atlas(file), place),
       face: (number) => client.face(number),
       decode: (png) => decode(new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' })),
       upload,

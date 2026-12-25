@@ -57,7 +57,7 @@ export class Inventory implements Shown {
     return { text: `Carrying ${kilograms(grams)}${limit ? ` of ${kilograms(limit)}` : ''}`, isTooMuch: false };
   }
 
-  get near(): readonly Pile[] {
+  near(): readonly Pile[] {
     const items = this.#items;
     const [open, ground, { next, previous }] = [items.open, items.in(GROUND), items.now.value];
     const things = (some: readonly Item[]) => some.map((item) => this.#thing(item, () => this.#lying(item)));

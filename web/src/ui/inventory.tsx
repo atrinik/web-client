@@ -7,7 +7,7 @@ import { change, settings } from '../settings.ts';
 import { carry } from './drag.ts';
 import { Icon } from './icon.tsx';
 import { QuickChoice } from './items.tsx';
-import { Window } from './parts.tsx';
+import { letGo, Window } from './parts.tsx';
 import { About, amount, Amount, Details, leaveField, look, Slots } from './thing.tsx';
 import { onSecond } from './twice.ts';
 
@@ -123,20 +123,22 @@ function ShelfHead({ shelf, library, chosen, choose }: { shelf: Shelf; library: 
       {shelf.note && <small>{shelf.note}</small>}
       {shelf.bags?.map((bag, at) => {
         const what = `Bag for ${shelf.name.toLowerCase()}: ${bag ? bag.called : 'none'}`;
-        return <button key={at} class="slot bag" title={what} aria-label={what} aria-pressed={chosen === at} onClick={() => choose(at)}><Icon library={library} face={bag?.face} size={24} /></button>;
+        return <button key={at} class={bag ? 'slot bag' : 'slot bag empty'} title={what} aria-label={what} aria-pressed={chosen === at} onClick={() => choose(at)}><Icon library={library} face={bag?.face} size={24} /></button>;
       })}
     </header>
   );
 }
 
-function Money({ money }: { money: NonNullable<Having<'inventory'>['inventory']['money']> }) {
+/** The money and what everything weighs. */
+function Purse({ money, load }: { money: NonNullable<Having<'inventory'>['inventory']['money']>; load: Having<'inventory'>['inventory']['load'] }) {
   const open = useSignal(false);
   return (
-    <div class="money">
+    <div class="money" onClick={letGo}>
       <div class="row"><strong>Money</strong><span>{money.text}</span>{money.copper > 0 && <button aria-expanded={open.value} onClick={() => (open.value = !open.value)}>Drop…</button>}</div>
       {open.value && money.copper > 0 && (
         <Amount of={money.copper}>{(count, wrong) => <button disabled={wrong} onClick={() => { money.drop(count || money.copper); open.value = false; leaveField(); }}>Drop</button>}</Amount>
       )}
+      <p class={load.isTooMuch ? 'loud' : 'quiet'}>{load.text}</p>
     </div>
   );
 }
@@ -156,8 +158,20 @@ export function InventoryWindow({ play, library, close }: Around & { close: () =
   const { money, load } = inventory;
   const press = has(play, 'items') ? (event: PointerEvent, id: number) => carry(event, play.items, id) : undefined;
   const choose = (id: number) => { [chosen.value, place.value] = [id, undefined]; };
+  // Below the list, which scrolls.
+  const below = (
+    <>
+      {shelf && !bag && !thing && (
+        <Details name={`Bag for ${shelf.name.toLowerCase()}`} facts={['A bag makes them lighter to carry']} text={spare.length > 0 ? 'You carry:' : 'You carry no bag for this.'}>
+          {spare.length > 0 && <Slots label={`Bags for ${shelf.name.toLowerCase()}`} things={spare} library={library} chosen={undefined} choose={(id) => (chosen.value = id)} />}
+        </Details>
+      )}
+      {thing && <About key={thing.id} thing={thing}>{has(play, 'items') && <QuickChoice play={play} id={thing.id} />}</About>}
+      {money && <Purse money={money} load={load} />}
+    </>
+  );
   return (
-    <Window title="Inventory" close={close}>
+    <Window title="Inventory" close={close} below={below}>
       <div class="tabs" role="group" aria-label="Which items">
         {inventory.tabs.map(({ id, name }) => <button key={id} aria-pressed={tab.value === id} onClick={() => (tab.value = id)}>{name}</button>)}
         {inventory.sorts && tab.value !== 'worn' && (
@@ -173,16 +187,9 @@ export function InventoryWindow({ play, library, close }: Around & { close: () =
             </div>
           ))}
           {shelves.every(({ things }) => things.length === 0) && <p class="quiet">Nothing here.</p>}
-          {shelf && !bag && !thing && (
-            <Details name={`Bag for ${shelf.name.toLowerCase()}`} facts={['A bag makes them lighter to carry']} text={spare.length > 0 ? 'You carry:' : 'You carry no bag for this.'}>
-              {spare.length > 0 && <Slots label={`Bags for ${shelf.name.toLowerCase()}`} things={spare} library={library} chosen={undefined} choose={(id) => (chosen.value = id)} />}
-            </Details>
-          )}
-          {thing && <About key={thing.id} thing={thing}>{has(play, 'items') && <QuickChoice play={play} id={thing.id} />}</About>}
         </>
       )}
-      {money && <Money money={money} />}
-      <p class={load.isTooMuch ? 'foot loud' : 'foot quiet'}><span>{load.text}</span></p>
+      {!money && <p class="foot quiet"><span>{load.text}</span></p>}
     </Window>
   );
 }
@@ -203,8 +210,8 @@ function Pickings({ library, pile: { things, title } }: { library: Library | und
  * What lies near the player, and what the open container holds. These windows grow upwards and tell about an item
  * above the others, so that no item moves from under the pointer between two clicks.
  */
-export function Nearby({ play, library }: Around) {
-  const { near } = play.inventory;
+export function Nearby({ play, library, all }: Around & { all: boolean }) {
+  const near = play.inventory.near(all);
   if (near.length === 0) return null;
   return (
     <div class="nearby">

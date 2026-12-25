@@ -100,19 +100,23 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
   const open = useSignal<Shown>('');
   const draft = useSignal('');
   const input = useRef<HTMLInputElement>(null);
-  const { talk, items, combat, firing, party } = play;
-  const [page, dialogue] = [talk?.page.value, talk?.dialogue.value];
+  const { talk, items, combat, firing, party, inventory } = play;
+  const [page, dialogue] = [talk?.page.value ?? inventory?.page?.value, talk?.dialogue.value];
+  const putAway = () => {
+    talk?.closePage();
+    if (inventory?.page) inventory.page.value = undefined;
+  };
   const close = () => (open.value = '');
   const closeChat = () => { if (open.value === 'chat') close(); };
   /** The line for typing is to have the focus as soon as it shows. */
   const typing = useRef(false);
   /** A book read from the inventory leaves that open. */
   const closePage = () => {
-    talk?.closePage();
+    putAway();
     if (open.value === 'quests' || open.value === 'help') close();
   };
   const toggle = (name: Exclude<Shown, ''>) => {
-    talk?.closePage();
+    putAway();
     open.value = open.value === name ? '' : name;
     // The answer is a page to read, which takes the place of the window.
     if (open.value === 'quests') talk?.quests();
@@ -152,7 +156,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
     draft.value = text;
     if (!phone.value || open.value === 'chat') return input.current?.focus();
     // It opens before the browser forgets the touch, without which it would show no keyboard.
-    talk?.closePage();
+    putAway();
     typing.current = true;
     open.value = 'chat';
   };
@@ -180,7 +184,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
       else if (event.code === 'Escape') {
         if (firing && firing.waiting.value !== undefined) firing.cancel();
         else if (talk?.dialogue.value) talk.close();
-        else if (talk?.page.value || open.value === 'quests') closePage();
+        else if (talk?.page.value || inventory?.page?.value || open.value === 'quests') closePage();
         else if (open.value) close();
         else if (combat && (combat.target.value || combat.chasing)) combat.clear();
       } else {
@@ -243,7 +247,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
         {page ? <PageWindow key={keyOf(page)} page={page} context={context} close={closePage} />
           : open.value === 'help' && <HelpWindow play={play} more={talk && (() => void talk.help())} close={close} />}
         {open.value === '' && !page && <MiniMap play={play} library={library} open={() => toggle('map')} />}
-        {has(play, 'inventory') && <Nearby key={keyOf(play)} play={play} library={library} />}
+        {has(play, 'inventory') && <Nearby key={keyOf(play)} play={play} library={library} all={open.value === 'inventory'} />}
       </div>
       <Waiting app={app} />
       <Menu play={play} shown={open.value} toggle={toggle} />

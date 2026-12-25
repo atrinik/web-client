@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Walker } from '@seraphinastudios/tilewright-pack/walk';
-import { Steering } from '../../src/atrinik/steering.ts';
+import { Steering, type Goal } from '../../src/atrinik/steering.ts';
 import { UNITS_PER_TILE, type Spot } from '../../src/atrinik/walk.ts';
 import { LayerKind } from '../../src/world/map.ts';
 
@@ -9,12 +9,13 @@ const RULE = { radius: 0.3, speed: 0.34, maxClimb: 12 };
 /** Open ground with a wall along x = 8. */
 function start(exits: readonly string[] = []) {
   const did: string[] = [];
+  const goals = new Map<object, Goal>();
   const around = { spot: { level: 0, x: 5.5 * UNITS_PER_TILE, y: 5.5 * UNITS_PER_TILE } as Spot };
   const walker = new Walker(RULE);
   const ground = (x: number, y: number) => ({ height: 0, solid: x === 8, radius: x === 3 && y === 6 ? 358 : 0 });
   const steering = new Steering({
     get spot() { return around.spot; }, walkable: { walker, ground, groundNow: ground, speed: RULE.speed, climb: RULE.maxClimb, takesAlong: (x, y) => exits.includes(`${x} ${y}`), exits: 0 },
-    changed: () => {}, use: () => did.push('use'), isLocked: ({ x, y }) => x === 8 && y === 6, stopped: ({ x, y }) => did.push(`stopped ${x} ${y}`),
+    goal: ({ object }) => goals.get(object), changed: () => {}, use: () => did.push('use'), isLocked: ({ x, y }) => x === 8 && y === 6, stopped: ({ x, y }) => did.push(`stopped ${x} ${y}`),
   });
   /** Walks until there is nowhere to go. */
   const walk = () => {
@@ -26,7 +27,7 @@ function start(exits: readonly string[] = []) {
     }
     return [Math.floor(around.spot.x / UNITS_PER_TILE), Math.floor(around.spot.y / UNITS_PER_TILE)];
   };
-  return { steering, around, did, walk };
+  return { steering, around, did, walk, goals };
 }
 const thing = (x: number, y: number, kind: number = LayerKind.ITEM) => ({ placed: { id: 1, level: 0, x, y, object: { layer: kind, flags: 0, face: 1 } } });
 
@@ -136,4 +137,33 @@ test('a click on an exit leads onto it, and one behind it leads around', () => {
   steering.click({ tile: [5, 5, 0] });
   assert.deepEqual(walk(), [5, 5]);
   assert.equal(around.spot.level, 0);
+});
+
+test('a click on something to take acts at once if it is near, and otherwise as soon as it is', () => {
+  const { steering, walk, did, around, goals } = start();
+  const click = (x: number, y: number, level = 0) => {
+    const placed = { id: 1, level, x, y, object: { layer: 2, flags: 0, face: 1 } };
+    goals.set(placed.object, { tile: { x, y }, level, near: (at) => Math.hypot(at.x / UNITS_PER_TILE - x - 0.5, at.y / UNITS_PER_TILE - y - 0.5) <= 1.5, meet: () => did.push(`meet ${x} ${y}`), fail: () => did.push(`fail ${x} ${y}`) });
+    steering.click({ placed, tile: [x, y, level] });
+  };
+  click(5, 6);
+  assert.deepEqual([did, steering.active], [['meet 5 6'], false]);
+  click(1, 5);
+  assert.equal(did.length, 1);
+  assert.deepEqual([walk(), did.at(-1), steering.active], [[2, 5], 'meet 1 5', false]);
+  // Behind the wall, which is too thick to reach over from here.
+  click(12, 5);
+  walk();
+  assert.deepEqual([did.at(-1), steering.active], ['fail 12 5', false]);
+  click(5, 1);
+  steering.click({ tile: [5, 8, 0] });
+  walk();
+  assert.equal(did.length, 3, 'another click forgets it');
+  click(5, 1);
+  steering.push(0, 1);
+  steering.want(around.spot);
+  steering.push(0, 0);
+  assert.equal(steering.want(around.spot), undefined, 'and so does a key');
+  click(4, 8, 1);
+  assert.equal(did.length, 3, 'what lies on another level is only a place to go to');
 });

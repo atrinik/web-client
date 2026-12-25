@@ -325,7 +325,7 @@ function yard(direction: readonly [number, number], walks = true) {
   const around = { now: 0, sent: [] as number[], locked: 0 };
   const stock: Stock = { want() {}, get: () => YARD, settled: () => true, all: () => new Map(), adopt() {}, stop() {} };
   const world = new World(stock, { walks, now: () => around.now, send: (last) => around.sent.push(last) });
-  world.player = { want: () => direction, locked: () => (around.locked += 1), jumped() {} };
+  world.player = { want: () => direction, locked: () => (around.locked += 1), jumped() {}, reaches() {} };
   world.arrived(arrived(0, 10.5, 10.5));
   world.list(message<List>({ case: 'pieces', value: { chunks: [{ level: 0, x: 0, y: 0, names: [name(1)] }] } }));
   world.use(pack());
@@ -603,4 +603,52 @@ test('the ground under somebody in sight is seen as well', () => {
   world.fill();
   assert.ok(tile(world, 0, 22, 22));
   assert.equal(tile(world, 0, 23, 22), undefined);
+});
+
+const loose = (id: number, x: number, y: number, more: object = {}) => ({ id, kind: Thing_Kind.ITEM, name: 'gem', image: 'table', position: position(0, x, y), ...more });
+const see = (world: World, value: Extract<Parameters<typeof message>[0], { case: 'sight' }>['value']) => world.see(message<Sight>({ case: 'sight', value }));
+
+test('things that lie around are drawn where they lie, above the furniture, and can be found again', () => {
+  const { world, all } = start(0, 21.5, 21.5);
+  all();
+  see(world, { tick: 2, things: [loose(30, 22.75, 22.5, { count: 4, others: 2 }), loose(31, 22.5, 23.5, { kind: Thing_Kind.CHEST, name: 'chest' })] });
+  world.fill();
+  const on = tile(world, 0, 22, 22)!;
+  const drawn = [...on.objects.values()].filter(({ layer }) => [LayerKind.ITEM, LayerKind.ITEM2].some((kind) => kind === layer % 7));
+  assert.deepEqual(drawn.map(({ name, off }) => [name, off]), [[undefined, undefined], ['gem (4)', [0.25, 0]]]);
+  assert.ok(drawn[0]!.layer < drawn[1]!.layer);
+  assert.deepEqual([world.finds.of(drawn[1]!)!.id, world.finds.of(drawn[0]!)], [30, undefined]);
+  const [chest] = [...tile(world, 0, 22, 23)!.objects.values()].filter(({ name: what }) => what === 'chest');
+  assert.deepEqual([world.fixed(0, 22, 22, drawn[1]!), world.fixed(0, 22, 22, drawn[0]!), world.fixed(0, 22, 23, chest!)], [false, true, true], 'only what can be taken shows behind walls');
+  see(world, { tick: 3, tiles: [{ level: 0, x: 3, y: 3, takesAlong: true }] });
+  world.fill();
+  assert.equal(tile(world, 0, 22, 22), on, 'the same tile again while nothing changes');
+  see(world, { tick: 4, gone: [30] });
+  world.fill();
+  assert.equal(tile(world, 0, 22, 22)!.objects.size, on.objects.size - 1);
+  assert.equal(world.finds.get(30), undefined);
+});
+
+test('the page hears what is within reach, on the same level', () => {
+  const { world, walk } = yard([0, 0]);
+  const heard: number[][] = [];
+  world.player!.reaches = (found) => heard.push(found.map(({ id }) => id));
+  see(world, { tick: 2, things: [loose(30, 11.875, 10.5), loose(31, 10.5, 10.625), loose(32, 13.5, 10.5), loose(33, 10.5, 10.5, { position: position(1, 10.5, 10.5) })] });
+  walk(50);
+  assert.deepEqual([heard, world.within.map(({ id }) => id)], [[[31, 30]], [31, 30]], 'the nearest first');
+  walk(50);
+  assert.equal(heard.length, 1, 'nothing is new');
+  world.player!.want = () => [127, 0];
+  walk(1500);
+  assert.deepEqual(heard.at(-1), []);
+  assert.ok(heard.some((ids) => ids.includes(32)));
+  world.arrived(arrived(0, 10.5, 10.5, 'cave'));
+  assert.equal(world.finds.get(32), undefined, 'things do not follow to another plane');
+});
+
+test('a slower character is told by the server and foreseen by the page', () => {
+  const { world } = yard([1, 0]);
+  assert.equal(world.walkable!.speed, 4);
+  see(world, { tick: 2, speed: { fromStep: 1, speed: 2 } });
+  assert.equal(world.walkable!.speed, 2);
 });

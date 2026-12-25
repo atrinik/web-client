@@ -163,6 +163,24 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .window .tabs .sort { margin-left: auto; }
 .details { display: grid; gap: 0.5rem; margin-top: 0.7rem; padding-top: 0.7rem; border-top: 1px solid var(--line); }
 .details .row { gap: 0.35rem; }
+/* What is told about the chosen item stands below the list, and leaves room for it. */
+.window > .details { flex: none; max-height: 60%; overflow: auto; scrollbar-width: thin; }
+/* One kind of things, with what they weigh and the bags for them. */
+.shelf { display: flex; gap: 0.5rem; align-items: center; min-height: 34px; margin-top: 0.5rem; }
+.shelf h3 { font-size: 0.93em; font-weight: 600; }
+.shelf small { color: var(--quiet); }
+.shelf .bag:first-of-type { margin-left: auto; }
+.shelf .bag { width: 30px; height: 30px; }
+.shelf .bag.empty { border: 1px dashed var(--line); background: none; }
+.money { margin-top: 0.7rem; padding-top: 0.6rem; border-top: 1px solid var(--line); }
+.money .loud { color: var(--loud); }
+.money .row { flex-wrap: nowrap; gap: 0.6rem; }
+.money .row > span { flex: 1; min-width: 0; }
+.money button { padding: 0.3rem 0.6rem; }
+.money > .row + .row { margin-top: 0.5rem; }
+.money label { display: flex; gap: 0.4rem; align-items: center; color: var(--quiet); font-size: 0.86em; }
+.money input { width: 6rem; padding: 0.25rem 0.5rem; }
+.refused { position: absolute; bottom: 9.5rem; left: 50%; width: max-content; max-width: min(28rem, calc(100vw - 2 * var(--gap))); padding: 0.5rem 0.9rem; transform: translateX(-50%); color: var(--loud); pointer-events: none; }
 /* What is worn, in the shape of a body. */
 .body-places { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 2px; }
 .body-places .slot { width: auto; height: auto; padding: 3px 2px 2px; }
@@ -174,11 +192,12 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .about-worn > .details { position: static !important; }
 .hinders { margin-top: 0.6rem; color: var(--loud); }
 /* A long list scrolls behind what is told about the chosen item. */
-.windows > .window .details { position: sticky; bottom: 0; padding-bottom: 0.3rem; background: #0d1013; }
+.windows > .window .body .details { position: sticky; bottom: 0; padding-bottom: 0.3rem; background: #0d1013; }
 .details .row button { padding: 0.3rem 0.6rem; }
 .details .row label { display: flex; gap: 0.4rem; align-items: center; color: var(--quiet); font-size: 0.86em; }
 .details input { width: 5rem; padding: 0.25rem 0.5rem; }
 .details .choice { gap: 2px; }
+.details .choice select { width: auto; max-width: 11rem; padding: 0.25rem 0.5rem; }
 .details .choice small { margin-right: 0.4rem; }
 .details .choice button { padding: 0.15rem 0.5rem; }
 .nearby { display: flex; flex: none; flex-direction: column; gap: 12px; max-height: 60%; margin-top: auto; overflow: auto; }
