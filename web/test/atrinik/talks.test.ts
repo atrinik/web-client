@@ -148,6 +148,15 @@ test('somebody who is clicked while the server has not answered is talked to aft
   assert.equal(asked.length, 4, 'closing takes that back');
 });
 
+test('a double click begins one talk', () => {
+  const { talk, speech, done, talks, asked } = start(person(5, 6.5, 5.5));
+  talk();
+  talk();
+  speech(1, 'Hello', ['Hi']);
+  done();
+  assert.deepEqual([asked, talks.waits.value], [[['talk', 5]], false]);
+});
+
 test('an answer that takes the player away says more there, with their own picture', () => {
   const { talk, speech, done, answer, talks, text } = start(person(5, 6.5, 5.5));
   talk();

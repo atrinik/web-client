@@ -42,7 +42,7 @@ export interface Hall {
   note(text: string): void;
 }
 
-interface Asked { readonly request: number; readonly what: 'talk' | 'answer' | 'end'; readonly name: string; readonly speech?: number }
+interface Asked { readonly request: number; readonly what: 'talk' | 'answer' | 'end'; readonly name: string; readonly speech?: number; readonly thing?: number }
 
 const NOTES: Readonly<Partial<Record<Kind, string>>> = { [Kind.RECEIVED]: 'You receive', [Kind.HANDED_OVER]: 'You hand over', [Kind.LEARNED]: 'You have learned' };
 
@@ -184,8 +184,9 @@ export class Talks implements Talk {
 
   /** Talks to somebody who is close enough. */
   #start({ id, name }: Being): void {
-    if (this.#asked) this.#next = id;
-    else this.#wait({ request: this.#hall.talk(id), what: 'talk', name });
+    // The second click of two is no other wish.
+    if (this.#asked) this.#next = this.#asked.thing === id ? undefined : id;
+    else this.#wait({ request: this.#hall.talk(id), what: 'talk', name, thing: id });
   }
 
   /** Walking to somebody to talk to them. Nothing if they never talk, or are on another level, where no way is looked for. */
