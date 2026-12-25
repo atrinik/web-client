@@ -1,6 +1,6 @@
 import { Thing_Kind, UNITS_PER_TILE, type Position, type Thing } from '@atrinik/play-protocol';
 import { LayerKind, SUB_LAYERS, tileKey, type MapObject, type Tile } from '../world/map.ts';
-import { floorOf, groundOf } from '../world/ground.ts';
+import { floorOf, groundOf, topOf } from '../world/ground.ts';
 import type { Pack } from './pack.ts';
 import { tileOf, type Ground, type Spot } from './walk.ts';
 
@@ -139,8 +139,8 @@ export class Finds {
     const last = this.#drawn.get(key);
     if (last?.under === under && last.found === found) return last.tile;
     const objects = new Map(under.objects);
-    // Above the furniture that is there.
-    let layer = 1 + Math.max(LayerKind.ITEM - 1, ...[...objects.keys()].filter((one) => [LayerKind.ITEM, LayerKind.ITEM2].some((kind) => kind === one % SUB_LAYERS)));
+    // On the floor where people walk, and above the furniture that is there.
+    let layer = 1 + Math.max(topOf(under).surface * SUB_LAYERS + LayerKind.ITEM - 1, ...[...objects.keys()].filter((one) => [LayerKind.ITEM, LayerKind.ITEM2].some((kind) => kind === one % SUB_LAYERS)));
     for (const { id, object } of found) if (object) {
       if (![LayerKind.ITEM, LayerKind.ITEM2].some((kind) => kind === layer % SUB_LAYERS)) layer += SUB_LAYERS + LayerKind.ITEM - (layer % SUB_LAYERS);
       if (layer >= SUB_LAYERS * SUB_LAYERS) break;

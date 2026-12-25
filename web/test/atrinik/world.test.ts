@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Act_Kind, decodeServer, Hit_Result, type Fight, encodeServer, Thing_Body, Thing_Kind, Tile_Door, type Arrived, type Pieces as List, type Positions, type Sight } from '@atrinik/play-protocol';
 import { floorOf } from '../../src/world/ground.ts';
-import { canReach } from '../../src/atrinik/found.ts';
+import { canReach, Finds } from '../../src/atrinik/found.ts';
 import type { Piece } from '@seraphinastudios/tilewright-pack/piece';
 import { Atlas, showsFrom } from '../../src/atrinik/atlas.ts';
 import { World, type Stock } from '../../src/atrinik/world.ts';
@@ -833,7 +833,31 @@ test('things lie on the ground that one walks on, also above much furniture and 
   };
   assert.deepEqual(height({ 0: 20 }), [0, 20]);
   assert.deepEqual(height({ 0: 20 }, [LayerKind.ITEM, LayerKind.ITEM2]), [1, 20]);
-  assert.deepEqual(height({ 0: 20, 1: 60 }), [0, 60]);
+  assert.deepEqual(height({ 0: 20, 1: 60 }), [1, 60], 'on the floor where people walk');
+});
+
+test('what lies on a bridge is as high as whoever stands there, on its slopes as well', () => {
+  const ROAD = [0, 8, 16, 24, 32, 40, 48, 48, 48, 40, 32, 24, 16, 8, 0];
+  const finds = new Finds();
+  finds.pack = { still: () => 5, face: () => 5 } as never;
+  const tiles = new Map(ROAD.map((height, y) => {
+    const objects: MapObject[] = [{ layer: LayerKind.FLOOR, face: 1, flags: 0 }, { layer: LayerKind.FLOOR + 7, face: 3, flags: 0, height }];
+    const under: Tile = { height, fog: false, light: [0, 0, 0, 0, 0, 0, 0], local: [0], occluder: { bits: 0, sides: 0, down: 0 }, objects: new Map(objects.map((each) => [each.layer, each])) };
+    finds.see({ ...loose(y + 1, 3.5, y + 0.5), count: 1 } as never);
+    return [tileKey(3, y), finds.on(under, 0, 3, y)] as const;
+  }));
+  const world = new FakeWorld();
+  const art = { get: (face: number) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 23 } }), loading: () => false, outline: () => undefined, name: () => 'x' };
+  const scene = new Scene(world as unknown as Tilewright, art, [], new Cover(), new Mason((id) => ({ id }) as never));
+  const state: MapState = {
+    generation: 1, info: { name: '', music: '', weather: '', region: '', regionId: '', path: '' }, width: 17, height: 17,
+    player: { x: 3, y: 0, level: 0, subLayer: 0 }, position: [3, 0], levels: new Map([[0, tiles]]),
+  };
+  scene.apply({ state, reset: true, changed: new Map(), hits: [] }, new Set(), 0);
+  world.submit();
+  const gems = [...world.objects.values()].filter((each) => each['texture'].id === 5);
+  assert.equal(gems.length, ROAD.length);
+  for (const { id, surface, tile: [, y] } of gems) assert.deepEqual([surface, scene.stand(id)!.foot.height], [1, scene.spot(3, y, 0).height], `in row ${y}`);
 });
 
 test('nothing can be reached past something solid', () => {
