@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 import type { Page, WebSocketRoute } from 'playwright-core';
 import type { Play } from '../src/atrinik/play.ts';
-import { atMost, BROWSERS, local, pageWith, screenshots } from './local.ts';
+import { atMost, BROWSERS, local, pageWith, screenshots, secret } from './local.ts';
 
 const [name = 'chromium', directory = 'e2e/screenshots'] = process.argv.slice(2);
 assert.ok(name in BROWSERS, `one of ${Object.keys(BROWSERS).join(', ')}`);
@@ -62,7 +62,7 @@ async function until(page: Page, what: string, holds: (now: State) => boolean, s
 }
 async function logIn(who: Who, page: Page): Promise<void> {
   await page.fill('[name=account]', `${who} ${letters}`);
-  await page.fill('[name=password]', password);
+  await secret(page, 'password', password);
   await page.getByRole('button', { name: 'Log in' }).last().click();
   await page.getByRole('listitem').getByRole('button').first().click();
   await inWorld(page);
@@ -161,7 +161,7 @@ try {
     await page.goto(pageWith({ backend: 'webgl2', server }));
     await page.getByRole('button', { name: 'New test server' }).click();
     await page.getByRole('button', { name: 'New account' }).click();
-    for (const [field, value] of Object.entries({ account: `${who} ${letters}`, password, again: password, invite: readFileSync(inviteFile, 'utf8').trim() })) await page.fill(`[name=${field}]`, value);
+    for (const [field, value] of Object.entries({ account: `${who} ${letters}`, password, again: password, invite: readFileSync(inviteFile, 'utf8').trim() })) await secret(page, field, value);
     await page.getByRole('button', { name: 'Create account' }).click();
     await page.getByLabel('Character name').fill(`${who} ${letters}`);
     await page.getByRole('button', { name: 'Create character' }).click();

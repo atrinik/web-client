@@ -12,7 +12,7 @@ import { createServer } from 'node:http';
 import { connect, type Socket } from 'node:net';
 import { extname } from 'node:path';
 import type { Page } from 'playwright-core';
-import { atMost, BROWSERS, local, pageWith, screenshots } from './local.ts';
+import { atMost, BROWSERS, local, pageWith, screenshots, secret } from './local.ts';
 
 const name = (process.argv[2] ?? 'chromium') as keyof typeof BROWSERS;
 assert.ok(Object.hasOwn(BROWSERS, name), `no such browser: ${name}`);
@@ -84,9 +84,9 @@ async function open(): Promise<Page> {
 async function logIn(page: Page, fresh = false): Promise<void> {
   if (fresh) await page.getByRole('button', { name: 'New account' }).click();
   await page.fill('[name=account]', account);
-  await page.fill('[name=password]', password);
+  await secret(page, 'password', password);
   if (fresh) {
-    await page.fill('[name=again]', password);
+    await secret(page, 'again', password);
     await page.getByRole('button', { name: 'Create account' }).click();
     await page.getByRole('button', { name: 'Half-elf' }).click();
     await page.getByLabel('Character name').fill(character);

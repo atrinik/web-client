@@ -2,6 +2,7 @@ import { batch, computed, signal, type ReadonlySignal } from '@preact/signals';
 import { Effect_Kind, type Effect as ToldEffect, type Own as Told, type Progress, type Skill, type Vitals } from '@atrinik/play-protocol';
 import type { Amount, Condition, Growth, Row, Section } from '../play/condition.ts';
 import type { Effect } from '../play/effects.ts';
+import type { Reach } from './hands.ts';
 
 /** What this needs from around it. */
 export interface Holder {
@@ -80,6 +81,8 @@ export class Own implements Condition {
   /** The health as it shows above the head; nothing before the server has told it. */
   get percent(): number | undefined { return this.#vitals.value && Math.ceil((100 * this.#vitals.value.health) / Math.max(1, this.#vitals.value.maxHealth)); }
   get mana(): Amount { return this.#vitals.value ? { now: this.#vitals.value.mana, most: this.#vitals.value.maxMana } : NOTHING; }
+  /** What the character is trained in. */
+  get skills(): Reach['skills'] { return [...this.#skills.value.values()].map(({ id, name, image, progress }) => ({ id, name, image, level: progress!.level, growth: growthOf(progress!) })); }
   get growth(): Growth { return this.#progress.value ? growthOf(this.#progress.value) : { gained: 0, needed: 0 }; }
 
   sections(): readonly Section[] {

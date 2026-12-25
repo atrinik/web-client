@@ -1,4 +1,4 @@
-import type { Items } from '../play/items.ts';
+import type { Quick, QuickSlots } from '../play/quick.ts';
 
 /** How far the pointer goes before a press becomes a drag. */
 const FAR = 6;
@@ -7,8 +7,8 @@ const AWAY = 60;
 /** An unsteady click goes no further than this. */
 const CLICK = 16;
 
-/** Lets the mouse carry something into a quick slot, or out of one: `from` is the slot it is in. Fingers scroll instead. */
-export function carry(event: PointerEvent, items: Items, id: number, from?: number): void {
+/** Lets the mouse carry something into a quick slot, or out of one: `from` is the slot it is in. What is used up only goes out. Fingers scroll instead. */
+export function carry(event: PointerEvent, slots: QuickSlots, what: Quick | undefined, from?: number): void {
   if (event.pointerType !== 'mouse' || event.button !== 0) return;
   const icon = (event.currentTarget as Element).querySelector('.icon');
   const [x, y] = [event.clientX, event.clientY];
@@ -42,8 +42,7 @@ export function carry(event: PointerEvent, items: Items, id: number, from?: numb
     const click = (one: Event) => { one.stopPropagation(); one.preventDefault(); };
     addEventListener('click', click, { capture: true, once: true });
     setTimeout(() => removeEventListener('click', click, { capture: true }), 0);
-    if (slot !== undefined) items.put(Number(slot), id, from);
-    else if (from !== undefined && !under?.closest('.quick') && Math.hypot(clientX - x, clientY - y) > AWAY) items.assign(from);
+    if (slot !== undefined) { if (what) slots.put(Number(slot), what, from); } else if (from !== undefined && !under?.closest('.quick') && Math.hypot(clientX - x, clientY - y) > AWAY) slots.empty(from);
   };
   const { signal } = over;
   addEventListener('pointermove', move, { signal });

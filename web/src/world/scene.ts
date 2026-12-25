@@ -539,7 +539,7 @@ export class Scene implements Drawn {
     this.#figured = now;
     const gone = new Map(this.#figures);
     for (const figure of figures) {
-      const { key, level, x, y, object } = figure;
+      const { key, level, x, y, object, flies } = figure;
       const tile: readonly [number, number] = [Math.round(x), Math.round(y)];
       const [at, known] = [tileKey(...tile), this.#figures.get(key)];
       const isKnown = this.#shown(level)?.has(at);
@@ -548,7 +548,8 @@ export class Scene implements Drawn {
       gone.delete(key);
       const { surface, up, lean, height: ground } = isKnown ? this.#under(figure, tile) : { surface: 0, up: known!.height - level * STOREY, lean: 0, height: known!.height };
       const height = this.#climb(ground, known, now);
-      const { z, offset } = this.#stands(figure, tile, { up: up + height - ground, lean }, object.align ?? 0);
+      // The height that is kept is that of the ground: where none is known, it is taken from there again.
+      const { z, offset } = this.#stands(figure, tile, { up: up + height - ground + (flies ?? 0), lean }, object.align ?? 0);
       const before = known?.figure;
       const looks = known !== undefined && before!.object === object && !known.waits;
       // The ground may also change under somebody who stands still.
@@ -571,7 +572,7 @@ export class Scene implements Drawn {
           const input = this.#dressed(this.#input(level, surface, ...tile, z, object, frames, sprites, undefined, at, id, ONE, { first: [0, 0], size: ONE }), object, false);
           // A pack of them does not march in step: neighbours are far apart in rounds of 1, 1.5 and 2 seconds.
           const { animation } = input;
-          this.#fades.put(`figure ${key}`, { ...input, ...(animation && { animation: { ...animation, phaseMillis: (key * 618) % 6000 } }), ...place }, known || atOnce ? 1 : 0, now);
+          this.#fades.put(`figure ${key}`, { ...input, ...(animation && { animation: { ...animation, phaseMillis: (key * 618) % 6000 } }), ...place }, known || atOnce || flies !== undefined ? 1 : 0, now);
         } else if (!known) continue;
       }
       if (looks || waits) this.#world.update(id, { ...place, ...this.#shade(id, level, tile, surface) });
@@ -580,8 +581,8 @@ export class Scene implements Drawn {
       const placed = this.#placed.get(id);
       if (placed?.x !== tile[0] || placed.y !== tile[1] || placed.object !== object) this.#placed.set(id, { id, level, x: tile[0], y: tile[1], object });
     }
-    for (const [key, { id }] of gone) {
-      if (atOnce) this.#remove(id);
+    for (const [key, { id, figure: { flies } }] of gone) {
+      if (atOnce || flies !== undefined) this.#remove(id);
       else this.#fades.leave(`figure ${key}`, id, now);
       this.#placed.delete(id);
       this.#figures.delete(key);

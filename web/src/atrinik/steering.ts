@@ -36,6 +36,8 @@ export interface Wheel {
   changed(): void;
   /** Uses the stairs or whatever else is on the player's tile. */
   use(): void;
+  /** The player clicks something, whatever it is, and no longer means what they clicked before. */
+  clicked?(): void;
   /** What a thing can be clicked for, if anything. */
   goal(placed: Placed): Goal | undefined;
   /** What the sign above somebody can be clicked for. */
@@ -103,6 +105,7 @@ export class Steering implements Moving {
     if (!walkable) return;
     const { x, y } = tileOf(spot);
     this.#drop();
+    this.#wheel.clicked?.();
     this.#goal = (who === undefined ? undefined : this.#wheel.meant(who)) ?? (placed && this.#wheel.goal(placed));
     if (this.#goal?.follows) return this.follow(this.#goal);
     if (this.#goal?.level === spot.level) {

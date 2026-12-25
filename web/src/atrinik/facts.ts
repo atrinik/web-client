@@ -1,5 +1,5 @@
 /** What the page says about an item, in plain words. */
-import { Item_Curse, ItemGroup, ItemUse, Slot, type Fact, type Item, type ItemDetails } from '@atrinik/play-protocol';
+import { Item_Curse, ItemGroup, ItemUse, Slot, Spell_Aim, type Fact, type Item, type ItemDetails, type Spell } from '@atrinik/play-protocol';
 import { kilograms } from '../play/items.ts';
 
 /** The groups in the order of the window. */
@@ -86,3 +86,8 @@ export function factsOf(item: Item, details?: ItemDetails): string[] {
 }
 
 export const USES: Readonly<Partial<Record<ItemUse, string>>> = { [ItemUse.EAT]: 'Eat', [ItemUse.DRINK]: 'Drink', [ItemUse.READ]: 'Read', [ItemUse.LIGHT]: 'Light' };
+
+/** What is worth telling about a spell. */
+export const spellFacts = ({ mana, aim, tiles }: Pick<Spell, 'mana' | 'aim' | 'tiles'>): string[] => [
+  ...(mana > 0 ? [`takes ${mana} mana`] : []), ...(aim === Spell_Aim.LINE ? ['flies straight ahead'] : aim === Spell_Aim.PLAYER ? ['for you or another player'] : []), ...(tiles > 0 ? [`reaches ${tiles} tiles`] : []),
+];
