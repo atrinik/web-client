@@ -275,6 +275,12 @@ test('whoever stands still on a slope is lifted, with target and view, when the 
   assert.equal(camera, 3.5 - 24 / 24);
 });
 
+test('boulders stand, although they are no taller than the ground', () => {
+  const { show, drawn } = start(new Set(), { 1: 'rock2.101' });
+  show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1, { height: 0 }), object(1, 1)]) } }));
+  assert.deepEqual(drawn(1).map(({ anchor }) => anchor), ['standing', 'standing']);
+});
+
 test('what is sunk in the ground shows only what is above it, and gives its light all the same', () => {
   const burn = { name: 'fire', facings: 1, faces: [4, 5] };
   const { world, scene, show, drawn } = start(new Set(), {}, undefined, {}, [burn, burn]);

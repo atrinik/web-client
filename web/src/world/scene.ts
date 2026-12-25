@@ -1068,7 +1068,9 @@ export class Scene implements Drawn {
     const first = shown[0]!;
     const tile = this.#state!.levels.get(level)?.get(tileKey(x, y));
     const flat = (kind === LayerKind.FLOOR || kind === LayerKind.FLOOR_MASK) && z === 0 && tile !== undefined && floorsOf(tile)[surface] !== undefined && !footprint && !object.align && !object.off
-      && !object.rotate && !object.zoom && first.frame.width <= TILE_WIDTH + 4 && first.frame.height <= FLAT;
+      && !object.rotate && !object.zoom && first.frame.width <= TILE_WIDTH + 4 && first.frame.height <= FLAT
+      // Boulders are no taller than bridges and reeds, but they are round and stand on a slope.
+      && !/^rock/.test(this.#art.name(frames[0]!));
     // Below 0 it is mirrored, which Tilewright cannot do yet, so only the size counts.
     const zoom = object.zoom?.map((percent) => (percent === 0 ? 1 : Math.min(MAXIMUM_SCALE, Math.abs(percent) / 100))) as [number, number] | undefined;
     let alpha = (object.alpha ?? 255) / 255;
