@@ -83,8 +83,8 @@ export class Combat implements AnyCombat {
       if (last) this.target.value = undefined;
       return;
     }
-    const [color, words] = being.isCreature ? DANGERS[being.danger] ?? DANGERS[Danger.UNSPECIFIED]! : ['ffffff', 'another player'];
-    const next: Target = { id: thing, kind: being.canBeAttacked ? 'enemy' : being.isCreature ? 'neutral' : 'friend', color, name: being.name, about: words };
+    const [color, words] = !being.isCreature ? ['ffffff', 'another player'] : being.canTalk && !being.canBeAttacked ? ['a8d5a2', 'somebody to talk to'] : DANGERS[being.danger] ?? DANGERS[Danger.UNSPECIFIED]!;
+    const next: Target = { id: thing, canTalk: being.canTalk, kind: being.canBeAttacked ? 'enemy' : being.isCreature && !being.canTalk ? 'neutral' : 'friend', color, name: being.name, about: words };
     if (!last || last.id !== next.id || last.color !== color || last.name !== next.name || last.kind !== next.kind) this.target.value = next;
     // Nothing is said of somebody who cannot be hurt.
     this.#health.value = being.health || 100;
@@ -128,7 +128,7 @@ export class Combat implements AnyCombat {
   next(friend: boolean): void {
     const { spot, own } = this.#arena;
     const far = ({ at }: Being) => Math.hypot(at.x - spot.x, at.y - spot.y);
-    const all = [...this.#arena.all()].filter((one) => one.id !== own && one.at.level === spot.level && (friend ? !one.isCreature : one.canBeAttacked)).sort((a, b) => far(a) - far(b) || a.id - b.id);
+    const all = [...this.#arena.all()].filter((one) => one.id !== own && one.at.level === spot.level && (friend ? !one.isCreature || one.canTalk : one.canBeAttacked)).sort((a, b) => far(a) - far(b) || a.id - b.id);
     const { thing, attacks } = this.#aim;
     const found = this.#offers.next(all, friend, thing, this.#arena.now());
     if (!found) return;
@@ -160,7 +160,7 @@ export class Combat implements AnyCombat {
     let stands = false;
     const now = () => (last = this.#arena.get(id) ?? last);
     return {
-      follows: true,
+      follows: true, stays: true,
       get tile() { return tileOf(now().at); },
       get level() { return now().at.level; },
       isOver: () => this.#chased !== id || !this.#arena.get(id) || this.#aim.thing !== id,

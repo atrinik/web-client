@@ -261,7 +261,7 @@ export class Scene implements Drawn {
 
   /** The names and the health of the figures and of the player, above their heads. */
   *labels(): Generator<Label> {
-    for (const [key, { figure, height, tall }] of this.#figures) if (figure.label || figure.health !== undefined) yield { key, text: figure.label, health: figure.health, spot: headOf({ ...figure, height }, tall) };
+    for (const [key, { figure, height, tall }] of this.#figures) if (figure.label || figure.health !== undefined || figure.canTalk) yield { key, who: figure.who, text: figure.label, health: figure.health, spot: headOf({ ...figure, height }, tall) };
     const [own, live] = [this.#own?.object, this.#live];
     if (!own || !live || (!live.label && live.health === undefined) || !this.#actors.has('self')) return;
     if (this.#ownTall?.face !== own.face) {

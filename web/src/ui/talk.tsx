@@ -2,7 +2,8 @@ import { useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { takesKeys } from '../controls.ts';
 import type { Library } from '../assets/library.ts';
-import type { Dialogue, Page } from '../play/talk.ts';
+import { colorOf, plain } from '../play/markup.ts';
+import type { Dialogue, Page, Part } from '../play/talk.ts';
 import { has, type Ability, type Having, type Play } from '../play/play.ts';
 import { Icon } from './icon.tsx';
 import { windowsOf } from './menu.tsx';
@@ -19,7 +20,7 @@ function Input({ play, input }: { play: Having<'talk'>; input: NonNullable<Dialo
   // Not away from a message that the player is typing.
   useEffect(() => { if (!takesKeys(document.activeElement)) field.current?.focus(); }, []);
   return (
-    <form class="row" onSubmit={(event) => { event.preventDefault(); play.talk.type(typed.value); }}>
+    <form class="row" onSubmit={(event) => { event.preventDefault(); play.talk.type?.(typed.value); }}>
       <input ref={field} aria-label="Your answer" value={typed.value} autocomplete="off" maxLength={250} onInput={(event) => (typed.value = event.currentTarget.value)}
         onKeyDown={(event) => {
           if (event.key === 'Escape') field.current?.blur();
@@ -36,12 +37,29 @@ export function DialogueWindow({ play, library, context }: { play: Having<'talk'
   return <div class="spoken" aria-live="polite">{dialogue && <Conversation play={play} library={library} context={context} dialogue={dialogue} />}</div>;
 }
 
+/** So many answers have a key. */
+const NUMBERED = 9;
+/** And with more than so many, the list scrolls rather than what was said. */
+const MANY = 5;
+
+function Said({ part: { text, color, shown }, library, context }: { part: Part; library: Library | undefined; context: RichContext }) {
+  const colored = color === undefined ? undefined : colorOf(color);
+  const said = text && <Rich text={text} context={context} />;
+  return (
+    <>
+      {colored === undefined ? said : <span style={`color:${colored}`}>{said}</span>}
+      {shown && <span class="shown">{shown.face !== undefined && <Icon library={library} face={shown.face} size={36} />}<span>{shown.note && <small>{shown.note}</small>}{shown.name}</span></span>}
+    </>
+  );
+}
+
 function Conversation({ play, library, context, dialogue }: { play: Having<'talk'>; library: Library | undefined; context: RichContext; dialogue: Dialogue }) {
   const text = useRef<HTMLDivElement>(null);
   useEffect(() => { if (text.current) text.current.scrollTop = 0; }, [dialogue]);
-  const { title, icon, animation, answers, input } = dialogue;
-  const face = icon !== undefined ? library?.number(icon) : animation && library?.still(animation.number, animation.facing);
-  const inside: RichContext = { ...context, object: (id) => dialogue.objects.get(id)?.face || context.object?.(id) };
+  const { title, icon, animation, parts, answers, input } = dialogue;
+  const face = icon !== undefined ? library?.number(icon) : animation ? library?.still(animation.number, animation.facing) : dialogue.face;
+  const inside: RichContext = { ...context, object: (id) => dialogue.objects?.get(id)?.face || context.object?.(id) };
+  const { waits, refused } = play.talk;
   return (
     <section class="window dialogue" aria-label={title || 'Conversation'}>
       <header>
@@ -49,8 +67,12 @@ function Conversation({ play, library, context, dialogue }: { play: Having<'talk
         <h2>{title}</h2>
         <button class="close" aria-label="End the conversation" onClick={() => play.talk.close()}>×</button>
       </header>
-      <div class="body" ref={text} tabIndex={0} onClick={letGo}><Rich text={dialogue.text} context={inside} /></div>
-      {answers.length > 0 && <ul class="answers">{answers.map((answer, at) => <li key={at}><Rich text={answer} context={inside} /></li>)}</ul>}
+      <div class="body" ref={text} tabIndex={0} onClick={letGo}>{parts.map((part, at) => <Said key={at} part={part} library={library} context={inside} />)}</div>
+      {refused?.value && <p class="failed" role="alert">{refused.value}</p>}
+      {/* A held key gives one answer, not one to each text. */}
+      {answers.length > 0 && <ul onKeyDown={(event) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); }} class={`answers${waits?.value ? ' waiting' : ''}${answers.length > MANY && answers[0]!.give ? ' many' : ''}`}>{answers.map(({ text: answer, give }, at) => (
+        <li key={at}>{give ? <button class="link give" aria-disabled={waits?.value ?? false} onClick={give}>{at < NUMBERED && !byTouch() && <kbd>{at + 1}</kbd>}<span>{plain(answer)}</span></button> : <Rich text={answer} context={inside} />}</li>
+      ))}</ul>}
       {/* Every answer of the server brings a new box. */}
       {input && <Input key={keyOf(dialogue)} play={play} input={input} />}
     </section>
@@ -98,9 +120,9 @@ export function HelpWindow({ play, more, close }: { play: Play; more: (() => voi
 }
 
 /** A hint that the server shows for a while. */
-export function Notice({ play, context }: { play: Having<'talk'>; context: RichContext }) {
-  const notice = play.talk.notice.value;
-  const close = () => (play.talk.notice.value = undefined);
+export function Notice({ play, context }: { play: Having<'notice'>; context: RichContext }) {
+  const { reading, notice: { value: notice } } = play;
+  const close = () => (play.notice.value = undefined);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(close, Math.max(2000, Math.min(60_000, notice.milliseconds || NOTICE_MS)));
@@ -110,7 +132,7 @@ export function Notice({ play, context }: { play: Having<'talk'>; context: RichC
   return (
     <div class="hint panel" role="status">
       <span><Rich text={notice.text} context={context} /></span>
-      {notice.action && <button onClick={() => { play.talk.answer(notice.action); close(); }}>Show</button>}
+      {notice.action && reading && <button onClick={() => { reading.answer(notice.action); close(); }}>Show</button>}
       <button class="close" aria-label="Dismiss" onClick={close}>×</button>
     </div>
   );

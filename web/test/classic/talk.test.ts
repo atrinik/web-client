@@ -38,13 +38,13 @@ test('a dialogue has a title, a text, answers, a picture and an input', () => {
     .u8(13).u16(7).u8(1).u8(5).u8(4).string('3').u8(5).string('deposit ').u8(7).u8(8).u8(14).u16(8 | 128).u32(9).u16(33).u32(4)))!;
   const { objects, ...rest } = read;
   assert.deepEqual(rest, {
-    title: 'Bob', text: 'Hello', answers: ['[a]Hi[/a]', '[a]Bye[/a]'], animation: { number: 7, facing: 5 }, input: { text: '3', prefix: 'deposit ', raw: true, empty: true },
+    title: 'Bob', parts: [{ text: 'Hello' }], answers: [{ text: '[a]Hi[/a]' }, { text: '[a]Bye[/a]' }], animation: { number: 7, facing: 5 }, input: { text: '3', prefix: 'deposit ', raw: true, empty: true },
   } satisfies Omit<Dialogue, 'objects'>);
-  assert.deepEqual([objects.get(9)?.face, objects.get(9)?.count], [33, 4]);
+  assert.deepEqual([objects!.get(9)?.face, objects!.get(9)?.count], [33, 4]);
   assert.equal(readDialogue(new Uint8Array()), undefined);
   const more = readDialogue(body(packet().u8(11).u8(12).string(' again')), read)!;
-  assert.deepEqual([more.title, more.text, more.answers.length], ['Bob', 'Hello again', 2]);
-  assert.equal(readDialogue(body(packet().u8(0).string('x').u8(99).u8(1)))!.text, 'x');
+  assert.deepEqual([more.title, more.parts[0]!.text, more.answers.length], ['Bob', 'Hello again', 2]);
+  assert.equal(readDialogue(body(packet().u8(0).string('x').u8(99).u8(1)))!.parts[0]!.text, 'x');
   assert.throws(() => readDialogue(Uint8Array.of(0, 65)), /unterminated/);
 });
 
@@ -85,9 +85,9 @@ test('a link gives back a text command instead of running it', () => {
 
 test('a dialogue does not grow without end', () => {
   let read = readDialogue(body(packet().u8(0).string('a'.repeat(30_000))));
-  assert.equal(read!.text.length, 20_000);
+  assert.equal(read!.parts[0]!.text.length, 20_000);
   for (let i = 0; i < 600; i += 1) read = readDialogue(body(packet().u8(11).u8(1).string(`${i}`).u8(14).u16(0).u32(i)), read);
-  assert.deepEqual([read!.answers.length, read!.answers.at(-1), read!.objects.size], [500, '499', 500]);
+  assert.deepEqual([read!.answers.length, read!.answers.at(-1)!.text, read!.objects!.size], [500, '499', 500]);
 });
 
 test('walking to someone behind a wall ends', () => {

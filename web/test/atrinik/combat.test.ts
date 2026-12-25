@@ -10,7 +10,7 @@ import { LayerKind } from '../../src/world/map.ts';
 
 const RULE = { radius: 0.3, speed: 0.34, maxClimb: 12 };
 const at = (x: number, y: number, level = 0): Spot => ({ level, x: x * TILE, y: y * TILE });
-const rat = (id: number, x: number, y: number, more: Partial<Being> = {}): Being => ({ id, name: 'rat', at: at(x, y), isCreature: true, canBeAttacked: true, danger: Danger.GREEN, health: 100, ...more });
+const rat = (id: number, x: number, y: number, more: Partial<Being> = {}): Being => ({ id, name: 'rat', at: at(x, y), isCreature: true, canBeAttacked: true, canTalk: false, danger: Danger.GREEN, health: 100, ...more });
 
 /** A player among others, with a wall along x = 8. Whoever is clicked is the one on that tile. */
 function start(...beings: Being[]) {
@@ -25,7 +25,7 @@ function start(...beings: Being[]) {
   });
   const steering: Steering = new Steering({
     get spot() { return around.spot; }, settled: true, walkable: { walker, ground, groundNow: ground, speed: RULE.speed, climb: RULE.maxClimb, takesAlong: () => false, exits: 0 },
-    goal: ({ id }) => combat.goal(id), changed: () => {}, use: () => {}, isLocked: () => false, stopped: () => {},
+    goal: ({ id }) => combat.goal(id), meant: () => undefined, changed: () => {}, use: () => {}, isLocked: () => false, stopped: () => {},
   });
   const put = (being: Being) => {
     people.set(being.id, being);
@@ -55,7 +55,7 @@ test('only what the server says is the target, with its look and health', () => 
   combat.next(false);
   assert.deepEqual([asked, combat.target.value], [[[5, false]], undefined]);
   combat.targeted({ thing: 5, attacks: false });
-  assert.deepEqual([combat.target.value, combat.health, combat.fighting.value], [{ id: 5, kind: 'enemy', color: 'ff6b5e', name: 'rat', about: 'dangerous for you' }, 45, false]);
+  assert.deepEqual([combat.target.value, combat.health, combat.fighting.value], [{ id: 5, kind: 'enemy', color: 'ff6b5e', name: 'rat', about: 'dangerous for you', canTalk: false }, 45, false]);
   const before = combat.target.value;
   put(rat(5, 4, 5, { danger: Danger.RED, health: 40 }));
   assert.deepEqual([combat.health, combat.target.value === before], [40, true]);

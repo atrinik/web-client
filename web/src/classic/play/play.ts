@@ -77,6 +77,8 @@ export class Play implements AnyPlay {
   readonly inventory: Inventory;
   readonly party: Party;
   readonly talk: Talk;
+  readonly reading: Talk;
+  readonly notice: Talk['notice'];
   readonly moving: Walker;
   /** Tests have their own. */
   world: WorldSource & { receive(packet: Packet): boolean };
@@ -107,6 +109,8 @@ export class Play implements AnyPlay {
     this.inventory = new Inventory(this.items, this.dressing, () => this.stats.value, () => this.takeAll());
     this.party = new Party(session, () => this.self.value?.name ?? character);
     this.talk = new Talk(session, () => this.world.state, { say: (text) => this.say(text), note: (text) => this.note(text), help });
+    this.reading = this.talk;
+    this.notice = this.talk.notice;
     this.moving = new Walker(session, () => this.world.state, { creature: (placed) => this.creature(placed), walk: () => this.combat.stop(false) });
     this.world = new ClassicWorld(session, () => this.clock.read(performance.now()), (state) => {
       this.entered(state.info);

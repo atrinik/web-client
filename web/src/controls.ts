@@ -5,8 +5,8 @@ const KEYS: Readonly<Record<string, readonly [number, number]>> = {
   ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1],
   ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0],
 };
-/** What was clicked: a thing, the ground behind it, or both. */
-export interface Target { readonly placed?: Placed; readonly tile?: readonly [number, number, number] }
+/** What was clicked: a thing, the ground behind it, or both. `who` is whose sign it was, by the number that the game has for them. */
+export interface Target { readonly who?: number; readonly placed?: Placed; readonly tile?: readonly [number, number, number] }
 
 /** What walks for the player, in the way of their server. */
 export interface Moving {

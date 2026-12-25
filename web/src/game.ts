@@ -2,7 +2,7 @@ import type { TilewrightRenderer, World } from '@seraphinastudios/tilewright-ren
 import { Art, type Pixels } from './assets/art.ts';
 import { decode } from './assets/pixels.ts';
 import { ART, type Library } from './assets/library.ts';
-import { Controls, type Moving } from './controls.ts';
+import { Controls, type Moving, type Target } from './controls.ts';
 import { fingers } from './fingers.ts';
 import type { WorldView } from './play/play.ts';
 import { renderers, type Backend } from './renderer.ts';
@@ -12,6 +12,7 @@ import { STRETCH } from './world/ground.ts';
 import { LayerKind, type MapState, type MapUpdate } from './world/map.ts';
 import { Names } from './world/names.ts';
 import { Bars } from './world/bars.ts';
+import { Signs } from './world/signs.ts';
 import { Overlay, type Spot } from './world/overlay.ts';
 import { Mason } from './world/walls.ts';
 import { fixed, type SkyTime } from './world/sky.ts';
@@ -71,6 +72,7 @@ export class Game implements WorldView {
   readonly #surface = document.createElement('div');
   readonly overlay = new Overlay();
   readonly #bars = new Bars();
+  readonly #signs = new Signs();
   /** How often the player was taken elsewhere. */
   #jumps: number | undefined;
   readonly #names = new Names();
@@ -106,10 +108,10 @@ export class Game implements WorldView {
     this.#options = options;
     this.#fresh();
     this.view.className = 'world';
-    this.overlay.element.prepend(this.#names.element, this.#bars.element);
+    this.overlay.element.prepend(this.#names.element, this.#bars.element, this.#signs.element);
     this.view.append(surface, this.overlay.element);
     this.#events = events;
-    this.controls = new Controls(surface, moving, (x, y) => this.pick(x, y), this.#abort.signal, options.keys);
+    this.controls = new Controls(surface, moving, (x, y) => this.#target(x, y), this.#abort.signal, options.keys);
     surface.addEventListener('pointermove', (event) => { if (event.pointerType !== 'touch') events.hover(this.#hover(event)); }, { signal: this.#abort.signal });
     surface.addEventListener('pointerleave', () => events.hover(''), { signal: this.#abort.signal });
     surface.addEventListener('wheel', (event) => {
@@ -117,7 +119,7 @@ export class Game implements WorldView {
       this.#resize(event.deltaY < 0 ? 1 : -1);
     }, { signal: this.#abort.signal, passive: false });
     fingers(surface, {
-      tap: (x, y) => moving.click(this.pick(x, y)),
+      tap: (x, y) => moving.click(this.#target(x, y)),
       steer: (right, down) => this.controls.steer(right, down),
       ...(moving.aim && { aim: (right: number, down: number) => moving.aim!(right, down) }),
       resize: (step) => this.#resize(step),
@@ -230,7 +232,7 @@ export class Game implements WorldView {
     requestAnimationFrame(this.#frame);
     const { dark } = this.#veil;
     this.#veil.frame(now, this.#source.hidden === true, this.#art?.pending ?? 0);
-    if (dark !== this.#veil.dark) this.canvas.style.opacity = this.#names.element.style.opacity = this.#bars.element.style.opacity = this.#veil.dark === 0 ? '' : `${1 - this.#veil.dark}`;
+    if (dark !== this.#veil.dark) this.canvas.style.opacity = this.#names.element.style.opacity = this.#bars.element.style.opacity = this.#signs.element.style.opacity = this.#veil.dark === 0 ? '' : `${1 - this.#veil.dark}`;
     const all = now - this.#filled > FILL_MS;
     if ((all || this.#source.rest) && this.#veil.fills) {
       const update = this.#source.fill(all);
@@ -283,6 +285,8 @@ export class Game implements WorldView {
       const [labels, on] = [[...scene.labels()], (at: Spot) => this.#place(at, center, size)];
       this.#names.draw(now, labels, on, size);
       this.#bars.draw(labels, on);
+      const signs = this.#source.signs?.(now);
+      if (signs) this.#signs.draw(labels, signs, on);
       this.overlay.draw(performance.now(), (at) => this.#place(at, center), spot && { ...target, spot });
       this.#events.drawn?.();
     } catch (error) {
@@ -334,6 +338,13 @@ export class Game implements WorldView {
     const behind = front && this.#finds!.at(x, y, front, this.#screen(this.#renderer, this.#scene));
     const placed = behind === undefined ? front : this.#scene.find(behind);
     return { ...(placed && { placed }), ...(ground && { tile: [ground.tile[0], ground.tile[1], ground.level] as const }) };
+  }
+
+  /** The same for a click, which may also be on a sign above somebody. */
+  #target(clientX: number, clientY: number): Target {
+    const { left, top } = this.canvas.getBoundingClientRect();
+    const who = this.#signs.at(clientX - left, clientY - top);
+    return { ...this.pick(clientX, clientY), ...(who !== undefined && { who }) };
   }
 
   #hover(event: PointerEvent): string {
