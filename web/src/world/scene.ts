@@ -5,7 +5,7 @@ import { EDGE } from '../assets/outline.ts';
 import type { Cover } from './cover.ts';
 import type { Spot } from './overlay.ts';
 import { Fades } from './fades.ts';
-import { baseOf, floorOf, floorsOf } from './ground.ts';
+import { baseOf, floorOf, floorsOf, groundOf } from './ground.ts';
 import type { Drawn, Stand } from './finds.ts';
 import { fogAround, HIDDEN, WATER } from './look.ts';
 import { Lighting } from './light.ts';
@@ -506,16 +506,17 @@ export class Scene implements Drawn {
     return this.shows(level) ? this.#state!.levels.get(level) : undefined;
   }
 
-  /** The height of a tile's lowest floor on its level, in art pixels. */
+  /** How high people stand on a tile, above the plain of its level, in art pixels. */
   #height(level: number, key: number): number {
     const tile = this.#state?.levels.get(level)?.get(key);
-    return this.#rest(level, key) + (tile ? baseOf(tile) ?? 0 : 0);
+    return this.#rest(level, key) + (tile ? groundOf(tile) : 0);
   }
 
-  /** The part of it that the renderer knows and adds by itself: nothing where a cell has no floor. */
+  /** The height that the renderer knows and adds by itself, which is that of the water below a bridge: nothing where a cell has no floor. */
   #terrain(level: number, key: number): number {
     const tile = this.#state?.levels.get(level)?.get(key);
-    return tile && baseOf(tile) !== undefined ? this.#height(level, key) : 0;
+    const base = tile && baseOf(tile);
+    return base === undefined ? 0 : this.#rest(level, key) + base;
   }
 
   /** Whatever the height of a tile's objects depends on besides themselves. */

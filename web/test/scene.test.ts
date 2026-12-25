@@ -1128,6 +1128,19 @@ test('whoever goes up or down a step is drawn at whole heights, but rises smooth
   }
 });
 
+test('whoever is on a deck stands on it and not on the water, and the view goes along', () => {
+  const { scene, show, drawn, world } = start();
+  const deck = tile([object(FLOOR, 1), object(FLOOR + 7, 3, { height: 48 })], { height: 48 });
+  const own = tile([...deck.objects.values(), object(LIVING, 9)], { height: 48 });
+  show(state(0, 0, { 0: { ...field(), '0,0': own, '1,0': deck, '2,0': deck } }));
+  const center = scene.frame(0, { level: 0, x: 0, y: 0, jump: 1, label: 'Mira' }, [{ key: 1, level: 0, x: 1, y: 0, object: wolf, label: 'Rat' }, { key: 2, level: 0, x: 3, y: 0, object: { ...wolf, face: 8 } }]);
+  assert.deepEqual([9, 7, 8].map((face) => drawn(face)[0]!['z']), [48, 48, 0]);
+  assert.equal(world.set['setHeights']!.get('').values.find((value: number | null) => value), undefined, 'the ground is still the water');
+  assert.deepEqual(center, [0.5 - 2, 0.5 - 2]);
+  assert.deepEqual([...scene.labels()].map(({ text, spot }) => [text, spot.height]).sort(), [['Mira', 48 + 60 - 12], ['Rat', 48 + 60 - 12]]);
+  assert.deepEqual([scene.spot(1, 0, 0).height, scene.spot(3, 0, 0).height], [48, 0], 'so do marks and numbers');
+});
+
 test('names go with the heads of those who have one', () => {
   const { scene, show } = start();
   show(state(0, 0, { 0: field(20) }));

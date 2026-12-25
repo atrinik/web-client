@@ -14,6 +14,9 @@ export const floorOf = ({ objects }: Tile, subLayer: number): number => objects.
 /** The ground that Tilewright knows of a tile, the floor of its first sub-layer that has one; undefined without any. */
 export const baseOf = (tile: Tile): number | undefined => floorsOf(tile)[0];
 
+/** How high one walks on a tile: on its highest floor. Where the source does not say, as on other levels than the player's, the floors tell. */
+export const groundOf = (tile: Tile): number => Math.max(tile.height, ...floorsOf(tile));
+
 /** How far the foot of a thing is above the floor right below it. Light counts from there: Tilewright's light knows storeys, but no hills or decks. */
 export function aboveFloor(tile: Tile, { layer, height = 0 }: MapObject): number {
   const foot = height + (layer % SUB_LAYERS === LayerKind.FLOOR ? 0 : floorOf(tile, Math.floor(layer / SUB_LAYERS)));
