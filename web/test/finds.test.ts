@@ -46,7 +46,7 @@ function look(things: Placed[], front: (x: number, y: number) => Placed | undefi
   const art: Outline = { sprite: { frame: { x: 0, y: 0, width: 10 + 2 * EDGE, height: 10 + 2 * EDGE } } as Sprite, points: points(picture(...Array.from({ length: 10 }, () => '#'.repeat(10)))) };
   const all = [...things];
   const world: Drawn = {
-    lying: () => all,
+    lying: () => all.filter(({ object: { layer } }) => layer !== LIVING), living: () => all.filter(({ object: { layer } }) => layer === LIVING),
     stand: (id) => {
       const thing = all.find((each) => each.id === id);
       return thing && { foot: { x: thing.x + 0.5, y: thing.y + 0.5, height: 0 }, offset: [0, 0], width: 10, height: 10 };
@@ -112,6 +112,18 @@ test('a hidden thing can be pointed at, until it is gone', () => {
   finds.look(screen);
   assert.equal(finds.at(250, 245, wall, screen), undefined);
   assert.equal(shown.size, 0);
+});
+
+test('somebody who shows through a wall can be pointed at there, but not through a door or beside a wall', () => {
+  const rat = at(7, 2, 2, object(LIVING));
+  const { finds, screen } = look([rat], () => undefined);
+  const under = (front: Placed, x = 250, y = 245) => finds.at(x, y, front, screen);
+  const wall = at(9, 3, 3, object(WALL));
+  assert.equal(under(wall), 7);
+  assert.equal(under(wall, 270), undefined, 'beside them');
+  assert.equal(under(at(9, 1, 1, object(WALL))), undefined, 'the wall is behind them');
+  assert.equal(under(at(9, 3, 3, object(FLOOR))), undefined);
+  assert.equal(under(at(9, 3, 3, object(WALL, { door: true }))), undefined);
 });
 
 test('a door in front does not show through walls while something behind it does', () => {

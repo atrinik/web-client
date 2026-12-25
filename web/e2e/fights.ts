@@ -81,8 +81,7 @@ async function clickFoe(page: Page): Promise<void> {
       const { world } = app.play.value as unknown as Play;
       const found: [number, number][] = [];
       for (let y = 120; y < 600; y += 5) for (let x = 40; x < 1240; x += 5) {
-        const { object } = game.renderer!.pick(x, y);
-        const placed = object === undefined ? undefined : game.scene!.find(object);
+        const { placed } = game.pick(x, y);
         const id = placed && world.who(placed.object);
         if (id !== undefined && world.being(id)?.canBeAttacked && document.elementFromPoint(x, y) === game.canvas) found.push([x, y]);
       }
@@ -133,6 +132,8 @@ try {
   await until(bo, 'a target', ({ target }) => target !== undefined);
   await bo.getByRole('button', { name: 'Attack', exact: true }).click();
   await ada.waitForTimeout(1500);
+  // Each has a bar above the head, and the target a ring.
+  assert.ok(await ada.locator('.bars i').count() >= 3, 'the health of both people and a rat shows');
   await shot('Ada', 'fight');
   await Promise.all([ada, bo].map((page) => until(page, 'experience', ({ gained, level }) => gained > 0 || level > 1, 90)));
   await shot('Bo', 'won');
@@ -178,6 +179,10 @@ try {
 
   await anew('weak');
   const dead = await until(ada, 'death', ({ large }) => large === 'You have died', 120);
+  await ada.locator('.dark').waitFor();
+  await ada.waitForTimeout(400);
+  await shot('Ada', 'dark');
+  await ada.locator('.dark').waitFor({ state: 'detached' });
   assert.deepEqual([dead.foe, dead.said.some((text) => /killed by|You have died/.test(text))], [undefined, true]);
   const weak = await until(ada, 'weakness', ({ effects }) => effects.includes('Weakness'));
   assert.ok(Math.hypot(weak.at[1] - safe[1], weak.at[2] - safe[2]) < 6 && weak.at[0] === safe[0], `at the safe place: ${weak.at}, not ${safe}`);

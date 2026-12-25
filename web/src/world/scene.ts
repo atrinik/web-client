@@ -234,22 +234,24 @@ export class Scene implements Drawn {
   /** Where a creature is drawn now, by its target number. */
   actor(target: number): Spot | undefined {
     const actor = this.#actors.get(`${target}`);
-    return actor && this.#at(actor, performance.now());
+    if (actor) return this.#at(actor, performance.now());
+    for (const { figure: { who, x, y }, height } of this.#figures.values()) if (who === target) return { x, y, height };
+    return undefined;
   }
 
   /** The faces that show one after the other. */
   #framesOf({ animated, face }: MapObject): readonly number[] { return animated ? framesOf(this.#animations[face], animated.direction, animated.flags) : [face]; }
 
-  /** The names of the figures and of the player, above their heads. */
+  /** The names and the health of the figures and of the player, above their heads. */
   *labels(): Generator<Label> {
-    for (const [key, { figure, height, tall }] of this.#figures) if (figure.label) yield { key, text: figure.label, spot: headOf({ ...figure, height }, tall) };
+    for (const [key, { figure, height, tall }] of this.#figures) if (figure.label || figure.health !== undefined) yield { key, text: figure.label, health: figure.health, spot: headOf({ ...figure, height }, tall) };
     const [own, live] = [this.#own?.object, this.#live];
-    if (!own || !live?.label || !this.#actors.has('self')) return;
+    if (!own || !live || (!live.label && live.health === undefined) || !this.#actors.has('self')) return;
     if (this.#ownTall?.face !== own.face) {
       const sprites = this.#framesOf(own).map((face) => this.#art.get(face));
       if (sprites.length > 0 && sprites.every((sprite) => sprite !== undefined)) this.#ownTall = { face: own.face, height: Math.max(...sprites.map(({ frame }) => frame.height)) };
     }
-    if (this.#ownTall) yield { key: OWN, text: live.label, spot: headOf(live, this.#ownTall) };
+    if (this.#ownTall) yield { key: OWN, text: live.label, health: live.health, spot: headOf(live, this.#ownTall) };
   }
 
   /** The ground of a tile, or where things of one of its sub-layers stand, such as below a deck. */
@@ -266,6 +268,13 @@ export class Scene implements Drawn {
     for (const id of this.#lying) {
       const placed = this.#placed.get(id)!;
       if (placed.level === player.level && tiles?.get(tileKey(placed.x, placed.y))?.fog === false) yield placed;
+    }
+  }
+
+  *living(): Generator<Placed> {
+    for (const { id, figure } of this.#figures.values()) {
+      const placed = figure.who !== undefined && this.#placed.get(id);
+      if (placed) yield placed;
     }
   }
 
