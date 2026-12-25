@@ -25,6 +25,8 @@ import { Failing, Waiting } from './waiting.tsx';
 
 /** How long large words stay. */
 const ANNOUNCE_MS = 4000;
+/** And how long the dark, as in the style sheet. */
+const DARK_MS = 2400;
 
 /** Holds the canvas, which belongs to the game and not to the page. */
 function World({ play }: { play: Play }) {
@@ -70,9 +72,10 @@ function Announcement({ play }: { play: Play }) {
   const announcement = play.announcement.value;
   useEffect(() => {
     if (!announcement) return;
-    const timer = setTimeout(() => (play.announcement.value = undefined), ANNOUNCE_MS);
+    const timer = setTimeout(() => (play.announcement.value = undefined), announcement.dark === undefined ? ANNOUNCE_MS : DARK_MS);
     return () => clearTimeout(timer);
   }, [announcement]);
+  if (announcement?.dark !== undefined) return <div class="dark" role="status"><strong style={`color:#${announcement.color}`}>{announcement.text}</strong>{announcement.dark}</div>;
   return announcement ? <p class="announcement" role="status" style={`color:#${announcement.color}`}>{announcement.text}</p> : null;
 }
 

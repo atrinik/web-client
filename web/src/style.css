@@ -230,6 +230,9 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .hint .close { padding: 0.1rem 0.5rem; background: none; }
 .foot { display: flex; justify-content: space-between; margin-top: 0.7rem; }
 .announcement { position: absolute; top: 22%; width: 100%; text-align: center; font-size: 1.6rem; font-weight: 600; text-shadow: 0 0 6px #000, 0 0 6px #000; pointer-events: none; }
+.dark { position: absolute; inset: 0; z-index: 2; display: grid; place-content: center; gap: 0.4rem; text-align: center; font-size: 1.1rem; background: rgb(0 0 0 / 88%); pointer-events: none; animation: dark 2.4s both; }
+.dark strong { font-size: 1.9rem; }
+@keyframes dark { from, to { opacity: 0; } 8%, 80% { opacity: 1; } }
 .tabs { display: flex; gap: 0.2rem; margin-bottom: 0.3rem; }
 .tabs button { padding: 0.15rem 0.6rem; background: none; color: var(--quiet); font-size: 0.86em; }
 .tabs button[aria-pressed=true] { color: var(--text); background: var(--raised); }

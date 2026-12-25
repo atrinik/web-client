@@ -1,7 +1,7 @@
 import type { Spot } from './overlay.ts';
 
-/** Somebody's name, and where to write it: over the head, in art pixels above the flat ground. */
-export interface Label { readonly key: number; readonly text: string; readonly spot: Spot }
+/** What shows over a head: a name, the health in percent, or both. The spot is in art pixels above the flat ground. */
+export interface Label { readonly key: number; readonly text?: string | undefined; readonly health?: number | undefined; readonly spot: Spot }
 
 /** How often names look for a place where they cover no other. */
 const ARRANGE_MS = 200;
@@ -82,7 +82,7 @@ export class Names {
   /** Writes them where they are now. `place` turns a spot into page pixels. */
   draw(now: number, labels: Iterable<Label>, place: (spot: Spot) => readonly [number, number], { width, height }: { readonly width: number; readonly height: number }): void {
     const left = new Set(this.#all.keys());
-    for (const { key, text, spot } of labels) {
+    for (const { key, text, spot } of labels) if (text) {
       left.delete(key);
       let shown = this.#all.get(key);
       if (!shown) this.#all.set(key, (shown = this.#add(key)));

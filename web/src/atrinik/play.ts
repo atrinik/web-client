@@ -39,7 +39,7 @@ export class Play implements AnyPlay {
   readonly hover = signal('');
   readonly loading = signal('Loading the world…');
   readonly lines = signal<readonly Line[]>([]);
-  readonly announcement = signal<{ readonly text: string; readonly color: string } | undefined>(undefined);
+  readonly announcement = signal<{ readonly text: string; readonly color: string; readonly dark?: string } | undefined>(undefined);
   readonly music = signal('');
   readonly map = signal<MapState | undefined>(undefined);
   readonly world: World;
@@ -104,9 +104,9 @@ export class Play implements AnyPlay {
         if (world.isLocked(level, x, y)) this.#refuse(`${level} ${x} ${y}`);
       },
     });
-    const { combat } = this;
+    const { combat, condition } = this;
     world.player = {
-      get foe() { return combat?.foe; }, saw: () => combat?.saw(),
+      get foe() { return combat?.foe; }, get health() { return condition?.percent; }, saw: () => combat?.saw(),
       want: (at) => this.moving.want(at), locked: (level, x, y) => this.#refuse(`${level} ${x} ${y}`), jumped: () => this.moving.forget(),
       reaches: (found) => { if (this.inventory) this.inventory.lying.value = found; },
     };
@@ -133,7 +133,7 @@ export class Play implements AnyPlay {
   died(by: string): void {
     this.moving.forget();
     this.note(`${by === '' ? 'You have died.' : `You have been killed by ${by}.`} You wake up at a safe place, and are weak for a while.`);
-    this.announcement.value = { text: 'You have died', color: 'ff6b5e' };
+    this.announcement.value = { text: 'You have died', color: 'ff6b5e', dark: by === '' ? '' : `Killed by ${by}` };
   }
 
   #refuse(door: string): void {

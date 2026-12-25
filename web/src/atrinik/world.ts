@@ -79,6 +79,8 @@ export interface Player {
   saw?(): void;
   /** Whom the character strikes, if anybody. */
   readonly foe?: number | undefined;
+  /** The own health, in percent. */
+  readonly health?: number | undefined;
 }
 const ALONE: Link = { walks: true, now: () => performance.now(), send() {} };
 
@@ -380,7 +382,8 @@ export class World implements WorldSource {
     }
     const drawn = this.#held ?? this.#drawn;
     const live = drawn && (right !== 0 || down !== 0) ? { ...drawn, x: drawn.x + right, y: drawn.y + down } : drawn;
-    return live && this.#ownLook.name ? { ...live, label: this.#ownLook.name } : live;
+    const [{ name }, health] = [this.#ownLook, this.player?.health];
+    return live && { ...live, ...(name && { label: name }), ...(health !== undefined && { health }) };
   }
 
   /** How somebody shows a strike now: with the pictures of it, or with a jump forward and back. */
@@ -414,7 +417,7 @@ export class World implements WorldSource {
       return [key, { look, direction, flags, object }];
     }));
     const explored = this.#explored.get(this.#plane);
-    return shown.map(({ key, level, x, y, look }) => {
+    return shown.map(({ id, key, level, x, y, look }) => {
       // Whoever sees somebody also sees what they stand on.
       const { x: column, y: row } = tileOf({ x, y });
       const [tiles, at] = [explored?.get(level), tileKey(column, row)];
@@ -423,7 +426,8 @@ export class World implements WorldSource {
         this.#dirty = true;
       }
       const { x: right, y: down } = strikes.get(key)!;
-      return { key, level, x: x / UNITS_PER_TILE - 0.5 + right, y: y / UNITS_PER_TILE - 0.5 + down, object: this.#met.get(key)!.object, ...(!look.isCreature && look.name && { label: look.name }) };
+      const health = this.#others.get(id)?.health;
+      return { key, who: id, level, x: x / UNITS_PER_TILE - 0.5 + right, y: y / UNITS_PER_TILE - 0.5 + down, object: this.#met.get(key)!.object, ...(!look.isCreature && look.name && { label: look.name }), ...(health && { health }) };
     });
   }
 

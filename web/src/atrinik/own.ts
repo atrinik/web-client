@@ -76,6 +76,8 @@ export class Own implements Condition {
 
   get level(): number { return this.#progress.value?.level ?? 0; }
   get health(): Amount { return this.#vitals.value ? { now: this.#vitals.value.health, most: this.#vitals.value.maxHealth } : NOTHING; }
+  /** The health as it shows above the head; nothing before the server has told it. */
+  get percent(): number | undefined { return this.#vitals.value && Math.ceil((100 * this.#vitals.value.health) / Math.max(1, this.#vitals.value.maxHealth)); }
   get mana(): Amount { return this.#vitals.value ? { now: this.#vitals.value.mana, most: this.#vitals.value.maxMana } : NOTHING; }
   get growth(): Growth { return this.#progress.value ? growthOf(this.#progress.value) : { gained: 0, needed: 0 }; }
 
