@@ -47,9 +47,10 @@ The API token of the build needs, besides what Cloudflare gives it by default,
 beside it. Raise the version and the hash there for new art; the page asks the
 server for pictures it does not have.
 
-`web/tools/fetch-materials.mjs` gets the table that says what the pictures of walls,
-roofs and cave slopes show, from a pinned release too. The page draws those as
-shapes; without the table, or with one of a form it does not know, they stay pictures.
+It gets the table that says what the pictures of walls, roofs and cave slopes show
+the same way with `web/tools/fetch-materials.mjs`; raise the version and the hash
+there for a new one. The page draws those as shapes, and the server's pictures
+without the table, so the build fails when it cannot get or read the table.
 
 It gets the music the same way with `web/tools/fetch-music.mjs`, from a pinned
 release of [`atrinik/sound`](https://github.com/atrinik/sound). Only tracks whose

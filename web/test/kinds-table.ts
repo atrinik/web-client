@@ -4,6 +4,7 @@ import { Kinds } from '../src/world/kinds.ts';
 const stones = (numbers: readonly (number | string)[], end: string) => numbers.map((number) => `wall_stone${number}${end}`);
 const EACH = ['', ...Array.from({ length: 17 }, (_, at) => at + 1)];
 
+/** Of `wall_stone99` and `roof_slate` this client does not know the look. */
 export const TABLE = {
   version: 1,
   materials: { stone: { cap: 'coping' }, marble: { cap: 'coping' }, planks: { cap: 'own' }, rock: { cap: 'none' }, coping: { cap: 'none' }, clay: { cap: 'none', hip: [8, 0.92] }, thatch: { cap: 'none' }, ice: { cap: 'own', planned: true } },
@@ -23,7 +24,7 @@ export const TABLE = {
   },
   families: [
     {
-      family: 'stone-wall', pictures: stones(EACH, '.d'), shape: 'wall', sides: 'usual', thickness: 0.25, height: 24, material: 'stone',
+      family: 'stone-wall', pictures: stones([...EACH, 99], '.d'), shape: 'wall', sides: 'usual', thickness: 0.25, height: 24, material: 'stone',
       except: [
         { pictures: stones(EACH, '_w'), opening: 'window', height: 50 }, { pictures: ['wall_stone4_w1', 'wall_stone9_w1'], opening: 'grille', height: 50 },
         { pictures: ['wall_stone9_w2'], opening: 'framed', height: 50 }, { pictures: ['wall_stone10_w2'], opening: 'open', height: 50 }, { pictures: ['wall_broken'], shape: 'picture', why: 'Broken.' },
@@ -38,7 +39,7 @@ export const TABLE = {
     { family: 'ice', pictures: ['fwall_ice'], shape: 'block', height: 24, material: 'ice' },
     { family: 'rock', pictures: ['fwall_rock1.d'], shape: 'rock', height: 24, material: 'rock' },
     { family: 'cave', pictures: ['wall_cave1'], shape: 'slope', sides: 'cave', height: 24, material: 'rock', except: [{ pictures: ['wall_cave1b'], sides: 'cave-inner' }] },
-    { family: 'tiles', pictures: ['roof_brick', 'roof_brick_brown', 'roof_brick_gray'], shape: 'roof', sides: 'roof', height: 24, eave: 3, material: 'clay' },
+    { family: 'tiles', pictures: ['roof_brick', 'roof_brick_brown', 'roof_brick_gray', 'roof_slate'], shape: 'roof', sides: 'roof', height: 24, eave: 3, material: 'clay' },
     { family: 'boards', pictures: ['roof_wood'], shape: 'roof', sides: 'roof', height: 32, eave: 3, material: 'planks' },
     { family: 'thatch', pictures: ['roof_thatch'], shape: 'roof', sides: 'flat-roof', height: 10, eave: 5, material: 'thatch' },
     { family: 'slabs', pictures: ['roof_sandstone'], shape: 'roof', sides: 'flat-roof', height: 8, eave: 8, material: 'coping', dye: 'sandstone' },

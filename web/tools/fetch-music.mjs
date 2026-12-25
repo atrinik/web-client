@@ -5,42 +5,22 @@
 //   npm run fetch-music [-- path/to/the/release.tar.gz]
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
+import { join } from 'node:path';
+import { archiveOf } from './release.mjs';
 
 const VERSION = '1.11.0';
 const SHA256 = '58e469c8a76f6a67e179f019bf55b6032b317a9f08a3c22b79e9a6947f9f5e55';
 const RELEASE = `https://github.com/atrinik/sound/releases/tag/v${VERSION}`;
 const name = `atrinik-sound-classic-runtime-${VERSION}`;
-const out = new URL('../public/music/', import.meta.url).pathname;
+const out = join(import.meta.dirname, '../public/music');
 /** What Cloudflare takes at most. */
 const MAXIMUM = 25 * 1024 * 1024;
 
 const directory = mkdtempSync(join(tmpdir(), 'atrinik-music-'));
 try {
-  let archive = process.argv[2] && resolve(process.argv[2]);
-  if (!archive) {
-    archive = join(directory, 'sound.tar.gz');
-    for (let left = 3; ;) { // It is large, and a deployment should not fail for a hiccup.
-      try {
-        const response = await fetch(`https://github.com/atrinik/sound/releases/download/v${VERSION}/${name}.tar.gz`);
-        if (!response.ok) throw new Error(`the sound release answered ${response.status}`);
-        await pipeline(Readable.fromWeb(response.body), createWriteStream(archive));
-        break;
-      } catch (error) {
-        if (--left === 0) throw error;
-        console.warn(`${error}; trying again`);
-        await new Promise((done) => setTimeout(done, 5000));
-      }
-    }
-  }
-  const hash = createHash('sha256');
-  await pipeline(createReadStream(archive), hash);
-  if (hash.digest('hex') !== SHA256) throw new Error('the sound release is not the pinned one');
-
+  const archive = await archiveOf(`https://github.com/atrinik/sound/releases/download/v${VERSION}/${name}.tar.gz`, SHA256, directory, process.argv[2]);
   const unpack = (paths) => execFileSync('tar', ['-xzf', archive, '--strip-components=1', ...paths.map((path) => `${name}/${path}`)], { cwd: directory });
   unpack(['manifests/source-assets.json', 'classic-runtime-manifest.json', 'licenses', 'background/LICENSE']);
   const read = (path) => readFileSync(join(directory, path), 'utf8');

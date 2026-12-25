@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,6 +8,8 @@ import { Kinds, wallKinds } from '../src/world/kinds.ts';
 import { KINDS, TABLE } from './kinds-table.ts';
 // @ts-expect-error: a plain script of the build
 import { credit } from '../tools/credits.mjs';
+// @ts-expect-error: a plain script of the build
+import { archiveOf } from '../tools/release.mjs';
 
 type Table = typeof TABLE;
 const table = (change: (table: Record<string, any> & Table) => void): unknown => {
@@ -41,18 +44,23 @@ test('two more digits are a dye', () => {
 });
 
 test('everything else stays a picture', () => {
-  for (const name of ['', 'x', '.111', 'wall_stone4', 'wall_stone4.111', 'wall_stone4.d.121', 'wall_stone4.d.1111', 'wall_stone4.d.111x', 'xwall_stone4.d.111', 'wall_stone99.d.111', 'wall_broken.111', 'chimney.101', 'fwall_rock1.d.101', 'constructor.111', '__proto__.111', 'roof_thatch.121']) {
+  for (const name of ['', 'x', '.111', 'wall_stone4', 'wall_stone4.111', 'wall_stone4.d.121', 'wall_stone4.d.1111', 'wall_stone4.d.111x', 'xwall_stone4.d.111', 'wall_stone98.d.111', 'wall_broken.111', 'chimney.101', 'fwall_rock1.d.101', 'constructor.111', '__proto__.111', 'roof_thatch.121']) {
     assert.equal(KINDS.of(name), undefined, name);
   }
 });
 
-test('a shape that is newer than this client stays a picture, and so do fields', () => {
+test('a shape or a word that is newer than this client stays a picture, and no field is in the way', () => {
   const kinds = new Kinds(table((each) => {
     each.families.push({ family: 'arch', pictures: ['arch'], shape: 'arch', span: 3 } as never);
+    each.families.push({ ...each.families[0]!, pictures: ['gothic.d'], opening: 'gothic', except: [] } as never);
+    Object.assign(each.sides.usual, { 191: { edges: ['north'] } });
+    Object.assign(each.sides.roof, { 191: { fall: 'gable' } });
+    Object.assign(each.sides.cave, { 191: { high: ['middle'] } });
+    Object.assign(each.sides.rounded, { 191: { without: 'middle' } });
     Object.assign(each.families[0]!, { smell: 'damp' });
     (each as any).more = 1;
   }));
-  assert.equal(kinds.of('arch.101'), undefined);
+  for (const face of ['arch.101', 'gothic.d.111', 'wall_stone4.d.191', 'roof_brick.191', 'wall_cave1.191', 'wall_round.191']) assert.equal(kinds.of(face), undefined, face);
   assert.deepEqual(kinds.of('wall_stone4.d.111'), KINDS.of('wall_stone4.d.111'));
 });
 
@@ -65,7 +73,7 @@ test('a broken table is refused as a whole', () => {
     ['no such dye', table((each) => { (each.families[1] as any).dye = 'plaid'; })],
     ['a colour of no dye', table((each) => { (each.families[1] as any).colours['01'] = 'plaid'; })],
     ['no such sides', table((each) => { (each.families[0] as any).sides = 'toString'; })],
-    ['an edge that no tile has', table((each) => { (each.sides.usual[111] as any).edges = ['north']; })],
+    ['an edge that is no word', table((each) => { (each.sides.usual[111] as any).edges = [1]; })],
     ['sides of another shape', table((each) => { (each.families[0] as any).sides = 'cave'; })],
     ['a dye of two parts', table((each) => { (each.dyes as any).sand = [1, 1]; })],
     ['a dye that is no number', table((each) => { (each.dyes as any).sand = [1, 1, '1']; })],
@@ -73,7 +81,7 @@ test('a broken table is refused as a whole', () => {
     ['a wall up to the sky', table((each) => { (each.families[0] as any).height = 1e9; })],
     ['no thickness', table((each) => { (each.families[0] as any).thickness = 0; })],
     ['an edge above the roof', table((each) => { (each.families.find(({ family }) => family === 'tiles') as any).eave = 25; })],
-    ['a hole of no kind', table((each) => { (each.families[0] as any).except[0].opening = 'cat flap'; })],
+    ['a hole that is no word', table((each) => { (each.families[0] as any).except[0].opening = 1; })],
   ];
   for (const [what, value] of wrong) assert.throws(() => new Kinds(value), /the table of walls is wrong/, what);
 });
@@ -111,6 +119,26 @@ test('each tool replaces its own credits only, whichever runs first', () => {
       credit(file, 'people', 'By D.');
       assert.equal(has(), before.replace('By B.', 'By D.'));
     }
+  } finally {
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test('one bad answer does not fail a deployment, and another file does', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  const directory = mkdtempSync(join(tmpdir(), 'release-'));
+  try {
+    const sha256 = createHash('sha256').update('art').digest('hex');
+    const get = (answers: (() => Response)[], given?: string) => {
+      context.mock.method(globalThis, 'fetch', async () => answers.shift()!());
+      return archiveOf('https://art.example/art.tar.gz', sha256, directory, given, 0);
+    };
+    const [good, busy] = [() => new Response('art'), () => new Response('', { status: 503 })];
+    const path = await get([busy, () => { throw new TypeError('cut'); }, good]);
+    assert.equal(readFileSync(path, 'utf8'), 'art');
+    assert.equal(await get([], path), path);
+    await assert.rejects(get([busy, busy, busy, good]), /503/);
+    await assert.rejects(get([() => new Response('other')]), /not the pinned/);
   } finally {
     rmSync(directory, { recursive: true });
   }

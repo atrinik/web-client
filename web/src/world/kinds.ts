@@ -46,7 +46,8 @@ const fieldsOf = (value: unknown, what: string): Fields => (typeof value === 'ob
 const listOf = (value: unknown, what: string): readonly unknown[] => (Array.isArray(value) ? value : wrong(what));
 const textOf = (value: unknown, what: string): string => (typeof value === 'string' ? value : wrong(what));
 const numberOf = (value: unknown, least: number, most: number, what: string): number => (typeof value === 'number' && value >= least && value <= most ? value : wrong(what));
-const oneOf = <T extends string>(value: unknown, all: readonly T[], what: string): T => ((all as readonly unknown[]).includes(value) ? value as T : wrong(what));
+/** One of these words, or nothing if it is newer than this client: then its picture stays one, as with an unknown shape. */
+const oneOf = <T extends string>(value: unknown, all: readonly T[], what: string): T | undefined => all.find((each) => each === textOf(value, what));
 /** The value under a name, but nothing that every object has. */
 const under = (fields: Fields, name: string): unknown => (Object.hasOwn(fields, name) ? fields[name] : undefined);
 
@@ -125,14 +126,26 @@ export class Kinds {
     const side = fieldsOf(sides, picture);
     switch (shape) {
       case 'block': return { ...made, shape };
-      case 'cut': case 'round': return { ...made, shape, without: oneOf(side['without'], CORNERS, picture) };
-      case 'slope': return { ...made, shape, high: new Set(listOf(side['high'], picture).map((corner) => oneOf(corner, CORNERS, picture))) };
-      case 'roof': return { ...made, shape, fall: oneOf(side['fall'], FALLS, picture), eave: numberOf(fields['eave'], 0, made.height, picture) };
+      case 'cut': case 'round': {
+        const without = oneOf(side['without'], CORNERS, picture);
+        return without && { ...made, shape, without };
+      }
+      case 'slope': {
+        const high = listOf(side['high'], picture).map((corner) => oneOf(corner, CORNERS, picture));
+        return high.every((corner) => corner !== undefined) ? { ...made, shape, high: new Set(high) } : undefined;
+      }
+      case 'roof': {
+        const [fall, eave] = [oneOf(side['fall'], FALLS, picture), numberOf(fields['eave'], 0, made.height, picture)];
+        return fall && { ...made, shape, fall, eave };
+      }
       case 'wall': {
         const edges = listOf(side['edges'], picture).map((edge) => oneOf(edge, ['south', 'east'], picture));
+        const opening = fields['opening'] === undefined ? undefined : oneOf(fields['opening'], OPENINGS, picture);
+        const thickness = numberOf(fields['thickness'], 0.01, 1, picture);
+        if (edges.includes(undefined) || (fields['opening'] !== undefined && !opening)) return undefined;
         return {
-          ...made, shape, south: edges.includes('south'), east: edges.includes('east'), thickness: numberOf(fields['thickness'], 0.01, 1, picture),
-          ...(fields['opening'] !== undefined && { opening: oneOf(fields['opening'], OPENINGS, picture) }), ...(fields['top'] !== undefined && { top: textOf(fields['top'], picture) }),
+          ...made, shape, south: edges.includes('south'), east: edges.includes('east'), thickness,
+          ...(opening && { opening }), ...(fields['top'] !== undefined && { top: textOf(fields['top'], picture) }),
         };
       }
     }
