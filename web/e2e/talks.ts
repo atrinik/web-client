@@ -120,12 +120,19 @@ async function click(page: Page, id: number): Promise<void> {
 }
 /** Taps the sign above somebody, which also shows where a wall hides them. */
 async function tapSign(page: Page, id: number): Promise<void> {
-  const at = await page.evaluate((wanted) => {
-    const { game } = window.atrinik;
-    const label = [...game.scene!.labels()].find(({ who }) => who === wanted);
-    return label && game.locate(label.spot);
-  }, id);
-  assert.ok(at, 'a sign');
+  // It comes with the figure, which waits for its picture, and it moves with the view.
+  let at: readonly [number, number] | undefined;
+  for (let tries = 0; ; tries += 1) {
+    const now = await page.evaluate((wanted) => {
+      const { game } = window.atrinik;
+      const label = [...game.scene!.labels()].find(({ who }) => who === wanted);
+      return label && game.locate(label.spot);
+    }, id);
+    if (now && at && Math.hypot(now[0] - at[0], now[1] - at[1]) < 1) break;
+    assert.ok(tries < 50, 'a sign that stands still');
+    at = now;
+    await page.waitForTimeout(200);
+  }
   await page.touchscreen.tap(at[0], at[1] - 10);
 }
 const melanye = async (page: Page) => (await until(page, 'Melanye', ({ beings }) => beings.some((one) => one.name === 'Melanye' && one.canTalk), 90)).beings.find((one) => one.name === 'Melanye')!;
@@ -186,13 +193,14 @@ try {
   await walk(ada, 35, 1626);
   await until(ada, 'the end of the talk', ({ text }) => text === undefined);
   assert.equal(await ada.locator('.dialogue').count(), 0);
-  // The merchant behind the counter is nearer now. They trade, which the server does not do yet, so they say no more than that.
+  // The merchant behind the counter is nearer now, and trades. That ends on the way back.
   await until(ada, 'the merchant', ({ beings }) => beings.find(({ canTalk }) => canTalk)?.name === 'Kestrei', 20);
   await ada.keyboard.press('t');
-  await until(ada, 'plain words', ({ said, text }) => text === undefined && said.some((line) => line.includes('still to come')), 20);
+  await ada.getByRole('region', { name: 'Kestrei' }).and(ada.locator('.trade')).waitFor();
   await walk(ada, 27, 1626, 1.5);
   await click(ada, (await melanye(ada)).id);
   await until(ada, 'the same talk', ({ text }) => text === hello.text);
+  assert.equal(await ada.locator('.trade').count(), 0);
   ok('a second press answers nothing, and walking away ends the talk');
 
   for (let n = 0; n < 4; n += 1) await Promise.all([answer(ada, 'key'), answer(bo, 'finger')]);

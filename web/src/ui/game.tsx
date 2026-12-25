@@ -22,12 +22,16 @@ import type { RichContext } from './rich.tsx';
 import { DialogueWindow, HelpWindow, Notice, PageWindow } from './talk.tsx';
 import { SettingsWindow } from './settings.tsx';
 import { reload } from './version.tsx';
+import { TradeWindow } from './trade.tsx';
 import { Failing, Waiting } from './waiting.tsx';
 
 /** How long large words stay. */
 const ANNOUNCE_MS = 4000;
 /** And how long the dark, as in the style sheet. */
 const DARK_MS = 2400;
+
+/** What is said as a trade opens comes so soon after it. */
+const TOGETHER_MS = 500;
 
 /** Holds the canvas, which belongs to the game and not to the page. */
 function World({ play }: { play: Play }) {
@@ -103,15 +107,29 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
   const draft = useSignal('');
   const input = useRef<HTMLInputElement>(null);
   const { talk, reading, items, combat, firing, party, inventory } = play;
-  const [page, dialogue] = [reading?.page.value ?? inventory?.page?.value, talk?.dialogue.value];
+  const [page, dialogue, stall] = [reading?.page.value ?? inventory?.page?.value, talk?.dialogue.value, play.trade?.stall.value];
+  /** The trade waits behind another window in its place. */
+  const trades = stall !== undefined && !page && ['', 'map', 'chat', 'more'].includes(open.value);
   const putAway = () => {
     reading?.closePage();
     if (inventory?.page) inventory.page.value = undefined;
   };
   /** On a phone, where both take the same place, a window that was opened after the last words lies over them. In Classic it lies behind. */
   const raised = useSignal(false);
-  useEffect(() => { raised.value = false; }, [dialogue]);
   const close = () => (open.value = '');
+  const before = useRef({ dialogue, key: stall?.key, since: 0 });
+  useEffect(() => {
+    const { dialogue: said, key, since } = before.current;
+    const opens = stall !== undefined && stall.key !== key;
+    before.current = { dialogue, key: stall?.key, since: opens ? performance.now() : since };
+    if (opens) {
+      putAway();
+      close();
+      raised.value = true;
+    }
+    // What is said as a trade opens belongs to it, and lies behind it. It comes with the next message.
+    else if (dialogue !== said && (stall === undefined || performance.now() - since > TOGETHER_MS)) raised.value = false;
+  }, [dialogue, stall?.key]);
   const closeChat = () => { if (open.value === 'chat') close(); };
   /** The line for typing is to have the focus as soon as it shows. */
   const typing = useRef(false);
@@ -196,6 +214,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
         else if (talk?.dialogue.value) talk.close();
         else if (reading?.page.value || inventory?.page?.value || open.value === 'quests') closePage();
         else if (open.value) close();
+        else if (play.trade?.stall.value) play.trade.close();
         else if (combat && (combat.target.value || combat.chasing)) combat.clear();
       } else {
         const name = windowsOf(play).find(([, , its]) => its !== '' && its === key)?.[0];
@@ -257,7 +276,8 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
         {open.value === 'settings' && <SettingsWindow app={app} close={close} />}
         {page ? <PageWindow key={keyOf(page)} page={page} context={context} close={closePage} />
           : open.value === 'help' && <HelpWindow play={play} more={reading && (() => void reading.help())} close={close} />}
-        {open.value === '' && !page && <MiniMap play={play} library={library} open={() => toggle('map')} />}
+        {trades && has(play, 'trade') && <TradeWindow key={stall.key} play={play} library={library} stall={stall} />}
+        {open.value === '' && !page && !trades && <MiniMap play={play} library={library} open={() => toggle('map')} />}
         {has(play, 'inventory') && <Nearby key={keyOf(play)} play={play} library={library} all={open.value === 'inventory'} />}
       </div>
       <Waiting app={app} />

@@ -58,12 +58,31 @@ export function talkRefusal(reason: Reason, name: string): string {
     case Reason.OUT_OF_REACH: return `You are too far away from ${name} to talk.`;
     case Reason.GONE: return `${name} is not here any more.`;
     case Reason.NOTHING_TO_SAY: return `${name} has nothing to say to you.`;
-    // Whoever trades, repairs or heals does so in windows that this server does not have yet.
-    default: return `${name} cannot talk to you now. Trade and other services are still to come.`;
+    default: return `${name} cannot talk to you now.`;
   }
 }
 /** Why an answer does not count. The server does not say what is missing. */
-export const answerRefusal = (reason: Reason): string => (reason === Reason.GONE ? '' : 'That is not possible right now. Perhaps you lack something for it, or it is still to come.');
+export const answerRefusal = (reason: Reason): string => (reason === Reason.GONE ? '' : 'That is not possible right now. Perhaps you lack something for it.');
+
+/** What the player wants from a trader. */
+export type Bargain = 'buy' | 'learn' | 'serve' | 'sell';
+/** Why nothing came of it. `what` names what it was about. */
+export function dealRefusal(bargain: Bargain, reason: Reason, what: string): string {
+  switch (reason) {
+    case Reason.PRICE_CHANGED: return 'The price has just changed, so nothing has happened. Look at the new one first.';
+    case Reason.SOLD_OUT: return 'There are not so many left.';
+    case Reason.TOO_LITTLE_MONEY: return 'You do not have enough money.';
+    case Reason.MISSING_ITEMS: return 'You do not have everything that this costs.';
+    case Reason.TOO_HEAVY: return `That would be too heavy for you: ${what}.`;
+    case Reason.TOO_MANY_ITEMS: return 'You carry too many different things. Sell or drop some first.';
+    case Reason.ALREADY_KNOWN: return `You know ${what} already.`;
+    case Reason.LEVEL_TOO_LOW: return `Your level is too low for ${what}.`;
+    case Reason.GONE: return bargain === 'sell' ? 'You do not have that any more.' : 'That is not to be had any more.';
+    // No more than that: a reason could tell what the player does not know about it.
+    case Reason.NOT_TAKEN: return bargain === 'sell' ? `You cannot sell ${what} here.` : `That cannot be done with ${what}.`;
+    default: return bargain === 'learn' ? `You cannot learn ${what} now.` : bargain === 'serve' ? 'You do not need that now, so it costs you nothing.' : 'That is not possible right now.';
+  }
+}
 
 /** Why something with an item is not possible. `what` is its name, or for a bag that of the group. */
 export function itemRefusal(errand: Errand, reason: Reason, what: string): string {

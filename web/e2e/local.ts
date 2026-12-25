@@ -37,6 +37,11 @@ export function screenshots(directory: string): string {
   return directory;
 }
 
+/** Fills in a password or a code, which the message of a failure must not show. */
+export async function secret(page: Page, field: string, value: string): Promise<void> {
+  await page.fill(`[name=${field}]`, value).catch(() => { throw new Error(`the field ${field} cannot be filled in`); });
+}
+
 /** Nothing takes long; a page that never answers must not hold the run. */
 export const atMost = (ms: number, what = 'the run') => setTimeout(() => { console.error(`${what} took too long`); process.exit(1); }, ms).unref();
 

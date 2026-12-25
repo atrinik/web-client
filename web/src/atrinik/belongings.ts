@@ -42,8 +42,8 @@ interface Load { readonly grams: number; readonly limitGrams: number }
 
 /** So many places are kept for what the player asks for; looking something up uses the others. */
 const MOST_STUDIES = 6;
-/** One place each is for choosing a target and for talking, which the server counts together with these. */
-const MOST = MAXIMUM_ITEM_REQUESTS - 2;
+/** One place each is for choosing a target and for talking, and two for trading, which the server counts together with these. */
+const MOST = MAXIMUM_ITEM_REQUESTS - 4;
 
 const PLACES: readonly Place[] = ([
   [Slot.NECK, 'Amulet'], [Slot.HEAD, 'Helm'], [Slot.CLOAK, 'Cloak'],
@@ -85,6 +85,8 @@ export class Belongings implements Inventory {
   readonly #studied = new WeakSet<Item>();
   readonly #change = signal<number | undefined>(undefined);
   readonly #landed = signal<Place | undefined>(undefined);
+  /** What somebody offers now. It can be looked up like the player's own. */
+  readonly #offered = signal<readonly Item[]>([]);
   readonly #holder: Holder;
   #waiting = new Map<number, Waiting>();
   /** The parts of the inventory, and of what is open. */
@@ -270,6 +272,24 @@ export class Belongings implements Inventory {
 
   get #shown(): Opened | undefined { return this.#open.value?.isHidden === false ? this.#open.value : undefined; }
 
+  // For the trade.
+
+  get copper(): bigint { return this.#money.value; }
+
+  /** All that the player carries, by groups and names. */
+  carried(): readonly { readonly item: Item; readonly thing: Thing }[] {
+    const rank = new Map(GROUPS.map(([group], at) => [group, at]));
+    return [...this.#own.value.values()].sort((a, b) => rank.get(groupOf(a))! - rank.get(groupOf(b))! || a.name.localeCompare(b.name, 'en')).map((item) => ({ item, thing: this.#carried(item) }));
+  }
+
+  show(item: Item): Thing { return this.#thing(item, () => []); }
+
+  offered(items: readonly Item[]): void {
+    if (items.length === 0 && this.#offered.peek().length === 0) return;
+    this.#offered.value = items;
+    this.#forgetDetails();
+  }
+
   // What the windows show.
 
   get load(): Inventory['load'] {
@@ -371,7 +391,7 @@ export class Belongings implements Inventory {
   }
 
   #forgetDetails(): void {
-    const there = new Set([...this.#own.value.values(), ...this.#open.value?.items.values() ?? []]);
+    const there = new Set([...this.#own.value.values(), ...this.#open.value?.items.values() ?? [], ...this.#offered.value]);
     if ([...this.#details.value.keys()].some((item) => !there.has(item))) this.#details.value = new Map([...this.#details.value].filter(([item]) => there.has(item)));
   }
 
