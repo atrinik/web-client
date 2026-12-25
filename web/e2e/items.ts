@@ -84,6 +84,8 @@ try {
   await page.keyboard.press('i');
   await tab('Worn');
   await place('Armour', 'padded armour').click();
+  // The server's details make the text longer, which moves the buttons.
+  await inventory.getByText(/quality \d+ .* worth /).waitFor();
   await press('Take off');
   await place('Armour', 'empty').waitFor();
   await tab('Carried');
