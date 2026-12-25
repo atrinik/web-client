@@ -33,9 +33,7 @@ export class Overlay {
   hits({ hits, state: { player } }: MapUpdate, scene: Pick<Scene, 'shows' | 'spot'>, now: number): void {
     for (const hit of hits) if (scene.shows(hit.level)) {
       const { x, y, level } = hit;
-      // Whoever is between two tiles stands on the ground of the nearer one.
-      const { height } = scene.spot(Math.round(x), Math.round(y), level, hit.subLayer);
-      this.hit(hit, { x, y, height }, hit.isOwn ?? (x === player.x && y === player.y && level === player.level), now);
+      this.hit(hit, scene.spot(x, y, level, hit.subLayer), hit.isOwn ?? (x === player.x && y === player.y && level === player.level), now);
     }
   }
 

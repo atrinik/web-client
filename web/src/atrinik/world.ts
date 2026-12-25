@@ -315,7 +315,7 @@ export class World implements WorldSource {
       const isOwn = on === this.#id;
       const at = isOwn ? this.walk.shown(now) : this.#others.get(on)?.at;
       const kind = result === Hit_Result.HIT ? 'damage' : result === Hit_Result.MISSED ? 'miss' : result === Hit_Result.HEALED ? 'heal' : undefined;
-      return at && kind ? [{ x: at.x / UNITS_PER_TILE - 0.5, y: at.y / UNITS_PER_TILE - 0.5, level: at.level, subLayer: 0, kind, value: amount, isOwn }] : [];
+      return at && kind ? [{ x: at.x / UNITS_PER_TILE - 0.5, y: at.y / UNITS_PER_TILE - 0.5, level: at.level, kind, value: amount, isOwn }] : [];
     });
     if (shown.length > 0 && this.#state) this.shows?.({ state: this.#state, reset: false, changed: new Map(), hits: shown }, new Set());
   }

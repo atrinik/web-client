@@ -5,7 +5,7 @@ import { EDGE } from '../assets/outline.ts';
 import type { Cover } from './cover.ts';
 import type { Spot } from './overlay.ts';
 import { Fades } from './fades.ts';
-import { baseOf, floorOf, floorsOf, groundOf } from './ground.ts';
+import { floorOf, floorsOf, footingOf, frontOf, groundOf, hasFloor, isDeck, SLOPE, topOf, type Footing } from './ground.ts';
 import type { Drawn, Stand } from './finds.ts';
 import { fogAround, HIDDEN, WATER } from './look.ts';
 import { Lighting } from './light.ts';
@@ -26,8 +26,8 @@ const LAYER_KINDS = 7;
 const COVERS = 6;
 /** The second copy of a half-height wall stands this much higher; window walls are as tall as both. */
 const HALF_WALL = 24;
-/** Taller art than this stands on its tile instead of covering it. */
-const FLAT = 25;
+/** Floors and masks as tall as this lie on the ground with the grass, reeds or railings in them; what is taller, such as rock, stands there. */
+const FLAT = 40;
 /** Tiles along x and y of the numbered shapes of larger objects. */
 const SHAPES: Readonly<Record<number, readonly [number, number]>> = {
   1: [1, 2], 2: [2, 1], 3: [2, 2], 4: [2, 3], 5: [3, 2], 6: [3, 3], 15: [4, 4],
@@ -45,8 +45,10 @@ const STRIDE = 3;
 const PACE_MS = 200;
 /** After so long without a frame, as in a background tab, nothing fades that happened meanwhile. */
 const UNSEEN_MS = 1000;
-/** After so long, somebody who walks onto higher or lower ground has gone most of the way up or down. */
+/** After so long, somebody who goes up or down a step has gone most of the way. */
 const CLIMB_MS = 60;
+/** More art pixels than this from one frame to the next are a step, and no slope. */
+const STEP = 4;
 
 /** The part of `Art` a scene needs. */
 export interface Sprites {
@@ -80,14 +82,24 @@ interface Actor {
   settled: boolean;
   /** Its own offset, besides the walking. */
   align: number;
-  base: number;
+  /** What it stands on there. */
+  footing: Footing;
 }
+
+/** Where somebody is drawn, and how high the ground is there. */
+interface Climber { readonly height: number; readonly ground: number; readonly at: number }
+
+/** How high somebody is above what they stand on: `lean` art pixels because they are between two tiles of a slope, and their shadow with them. */
+interface Up { readonly up: number; readonly lean: number }
 
 /** Somebody who is drawn apart from the tiles, as they were drawn last. */
 interface Drawing {
   readonly id: number;
   figure: Figure;
   readonly height: number;
+  /** How high the ground is there, and on which surface. */
+  readonly ground: number;
+  readonly surface: number;
   /** Its height above the ground that the renderer knows there. */
   readonly z: number;
   at: number;
@@ -196,6 +208,10 @@ export class Scene implements Drawn {
   /** What each tile was drawn on. */
   readonly #ground = new Map<number, Map<number, string>>();
   readonly #levels = new Set<number>();
+  /** The surfaces that each level has besides its own ground. */
+  readonly #surfaces = new Map<number, Set<number>>();
+  /** The shadows that people cast in the light, also while they cast none. */
+  readonly #shadows = new Map<number, NonNullable<WorldObjectInput['shadow']>>();
   /** Tiles that had a part of a larger object, by level. */
   readonly #large = new Map<number, Set<number>>();
   readonly #sent = new Sent();
@@ -254,12 +270,13 @@ export class Scene implements Drawn {
     if (this.#ownTall) yield { key: OWN, text: live.label, health: live.health, spot: headOf(live, this.#ownTall) };
   }
 
-  /** The ground of a tile, or where things of one of its sub-layers stand, such as below a deck. */
+  /** Where people stand on a tile, or between tiles, or where things of one of its sub-layers do, such as below a deck. */
   spot(x: number, y: number, level: number, subLayer?: number): Spot {
-    const key = tileKey(x, y);
+    const at = [Math.round(x), Math.round(y)] as const;
+    const key = tileKey(...at);
     const tile = this.#state?.levels.get(level)?.get(key);
-    const height = tile && subLayer !== undefined ? this.#rest(level, key) + floorOf(tile, subLayer) : this.#height(level, key);
-    return { x, y, height: height + level * STOREY };
+    if (!tile || subLayer === undefined) return { x, y, height: this.#under({ level, x, y }, at).height };
+    return { x, y, height: this.#above(level, ...at, this.#based(level, key, tile, footingOf(tile, subLayer))) + level * STOREY };
   }
 
   *lying(): Generator<Placed> {
@@ -283,7 +300,7 @@ export class Scene implements Drawn {
     const { frame, pivot } = (drawn && pictureOf(drawn)) ?? {};
     if (!drawn || !placed || !frame || !pivot) return undefined;
     const [[x, y], [across, down]] = [drawn.tile, drawn.footprint ?? [1, 1]];
-    const height = this.#terrain(placed.level, tileKey(x, y)) + (drawn.z ?? 0) + placed.level * STOREY;
+    const height = this.#above(placed.level, x + across - 1, y + down - 1, { surface: drawn.surface ?? 0, lift: drawn.z ?? 0 }) + placed.level * STOREY;
     // Art stands on the front corner of its tiles. A spot is the middle of one.
     const [[right, low], [wide, high]] = [drawn.offset ?? [0, 0], drawn.scale ?? [1, 1]];
     return {
@@ -311,7 +328,7 @@ export class Scene implements Drawn {
     const [line, pivot] = [shown.outline ? this.#next++ : 0, pictureOf(drawn)?.pivot];
     this.#revealed.set(id, line);
     if (shown.outline) this.#world.put({
-      id: line, level: drawn.level ?? 0, tile: drawn.tile, anchor: 'standing', rank: drawn.rank!, subLayer: drawn.subLayer! + 1,
+      id: line, level: drawn.level ?? 0, surface: drawn.surface ?? 0, tile: drawn.tile, anchor: 'standing', rank: drawn.rank!, subLayer: drawn.subLayer! + 1,
       ...shown.outline.sprite, ...(pivot && { pivot: [pivot[0] + EDGE, pivot[1] + EDGE] }), z: drawn.z ?? 0, offset: drawn.offset ?? [0, 0], showThrough: 1, emissive: true, pickable: false,
       ...(drawn.footprint && { footprint: drawn.footprint }), ...(drawn.scale && { scale: drawn.scale }), ...(drawn.rotation && { rotation: drawn.rotation }),
     });
@@ -347,7 +364,7 @@ export class Scene implements Drawn {
     for (let level = player.level + 1; level <= Math.max(...levels.keys()); level += 1) {
       const tiles = levels.get(level);
       const tile = tiles?.get(key);
-      if (!tiles || (this.#cover.get(level, key) ?? 0) > 0 || (tile && (baseOf(tile) !== undefined || tile.occluder.bits & COVERS))) return player.level;
+      if (!tiles || (this.#cover.get(level, key) ?? 0) > 0 || (tile && (hasFloor(tile) || tile.occluder.bits & COVERS))) return player.level;
     }
     return Infinity;
   }
@@ -420,36 +437,64 @@ export class Scene implements Drawn {
 
   /** Where the player is drawn, for a source that says so for each frame, and at which height. */
   #ownTall: Drawing['tall'];
-  #live: (Live & { height: number; readonly at: number }) | undefined;
+  #live: (Live & Climber) | undefined;
 
-  /** Draws the player's character where it is right now. The ground goes up and down from tile to tile, but nobody jumps there. */
+  /** Draws the player's character where it is right now. The ground may have steps, but nobody jumps there. */
   #follow(live: Live, now: number): Point3 {
     const { level, x, y } = live;
     const tile: readonly [number, number] = [Math.round(x), Math.round(y)];
-    const [key, before] = [tileKey(...tile), this.#live];
-    const height = this.#climb(this.#height(level, key) + level * STOREY, before?.jump === live.jump ? before : undefined, now);
-    this.#live = { ...live, height, at: now };
+    const before = this.#live;
+    const ground = this.#under(live, tile);
+    const height = this.#climb(ground.height, before?.jump === live.jump ? before : undefined, now);
+    this.#live = { ...live, height, ground: ground.height, at: now };
     const own = this.#actors.get('self');
     if (own) {
       own.from = own.to = { x, y, height };
       own.settled = true;
-      this.#world.update(own.id, { tile, level, subLayer: depthOf(live, tile), ...this.#stands(live, tile, height, own.align) });
+      const { surface, up, lean } = ground;
+      this.#world.update(own.id, {
+        tile, level, surface, subLayer: depthOf(live, tile), ...this.#stands(live, tile, { up: up + height - ground.height, lean }, own.align), ...this.#shade(own.id, level, tile, surface),
+      });
     }
     return { x, y, height };
   }
 
-  /** Where somebody is drawn who may be between tiles and between heights. Tilewright takes only whole heights, so the offset has the rest. */
-  #stands({ level, x, y }: Omit<Live, 'jump'>, tile: readonly [number, number], height: number, align: number): { z: number; offset: readonly [number, number] } {
-    const up = height - level * STOREY - this.#terrain(level, tileKey(...tile));
-    const z = Math.round(up);
+  /** Where the highest ground is at a point between tiles, and what somebody there stands on. On a slope it is as high as it is drawn there. */
+  #under({ level, x, y }: Omit<Live, 'jump'>, tile: readonly [number, number]): Up & { readonly surface: number; readonly height: number } {
+    const tiles = this.#state?.levels.get(level);
+    const [here, height] = [tiles?.get(tileKey(...tile)), this.#height(level, ...tile)];
+    const { surface, lift } = here ? this.#based(level, tileKey(...tile), here, topOf(here)) : { surface: 0, lift: 0 };
+    let lean = 0;
+    const [left, top] = [Math.floor(x), Math.floor(y)];
+    for (const [column, across] of [[left, left + 1 - x], [left + 1, x - left]] as const) for (const [row, down] of [[top, top + 1 - y], [top + 1, y - top]] as const) {
+      if (across * down === 0 || (column === tile[0] && row === tile[1]) || !tiles?.has(tileKey(column, row))) continue;
+      const rise = this.#height(level, column, row) - height;
+      if (Math.abs(rise) <= 2 * SLOPE) lean += across * down * rise;
+    }
+    return { surface, up: lift + lean, lean, height: height + lean + level * STOREY };
+  }
+
+  /** Where somebody is drawn who may be between tiles and between heights. Tilewright takes only whole heights, so the offset has the rest. The offset moves the shadow at the feet too, and `z` does not. */
+  #stands({ x, y }: Pick<Live, 'x' | 'y'>, tile: readonly [number, number], { up, lean }: Up, align: number): { z: number; offset: readonly [number, number] } {
+    // Rounding may give -0, which is not the same to a comparison.
+    const z = Math.round(up - lean) || 0;
     const [right, down] = onScreen(x - tile[0], y - tile[1]);
     return { z, offset: [right + align, down - (up - z)] };
   }
 
-  #climb(height: number, before: { readonly height: number; readonly at: number } | undefined, now: number): number {
-    if (!before) return height;
-    const next = height + (before.height - height) * Math.exp((before.at - now) / CLIMB_MS);
-    return Math.abs(next - height) > 0.05 ? next : height;
+  /** On a deck nobody casts a shadow in the light, which would fall on what is below as well. The one at the feet is always there. */
+  #shade(id: number, level: number, [x, y]: readonly [number, number], surface: number): { shadow?: WorldObjectInput['shadow'] | undefined } {
+    const [shadow, tile] = [this.#shadows.get(id), this.#state!.levels.get(level)?.get(tileKey(x, y))];
+    const none = tile !== undefined && isDeck(tile, surface);
+    return !shadow || none === (this.#world.get(id)?.shadow === undefined) ? {} : { shadow: none ? undefined : shadow };
+  }
+
+  /** How high somebody is drawn: on the ground, but for a step that they have just gone up or down. */
+  #climb(ground: number, before: Climber | undefined, now: number): number {
+    if (!before) return ground;
+    const step = Math.abs(ground - before.ground) > STEP ? before.ground - ground : 0;
+    const left = (before.height - before.ground + step) * Math.exp((before.at - now) / CLIMB_MS);
+    return Math.abs(left) > 0.05 ? ground + left : ground;
   }
 
   /** Draws the others where they are right now, and lets those go who are not among them. */
@@ -465,18 +510,19 @@ export class Scene implements Drawn {
       // Where nothing is known, nobody can appear. Whoever walks there stays as high as they were.
       if (isKnown === undefined || (!known && !isKnown)) continue;
       gone.delete(key);
-      const height = this.#climb(isKnown ? this.#height(level, at) + level * STOREY : known!.height, known, now);
-      const { z, offset } = this.#stands(figure, tile, height, object.align ?? 0);
+      const { surface, up, lean, height: ground } = isKnown ? this.#under(figure, tile) : { surface: 0, up: known!.height - level * STOREY, lean: 0, height: known!.height };
+      const height = this.#climb(ground, known, now);
+      const { z, offset } = this.#stands(figure, tile, { up: up + height - ground, lean }, object.align ?? 0);
       const before = known?.figure;
       const looks = known !== undefined && before!.object === object && !known.waits;
       // The ground may also change under somebody who stands still.
-      if (looks && before!.x === x && before!.y === y && known.height === height && known.z === z) {
+      if (looks && before!.x === x && before!.y === y && known.height === height && known.z === z && known.surface === surface) {
         // Their health may be another.
         [known.at, known.figure] = [now, figure];
         continue;
       }
       const id = known?.id ?? this.#next++;
-      const place = { tile, level, z, subLayer: depthOf(figure, tile), offset };
+      const place = { tile, level, surface, z, subLayer: depthOf(figure, tile), offset };
       let [waits, tall] = [false, known?.tall];
       if (!looks) {
         const frames = this.#framesOf(object);
@@ -485,14 +531,14 @@ export class Scene implements Drawn {
         if (!waits) {
           // It stays the same while they walk, or the name above would nod.
           if (tall?.face !== object.face) tall = { face: object.face, height: Math.max(...sprites.map(({ frame }) => frame.height)) };
-          const input = this.#input(level, ...tile, z, object, frames, sprites, undefined, at, id);
+          const input = this.#input(level, surface, ...tile, z, object, frames, sprites, undefined, at, id);
           // A pack of them does not march in step: neighbours are far apart in rounds of 1, 1.5 and 2 seconds.
           const { animation } = input;
           this.#fades.put(`figure ${key}`, { ...input, ...(animation && { animation: { ...animation, phaseMillis: (key * 618) % 6000 } }), ...place }, known || atOnce ? 1 : 0, now);
         } else if (!known) continue;
       }
-      if (looks || waits) this.#world.update(id, place);
-      this.#figures.set(key, { id, figure, height, z, at: now, waits, tall });
+      if (looks || waits) this.#world.update(id, { ...place, ...this.#shade(id, level, tile, surface) });
+      this.#figures.set(key, { id, figure, height, ground, surface, z, at: now, waits, tall });
       const placed = this.#placed.get(id);
       if (placed?.x !== tile[0] || placed.y !== tile[1] || placed.object !== object) this.#placed.set(id, { id, level, x: tile[0], y: tile[1], object });
     }
@@ -514,7 +560,7 @@ export class Scene implements Drawn {
     if (this.#unlit > 0 && (this.#unlit -= 1) === 0) this.#light();
     const own = this.#actors.get('self');
     const { x, y, off: [dx, dy] = MIDDLE } = state.player;
-    const at = live ? this.#follow(live, now) : own ? this.#at(own, now) : { x: x + dx, y: y + dy, height: this.#height(state.player.level, tileKey(state.player.x, state.player.y)) + state.player.level * STOREY };
+    const at = live ? this.#follow(live, now) : own ? this.#at(own, now) : { x: x + dx, y: y + dy, height: this.#height(state.player.level, state.player.x, state.player.y) + state.player.level * STOREY };
     this.#lighting.frame(now, at.x + 0.5, at.y + 0.5);
     // The camera looks at the flat ground, so it climbs with the player.
     const up = at.height / TILE_HEIGHT;
@@ -531,7 +577,8 @@ export class Scene implements Drawn {
       this.#world.setFog(level, null);
       if (level !== 0) this.#world.setLevel(level, null);
     }
-    for (const map of [this.#tiles, this.#placed, this.#upper, this.#built, this.#roofed, this.#rocky, this.#frames, this.#hung, this.#actors, this.#figures, this.#waiting, this.#ground, this.#lying, this.#revealed, this.#large]) map.clear();
+    for (const [level, surfaces] of this.#surfaces) for (const surface of surfaces) this.#world.setSurface(level, surface, null);
+    for (const map of [this.#surfaces, this.#shadows, this.#tiles, this.#placed, this.#upper, this.#built, this.#roofed, this.#rocky, this.#frames, this.#hung, this.#actors, this.#figures, this.#waiting, this.#ground, this.#lying, this.#revealed, this.#large]) map.clear();
     this.#levels.clear();
     this.#solid = new Set();
     this.#seen.clear();
@@ -545,22 +592,33 @@ export class Scene implements Drawn {
   }
 
   /** How high people stand on a tile, above the plain of its level, in art pixels. */
-  #height(level: number, key: number): number {
+  #height(level: number, x: number, y: number): number {
+    const key = tileKey(x, y);
     const tile = this.#state?.levels.get(level)?.get(key);
-    return this.#rest(level, key) + (tile ? groundOf(tile) : 0);
+    return tile ? this.#above(level, x, y, this.#based(level, key, tile, topOf(tile))) : this.#rest(level, key);
   }
 
-  /** The height that the renderer knows and adds by itself, which is that of the water below a bridge: nothing where a cell has no floor. */
-  #terrain(level: number, key: number): number {
+  /** How high something is that stands on a tile, or on the front one of its tiles, above the plain of its level. */
+  #above(level: number, x: number, y: number, { surface, lift }: Footing): number {
+    return lift + frontOf((column, row) => this.#floor(level, surface, tileKey(column, row)), x, y);
+  }
+
+  /** Where a surface has no floor on a tile, the renderer does not know how high the ground below its level is. */
+  #based(level: number, key: number, tile: Tile, { surface, lift }: Footing): Footing {
+    return { surface, lift: floorsOf(tile)[surface] === undefined ? lift + this.#rest(level, key) : lift };
+  }
+
+  /** The height that the renderer knows of a tile's floor. */
+  #floor(level: number, surface: number, key: number): number | undefined {
     const tile = this.#state?.levels.get(level)?.get(key);
-    const base = tile && baseOf(tile);
-    return base === undefined ? 0 : this.#rest(level, key) + base;
+    const floor = tile && floorsOf(tile)[surface];
+    return floor === undefined ? undefined : this.#rest(level, key) + floor;
   }
 
   /** Whatever the height of a tile's objects depends on besides themselves. */
   #footing(level: number, key: number): string | undefined {
     const tile = this.#shown(level)?.get(key);
-    return tile && `${this.#rest(level, key)} ${this.#terrain(level, key)} ${floorsOf(tile)}`;
+    return tile && `${this.#rest(level, key)} ${floorsOf(tile)}`;
   }
 
   /** Storeys stand on the open ground below them, wherever the player is, so that a house keeps its shape on the stairs. */
@@ -623,7 +681,7 @@ export class Scene implements Drawn {
     return guessed;
   }
 
-  /** Larger objects near tiles whose ground moved: they stand on their first tile, not on the one that names them. */
+  /** Larger objects near tiles whose ground moved: they stand on their front tile, not on the one that names them. */
   #lifted(dirty: ReadonlyMap<number, ReadonlySet<number>>): Map<number, Set<number>> {
     const all = new Map<number, Set<number>>();
     for (const [level, keys] of dirty) {
@@ -634,7 +692,7 @@ export class Scene implements Drawn {
       for (const key of keys) {
         if (this.#ground.get(level)?.get(key) === this.#footing(level, key)) continue;
         for (let dy = 0; dy < LARGEST; dy += 1) for (let dx = 0; dx < LARGEST; dx += 1) {
-          const near = tileKey(tileX(key) + dx, tileY(key) + dy);
+          const near = tileKey(tileX(key) - dx, tileY(key) - dy);
           if (large.has(near)) for (const id of drawn.get(near)?.values() ?? []) if (this.#placed.get(id)!.object.part !== undefined) found.add(near);
         }
       }
@@ -741,10 +799,10 @@ export class Scene implements Drawn {
     if (!piece && !roof && !rock) return false;
     this.#art.get(object.face); // The small map takes its colour from the picture.
     const subLayer = Math.floor(object.layer / LAYER_KINDS);
-    const up = this.#rest(level, key) + floorOf(tile, subLayer) + (object.height ?? 0);
-    const foot = up + level * STOREY;
+    const foot = this.#rest(level, key) + floorOf(tile, subLayer) + (object.height ?? 0) + level * STOREY;
+    const { surface, lift } = this.#footingOf(level, key, tile, object);
     const id = this.#next++;
-    const rest: WorldObjectInput = { id, level, tile: [tileX(key), tileY(key)], anchor: 'standing', rank: LayerKind.WALL, subLayer: subLayer * 2, z: up - this.#terrain(level, key) };
+    const rest: WorldObjectInput = { id, level, surface, tile: [tileX(key), tileY(key)], anchor: 'standing', rank: LayerKind.WALL, subLayer: subLayer * 2, z: lift };
     if (piece) this.#built.set(id, { piece, foot, top: foot + heightOf(piece, object), rest });
     else if (rock) this.#rocky.set(id, { rock, foot, rest });
     else this.#roofed.set(id, { roof: roof!, foot, rest: { ...rest, overhead: true } });
@@ -881,7 +939,7 @@ export class Scene implements Drawn {
     const piece: Piece = { stone: wall.piece.stone, south: undefined, east: undefined, [side]: 'wall' };
     this.#frames.set(door, { id, text });
     this.#world.put({
-      ...wall.rest, id, tile: [x, y], rank: LayerKind.LIVING, subLayer: SUB_LAYERS * 2, z: wall.foot + LINTEL - level * STOREY - this.#terrain(level, tileKey(x, y)), pickable: false,
+      ...wall.rest, id, tile: [x, y], rank: LayerKind.LIVING, subLayer: SUB_LAYERS * 2, z: wall.foot + LINTEL - level * STOREY - (this.#floor(level, wall.rest.surface!, tileKey(x, y)) ?? 0), pickable: false,
       shapes: [this.#mason.wall(piece, STOREY - LINTEL, wall.foot + LINTEL, { south: ends, east: ends })],
     });
   }
@@ -909,9 +967,10 @@ export class Scene implements Drawn {
     const footprint = object.part === undefined ? undefined : SHAPES[object.part >> 4];
     if (object.part !== undefined) this.#large.set(level, (this.#large.get(level) ?? new Set<number>()).add(key));
     const [x, y] = firstTile(key, object);
-    // Tilewright adds the height of the tile the art stands on, its first one.
-    const wanted = this.#rest(level, key) + (kind === LayerKind.FLOOR ? 0 : floorOf(tile, subLayer)) + (object.height ?? 0);
-    const z = wanted - this.#terrain(level, tileKey(x, y));
+    const footing = this.#footingOf(level, key, tile, object);
+    const { surface } = footing;
+    // Tilewright adds the height of the tile the art stands on, its front one.
+    const z = footprint ? footing.lift + (this.#floor(level, surface, key) ?? 0) - (this.#floor(level, surface, tileKey(x + footprint[0] - 1, y + footprint[1] - 1)) ?? 0) : footing.lift;
     const living = kind === LayerKind.LIVING;
     const who = living ? this.#identify(object, level, tileX(key), tileY(key)) : undefined;
     const known = who === undefined ? undefined : loose.get(who)?.actor;
@@ -919,7 +978,7 @@ export class Scene implements Drawn {
     if (!ready && !known) return;
     if (known) loose.delete(who!);
     const id = known?.id ?? this.#next++;
-    const drawn = ready && this.#input(level, x, y, z, object, frames, shown, footprint, key, id);
+    const drawn = ready && this.#input(level, surface, x, y, z, object, frames, shown, footprint, key, id);
     if (drawn) this.#fades.put(who ?? '', drawn, this.#shows(level, key, tile!, object, who, known !== undefined || atOnce, lost), now);
     // Faces can have neither several pictures nor another size.
     if (drawn && kind === LayerKind.EFFECT && drawn.anchor === 'standing' && drawn.frame && !footprint && !object.double && !object.off
@@ -937,7 +996,14 @@ export class Scene implements Drawn {
     if (layers === undefined) this.#tiles.set(level, (layers = new Map()));
     const here = layers.get(key) ?? new Map<number, number>();
     layers.set(key, here.set(object.layer, id));
-    if (who !== undefined) this.#walk(who, id, known, [x, y], object.off, wanted + level * STOREY, object.align ?? 0, z, now);
+    if (who !== undefined) this.#walk(who, id, known, [x, y], object.off, this.#above(level, ...frontTile([x, y], footprint), { surface, lift: z }) + level * STOREY, object.align ?? 0, { surface, lift: z }, now);
+  }
+
+  /** What an object stands on. A floor is a surface itself. */
+  #footingOf(level: number, key: number, tile: Tile, { layer, height = 0 }: MapObject): Footing {
+    const subLayer = Math.floor(layer / LAYER_KINDS);
+    if (layer % LAYER_KINDS === LayerKind.FLOOR) return { surface: subLayer, lift: 0 };
+    return this.#based(level, key, tile, footingOf(tile, subLayer, height));
   }
 
   /** How much of an object shows at first: all of it, unless it has just come into sight. */
@@ -962,14 +1028,15 @@ export class Scene implements Drawn {
 
   /** How an object looks. */
   #input(
-    level: number, x: number, y: number, z: number, object: MapObject, frames: readonly number[], shown: readonly Sprite[],
+    level: number, surface: number, x: number, y: number, z: number, object: MapObject, frames: readonly number[], shown: readonly Sprite[],
     footprint: readonly [number, number] | undefined, key: number, id: number,
   ): WorldObjectInput {
     const kind = object.layer % LAYER_KINDS;
     const subLayer = Math.floor(object.layer / LAYER_KINDS);
     const living = kind === LayerKind.LIVING;
     const first = shown[0]!;
-    const flat = (kind === LayerKind.FLOOR || kind === LayerKind.FLOOR_MASK) && z === 0 && !footprint && !object.align && !object.off
+    const tile = this.#state!.levels.get(level)?.get(tileKey(x, y));
+    const flat = (kind === LayerKind.FLOOR || kind === LayerKind.FLOOR_MASK) && z === 0 && tile !== undefined && floorsOf(tile)[surface] !== undefined && !footprint && !object.align && !object.off
       && !object.rotate && !object.zoom && first.frame.width <= TILE_WIDTH + 4 && first.frame.height <= FLAT;
     // Below 0 it is mirrored, which Tilewright cannot do yet, so only the size counts.
     const zoom = object.zoom?.map((percent) => (percent === 0 ? 1 : Math.min(MAXIMUM_SCALE, Math.abs(percent) / 100))) as [number, number] | undefined;
@@ -978,9 +1045,11 @@ export class Scene implements Drawn {
     const [right, down] = onScreen(...object.off ?? MIDDLE);
     const size = footprint ?? [1, 1];
     const pivot = ({ frame }: Sprite) => pivotOf(frame, size, zoom, object.rotate);
+    const shadow = { height: Math.min(60, Math.max(...shown.map(({ frame }) => frame.height)) * 0.9), radius: 0.22 * Math.max(...size) };
+    if (living) this.#shadows.set(id, shadow);
     const least = Math.min(...shown.map(({ frame }) => Math.min(frame.width, frame.height)));
     return {
-      id, level, tile: [x, y], anchor: flat ? 'ground' : 'standing', rank: kind, subLayer: subLayer * 2,
+      id, level, surface, tile: [x, y], anchor: flat ? 'ground' : 'standing', rank: kind, subLayer: subLayer * 2,
       ...(shown.length === 1 ? { texture: first.texture, frame: first.frame, pivot: pivot(first) } : {
         animation: {
           frames: shown.map((sprite) => ({ texture: sprite.texture, frame: sprite.frame, pivot: pivot(sprite), millis: Math.max(1, object.animated!.speed) * TICK_MS })),
@@ -1004,7 +1073,7 @@ export class Scene implements Drawn {
         ...(living && {
           // Tilewright takes no more than half of the shorter side.
           contact: { radius: Math.min(0.3 * Math.max(...size), Math.min(...size) / 2), strength: 0.6 },
-          shadow: { height: Math.min(60, Math.max(...shown.map(({ frame }) => frame.height)) * 0.9), radius: 0.22 * Math.max(...size) },
+          ...(!(tile && isDeck(tile, surface)) && { shadow }),
         }),
       }),
     };
@@ -1017,6 +1086,7 @@ export class Scene implements Drawn {
     this.#roofed.delete(id);
     this.#rocky.delete(id);
     this.#hung.delete(id);
+    this.#shadows.delete(id);
     this.#unframe(id);
     const upper = this.#upper.get(id);
     if (upper === undefined) return;
@@ -1025,19 +1095,19 @@ export class Scene implements Drawn {
     this.#upper.delete(id);
   }
 
-  #walk(who: string, id: number, known: Actor | undefined, tile: readonly [number, number], [dx, dy]: Off = MIDDLE, height: number, align: number, base: number, now: number): void {
+  #walk(who: string, id: number, known: Actor | undefined, tile: readonly [number, number], [dx, dy]: Off = MIDDLE, height: number, align: number, footing: Footing, now: number): void {
     const to = { x: tile[0] + dx, y: tile[1] + dy, height };
     if (who === 'self' && this.#live) {
-      this.#actors.set(who, { id, tile, from: this.#live, to: this.#live, start: now, duration: 1, stepped: now, pace: PACE_MS, settled: true, align, base });
+      this.#actors.set(who, { id, tile, from: this.#live, to: this.#live, start: now, duration: 1, stepped: now, pace: PACE_MS, settled: true, align, footing });
       return;
     }
     if (known === undefined || Math.max(Math.abs(known.to.x - to.x), Math.abs(known.to.y - to.y)) > STRIDE) {
-      this.#actors.set(who, { id, tile, from: to, to, start: now, duration: 1, stepped: now, pace: PACE_MS, settled: true, align, base });
+      this.#actors.set(who, { id, tile, from: to, to, start: now, duration: 1, stepped: now, pace: PACE_MS, settled: true, align, footing });
       return;
     }
     known.tile = tile;
     known.align = align;
-    known.base = base;
+    known.footing = footing;
     known.settled = false;
     if (known.to.x !== to.x || known.to.y !== to.y || known.to.height !== to.height) {
       known.from = this.#at(known, now);
@@ -1061,18 +1131,28 @@ export class Scene implements Drawn {
   #glide(actor: Actor, now: number): void {
     const { x, y, height } = this.#at(actor, now);
     actor.settled = now >= actor.start + actor.duration;
-    const { to, tile: own } = actor;
+    const { to, tile: own, footing } = actor;
     // Drawn from the nearer of the two tiles, or the ground there would cover it.
     const from: readonly [number, number] = [Math.round(actor.from.x), Math.round(actor.from.y)];
     const near = !actor.settled && from[0] + from[1] > own[0] + own[1];
     const tile: readonly [number, number] = near ? from : own;
-    const placed = this.#placed.get(actor.id)!;
-    const change = near ? this.#terrain(placed.level, tileKey(...own)) - this.#terrain(placed.level, tileKey(...from)) : 0;
-    const [right, down] = onScreen(x - tile[0], y - tile[1]);
-    this.#world.update(actor.id, {
-      tile, level: placed.level, z: actor.base + change,
-      offset: [right + actor.align, down - (height - to.height)],
-    });
+    const { level } = this.#placed.get(actor.id)!;
+    const { surface, lift } = near ? this.#nearest(level, tile, height - level * STOREY) : { surface: footing.surface, lift: footing.lift + height - to.height };
+    // On a slope they lean with it, and off a step they fall.
+    const lean = Math.abs(actor.from.height - to.height) <= 2 * SLOPE ? lift - footing.lift : 0;
+    this.#world.update(actor.id, { tile, level, surface, ...this.#stands({ x, y }, tile, { up: lift, lean }, actor.align), ...this.#shade(actor.id, level, tile, surface) });
+  }
+
+  /** The surface of a tile that is the nearest to a height, and how far above it that is. */
+  #nearest(level: number, [x, y]: readonly [number, number], height: number): Footing {
+    const tile = this.#state!.levels.get(level)?.get(tileKey(x, y));
+    let nearest: Footing | undefined;
+    for (const [surface, floor] of (tile ? floorsOf(tile) : []).entries()) {
+      if (floor === undefined) continue;
+      const lift = height - this.#above(level, x, y, { surface, lift: 0 });
+      if (!nearest || Math.abs(lift) <= Math.abs(nearest.lift)) nearest = { surface, lift };
+    }
+    return nearest ?? { surface: 0, lift: height };
   }
 
   /** Sends the heights and fog that changed. */
@@ -1085,10 +1165,17 @@ export class Scene implements Drawn {
       const heights = new Array<number | null>(part.width * part.height).fill(null);
       const fog = new Uint8Array(grid.size);
       const tall = new Uint8Array(grid.size);
+      const decks = new Map<number, number[]>();
       for (const [key, tile] of tiles) {
+        floorsOf(tile).forEach((floor, surface) => {
+          if (floor === undefined || surface === 0) return;
+          const keys = decks.get(surface);
+          if (keys) keys.push(key);
+          else decks.set(surface, [key]);
+        });
         const at = grid.at(key);
         if (at < 0) continue;
-        const floor = baseOf(tile);
+        const [floor] = floorsOf(tile);
         if (floor !== undefined) heights[(tileY(key) - part.origin[1]) * part.width + tileX(key) - part.origin[0]] = this.#rest(level, key) + floor;
         if (tile.objects.size === 0) continue;
         this.#see(fog, at, key, tile);
@@ -1099,6 +1186,7 @@ export class Scene implements Drawn {
         // The same ground as before.
       } else if (level === 0) this.#world.setHeights(values);
       else this.#world.setLevel(level, { elevation: level * STOREY, heights: values });
+      this.#lay(level, decks);
       // Open ground fades out where the known ends; trees, walls and upper floors do not.
       const spread = grid.spread(fog, part, 1, level === state.player.level ? tall : undefined);
       if (this.#sent.changed(`fog ${level}`, place, spread)) this.#world.setFog(level, { ...part, tiles: spread });
@@ -1106,11 +1194,30 @@ export class Scene implements Drawn {
     for (const level of [...this.#levels]) {
       if (state.levels.has(level)) continue;
       this.#levels.delete(level);
+      for (const surface of this.#surfaces.get(level) ?? []) {
+        this.#world.setSurface(level, surface, null);
+        this.#sent.forget(`${level} surface ${surface}`);
+      }
+      this.#surfaces.delete(level);
       this.#sent.forget(`${level}`);
       this.#sent.forget(`fog ${level}`);
       this.#world.setFog(level, null);
       if (level === 0) this.#world.setHeights({ origin: [0, 0], width: 0, height: 0, values: [] });
       else this.#world.setLevel(level, null);
+    }
+  }
+
+  /** Sends the surfaces of a level over its own ground. One that has gone stays without any tiles, since something on it may still be fading out. */
+  #lay(level: number, decks: ReadonlyMap<number, readonly number[]>): void {
+    const known = this.#surfaces.get(level) ?? new Set<number>();
+    if (decks.size > 0) this.#surfaces.set(level, known);
+    for (const surface of decks.keys()) known.add(surface);
+    for (const surface of known) {
+      const keys = decks.get(surface) ?? [];
+      const [[left, width], [top, height]] = [extent(keys.map(tileX)), extent(keys.map(tileY))];
+      const values = new Array<number | null>(width * height).fill(null);
+      for (const key of keys) values[(tileY(key) - top) * width + tileX(key) - left] = this.#floor(level, surface, key)!;
+      if (this.#sent.changed(`${level} surface ${surface}`, [left, top, width], values)) this.#world.setSurface(level, surface, { origin: [left, top], width, height, values });
     }
   }
 
@@ -1135,6 +1242,14 @@ function besides(key: number): number[] {
   const [x, y] = [tileX(key), tileY(key)];
   return [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]].map(([dx, dy]) => tileKey(x + dx!, y + dy!));
 }
+
+/** The lowest of some whole numbers, and how many there are from it to the highest. */
+function extent(values: readonly number[]): readonly [number, number] {
+  const [low, high] = values.reduce(([low, high], value) => [Math.min(low, value), Math.max(high, value)], [Infinity, -Infinity]);
+  return low > high ? [0, 0] : [low, high - low + 1];
+}
+/** The front tile of those that a larger object covers from its first one on. */
+const frontTile = ([x, y]: readonly [number, number], [across, down]: readonly [number, number] = [1, 1]): readonly [number, number] => [x + across - 1, y + down - 1];
 
 /** The first tile of an object, on which its picture stands; the wire names it on any that is in sight. */
 function firstTile(key: number, { part }: MapObject): readonly [number, number] {

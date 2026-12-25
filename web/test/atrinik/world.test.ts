@@ -664,7 +664,7 @@ test('numbers show where somebody was hit, and those on the player as their own'
   world.fight(message<Fight>({ case: 'fight', value: { tick: 3, hits: [
     { by: 7, on: 9, result: Hit_Result.HIT, amount: 3 }, { by: 9, on: 7, result: Hit_Result.MISSED }, { by: 0, on: 7, result: Hit_Result.HIT, amount: 1, damage: 'poison' }, { by: 7, on: 99, result: Hit_Result.HIT, amount: 3 },
   ] } }));
-  const at = { level: 0, subLayer: 0 };
+  const at = { level: 0 };
   assert.deepEqual(shown, [
     { ...at, x: 8, y: 8.75, kind: 'damage', value: 3, isOwn: false }, { ...at, x: 10, y: 10, kind: 'miss', value: 0, isOwn: true }, { ...at, x: 10, y: 10, kind: 'damage', value: 1, isOwn: true },
   ]);

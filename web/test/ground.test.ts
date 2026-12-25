@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { frontOf, STRETCH } from '../src/world/ground.ts';
+
+const rows = (...heights: (number | undefined)[][]) => (x: number, y: number) => heights[y]?.[x];
+
+test('the ground bends as on the bridge of Asteria: to the highest, over steps of 8 at most, and without cracks', () => {
+  assert.deepEqual(STRETCH, { rule: 'max', cliffThreshold: 8, linkedCorners: true });
+});
+
+test('things stand as high as the ground is drawn at the front corner of their tile', () => {
+  const road = [0, 8, 48, 48, 40, 0].map((height) => [height, height]);
+  assert.deepEqual(road.map((_, y) => frontOf(rows(...road), 0, y)), [8, 8, 48, 48, 40, 0]);
+  assert.equal(frontOf(rows([undefined, 8], [8, 8]), 0, 0), 0, 'nothing is known of the ground there');
+  assert.equal(frontOf(rows([5]), 0, 0), 5, 'nor around it');
+});
+
+test('neighbours on a hillside meet, however steep it is across their corner', () => {
+  // It rises by 6 along each side, so by 12 across.
+  const hill = (x: number, y: number) => 6 * (x + y);
+  assert.equal(frontOf(hill, 0, 0), 12);
+  // A step past the limit stays one, but for a way around it.
+  assert.equal(frontOf(rows([0, 24], [0, 24]), 0, 0), 0);
+  assert.equal(frontOf(rows([0, 14], [7, 14]), 0, 0), 14);
+  assert.equal(frontOf(rows([0, undefined], [undefined, 6]), 0, 0), 0, 'and nothing joins over a corner alone');
+});

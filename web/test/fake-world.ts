@@ -35,6 +35,25 @@ export class FakeWorld {
   get(id: number) { return this.objects.get(id); }
   remove(id: number) { return this.objects.delete(id); }
   clear() { this.objects.clear(); return this; }
+  setSurface(level: number, surface: number, value: Any | null) {
+    assert.ok(Number.isInteger(surface) && surface > 0, `a surface needs a number from 1 up: ${surface}`);
+    if (value) checkHeights(value);
+    const map = (this.set['setSurface'] ??= new Map());
+    if (value) map.set(`${level} ${surface}`, value);
+    else map.delete(`${level} ${surface}`);
+    return this;
+  }
+  /** Fails where Tilewright would refuse to draw: an object on a surface that is not there, or ground where its surface has none. */
+  submit() {
+    for (const { id, level = 0, surface = 0, tile: [x, y], anchor } of this.objects.values()) {
+      const field = surface > 0 ? this.set['setSurface']?.get(`${level} ${surface}`) : level === 0 ? this.set['setHeights']?.get('') : this.set['setLevel']?.get(level)?.heights;
+      assert.ok(field || surface === 0, `object ${id} is on a surface that is not there: ${level} ${surface}`);
+      if (anchor !== 'ground') continue;
+      const [column, row] = [x - (field?.origin[0] ?? 0), y - (field?.origin[1] ?? 0)];
+      const height = field && column >= 0 && row >= 0 && column < field.width && row < field.height ? field.values[row * field.width + column] : surface > 0 ? null : 0;
+      assert.notEqual(height, null, `ground ${id} at ${x},${y} lies where surface ${surface} of level ${level} has none`);
+    }
+  }
 }
 for (const name of ['setLevel', 'setFog', 'setWalls', 'setAmbient', 'setLight']) {
   (FakeWorld.prototype as Any)[name] = function (this: FakeWorld, key: unknown, value: unknown) {

@@ -8,6 +8,7 @@ import type { WorldView } from './play/play.ts';
 import { renderers, type Backend } from './renderer.ts';
 import { ZOOMS } from './settings.ts';
 import { Finds, type Screen } from './world/finds.ts';
+import { STRETCH } from './world/ground.ts';
 import { LayerKind, type MapState, type MapUpdate } from './world/map.ts';
 import { Names } from './world/names.ts';
 import { Bars } from './world/bars.ts';
@@ -19,7 +20,6 @@ import { Scene, type Placed } from './world/scene.ts';
 import { TILE_HEIGHT, TILE_WIDTH } from './world/grid.ts';
 import { Veil } from './veil.ts';
 
-const CLIFF = 26;
 /** How long the first view waits for its pictures. */
 const PICTURES_MS = 15_000;
 /** Milliseconds between two takings-up of more of the world, which cast the shadows anew. */
@@ -165,7 +165,7 @@ export class Game implements WorldView {
     this.#renderer = renderer;
     this.#world = renderer.world({
       projection: { kind: 'isometric', tileWidth: TILE_WIDTH, tileHeight: TILE_HEIGHT },
-      clearColor: [0, 0, 0, 1], stretch: { cliffThreshold: CLIFF },
+      clearColor: [0, 0, 0, 1], stretch: STRETCH,
     });
     let complete = () => {};
     const upload = (id: number, pixels: Pixels) => renderer.uploadTexture({ id, ...pixels });
