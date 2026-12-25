@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { World } from '@seraphinastudios/tilewright-render';
 import { FakeWorld } from './fake-world.ts';
-import { Cover, type Structure } from '../src/world/cover.ts';
+import { Cover, type Structure, type Structured } from '../src/world/cover.ts';
 import { HIDDEN, lamp, LIGHTING, serverLight } from '../src/world/look.ts';
 import { tileKey, type MapObject, type MapState, type MapUpdate, type Tile } from '../src/world/map.ts';
 import { Scene, type Sprites } from '../src/world/scene.ts';
@@ -22,9 +22,9 @@ const state = (x: number, y: number, levels: Record<number, Tiles>, at = 0): Map
   player: { x, y, level: at, subLayer: 0 }, position: [x, y], levels: new Map(Object.entries(levels).map(([depth, tiles]) => [Number(depth), level(tiles)])),
 });
 
-function start(missing = new Set<number>(), names: Record<number, string> = {}) {
+function start(missing = new Set<number>(), names: Record<number, string> = {}, maps?: Structured) {
   const world = new FakeWorld();
-  const cover = new Cover();
+  const cover = new Cover(maps);
   const art: Sprites = {
     get: (face) => missing.has(face) ? undefined : { texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: face === 1 ? 23 : 60 } },
     loading: (face) => missing.has(face), outline: () => undefined, name: (face) => names[face] ?? 'x',
@@ -162,11 +162,9 @@ test('the storeys of a house beside the player do not move when they go upstairs
   }
 });
 
-/** Where everything is drawn, and how high the ground of each level is. */
+/** Where everything is drawn, and how high. */
 const placesOf = ({ world, scene }: ReturnType<typeof start>) => [...world.objects.values()]
   .map(({ id, level: at, tile: place }) => `${at} ${place} ${scene.find(id)!.object.face}: ${scene.stand(id)!.foot.height}`).sort();
-const GROUND = [0, 20, 50];
-const groundAt = (x: number) => tile([object(FLOOR, 1, { height: GROUND[(x >> 2) % 3]! })], { height: GROUND[(x >> 2) % 3]! });
 
 test('upstairs, nothing moves while the ground below comes and goes', () => {
   const it = start();
@@ -212,34 +210,67 @@ test('the ground is forgotten far away and on a new map', () => {
   assert.deepEqual([height(0, { 0: hall, 1: upstairs }), height(0, { 1: upstairs }, true)], [100, 50]);
 });
 
+test('what a whole map says of the ground counts before what was seen', () => {
+  const { scene, show, cover } = start(undefined, undefined, { whole: true, version: 0, stops: () => undefined, height: (_, x) => (x === 0 ? 50 : undefined) });
+  const ground = tile([object(FLOOR, 1, { height: 20 })], { height: 20 });
+  const at = state(0, 0, { 0: { '0,0': ground, '1,0': ground }, 1: { '0,0': tile([object(FLOOR, 1)]), '1,0': tile([object(FLOOR, 1)]) } }, 1);
+  cover.apply(over(0), at);
+  show(at);
+  assert.deepEqual([scene.spot(0, 0, 1).height, scene.spot(1, 0, 1).height], [100, 70]);
+});
+
 test('however levels come and go, all is as high as for one who has seen the same ground at once', () => {
   let seed = 11;
   const chance = (below: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return Math.floor((seed / 2 ** 32) * below); };
-  for (let run = 0; run < 20; run += 1) {
+  const DECK = 30;
+  let recalled = 0;
+  for (let run = 0; run < 30; run += 1) {
     const kept = start();
-    const seen: Tiles = {};
-    let levels: Record<number, Tiles> = {};
-    for (let step = 0; step < 12; step += 1) {
-      const own = chance(2);
-      levels = Object.fromEntries([0, 1, 2].filter((depth) => depth === own || chance(4) > 0).map((depth) => {
-        const tiles = { ...levels[depth] };
+    let [seen, levels, ground, px, py]: [Tiles, Record<number, Tiles>, number, number, number] = [{}, {}, 0, 0, 0];
+    const within = (tiles: Tiles, reach: number) => Object.fromEntries(Object.entries(tiles).filter(([at]) => {
+      const [x, y] = at.split(',').map(Number);
+      return Math.max(Math.abs(x! - px), Math.abs(y! - py)) <= reach;
+    }));
+    /** The ground does not move, but that of another level is another. */
+    const base = (x: number) => [0, 20, 50][((x >> 2) + ground + 3) % 3]!;
+    const isDeck = (x: number, y: number) => (x + y) % 5 === 0;
+    for (let step = 0; step < 20; step += 1) {
+      // Now and then far along one of the axes and back, where all but the memory has forgotten the place.
+      if (chance(4) === 0) px = px === 0 ? 45 : 0;
+      if (chance(4) === 0) py = py === 0 ? 45 : 0;
+      if (chance(8) === 0) [ground, seen, levels] = [-1 - ground, {}, {}];
+      const own = ground + chance(2);
+      levels = Object.fromEntries([-1, 0, 1, 2].filter((depth) => depth === own || chance(4) > 0).map((depth) => {
+        const tiles = within(levels[depth] ?? {}, 29);
         for (let i = 0; i < 12; i += 1) {
-          const [x, y] = [2 + chance(8), 2 + chance(5)];
+          const [x, y] = [px + 2 + chance(8), py + 2 + chance(5)];
+          const height = depth === ground ? base(x) : 0;
           if (chance(3) === 0) delete tiles[`${x},${y}`];
-          else tiles[`${x},${y}`] = depth === 0 ? groundAt(x) : tile([...(chance(2) ? [object(FLOOR, 1)] : []), object(WALL, 2 + chance(3))]);
+          else if (depth === ground) tiles[`${x},${y}`] = tile([object(FLOOR, 1, { height }), ...(isDeck(x, y) ? [object(FLOOR + 7, 6, { height: height + DECK })] : [])], { height: height + (isDeck(x, y) ? DECK : 0) });
+          else tiles[`${x},${y}`] = tile([...(chance(2) ? [object(FLOOR, 1)] : []), ...(chance(3) ? [] : [object(FLOOR + 7, 6, { height: 6 })]), object(WALL, 2 + chance(3))]);
         }
         return [depth, tiles];
       }));
-      Object.assign(seen, levels[0]);
-      const next = state(0, 0, levels, own);
+      seen = { ...within(seen, 40), ...levels[ground] };
+      const next = { ...state(px, py, levels, own), ground };
       const fresh = start();
       for (const { cover } of [kept, fresh]) cover.apply(over(0), next);
       kept.show(next, step);
-      fresh.show(state(0, 0, { 0: seen, 1: {} }, own), step);
+      fresh.show({ ...state(px, py, { [own]: {}, [ground]: seen }, own), ground }, step);
       fresh.show(next, step);
-      assert.deepEqual(placesOf(kept), placesOf(fresh), `run ${run}, step ${step}`);
+      const where = `run ${run}, step ${step}`;
+      assert.deepEqual(placesOf(kept), placesOf(fresh), where);
+      for (const [depth, tiles] of Object.entries(levels)) for (const [at, { objects }] of Object.entries(tiles)) {
+        const [level, x, y] = [Number(depth), ...at.split(',').map(Number)] as [number, number, number];
+        if (level > ground && !seen[at]) continue;
+        if (level > ground && !levels[ground]?.[at]) recalled += 1;
+        const below = level * 50 + (level > ground ? base(x) + (isDeck(x, y) ? DECK : 0) : 0);
+        const floors = [0, 1, 2].map((subLayer) => objects.get(FLOOR + 7 * subLayer)?.height ?? 0);
+        assert.deepEqual([undefined, 0, 1, 2].map((subLayer) => kept.scene.spot(x, y, level, subLayer).height), [Math.max(...floors), ...floors].map((floor) => below + floor), `${where}, ${depth} ${at}`);
+      }
     }
   }
+  assert.ok(recalled > 500, `only ${recalled} tiles stood on ground out of sight`);
 });
 
 test('a picture with a zoom below 0 has its size', () => {

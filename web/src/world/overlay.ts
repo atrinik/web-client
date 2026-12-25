@@ -1,4 +1,5 @@
-import type { Hit } from './map.ts';
+import type { Hit, MapUpdate } from './map.ts';
+import type { Scene } from './scene.ts';
 
 /** A place in the world: a tile, with fractions, and the height above the flat ground in art pixels. */
 export interface Spot { readonly x: number; readonly y: number; readonly height: number }
@@ -26,6 +27,11 @@ export class Overlay {
     this.#mark.append(this.#name, this.#health);
     this.#mark.hidden = true;
     this.element.append(this.#mark);
+  }
+
+  /** Shows the numbers of an update where those stand who were hurt, which may be below a deck. */
+  hits({ hits, state: { player } }: MapUpdate, scene: Pick<Scene, 'shows' | 'spot'>, now: number): void {
+    for (const hit of hits) if (scene.shows(hit.level)) this.hit(hit, scene.spot(hit.x, hit.y, hit.level, hit.subLayer), hit.x === player.x && hit.y === player.y && hit.level === player.level, now);
   }
 
   /** Shows a number where something was hurt. */

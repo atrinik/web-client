@@ -217,12 +217,32 @@ test('rooms never entered stay dark, and what is out of sight is dimmed', () => 
   assert.deepEqual([tile(world, 0, 12, 12)!.fog, tile(world, 0, 30, 30)!.fog], [false, true]);
 });
 
+/** An opening from 4,4 to 6,6 with walls to the north and west of it, but a railing at 6,3, and floors around. */
+const RAILING = { ...WALL, opaque: false };
+const GALLERY = piece((x, y) => (x >= 4 && y >= 4 && x <= 6 && y <= 6 ? undefined : { ground: GRASS, zone: 2, ...((x === 3 || y === 3) && { things: [x === 6 ? RAILING : WALL] }) }));
+
 test('from upstairs, a hall below shows with its walls at the far edges of the opening', () => {
-  // An opening from 4,4 to 6,6 with walls to the north and west of it, and floors around.
-  const upstairs = piece((x, y) => (x >= 4 && y >= 4 && x <= 6 && y <= 6 ? undefined : { ground: GRASS, ...((x === 3 || y === 3) && { things: [WALL] }) }));
-  const atlas = atlasOf({ hall: piece(() => ({ ground: GRASS, things: [WALL] })), upstairs }, [[0, 0, 0, 'hall'], [1, 0, 0, 'upstairs']]);
-  const shown = Array.from({ length: 9 }, (_, y) => Array.from({ length: 9 }, (_, x) => (atlas.through(0, x, y, 1) ? '#' : '.')).join(''));
-  assert.deepEqual(shown, ['.........', '.........', '.........', '...####..', '...####..', '...####..', '...####..', '.........', '.........']);
+  // One more level up there is a floor over 3,4 and a wall over 3,5.
+  const attic = piece((x, y) => (x === 3 && (y === 4 || y === 5) ? { ground: GRASS, things: y === 5 ? [WALL] : [] } : undefined));
+  const atlas = atlasOf({ hall: piece(() => ({ ground: GRASS, things: [WALL] })), upstairs: GALLERY, attic }, [[0, 0, 0, 'hall'], [1, 0, 0, 'upstairs'], [2, 0, 0, 'attic']]);
+  const from = (level: number) => Array.from({ length: 5 }, (_, y) => Array.from({ length: 8 }, (_, x) => (atlas.through(0, x, y + 3, level) ? '#' : '.')).join(''));
+  assert.deepEqual(from(1), ['...###..', '...####.', '...####.', '...####.', '........']);
+  assert.deepEqual(from(2), ['...###..', '....###.', '...####.', '...####.', '........']);
+});
+
+test('whoever goes upstairs still sees the walls of the hall that they were in', () => {
+  const { world, deliver } = start(0, 5.5, 5.5);
+  world.list(LIST);
+  world.use(pack());
+  deliver(1, piece((x, y) => ({ ground: GRASS, zone: 2, things: x === 3 || y === 3 ? [WALL] : [] })));
+  deliver(2, GALLERY);
+  world.fill();
+  assert.ok(tile(world, 0, 8, 8), 'seen from below');
+  world.see(message<Sight>({ case: 'sight', value: { tick: 2, things: [{ id: 7, position: position(1, 8.5, 8.5), facing: 0 }] } }));
+  world.own(performance.now() + 1000);
+  world.fill();
+  assert.equal(world.state!.player.level, 1);
+  assert.deepEqual([[5, 5], [3, 5], [5, 3], [6, 3], [8, 8]].map(([x, y]) => tile(world, 0, x!, y!) !== undefined), [true, true, true, false, false]);
 });
 
 test('the ground below a house is known for what stands on it, also while it does not show', () => {
