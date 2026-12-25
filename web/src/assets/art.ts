@@ -2,6 +2,7 @@ import type { TextureHandle } from '@seraphinastudios/tilewright-render';
 import type { Colors } from './colors.ts';
 import { assetCrc } from './crc.ts';
 import { outline, points } from './outline.ts';
+import { cut, type Part, type Piece } from './pieces.ts';
 
 /** A face of the server's own list. Numbers differ between servers. */
 export interface FaceEntry { readonly name: string; readonly size: number; readonly crc: number }
@@ -40,6 +41,9 @@ export interface Sprite {
   readonly frame: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
 }
 
+/** Pieces of a larger picture, with nothing for tiles over which it has nothing. */
+export type Pieces = readonly (Sprite & Piece | undefined)[];
+
 export interface Pixels { readonly width: number; readonly height: number; readonly rgba: Uint8Array | Uint8ClampedArray }
 
 export interface ArtSource {
@@ -61,6 +65,8 @@ export interface Outline { readonly sprite: Sprite; readonly points: readonly (r
 type Entry = Sprite | 'loading' | 'missing';
 /** The textures of outlines, by the numbers of their faces from here. */
 const OUTLINES = 200_000;
+/** The textures of larger pictures cut into pieces, likewise. */
+const PIECES = 300_000;
 
 /**
  * Finds the art of the server's faces: in the packed atlases if they hold the
@@ -73,6 +79,7 @@ export class Art {
   readonly #ready: () => void;
   readonly #sprites = new Map<number, Entry>();
   readonly #outlines = new Map<number, Outline | undefined>();
+  readonly #pieces = new Map<number, Pieces | 'loading' | 'missing'>();
   readonly #atlases = new Map<number, Promise<TextureHandle>>();
   readonly #uploaded = new Map<number, TextureHandle>();
   /** Faces that came from the server because the atlases lack them. */
@@ -157,6 +164,28 @@ export class Art {
       this.#outlines.set(face, { sprite: { texture, frame: { x: 0, y: 0, width: line.width, height: line.height } }, points: points(pixels) });
     }).catch((error: unknown) => console.warn(`no outline for ${entry.name}:`, error));
     return undefined;
+  }
+
+  /** A picture over several tiles cut into one for each part of them, which are always the same for a face; undefined if that fails. */
+  pieces(face: number, tiles: readonly [number, number], pivot: readonly [number, number], parts: readonly Part[]): Pieces | 'loading' | undefined {
+    const known = this.#pieces.get(face);
+    if (known) return known === 'missing' ? undefined : known;
+    const entry = this.#faces[face];
+    if (!entry) return undefined;
+    this.#pieces.set(face, 'loading');
+    this.pending += 1;
+    this.#file(face, entry).then((whole) => {
+      const { pixels, pieces } = cut(whole, tiles, pivot, parts);
+      const texture = this.#source.upload(PIECES + face, pixels);
+      this.#pieces.set(face, pieces.map((piece) => piece && { texture, ...piece }));
+    }).catch((error: unknown) => {
+      this.#pieces.set(face, 'missing');
+      console.warn(`${entry.name} stays in one piece:`, error);
+    }).finally(() => {
+      this.pending -= 1;
+      this.#ready();
+    });
+    return 'loading';
   }
 
   async #file(face: number, entry: FaceEntry): Promise<Pixels> {

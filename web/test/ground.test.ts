@@ -30,3 +30,7 @@ test('the game has Tilewright bend the ground as the heights of things here expe
   // A game needs a browser, so this reads what it asks for.
   assert.match(readFileSync(new URL('../src/game.ts', import.meta.url), 'utf8'), /\bstretch: STRETCH\b/);
 });
+
+test('the game lets what stands end at the floor above it', () => {
+  assert.match(readFileSync(new URL('../src/game.ts', import.meta.url), 'utf8'), /\bcutAtFloors: true\b/);
+});
