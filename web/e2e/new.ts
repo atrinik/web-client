@@ -19,7 +19,7 @@ import { readFileSync } from 'node:fs';
 import { decodeClient, encodeServer, Refused_Reason } from '@atrinik/play-protocol';
 import type { Page, WebSocketRoute } from 'playwright-core';
 import type { Play } from '../src/atrinik/play.ts';
-import { atMost, BROWSERS, local, pageWith, screenshots } from './local.ts';
+import { atMost, BROWSERS, local, pageWith, screenshots, secret } from './local.ts';
 
 const [name = 'chromium', directory = 'e2e/screenshots'] = process.argv.slice(2);
 assert.ok(name in BROWSERS, `one of ${Object.keys(BROWSERS).join(', ')}`);
@@ -110,9 +110,9 @@ try {
   const fits = async (of: Page) => assert.ok(await of.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page is not too wide');
   const register = async (code: string, who = account!) => {
     await page.fill('[name=account]', who);
-    await page.fill('[name=password]', password);
-    await page.fill('[name=again]', password);
-    await page.fill('[name=invite]', code);
+    await secret(page, 'password', password);
+    await secret(page, 'again', password);
+    await secret(page, 'invite', code);
     await page.getByRole('button', { name: 'Create account' }).click();
   };
   if (invite) {
@@ -126,7 +126,7 @@ try {
   }
   const logIn = async (word: string, of = page, who = account!) => {
     await of.fill('[name=account]', who);
-    await of.fill('[name=password]', word);
+    await secret(of, 'password', word);
     await of.getByRole('button', { name: 'Log in' }).last().click();
   };
   const isTransport = await page.evaluate(async (from) => 'WebTransport' in window && 'webtransport' in await (await fetch(from)).json(), new URL('info', server.replace(/^ws/, 'http')).href);
