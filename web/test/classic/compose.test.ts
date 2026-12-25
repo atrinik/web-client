@@ -210,6 +210,20 @@ test('a cave below does not show from above, nor do its explored parts through t
   assert.deepEqual(faces(5, 5, -1), {});
 });
 
+test('from upstairs, the hall below shows with its walls at the far edges of the opening', () => {
+  const wall = { ...cell([thing(FLOOR, 2), thing(WALL, 3)], ROOFED), occluder: { bits: 1, sides: 0xffff, down: 0 } };
+  const [hall, railing] = [cell([thing(FLOOR, 1), thing(WALL, 4)], ROOFED), cell([thing(FLOOR, 2), thing(WALL, 5)], ROOFED)];
+  // An opening from 4,4 to 6,6: walls to the north and west of it, a railing to the east and a floor to the south.
+  const upstairs = sheet({ level: 1, sky: 0, cells: [cell([], ROOFED), wall, railing, cell([thing(FLOOR, 2)], ROOFED)],
+    tiles: (x, y) => (x >= 4 && y >= 4 && x <= 6 && y <= 6 ? 0 : x === 3 && y >= 3 && y <= 6 || y === 3 && x >= 3 && x <= 6 ? 1 : x === 7 ? 2 : 3) });
+  const { update, at } = world([sheet({ sky: 0, cells: [hall] }), upstairs]);
+  const all = Array.from({ length: 100 }, (_, i) => [i % 10, Math.floor(i / 10)] as const);
+  update(all.map(([x, y]) => [x, y, live([object(FLOOR, 1), object(WALL, 4)])]));
+  update(all.map(([x, y]) => [x, y, undefined]), { level: 1, x: 8 });
+  const shown = Array.from({ length: 10 }, (_, y) => Array.from({ length: 10 }, (_, x) => (at(x, y) ? '#' : '.')).join(''));
+  assert.deepEqual(shown, ['..........', '..........', '..........', '...####...', '...####...', '...####...', '...####...', '..........', '..........', '..........']);
+});
+
 test('the lights of a room come with its tiles', () => {
   const emitter = { radius: 4, flicker: false, color: [255, 200, 100] as const };
   const { at } = world([sheet({ cells: [cell([grass])], lights: [{ x: 3, y: 4, emitter }] })]);

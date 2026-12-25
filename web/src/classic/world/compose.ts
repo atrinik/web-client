@@ -366,7 +366,7 @@ export class Composer implements Structured {
   #visible(level: number, x: number, y: number): boolean {
     const { player } = this.#live!;
     return this.#atlas.exposed(level, x, y)
-      || (this.#explored.get(level)?.has(tileKey(x, y)) === true && (level >= player.level || this.#atlas.clear(level, x, y, player.level)));
+      || (this.#explored.get(level)?.has(tileKey(x, y)) === true && (level >= player.level || this.#atlas.through(level, x, y, player.level)));
   }
 
   #tile(level: number, key: number): Tile | undefined {

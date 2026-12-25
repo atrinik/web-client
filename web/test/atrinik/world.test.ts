@@ -217,6 +217,14 @@ test('rooms never entered stay dark, and what is out of sight is dimmed', () => 
   assert.deepEqual([tile(world, 0, 12, 12)!.fog, tile(world, 0, 30, 30)!.fog], [false, true]);
 });
 
+test('from upstairs, a hall below shows with its walls at the far edges of the opening', () => {
+  // An opening from 4,4 to 6,6 with walls to the north and west of it, and floors around.
+  const upstairs = piece((x, y) => (x >= 4 && y >= 4 && x <= 6 && y <= 6 ? undefined : { ground: GRASS, ...((x === 3 || y === 3) && { things: [WALL] }) }));
+  const atlas = atlasOf({ hall: piece(() => ({ ground: GRASS, things: [WALL] })), upstairs }, [[0, 0, 0, 'hall'], [1, 0, 0, 'upstairs']]);
+  const shown = Array.from({ length: 9 }, (_, y) => Array.from({ length: 9 }, (_, x) => (atlas.through(0, x, y, 1) ? '#' : '.')).join(''));
+  assert.deepEqual(shown, ['.........', '.........', '.........', '...####..', '...####..', '...####..', '...####..', '.........', '.........']);
+});
+
 test('the ground below a house is known for what stands on it, also while it does not show', () => {
   const { world, deliver } = start();
   world.list(LIST);

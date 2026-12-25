@@ -337,6 +337,19 @@ export class Atlas implements Grid {
     return true;
   }
 
+  /**
+   * Whether one sees a tile from a higher level: nothing is between, or it lies at the far edge of an opening,
+   * under a wall. One looks from the south-east, so without that edge the room below would end in nothing.
+   */
+  through(level: number, x: number, y: number, upTo: number): boolean {
+    if (this.clear(level, x, y, upTo)) return true;
+    for (let above = level + 1; above <= upTo; above += 1) {
+      const cell = this.cell(above, x, y);
+      if (cell && cell.shown.length > 0 && !(cell.occluder.bits & Bit.BLOCKS)) return false;
+    }
+    return [[1, 0], [0, 1], [1, 1]].some(([dx, dy]) => this.clear(level, x + dx!, y + dy!, upTo));
+  }
+
   /** Reads a tile. Where several pieces of a chunk hold it, the last one counts. */
   #read({ pieces }: Sheet, at: number, open: boolean | undefined): Cell | null {
     const found = pieces.findLast(({ piece, starts }) => piece.ground.some((layer) => layer[at] !== 0) || starts[at] !== starts[at + 1] || piece.zoneGrid[at] !== 0);
