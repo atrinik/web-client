@@ -430,14 +430,16 @@ function describe(look: PieceLook, layer: number, height: number, pack: Pack, op
   // Roofs and lamps stand still, but their direction chooses the picture among those of an animation.
   const face = () => (name === '' ? undefined : pack.still(name, direction + 1, last)) ?? pack.face(image || name, flat);
   const emitter = look.tag === 'light' ? undefined : emitterOf(look);
-  const scale = Math.round(number(fields.get('scale'), 1) * 100);
+  // A side of its own counts before the size of both, and below 0 it is mirrored.
+  const both = number(fields.get('scale'), 1);
+  const [across, up] = ['scale_x', 'scale_y'].map((field) => Math.round((number(fields.get(field)) || both) * 100)) as [number, number];
   const [align, rotate] = [number(fields.get('offset_x')), number(fields.get('rotation_degrees'))];
   return {
     object: {
       layer, flags: 0, face: elsewhere ? 0 : animation ?? face(),
       ...(animation !== undefined && { animated: { speed: Math.max(1, Math.round(steps)), direction: direction + 1, flags: 0, state: 0 } }),
       ...(height !== 0 && { height }), ...(align !== 0 && { align }), ...(rotate !== 0 && { rotate }),
-      ...(scale !== 100 && scale > 0 && { zoom: [scale, scale] as const }),
+      ...((across !== 100 || up !== 100) && { zoom: [across, up] as const }),
       ...(shape > 0 && { part: (shape << 4) | part }),
       ...(fields.get('is_drawn_double') === true && { double: true }),
       ...(look.roof && { roof: true }), ...(look.tag === 'door' && { door: true }), ...(emitter && { emitter }),

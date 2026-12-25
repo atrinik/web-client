@@ -75,7 +75,7 @@ test('knows the level of the open ground by the name of the map', () => {
 test('reads every field of a tile and an object', () => {
   const body = bytes().u16(word(2, 3, 0x2d)).u16(-40).u8(0).u16(2048).u16(-1, 0, 0, 0, 0, 5).u8(2)
     .u8(5).u16(300).u8(6, 0xff).u8(2).text('Orc').text('ff0000').u8(4, 3, 1, 6).u16(-4).u16(8)
-    .u32(0xfff).u8(128).u16(-90).u16(150, 80).u32(77).u8(1).u8(60).text('00ff00').u8(2).u8(-3, 0, 0, 0, 0)
+    .u32(0xfff).u8(128).u16(-90).u16(-150, 80).u32(77).u8(1).u8(60).text('00ff00').u8(2).u8(-3, 0, 0, 0, 0)
     .u8(11).u16(12).u8(0, 0x80).u32(0x800).u8(6, 1, 255, 128, 0)
     .u8(0x1b).u8(0b101).u16(1, 1, 1, 2, 2, 2).u8(2, 0, 1).u16(12).u8(6, 2).u16(0).u8(2, 0x1f, 0xa3).u16(0x3f0f, 0x4321).u8(9);
   const { first } = start({ 0: body });
@@ -87,7 +87,7 @@ test('reads every field of a tile and an object', () => {
   assert.deepEqual(found.objects.get(5), {
     layer: 5, face: 300, flags: 6, part: 2, name: 'Orc', nameColor: 'ff0000',
     animated: { speed: 4, direction: 3, flags: 1, state: 6 }, height: -4, infravision: true, align: 8, double: true,
-    alpha: 128, rotate: -90, zoom: [150, 80], target: { id: 77, friend: true }, health: 60, priority: true, secondPass: true,
+    alpha: 128, rotate: -90, zoom: [-150, 80], target: { id: 77, friend: true }, health: 60, priority: true, secondPass: true,
     glow: { color: '00ff00', speed: 2 }, roof: true, door: true, exit: true, emitter: { radius: -3, flicker: false, color: [0, 0, 0] },
   });
   assert.deepEqual(found.objects.get(11)?.emitter, { radius: 6, flicker: true, color: [255, 128, 0] });

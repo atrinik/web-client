@@ -33,6 +33,7 @@ export interface MapObject {
   readonly double?: boolean;
   readonly alpha?: number;
   readonly rotate?: number;
+  /** Percent of its size across and up; 0 is as drawn, and below 0 it is mirrored. */
   readonly zoom?: readonly [number, number];
   readonly target?: { readonly id: number; readonly friend: boolean };
   /** Percent of its health. */

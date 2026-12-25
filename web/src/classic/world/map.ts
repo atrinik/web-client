@@ -338,7 +338,7 @@ export class MapDecoder {
     if (more & UNKNOWN_MORE) throw new ProtocolError('unknown map object flags');
     if (more & More.ALPHA) object.alpha = reader.u8();
     if (more & More.ROTATE) object.rotate = reader.i16();
-    if (more & More.ZOOM) object.zoom = [reader.u16(), reader.u16()];
+    if (more & More.ZOOM) object.zoom = [reader.i16(), reader.i16()];
     if (more & More.TARGET) {
       const [id, friend] = [reader.u32(), reader.u8()];
       if (friend > 1) throw new ProtocolError('invalid map target');

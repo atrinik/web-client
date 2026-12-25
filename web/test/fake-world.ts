@@ -8,6 +8,8 @@ function check(object: Any): void {
   for (const name of ['tile', 'footprint']) for (const each of object[name] ?? []) assert.ok(Number.isInteger(each), `${name} must be integers: ${object[name]}`);
   for (const name of ['offset', 'scale']) for (const each of object[name] ?? []) assert.ok(Number.isFinite(each), `${name} must be finite: ${object[name]}`);
   for (const name of ['alpha', 'rotation', 'showThrough', 'grayscale']) assert.ok(Number.isFinite(object[name] ?? 0), `${name} must be finite: ${object[name]}`);
+  for (const each of object['scale'] ?? []) assert.ok(each > 0 && each <= 16, `scale must be above 0 and at most 16: ${object['scale']}`);
+  if (object['faces'] || object['shapes']) for (const name of ['scale', 'rotation', 'glow', 'contact', 'showThrough']) assert.ok(!object[name], `faces take no ${name}`);
 }
 
 function checkHeights({ elevation = 0, heights, values = heights?.values ?? [] }: Any): void {
@@ -21,8 +23,9 @@ export class FakeWorld {
   put(object: Any) { check(object); this.objects.set(object['id'], object); return this; }
   update(id: number, changes: Any) {
     assert.ok(this.objects.has(id), 'an update of an object that is not there');
-    check(changes);
-    this.objects.set(id, { ...this.objects.get(id)!, ...changes });
+    const object = { ...this.objects.get(id)!, ...changes };
+    check(object);
+    this.objects.set(id, object);
     return this;
   }
   get(id: number) { return this.objects.get(id); }

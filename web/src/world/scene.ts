@@ -1,4 +1,4 @@
-import type { World, WorldObjectInput } from '@seraphinastudios/tilewright-render';
+import type { FaceInput, World, WorldObjectInput } from '@seraphinastudios/tilewright-render';
 import { framesOf, type AnimationEntry } from '../assets/animations.ts';
 import type { Outline, Sprite } from '../assets/art.ts';
 import { EDGE } from '../assets/outline.ts';
@@ -888,14 +888,16 @@ export class Scene implements Drawn {
     const first = shown[0]!;
     const flat = (kind === LayerKind.FLOOR || kind === LayerKind.FLOOR_MASK) && z === 0 && !footprint && !object.align && !object.off
       && !object.rotate && !object.zoom && first.frame.width <= TILE_WIDTH + 4 && first.frame.height <= FLAT;
-    const zoom = object.zoom?.map((percent) => (percent === 0 ? 1 : Math.min(MAXIMUM_SCALE, percent / 100)));
+    const zoom = object.zoom?.map((percent) => (percent === 0 ? 1 : Math.min(MAXIMUM_SCALE, Math.abs(percent) / 100))) as [number, number] | undefined;
+    // Tilewright mirrors no pictures, but flat faces may show them so. They can have none of the rest; then it looks the wrong way, at its size.
+    const mirrored = !flat && object.zoom?.some((percent) => percent < 0) && shown.length === 1 && !living && !object.door && !footprint && !object.rotate && !object.glow;
     let alpha = (object.alpha ?? 255) / 255;
     if (object.flags & (State.INVISIBLE | State.ETHEREAL)) alpha *= 0.5;
     const [right, down] = onScreen(...object.off ?? MIDDLE);
     const least = Math.min(...shown.map(({ frame }) => Math.min(frame.width, frame.height)));
     return {
       id, level, tile: [x, y], anchor: flat ? 'ground' : 'standing', rank: kind, subLayer: subLayer * 2,
-      ...(shown.length === 1 ? { texture: first.texture, frame: first.frame } : {
+      ...(mirrored ? { faces: [mirror(first, zoom!, object.zoom!)] } : shown.length === 1 ? { texture: first.texture, frame: first.frame } : {
         animation: {
           frames: shown.map(({ texture, frame }) => ({ texture, frame, millis: Math.max(1, object.animated!.speed) * TICK_MS })),
           ...(!living && { phaseMillis: (key * 7919) % 10_000 }),
@@ -910,7 +912,7 @@ export class Scene implements Drawn {
         z, offset: [right + (object.align ?? 0), down],
         ...(footprint && { footprint }),
         ...((living || object.door) && { showThrough: living ? HIDDEN.living : HIDDEN.door }),
-        ...(zoom && { scale: [zoom[0]!, zoom[1]!] }),
+        ...(zoom && !mirrored && { scale: zoom }),
         ...(object.rotate && { rotation: object.rotate }),
         ...(object.glow && /^[0-9a-f]{6}$/i.test(object.glow.color) && {
           glow: { color: [...hex(object.glow.color), 0.8], radius: Math.min(3, least), ...(object.glow.speed && { pulseMillis: object.glow.speed * TICK_MS }) },
@@ -1041,6 +1043,17 @@ export class Scene implements Drawn {
       if (front >= 0) fog[front] = KNOWN;
     }
   }
+}
+
+/** A picture that stands on the front corner of its tile, square to the viewer, turned over where its zoom is below 0. */
+function mirror({ texture, frame }: Sprite, [wide, tall]: readonly [number, number], [across, up]: readonly [number, number]): FaceInput {
+  const [side, top] = [(frame.width * wide) / 2 / TILE_WIDTH, frame.height * tall];
+  const [left, right] = across < 0 ? [1, 0] : [0, 1];
+  const [above, below] = up < 0 ? [1, 0] : [0, 1];
+  return {
+    texture, frame, corners: [[1 - side, 1 + side, top], [1 + side, 1 - side, top], [1 + side, 1 - side, 0], [1 - side, 1 + side, 0]],
+    uvs: [[left!, above!], [right!, above!], [right!, below!], [left!, below!]],
+  };
 }
 
 /** The first tile of an object, on which its picture stands; the wire names it on any that is in sight. */

@@ -41,6 +41,11 @@ test('things count from the floor of their own sub-layer, or from 0 without one'
   assert.deepEqual(stands, { [LayerKind.FLOOR + 7]: 48, [LayerKind.FLOOR]: 0, [LayerKind.WALL]: 0, [LayerKind.WALL + 14]: 0, [LayerKind.ITEM + 7]: 2, [LayerKind.ITEM + 21]: 48 });
 });
 
+test('a thing may be larger along one side, or mirrored', () => {
+  const zoom = (fields: Record<string, number>) => one({ things: [{ layer: 'item', fields: { image: 'table', ...fields } }] }).shown[0]!.object.zoom;
+  assert.deepEqual([zoom({}), zoom({ scale: 1 }), zoom({ scale: 0.8 }), zoom({ scale_x: -1 }), zoom({ scale: 0.5, scale_y: 2 }), zoom({ scale: -1 })], [undefined, undefined, [80, 80], [-100, 100], [50, 200], [-100, -100]]);
+});
+
 test('several things of a kind get layers above each other', () => {
   const item = { layer: 'item', fields: { image: 'table' } };
   assert.deepEqual(one({ things: [item, item, item] }).shown.map(({ object }) => object.layer), [2, 9, 16]);
