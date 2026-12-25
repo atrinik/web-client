@@ -212,16 +212,32 @@ test('a cave below does not show from above, nor do its explored parts through t
 
 test('from upstairs, the hall below shows with its walls at the far edges of the opening', () => {
   const wall = { ...cell([thing(FLOOR, 2), thing(WALL, 3)], ROOFED), occluder: { bits: 1, sides: 0xffff, down: 0 } };
-  const [hall, railing] = [cell([thing(FLOOR, 1), thing(WALL, 4)], ROOFED), cell([thing(FLOOR, 2), thing(WALL, 5)], ROOFED)];
-  // An opening from 4,4 to 6,6: walls to the north and west of it, a railing to the east and a floor to the south.
-  const upstairs = sheet({ level: 1, sky: 0, cells: [cell([], ROOFED), wall, railing, cell([thing(FLOOR, 2)], ROOFED)],
-    tiles: (x, y) => (x >= 4 && y >= 4 && x <= 6 && y <= 6 ? 0 : x === 3 && y >= 3 && y <= 6 || y === 3 && x >= 3 && x <= 6 ? 1 : x === 7 ? 2 : 3) });
-  const { update, at } = world([sheet({ sky: 0, cells: [hall] }), upstairs]);
+  const [hall, railing, floor, nothing] = [cell([thing(FLOOR, 1), thing(WALL, 4)], ROOFED), cell([thing(FLOOR, 2), thing(WALL, 5)], ROOFED), cell([thing(FLOOR, 2)], ROOFED), cell([], ROOFED)];
+  // An opening from 4,4 to 6,6: walls to the north and west of it, but a railing at 6,3 and to the east, and a floor to the south.
+  const plan = ['3333333333', '3333333333', '3333333333', '3331112333', '3331000233', '3331000233', '3331000233', '3333333333', '3333333333', '3333333333'];
+  const upstairs = sheet({ level: 1, sky: 0, cells: [nothing, wall, railing, floor], tiles: (x, y) => Number(plan[y]![x]) });
+  // One more level up there is a floor over 3,4 and a wall over 3,5.
+  const attic = sheet({ level: 2, sky: 0, cells: [nothing, floor, wall], tiles: (x, y) => (x === 3 && y === 4 ? 1 : x === 3 && y === 5 ? 2 : 0) });
+  const { update, at } = world([sheet({ sky: 0, cells: [hall] }), upstairs, attic]);
   const all = Array.from({ length: 100 }, (_, i) => [i % 10, Math.floor(i / 10)] as const);
   update(all.map(([x, y]) => [x, y, live([object(FLOOR, 1), object(WALL, 4)])]));
-  update(all.map(([x, y]) => [x, y, undefined]), { level: 1, x: 8 });
-  const shown = Array.from({ length: 10 }, (_, y) => Array.from({ length: 10 }, (_, x) => (at(x, y) ? '#' : '.')).join(''));
-  assert.deepEqual(shown, ['..........', '..........', '..........', '...####...', '...####...', '...####...', '...####...', '..........', '..........', '..........']);
+  const from = (level: number) => {
+    update(all.map(([x, y]) => [x, y, undefined]), { level, x: 8 });
+    return Array.from({ length: 5 }, (_, y) => Array.from({ length: 8 }, (_, x) => (at(x, y + 3) ? '#' : '.')).join(''));
+  };
+  assert.deepEqual(from(1), ['...###..', '...####.', '...####.', '...####.', '........']);
+  assert.deepEqual(from(2), ['...###..', '....###.', '...####.', '...####.', '........']);
+});
+
+test('from upstairs, a gate below stays as it was last seen', () => {
+  const wall = { ...cell([thing(FLOOR, 2), thing(WALL, 3)], ROOFED), occluder: { bits: 1, sides: 0xffff, down: 0 } };
+  const upstairs = sheet({ level: 1, sky: 0, cells: [cell([], ROOFED), wall], tiles: (_, y) => Number(y === 3) });
+  const { update, faces } = world([sheet({ sky: 0, cells: [cell([thing(FLOOR, 1), thing(WALL, 4)], ROOFED)] }), upstairs]);
+  const both = [[5, 3], [5, 4]] as const;
+  update(both.map(([x, y]) => [x, y, live([object(FLOOR, 1), object(WALL, 40)])]));
+  update(both.map(([x, y]) => [x, y, undefined]), { level: 1 });
+  assert.deepEqual(faces(5, 3), { [FLOOR]: 1, [WALL]: 40 });
+  assert.deepEqual(faces(5, 4), { [FLOOR]: 1, [WALL]: 4 }, 'where nothing covers it, it was cut away');
 });
 
 test('the lights of a room come with its tiles', () => {
