@@ -5,7 +5,7 @@ import { check, decode } from './pixels.ts';
 import { parseRegion, type Region } from './region.ts';
 import { isFace, NO_ART, packedPlace, parseFaces, type ArtIndex, type FaceEntry } from './art.ts';
 import { Missing, type Files } from './files.ts';
-import { wallKinds, type Kinds } from '../world/kinds.ts';
+import { MATERIALS, wallKinds, type Kinds } from '../world/kinds.ts';
 
 export const ART = 'art/';
 /** The largest region's picture has 1.4 MB and 2232 pixels. */
@@ -66,7 +66,7 @@ export class Library {
 
   static async load(client: Files): Promise<Library> {
     const [faces, animations, index, kinds] = await Promise.all([
-      client.text('bmaps').then(parseFaces), client.text('anims').then(parseAnimations), artIndex(), wallKinds(location.href),
+      client.text('bmaps').then(parseFaces), client.text('anims').then(parseAnimations), artIndex(), wallKinds(MATERIALS),
     ]);
     return new Library(client, faces, animations, index, own, kinds);
   }

@@ -3,9 +3,11 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { Receive } from '../../src/classic/protocol/commands.ts';
-import { pointedAt, sizeOf, squareAt, Watched } from '../../src/classic/watched.ts';
+import { artOf, pointedAt, sizeOf, squareAt, Watched } from '../../src/classic/watched.ts';
 import { MapDecoder } from '../../src/classic/world/map.ts';
 import type { MapObject, MapState, MapUpdate } from '../../src/world/map.ts';
+import { Mason } from '../../src/world/walls.ts';
+import { TABLE } from '../kinds-table.ts';
 
 const walk = new Uint8Array(gunzipSync(readFileSync(new URL('recorded/walk.bin.gz', import.meta.url))));
 /** The places where the records of a walk start, and its end. */
@@ -94,4 +96,19 @@ test('keeps the size within what can be drawn, also on fine and small screens', 
   assert.equal(sizeOf(12, 1), 8, 'a large and fine screen');
   assert.equal(sizeOf(1, 0.1), 0.25);
   assert.equal(sizeOf(0.1, 0.5), 0.1, 'a small one still shows the whole view');
+});
+
+test('takes the table of walls from where the page has it, and asks for nothing if it has none', async (context) => {
+  const asked: string[] = [];
+  context.mock.method(globalThis, 'fetch', async (url: string) => { asked.push(url); return Response.json(TABLE); });
+  const faces = [{ name: 'roof_brick.111', size: 1, crc: 1 }];
+  const page = { face: async (name: string) => new TextEncoder().encode(name) };
+  const plain = await artOf(page, faces, []);
+  assert.deepEqual([plain.kinds, asked], [undefined, []]);
+  assert.equal(new TextDecoder().decode(await plain.client.face(0)), 'roof_brick.111');
+  for (const materials of ['/content/materials', 'https://art.example/materials/']) {
+    const { kinds } = await artOf({ ...page, materials }, faces, []);
+    assert.equal(new Mason((id) => ({ id }) as never, kinds).kinds?.of('roof_brick.111')?.shape, 'roof');
+  }
+  assert.deepEqual(asked, ['/content/materials/kinds.json', 'https://art.example/materials/kinds.json']);
 });

@@ -87,11 +87,11 @@ test('without a table that it can read, the page goes on', async (context) => {
   const asked: string[] = [];
   const answered: boolean[] = [];
   for (const answer of answers) {
-    context.mock.method(globalThis, 'fetch', (url: URL) => { asked.push(url.href); return answer(); });
-    answered.push(await wallKinds('https://play.example/some/page?x=1') !== undefined);
+    context.mock.method(globalThis, 'fetch', (url: string) => { asked.push(url); return answer(); });
+    answered.push(await wallKinds('materials/') !== undefined);
   }
   assert.deepEqual(answered, [true, false, false, false, false, false]);
-  assert.deepEqual([...new Set(asked)], ['https://play.example/some/materials/kinds.json']);
+  assert.deepEqual([...new Set(asked)], ['materials/kinds.json']);
 });
 
 test('each tool replaces its own credits only, whichever runs first', () => {

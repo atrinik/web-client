@@ -3,7 +3,7 @@ import type { ArtIndex, FaceEntry } from '../assets/art.ts';
 import { assetCrc } from '../assets/crc.ts';
 import { Missing, type Files } from '../assets/files.ts';
 import { ART, artIndex, Library } from '../assets/library.ts';
-import { wallKinds, type Kinds } from '../world/kinds.ts';
+import { MATERIALS, wallKinds, type Kinds } from '../world/kinds.ts';
 import { BLOCK, SLAB } from './blocks.ts';
 
 /** The names of the art's animations, which only this part needs, and which release the art is from. `npm run pack-art` writes it. */
@@ -85,7 +85,7 @@ const FILES: Files = {
 const none = (what: string): never => { throw new Missing(`no ${what}`); };
 
 export async function loadPack(): Promise<Pack> {
-  const [index, animations, kinds] = await Promise.all([artIndex(), animationsOf(), wallKinds(location.href)]);
+  const [index, animations, kinds] = await Promise.all([artIndex(), animationsOf(), wallKinds(MATERIALS)]);
   return new Pack(index, animations, undefined, kinds);
 }
 

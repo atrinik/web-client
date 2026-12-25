@@ -15,7 +15,7 @@ checksum of the file. `npm run build:watch` in `web/` makes the same in `dist-wa
 | `LICENSE`, `THIRD_PARTY_NOTICES.txt` | Keep them with the rest |
 
 There is no art in it. The page brings the pictures of the content it shows, and
-their licences are its own matter.
+what it says of its walls and roofs; their licences are its own matter.
 
 ## Using it
 
@@ -26,6 +26,7 @@ const watch = new Watch({
   size: [17, 17],              // the view the character's client asked its server for
   faces, animations,           // text: the server's lists `bmaps` and `anims`
   face: async (name) => png,   // bytes of the picture with this name
+  materials: '/content/materials/', // may be left out: see Walls and roofs
   pointed(square, x, y) {},    // the mouse is over a square, or over none
   chosen(square) {},           // a square was clicked or tapped
   failed(reason) {},           // it cannot draw, and has ended
@@ -43,6 +44,18 @@ they stand, and `named`, the names and health of who and what is there.
 `watch.target`, `watch.marked` and `watch.names` choose what is marked and whether
 names show. `watch.resize(1)` and `watch.resize(-1)` change the size, `watch.resize(0)`
 fits the whole view, and `watch.stop()` ends it.
+
+## Walls and roofs
+
+Walls, roofs and the slopes of caves have a shape of their own if the page has the
+folder `materials/` of an [atrinik/content](https://github.com/atrinik/content)
+release: unpack `atrinik-content-VERSION-materials.tar.gz`, serve the folder as it is,
+and give its address as `materials`. So far only its `kinds.json` is asked for, which
+has to come as `application/json`. Take the release whose pictures the page shows.
+
+Without `materials`, they are flat pictures, and nothing is asked for. They are also
+if the table cannot be read; the browser's console then says why. From another origin,
+the folder needs CORS headers.
 
 ## Records
 

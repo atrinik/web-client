@@ -1,5 +1,10 @@
+import type { AnimationEntry } from '../assets/animations.ts';
+import { NO_ART, type FaceEntry } from '../assets/art.ts';
+import { Missing } from '../assets/files.ts';
+import { Library } from '../assets/library.ts';
 import type { Target } from '../controls.ts';
 import { plain } from '../play/markup.ts';
+import { wallKinds } from '../world/kinds.ts';
 import { LayerKind, tileKey, type MapState } from '../world/map.ts';
 import { Receive } from './protocol/commands.ts';
 import { PacketReader } from './protocol/packet.ts';
@@ -20,6 +25,19 @@ export interface Square {
   readonly own: boolean;
   /** Everything there that has a name. */
   readonly named: readonly Someone[];
+}
+
+/** What the page brings of the content that it shows. */
+export interface Brought {
+  /** The PNG of a face, by its name. */
+  face(name: string): Promise<Uint8Array>;
+  /** The address of the folder `materials/` of an `atrinik/content` release. Without it, walls and roofs are flat pictures. */
+  readonly materials?: string;
+}
+
+export async function artOf({ face, materials }: Brought, faces: readonly FaceEntry[], animations: readonly AnimationEntry[]): Promise<Library> {
+  const missing = (name: string) => Promise.reject(new Missing(name));
+  return new Library({ face: (number) => face(faces[number]!.name), text: missing, get: missing }, faces, animations, NO_ART, undefined, await wallKinds(materials));
 }
 
 /** The renderer refuses a view with larger pixels, whatever the screen's own are. */

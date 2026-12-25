@@ -1,6 +1,7 @@
 /** What the pictures of walls, rocks and roofs are of, by the table that comes with the art (`docs/WALL_KINDS.md` of `atrinik/content`). */
 
-const MATERIALS = 'materials/';
+/** Where the client's own page has the table. */
+export const MATERIALS = 'materials/';
 /** How long the table may take. Nobody is to wait for it before a game. */
 const TABLE_MS = 15_000;
 /** The form of the table that this reads. */
@@ -138,10 +139,14 @@ export class Kinds {
   }
 }
 
-/** Loads the table; nothing if there is none that this can read, and walls and roofs stay the pictures they always were. */
-export async function wallKinds(page: string, limit = TABLE_MS): Promise<Kinds | undefined> {
+/**
+ * Loads the table from the address of the folder `materials/` of a content release. Nothing if it has none that this can read, or if there
+ * is no such folder, and nothing is asked for then: walls and roofs stay the pictures they always were.
+ */
+export async function wallKinds(folder: string | undefined, limit = TABLE_MS): Promise<Kinds | undefined> {
+  if (folder === undefined) return undefined;
   try {
-    const response = await fetch(new URL(`${MATERIALS}kinds.json`, page), { signal: AbortSignal.timeout(limit) });
+    const response = await fetch(`${folder.replace(/\/?$/, '/')}kinds.json`, { signal: AbortSignal.timeout(limit) });
     if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error('there is no table');
     return new Kinds(await response.json());
   } catch (error) {
