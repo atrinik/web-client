@@ -1386,6 +1386,7 @@ test('the player has a name above the head if the source gives one, and it goes 
   const [one, two] = [at(1.1, 'Mira'), at(1.3, 'Mira')];
   assert.deepEqual([one.length, one[0]!.text, two[0]!.key], [1, 'Mira', one[0]!.key]);
   assert.ok(Math.abs(two[0]!.spot.x - one[0]!.spot.x - 0.2) < 1e-9);
+  assert.deepEqual([one[0]!.spot.x, one[0]!.spot.y], [1.1, 0]);
 });
 
 test('a name is as high as the new look once its picture is there', () => {

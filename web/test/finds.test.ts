@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { World } from '@seraphinastudios/tilewright-render';
+import type { AnimationEntry } from '../src/assets/animations.ts';
 import type { Outline, Sprite } from '../src/assets/art.ts';
 import { EDGE, outline, points } from '../src/assets/outline.ts';
 import { Cover } from '../src/world/cover.ts';
@@ -131,12 +132,12 @@ test('many things are looked at a few at a time', () => {
   assert.equal(finds.look(screen), false, 'a new round');
 });
 
-/** A scene with these objects on the tile 1,1. */
-function scene(objects: MapObject[], more: Partial<Tile> = {}, level = 0) {
+/** A scene with these objects on the tile 1,1. `size` is how large the picture of a face is. */
+function scene(objects: MapObject[], more: Partial<Tile> = {}, level = 0, size: (face: number) => [number, number] = () => [20, 20], animations: AnimationEntry[] = []) {
   const world = new FakeWorld();
-  const sprite = (width: number) => ({ texture: { id: width } as never, frame: { x: 0, y: 0, width, height: width } });
+  const sprite = (width: number, height = width) => ({ texture: { id: width } as never, frame: { x: 0, y: 0, width, height } });
   const line: Outline = { sprite: sprite(24), points: [] };
-  const it = new Scene(world as unknown as World, { get: () => sprite(20), loading: () => false, outline: () => line, name: () => 'x' }, [], new Cover(), new Mason((id) => ({ id }) as never));
+  const it = new Scene(world as unknown as World, { get: (face) => sprite(...size(face)), loading: () => false, outline: () => line, name: () => 'x' }, animations, new Cover(), new Mason((id) => ({ id }) as never));
   let first = true;
   const show = (objects: MapObject[], more: Partial<Tile> = {}) => {
     const tile: Tile = { height: 0, fog: false, light: [0, 0, 0, 0, 0, 0, 0], local: [0], occluder: { bits: 0, sides: 0, down: 0 }, objects: new Map(objects.map((each) => [each.layer, each])), ...more };
@@ -186,6 +187,27 @@ test('an outline fits things that are drawn larger or beside their tile', () => 
   it.reveal(id, { outline: line });
   const around = [...world.objects.values()].find((each) => each['id'] !== id)!;
   assert.deepEqual([around['z'], around['scale'], around['offset'], around['pivot']], [0, [2, 2], [18, 0], [12 + EDGE, 20 + EDGE]]);
+});
+
+test('an outline fits things that are turned, larger than a tile or animated', () => {
+  const around = (...args: Parameters<typeof scene>) => {
+    const { it, world, line } = scene(...args);
+    const [{ id }] = [...it.lying()] as [Placed];
+    const stand = it.stand(id)!;
+    it.reveal(id, { outline: line });
+    return { stand, thing: world.get(id)!, line: [...world.objects.values()].find((each) => each['id'] !== id)! };
+  };
+  // 60 wide and 20 high on the screen, so on the middle of the tile.
+  const turned = around([object(ITEM, { rotate: 90 })], {}, 0, () => [20, 60]);
+  assert.deepEqual([turned.thing['pivot'], turned.line['pivot'], turned.line['rotation']], [[10, 40], [10 + EDGE, 40 + EDGE], 90]);
+  assert.deepEqual(turned.stand.offset, [0, 20]);
+  // Two tiles wide.
+  const large = around([object(ITEM, { part: 0x20 })]);
+  assert.deepEqual([large.line['footprint'], large.line['pivot']], [[2, 1], [48 + EDGE, 20 + EDGE]]);
+  // The first frame counts, not the wider one after it.
+  const frames: AnimationEntry = { name: 'a', facings: 1, faces: [33, 60] };
+  const moving = around([object(ITEM, { animated: { speed: 1, direction: 0, flags: 0, state: 0 } })], {}, 0, (face) => [face, 20], [frames, frames]);
+  assert.deepEqual([moving.stand.offset, moving.line['pivot']], [[-7.5, 0], [24 + EDGE, 20 + EDGE]]);
 });
 
 test('both halves of a door change, and a flat one never', () => {

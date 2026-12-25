@@ -35,6 +35,7 @@ test('of a larger thing all tiles count, along both sides', () => {
 test('it is the size on the screen that counts', () => {
   assert.deepEqual(reach(40, 40, [1, 1], [0.5, 0.5]), [-24, -4, 20, 0]);
   assert.deepEqual(reach(40, 40, [1, 1], [2, 1]), [-40, 40, 40, 0]);
+  assert.deepEqual(reach(33, 40, [1, 1], [1.5, 1]), [-25, 24.5, 40, 0], '49.5 wide counts as 50');
   assert.deepEqual(reach(30, 60, [1, 1], [1, 1], 180), [-24, 6, 60, 0]);
   assert.deepEqual(reach(20, 60, [1, 1], [1, 1], 90), [-30, 30, 20, 0]);
   assert.deepEqual(reach(20, 40, [1, 1], [1, 1], -90), [-24, 16, 20, 0]);
