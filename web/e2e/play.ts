@@ -303,6 +303,25 @@ try {
   await still();
   await page.getByRole('button', { name: 'Take off' }).click();
   await places.getByRole('button', { name: 'Shield: empty' }).waitFor();
+  // From here, too, a thing can be dragged into a quick slot, and out of it again.
+  const slots = page.getByRole('group', { name: 'Quick slots' });
+  const sixth = slots.getByRole('button', { name: 'Empty quick slot 6' });
+  await page.getByRole('group', { name: 'For Shield' }).getByRole('button', { name: /buckler/ }).first().dragTo(sixth);
+  const { x: x6, y: y6, width: w6, height: h6 } = (await slots.getByRole('button', { name: /buckler, quick slot 6/ }).boundingBox())!;
+  await page.mouse.move(x6 + w6 / 2, y6 + h6 / 2);
+  await page.mouse.down();
+  await page.mouse.move(x6 + w6 / 2, y6 - 120, { steps: 4 });
+  await page.mouse.up();
+  await sixth.waitFor();
+  // A button whose label changes keeps the focus, so the same key turns it back.
+  await page.getByRole('group', { name: 'Which items' }).getByRole('button', { name: 'All' }).click();
+  await pack.getByRole('button', { name: /buckler/ }).first().click();
+  await page.getByRole('button', { name: 'Lock', exact: true }).focus();
+  for (const label of ['Unlock', 'Lock']) {
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: label, exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement).innerText), label, 'the focus stays on the button');
+  }
   await page.keyboard.press('i');
   ok('things are worn in their places, and either ring is replaced');
 
