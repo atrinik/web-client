@@ -162,14 +162,15 @@ test('only things in sight on the player\'s level can be found', () => {
 test('an outline is laid around a thing, comes and goes with it and cannot be pointed at', () => {
   const { it, world, show, line } = scene([object(ITEM)]);
   const [{ id }] = [...it.lying()] as [Placed];
-  assert.deepEqual(it.stand(id), { foot: { x: 1.5, y: 1.5, height: 0 }, offset: [0, 0], width: 20, height: 20 });
+  assert.deepEqual(it.stand(id), { foot: { x: 1.5, y: 1.5, height: 0 }, offset: [10 - 24, 0], width: 20, height: 20 });
   it.reveal(id, { outline: undefined });
   assert.deepEqual([world.objects.size, world.get(id)!['showThrough']], [1, HIDDEN.thing], 'no outline yet');
   it.reveal(id, { outline: line });
   it.reveal(id, { outline: line });
   assert.equal(world.objects.size, 2);
   const around = [...world.objects.values()].find((each) => each['id'] !== id)!;
-  assert.deepEqual([around['z'], around['showThrough'], around['pickable'], around['tile']], [-EDGE, 1, false, [1, 1]]);
+  assert.deepEqual([around['z'], around['showThrough'], around['pickable'], around['tile']], [0, 1, false, [1, 1]]);
+  assert.deepEqual([world.get(id)!['pivot'], around['pivot']], [[24, 20], [24 + EDGE, 20 + EDGE]], 'the same point of both is in the same place');
   it.reveal(id, undefined);
   assert.deepEqual([world.objects.size, world.get(id)!['showThrough']], [1, 0]);
   it.reveal(id, { outline: line });
@@ -181,10 +182,10 @@ test('an outline is laid around a thing, comes and goes with it and cannot be po
 test('an outline fits things that are drawn larger or beside their tile', () => {
   const { it, world, line } = scene([object(ITEM, { align: 18, zoom: [200, 200] })]);
   const [{ id }] = [...it.lying()] as [Placed];
-  assert.deepEqual(it.stand(id), { foot: { x: 1.5, y: 1.5, height: 0 }, offset: [18, 0], width: 40, height: 40 });
+  assert.deepEqual(it.stand(id), { foot: { x: 1.5, y: 1.5, height: 0 }, offset: [20 - 24 + 18, 0], width: 40, height: 40 });
   it.reveal(id, { outline: line });
   const around = [...world.objects.values()].find((each) => each['id'] !== id)!;
-  assert.deepEqual([around['z'], around['scale'], around['offset']], [-2 * EDGE, [2, 2], [18, 0]]);
+  assert.deepEqual([around['z'], around['scale'], around['offset'], around['pivot']], [0, [2, 2], [18, 0], [12 + EDGE, 20 + EDGE]]);
 });
 
 test('both halves of a door change, and a flat one never', () => {

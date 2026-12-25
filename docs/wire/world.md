@@ -528,7 +528,7 @@ What this client does, from looking at the art and at a running server. Nothing 
 
 | Question | Here |
 |---|---|
-| Image anchor | bottom centre, at the front corner of the tile or of the whole footprint |
+| Image anchor | the lower edge is at the front corner of the tile or of the whole footprint. A picture no wider than the box around its tiles, (w + h) × 24 px or 48 for one tile, begins at the left edge of that box; a wider one is on its middle. Each frame of an animation goes by its own width, and scaled or turned pictures by the size they show with. Measured on the art: frames of different width fit together at the left edge, and most narrow pictures are cut off at the right but not at the left. Align comes on top and is not scaled |
 | Sloped floors | Tilewright stretches them; neighbours more than 26 pixels apart are a cliff |
 | Where things stand | on the floor of their own sub-layer, at 0 without one, plus their own z. Marks and people of the new server are on the highest floor of the tile, damage numbers on the floor of the sub-layer that the server names |
 | Storeys | stand on the open ground below them, tile by tile, wherever the player is. So they keep their distances when the player goes upstairs, unlike with a base at the player's depth 0. Cellars and caves lift nothing. Which level is the ground follows from the map path: `world_6_44_1` is one level above it. Where the ground does not show, the map piece has its height, and without one it stays as high as it was last seen. Rooms nobody has looked into have none in either; there it is as high as at the nearest known place that the same building reaches, or 0 |

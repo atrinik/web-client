@@ -3,7 +3,7 @@ import type { Outline } from '../assets/art.ts';
 import type { Spot } from './overlay.ts';
 import type { Placed } from './scene.ts';
 
-/** Where something stands on the screen: the middle of its lower edge and how far its art is off that, and its size, in art pixels. */
+/** Where something stands on the screen: the front corner of its tiles, how far the middle of its picture's lower edge is off that, and its size, in art pixels. */
 export interface Stand { readonly foot: Spot; readonly offset: readonly [number, number]; readonly width: number; readonly height: number }
 
 /** What finding needs of the drawn world. */

@@ -84,15 +84,18 @@ export function stops({ south, east }: Piece): readonly [number, number, number,
   return [0, of(east), of(south), 0];
 }
 
-/** A picture that hangs on a wall. It looks as it would by itself, but in the light before the wall instead of the light behind it. */
-export function hang(pieces: readonly Piece[], texture: TextureHandle, frame: FaceInput['frame'] & {}): readonly FaceInput[] {
+/**
+ * A picture that hangs on a wall. It looks as it would by itself, but in the light before the wall instead of the light behind it.
+ * `front` is how far from its left edge the front corner of the tile is.
+ */
+export function hang(pieces: readonly Piece[], texture: TextureHandle, frame: FaceInput['frame'] & {}, front: number): readonly FaceInput[] {
   const [south, east] = [pieces.some((piece) => piece.south !== undefined), pieces.some((piece) => piece.east !== undefined)];
   const { width, height } = frame;
   const face = (from: number, to: number, side: 'south' | 'east'): FaceInput => {
     // Upright and square to the viewer, through the front corner of the tile. No point is below the foot of the wall:
     // Tilewright would take it for something lower, and draw the floor before the wall over what stands beside it.
     const corner = (share: number, up: number) => {
-      const right = (share - 0.5) * width / TILE_WIDTH;
+      const right = (share * width - front) / TILE_WIDTH;
       return [1 + right, 1 - right, up] as const;
     };
     return {
@@ -100,8 +103,9 @@ export function hang(pieces: readonly Piece[], texture: TextureHandle, frame: Fa
       lightTile: side === 'south' ? [0, 1] : [1, 0],
     };
   };
-  // On an outside corner, half of it is on either side.
-  if (south && east) return [face(0, 0.5, 'south'), face(0.5, 1, 'east')];
+  // On an outside corner, each side has what is on its side of the corner.
+  const part = front / width;
+  if (south && east && part < 1) return [face(0, part, 'south'), face(part, 1, 'east')];
   return south ? [face(0, 1, 'south')] : east ? [face(0, 1, 'east')] : [];
 }
 
