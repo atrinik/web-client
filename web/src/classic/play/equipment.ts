@@ -1,6 +1,5 @@
-import type { ReadonlySignal, Signal } from '@preact/signals';
-import { Flag, isPen, onShelf, Type, type Item } from './items.ts';
-import { Stat, type Stats } from './stats.ts';
+import { Flag, isPen, onShelf, Type, type Item } from '../../play/items.ts';
+import { Stat, type Stats } from '../../play/stats.ts';
 
 /** A place on the body, by the STATS number that names the item in it. */
 export interface Place {
@@ -80,15 +79,4 @@ export interface Change {
   /** Has to be off before the item is asked for. */
   readonly after: Item | undefined;
   readonly since: number;
-}
-
-/** Puts things on and takes them off, one after the other. */
-export interface Dressing {
-  readonly equipment: Equipment;
-  /** What is going on. */
-  readonly change: ReadonlySignal<Change | undefined>;
-  /** Where the last thing went. */
-  readonly landed: Signal<Place | undefined>;
-  putOn(at: Place, item: Item): void;
-  takeOff(item: Item): void;
 }

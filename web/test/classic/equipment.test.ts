@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Equipment, PLACES } from '../src/play/equipment.ts';
-import { Flag, verb, type Item } from '../src/play/items.ts';
-import { EQUIPMENT_SLOTS, Stat } from '../src/play/stats.ts';
+import { Equipment, PLACES } from '../../src/classic/play/equipment.ts';
+import { Flag, verb, type Item } from '../../src/play/items.ts';
+import { EQUIPMENT_SLOTS, Stat } from '../../src/play/stats.ts';
 
 const BLANK: Omit<Item, 'id'> = { place: 77, flags: 0, weight: 0, face: 0, name: '', count: 1, type: 0, subtype: 0, level: 0, cost: 0, path: 0, aims: 0, experience: 0, text: '' };
 const place = (name: string) => PLACES.find((one) => one.name === name)!;

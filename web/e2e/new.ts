@@ -352,7 +352,8 @@ try {
 
   const windows = page.getByRole('navigation').getByRole('button');
   const offered = (await windows.allInnerTexts()).map((text) => text.trim()).filter((text) => text !== '');
-  assert.deepEqual(offered, ['Map', 'Help', 'Settings']);
+  const hasItems = await page.evaluate(() => window.atrinik.app.play.value!.inventory !== undefined);
+  assert.deepEqual(offered, [...(hasItems ? ['Inventory'] : []), 'Map', 'Help', 'Settings']);
   assert.equal(await page.getByPlaceholder(/Say something/).count(), 0);
   for (const what of offered) {
     await windows.filter({ hasText: what }).click();

@@ -19,7 +19,7 @@ const SILENT = 20;
 /** They still walk for so many ticks, as a step may be missing. */
 const LINGER = 1.5;
 /** The speed until the server says one, in tiles a tick. */
-const SPEED = 0.34;
+export const SPEED = 0.34;
 /** Creatures that stand are pushed apart slower than this, in tiles a tick, and some walk as slowly. Those face where they go: at least so much of their way leads there. */
 const [PUSHED, AHEAD] = [0.05, 0.5];
 

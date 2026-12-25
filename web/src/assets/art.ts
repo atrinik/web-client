@@ -45,6 +45,8 @@ export interface Pixels { readonly width: number; readonly height: number; reado
 export interface ArtSource {
   /** An atlas of the packed art. */
   atlas(file: string): Promise<Pixels>;
+  /** A part of an atlas, for faces that have no file of their own. */
+  cut?(file: string, x: number, y: number, width: number, height: number): Promise<Pixels>;
   /** A face's file from the server. */
   face(number: number): Promise<Uint8Array>;
   decode(png: Uint8Array): Promise<Pixels>;
@@ -144,7 +146,7 @@ export class Art {
     return { texture, frame: { x: 0, y: 0, width: pixels.width, height: pixels.height } };
   }
 
-  /** The outline of a face; undefined until it is there. Its file comes from the server, since the pixels of the atlases are not kept. */
+  /** The outline of a face; undefined until it is there. Its pixels are asked for again, since those of the atlases are not kept. */
   outline(face: number): Outline | undefined {
     const entry = this.#faces[face];
     if (this.#outlines.has(face) || !entry) return this.#outlines.get(face);
@@ -158,6 +160,11 @@ export class Art {
   }
 
   async #file(face: number, entry: FaceEntry): Promise<Pixels> {
+    const packed = entry.size === 0 && packedPlace(this.#index, entry);
+    if (packed && this.#source.cut) {
+      const [, atlas, ...place] = packed;
+      return this.#source.cut(this.#index.atlases[atlas]!.file, ...place);
+    }
     const png = await this.#source.face(face);
     if (!isFace(png, entry)) throw new Error('the server sent another file');
     return this.#source.decode(png);

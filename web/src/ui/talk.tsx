@@ -60,7 +60,7 @@ function Conversation({ play, library, context, dialogue }: { play: Having<'talk
 /** What the keys do, and what a server must be able to do for them. */
 const KEYS: readonly (readonly [keys: string, what: string, ...needs: Ability[]])[] = [
   ['Arrows, W A S D', 'walk'], ['Enter, /', 'type a message or a command', 'typing'], ['T', 'talk to your target, or to whoever is near', 'greet'], ['C', 'fight or stop fighting', 'combat'],
-  ['X, Y', 'target the nearest enemy or friend; again for the next', 'combat'], ['R', 'shoot', 'shoot'], ['F', 'use what you stand on', 'use'], ['G', 'take everything you stand on', 'takeAll'],
+  ['X, Y', 'target the nearest enemy or friend; again for the next', 'combat'], ['R', 'shoot', 'shoot'], ['F', 'use what you stand on', 'use'], ['G', 'take everything that lies here', 'takeAll'],
   ['1 to 8', 'use what is in a quick slot', 'quick'], ['Shift and 1 to 4', 'show another row of quick slots', 'quick'],
 ];
 
@@ -87,7 +87,7 @@ export function HelpWindow({ play, more, close }: { play: Play; more: (() => voi
   const keys = [...KEYS.filter(([, , ...needs]) => has(play, ...needs)), ...windowKeys(play), ['Esc', 'close a window, or drop the target']] as const;
   return (
     <Window title="Help" close={close}>
-      <p>{byTouch() ? 'Tap' : 'Click'} where to go{has(play, 'combat') && ', whom to talk to or whom to attack'}.{has(play, 'items') && ` In the inventory, a second ${byTouch() ? 'tap' : 'click'} uses an item.`}</p>
+      <p>{byTouch() ? 'Tap' : 'Click'} where to go{has(play, 'combat') && ', whom to talk to or whom to attack'}.{has(play, 'inventory') && ` In the inventory, a second ${byTouch() ? 'tap' : 'click'} uses an item.`}</p>
       {byTouch() && <p>Hold a finger on the world to walk that way, and slide it to turn. Two fingers make the world larger or smaller. Tap a new message to see them all.</p>}
       {!byTouch() && play.moving.aim && <p>Hold the button of the mouse to walk towards it.</p>}
       <dl class="keys">{keys.map(([key, what]) => <div key={key}><dt>{key}</dt><dd>{what}</dd></div>)}</dl>

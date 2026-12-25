@@ -22,6 +22,7 @@ import { Dressing } from './dressing.ts';
 import { Effects } from './effects.ts';
 import { Exploration } from './exploration.ts';
 import { Firing } from './firing.ts';
+import { Inventory } from './inventory.ts';
 import { Items } from './items.ts';
 import { Party } from './party.ts';
 import { readStats } from './stats.ts';
@@ -70,6 +71,7 @@ export class Play implements AnyPlay {
   /** The world as the server last told it. */
   readonly map = signal<MapState | undefined>(undefined);
   readonly dressing: Dressing;
+  readonly inventory: Inventory;
   readonly party: Party;
   readonly talk: Talk;
   readonly moving: Walker;
@@ -98,6 +100,7 @@ export class Play implements AnyPlay {
     });
     this.exploration = new Exploration(session);
     this.dressing = new Dressing(this.items, () => this.stats.value);
+    this.inventory = new Inventory(this.items, this.dressing, () => this.stats.value, () => this.takeAll());
     this.party = new Party(session, () => this.self.value?.name ?? character);
     this.talk = new Talk(session, () => this.world.state, { say: (text) => this.say(text), note: (text) => this.note(text), help });
     this.moving = new Walker(session, () => this.world.state, { creature: (placed) => this.creature(placed), walk: () => this.combat.stop(false) });

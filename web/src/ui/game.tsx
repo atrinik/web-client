@@ -9,7 +9,8 @@ import { Stat } from '../play/stats.ts';
 import { CharacterWindow, Companions, Me } from './character.tsx';
 import { Cooling, EffectsBar } from './effects.tsx';
 import { QUICK_ROWS, QUICK_SLOTS } from '../play/items.ts';
-import { InventoryWindow, Nearby, QuickSlots, SkillsWindow } from './items.tsx';
+import { InventoryWindow, Nearby, Refused } from './inventory.tsx';
+import { QuickSlots, SkillsWindow } from './items.tsx';
 import { Fresh, Log } from './log.tsx';
 import { MapWindow, MiniMap } from './map.tsx';
 import { Menu, windowsOf, type Shown } from './menu.tsx';
@@ -99,19 +100,23 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
   const open = useSignal<Shown>('');
   const draft = useSignal('');
   const input = useRef<HTMLInputElement>(null);
-  const { talk, items, combat, firing, party } = play;
-  const [page, dialogue] = [talk?.page.value, talk?.dialogue.value];
+  const { talk, items, combat, firing, party, inventory } = play;
+  const [page, dialogue] = [talk?.page.value ?? inventory?.page?.value, talk?.dialogue.value];
+  const putAway = () => {
+    talk?.closePage();
+    if (inventory?.page) inventory.page.value = undefined;
+  };
   const close = () => (open.value = '');
   const closeChat = () => { if (open.value === 'chat') close(); };
   /** The line for typing is to have the focus as soon as it shows. */
   const typing = useRef(false);
   /** A book read from the inventory leaves that open. */
   const closePage = () => {
-    talk?.closePage();
+    putAway();
     if (open.value === 'quests' || open.value === 'help') close();
   };
   const toggle = (name: Exclude<Shown, ''>) => {
-    talk?.closePage();
+    putAway();
     open.value = open.value === name ? '' : name;
     // The answer is a page to read, which takes the place of the window.
     if (open.value === 'quests') talk?.quests();
@@ -151,7 +156,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
     draft.value = text;
     if (!phone.value || open.value === 'chat') return input.current?.focus();
     // It opens before the browser forgets the touch, without which it would show no keyboard.
-    talk?.closePage();
+    putAway();
     typing.current = true;
     open.value = 'chat';
   };
@@ -179,7 +184,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
       else if (event.code === 'Escape') {
         if (firing && firing.waiting.value !== undefined) firing.cancel();
         else if (talk?.dialogue.value) talk.close();
-        else if (talk?.page.value || open.value === 'quests') closePage();
+        else if (talk?.page.value || inventory?.page?.value || open.value === 'quests') closePage();
         else if (open.value) close();
         else if (combat && (combat.target.value || combat.chasing)) combat.clear();
       } else {
@@ -222,6 +227,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
       {has(play, 'effects') && <EffectsBar key={keyOf(play)} play={play} library={library} />}
       <p class="tip" id="hover">{play.hover}</p>
       <Announcement play={play} />
+      {has(play, 'inventory') && <Refused play={play} />}
       {play.loading.value && <p class="loading" role="status">{play.loading}</p>}
       <Log play={play} context={context} draft={draft} input={input} open={open.value === 'chat'} close={closeChat} />
       <div class="bottom">
@@ -233,7 +239,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
       {has(play, 'talk') && <DialogueWindow play={play} library={library} context={spoken} />}
       {has(play, 'talk') && <Notice play={play} context={context} />}
       <div class={open.value === 'inventory' ? 'windows with-ground' : 'windows'}>
-        {open.value === 'inventory' && has(play, 'items', 'dressing', 'stats') && <InventoryWindow key={keyOf(play)} play={play} library={library} close={close} />}
+        {open.value === 'inventory' && has(play, 'inventory') && <InventoryWindow key={keyOf(play)} play={play} library={library} close={close} />}
         {open.value === 'skills' && has(play, 'items', 'firing', 'stats') && <SkillsWindow key={keyOf(play)} play={play} library={library} rules={app.rules.value} close={close} />}
         {open.value === 'character' && has(play, 'stats') && <CharacterWindow play={play} rules={app.rules.value} close={close} />}
         {open.value === 'party' && has(play, 'party') && <PartyWindow key={keyOf(play)} play={play} type={type} close={close} />}
@@ -241,7 +247,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
         {page ? <PageWindow key={keyOf(page)} page={page} context={context} close={closePage} />
           : open.value === 'help' && <HelpWindow play={play} more={talk && (() => void talk.help())} close={close} />}
         {open.value === '' && !page && <MiniMap play={play} library={library} open={() => toggle('map')} />}
-        {has(play, 'items', 'stats') && <Nearby key={keyOf(play)} play={play} library={library} />}
+        {has(play, 'inventory') && <Nearby key={keyOf(play)} play={play} library={library} all={open.value === 'inventory'} />}
       </div>
       <Waiting app={app} />
       <Menu play={play} shown={open.value} toggle={toggle} />
