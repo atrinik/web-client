@@ -1,4 +1,5 @@
 import { signal } from '@preact/signals';
+import type { Rules } from '../../assets/rules.ts';
 import { Type, waits, type Item } from '../../play/items.ts';
 import { plain } from '../../play/markup.ts';
 import type { Cooldown, Line, Play as AnyPlay, WorldView } from '../../play/play.ts';
@@ -18,6 +19,7 @@ import { Clock } from '../world/sky.ts';
 import { ClassicWorld } from '../world/world.ts';
 import { commandOf, tellTo } from './chat.ts';
 import { Combat } from './combat.ts';
+import { Condition } from './condition.ts';
 import { Dressing } from './dressing.ts';
 import { Effects } from './effects.ts';
 import { Exploration } from './exploration.ts';
@@ -57,6 +59,7 @@ export class Play implements AnyPlay {
   /** The last one, which may be over: the server tells only when it starts. All actions share it. */
   readonly cooldown = signal<Cooldown | undefined>(undefined);
   readonly effects = new Effects();
+  readonly condition: Condition;
   /** The file name of the music that belongs here, or nothing. */
   readonly music = signal('');
   /** Large words the server shows for a moment, such as the name of a place. */
@@ -86,10 +89,11 @@ export class Play implements AnyPlay {
   #readied: { id: number; at: number } | undefined;
   #map: MapInfo | undefined;
 
-  constructor(session: Session, character: string, help: () => Promise<string> = () => Promise.reject(new Error('no help'))) {
+  constructor(session: Session, character: string, help: () => Promise<string> = () => Promise.reject(new Error('no help')), rules?: Rules) {
     this.session = session;
     this.character = character;
-    this.combat = new Combat(session, () => this.world.state);
+    this.condition = new Condition(() => this.stats.value, rules);
+    this.combat = new Combat(session, () => this.world.state, () => this.stats.value.get(Stat.TARGET_HEALTH) ?? 100);
     this.items = new Items(session, () => this.self.value?.id, (text) => this.note(text), (item) => this.firing.press(item.id));
     this.firing = new Firing({
       fire: (id) => { if (session.phase === 'playing') session.command(new PacketWriter(Send.FIRE).u8(0).u32(id).u32(0)); },

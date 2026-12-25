@@ -1,26 +1,19 @@
-import type { Rules } from '../assets/rules.ts';
+import { partOf, type Row } from '../play/condition.ts';
 import type { Having, Play } from '../play/play.ts';
-import { progress, PROTECTIONS, Stat } from '../play/stats.ts';
 import { Bar, Window } from './parts.tsx';
 
-const ABILITIES = [['Strength', Stat.STRENGTH], ['Dexterity', Stat.DEXTERITY], ['Constitution', Stat.CONSTITUTION], ['Intelligence', Stat.INTELLIGENCE], ['Power', Stat.POWER]] as const;
-const FIGHTING = [['Weapon class', Stat.WEAPON_CLASS], ['Damage', Stat.DAMAGE], ['Armour class', Stat.ARMOUR_CLASS], ['Ranged class', Stat.RANGED_CLASS], ['Ranged damage', Stat.RANGED_DAMAGE]] as const;
-
 /** Who the player is and how they are, always in view. */
-export function Me({ play, rules }: { play: Play; rules: Rules | undefined }) {
-  const stats = play.stats?.value;
-  const stat = (id: number) => stats?.get(id) ?? 0;
-  const level = stat(Stat.LEVEL);
-  const { gained, needed } = progress(level, stat(Stat.EXPERIENCE), rules?.levels ?? []);
+export function Me({ play }: { play: Play }) {
+  const { condition } = play;
   return (
     <section class="me panel" aria-label="Character">
       <strong>{play.self.value?.name ?? play.character}</strong>
-      <small>{stats && <>Level {level} · </>}<span id="place">{play.place}</span></small>
-      {stats && (
+      <small>{condition && <>Level {condition.level} · </>}<span id="place">{play.place}</span></small>
+      {condition && (
         <>
-          <Bar label="Health" value={stat(Stat.HEALTH)} maximum={stat(Stat.MAX_HEALTH)} fill="health" />
-          <Bar label="Mana" value={stat(Stat.MANA)} maximum={stat(Stat.MAX_MANA)} fill="mana" />
-          <Bar label="Experience" value={gained} maximum={needed} fill="food" text={!level ? '' : needed ? `${Math.floor((gained / needed) * 100)} %` : 'Highest level'} />
+          <Bar label="Health" value={condition.health.now} maximum={condition.health.most} fill="health" />
+          <Bar label="Mana" value={condition.mana.now} maximum={condition.mana.most} fill="mana" />
+          <Bar label="Experience" value={condition.growth.gained} maximum={condition.growth.needed} fill="food" text={condition.level ? partOf(condition.growth) : ''} />
         </>
       )}
     </section>
@@ -44,24 +37,22 @@ export function Companions({ play, type }: { play: Having<'party'>; type: (text:
   );
 }
 
-export function CharacterWindow({ play, rules, close }: { play: Having<'stats'>; rules: Rules | undefined; close: () => void }) {
-  const stats = play.stats.value;
-  const rows = (all: readonly (readonly [string, number])[]) => all.map(([name, id]) => <div key={name}><dt>{name}</dt><dd>{stats.get(id) ?? '–'}</dd></div>);
-  const speed = stats.get(Stat.WEAPON_SPEED);
+const Line = ({ name, value, growth }: Row) => (
+  <div>
+    <dt>{name}</dt><dd>{value}</dd>
+    {growth && <Bar label={`Experience in ${name}`} value={growth.gained} maximum={growth.needed} fill="food" thin />}
+  </div>
+);
+
+export function CharacterWindow({ play, close }: { play: Having<'condition'>; close: () => void }) {
   return (
     <Window title="Character" close={close}>
-      <dl class="facts">{rows(ABILITIES)}</dl>
-      <h3>Fighting</h3>
-      <dl class="facts">
-        {rows(FIGHTING)}
-        {speed !== undefined && <div><dt>Time per swing</dt><dd>{speed.toFixed(2)} s</dd></div>}
-      </dl>
-      <h3>Protections</h3>
-      <dl class="facts">
-        {Array.from({ length: PROTECTIONS }, (_, at) => <div key={at}><dt>{rules?.protections[at] ?? at}</dt><dd>{stats.get(Stat.PROTECTION + at) ?? 0} %</dd></div>)}
-      </dl>
-      <h3>Experience</h3>
-      <p>{(stats.get(Stat.EXPERIENCE) ?? 0).toLocaleString()} in all</p>
+      {play.condition.sections().map(({ title, rows, isWide }) => (
+        <section key={title} aria-label={title || 'Abilities'}>
+          {title && <h3>{title}</h3>}
+          <dl class={isWide ? 'facts wide' : 'facts'}>{rows.map((row) => <Line key={row.name} {...row} />)}</dl>
+        </section>
+      ))}
     </Window>
   );
 }

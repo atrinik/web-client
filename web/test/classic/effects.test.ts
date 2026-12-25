@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { brief, harmful, lasting, left } from '../../src/play/effects.ts';
+import { brief, lasting, left } from '../../src/play/effects.ts';
 import { onShelf, waits, type Item } from '../../src/play/items.ts';
 import { Effects } from '../../src/classic/play/effects.ts';
 import { Play } from '../../src/classic/play/play.ts';
@@ -16,7 +16,7 @@ test('effects come whole or one at a time, and keep their places', () => {
   const effects = new Effects();
   const keys = () => effects.now.value.map(({ key }) => key);
   effects.receive(body(entry(entry(change(0).u16(2), 'poison:1', 40), 'food:a', -1, 'Str [b]+2[/b]')), 1000);
-  assert.deepEqual(effects.now.value[1], { key: 'food:a', face: 7, name: 'the food:a', text: 'Str +2', ends: undefined });
+  assert.deepEqual(effects.now.value[1], { key: 'food:a', face: 7, name: 'the food:a', text: 'Str +2', ends: undefined, isHarmful: false });
   effects.receive(body(entry(change(1), 'effect:3', 10)), 1000);
   effects.receive(body(entry(change(1), 'poison:1', 60)), 2000);
   assert.deepEqual([keys(), effects.now.value[0]!.ends], [['poison:1', 'food:a', 'effect:3'], 62_000]);
@@ -40,12 +40,14 @@ test('a broken packet changes no effect', () => {
 });
 
 test('the time left is counted, and waits at 0', () => {
-  const effect = { key: 'poison:1', face: 1, name: '', text: '', ends: 5000 };
+  const effect = { key: 'poison:1', face: 1, name: '', text: '', ends: 5000, isHarmful: true };
   assert.deepEqual([0, 1, 1000, 4999, 9000].map((now) => left(effect, now)), [5, 5, 4, 1, 0]);
   assert.equal(left({ ...effect, ends: undefined }, 0), undefined);
   assert.deepEqual([0, 99, 100, 125, 7200].map(brief), ['0', '99', '2m', '3m', '2h']);
   assert.deepEqual([undefined, 0, 42, 120, 125].map(lasting), ['until it is cured or ends', 'about to end', '42 s left', '2 min left', '2 min 5 s left']);
-  assert.deepEqual(['poison:1', 'disease:flu', 'condition:jail', 'effect:1', 'my poison:'].map((key) => harmful({ ...effect, key })), [true, true, true, false, false]);
+  const effects = new Effects();
+  for (const key of ['poison:1', 'disease:flu', 'condition:jail', 'effect:1', 'my poison:']) effects.receive(body(entry(change(1), key, 9)), 0);
+  assert.deepEqual(effects.now.value.map(({ isHarmful }) => isHarmful), [true, true, true, false, false]);
   assert.deepEqual([15, 105, 114].map((type) => onShelf('all', { type, flags: 0 } as Item)), [true, false, false]);
 });
 

@@ -1,12 +1,12 @@
-import { Thing_Body, Thing_Kind, Tile_Door, UNITS_PER_TILE, type Arrived, type Chunk, type Pieces as List, type Positions, type Sight } from '@atrinik/play-protocol';
+import { Thing_Body, Thing_Kind, Tile_Door, UNITS_PER_TILE, Act_Kind, Hit_Result, type Arrived, type Chunk, type Fight, type Pieces as List, type Positions, type Sight } from '@atrinik/play-protocol';
 import { Cover, type Structured } from '../world/cover.ts';
 import { STOREY, TILE_HEIGHT, TILE_WIDTH } from '../world/grid.ts';
-import { LayerKind, MAXIMUM_DEPTH, tileKey, type Level, type MapInfo, type MapObject, type MapState, type MapUpdate, type Tile } from '../world/map.ts';
+import { LayerKind, MAXIMUM_DEPTH, tileKey, type Level, type MapInfo, type MapObject, type Hit, type MapState, type MapUpdate, type Tile } from '../world/map.ts';
 import { fixed } from '../world/sky.ts';
 import type { Figure, Live, WorldSource } from '../world/source.ts';
 import { Atlas, showsFrom, type Cell } from './atlas.ts';
 import { Finds, type Found } from './found.ts';
-import { Others, SPEED, type Look } from './others.ts';
+import { Others, SPEED, type Being, type Look } from './others.ts';
 import type { Pack } from './pack.ts';
 import type { Pieces } from './pieces.ts';
 import { clear, remembered, SIGHT } from './sight.ts';
@@ -32,6 +32,8 @@ const STAND_IN = 'human_male';
 const [PLAYER_PACE, CREATURE_PACE] = [1, 4];
 /** Of the 256 parts of a turn, so many are one of the eight directions of the art. */
 const EIGHTH = 32;
+/** The facing that leads along x and y. */
+const facingOf = (x: number, y: number): number => Math.round((Math.atan2(x, -y) / (2 * Math.PI)) * 256) & 255;
 const eighth = (facing: number): number => Math.round(facing / EIGHTH) % 8;
 
 const EMPTY: Tile = { height: 0, fog: false, light: [0], local: [0], occluder: { bits: 0, sides: 0, down: 0 }, objects: new Map() };
@@ -42,8 +44,17 @@ export type Stock = Pick<Pieces, 'want' | 'get' | 'settled' | 'all' | 'adopt' | 
 
 /** The tile that the player is drawn on. */
 interface Place { readonly level: number; readonly x: number; readonly y: number }
-/** The walking pictures of an animation. */
-const MOVING = 1;
+/** The walking pictures of an animation, and those of a strike. */
+const [MOVING, ATTACKING] = [1, 2];
+/** An eighth of a second, which the pace counts in. */
+const EIGHTH_MS = 125;
+/** A strike shows for as long as its pictures take, but no shorter or longer than this. */
+const [BRIEF_MS, LONG_MS] = [250, 750];
+/** Without pictures of one, whoever strikes jumps forward so far, in tiles. */
+const LUNGE = 0.3;
+const [CALM, STRIKING] = [{ striking: false, x: 0, y: 0 }, { striking: true, x: 0, y: 0 }];
+/** The player looks at whom they strike when they are this near, in tiles. */
+const FACING = 2;
 
 /** What the world takes from the connection. */
 export interface Link {
@@ -64,6 +75,12 @@ export interface Player {
   jumped(): void;
   /** Other things than before are within reach. */
   reaches(found: readonly Found[]): void;
+  /** Those in sight are others now, or look different. */
+  saw?(): void;
+  /** Whom the character strikes, if anybody. */
+  readonly foe?: number | undefined;
+  /** The own health, in percent. */
+  readonly health?: number | undefined;
 }
 const ALONE: Link = { walks: true, now: () => performance.now(), send() {} };
 
@@ -92,13 +109,18 @@ export class World implements WorldSource {
   #at: Place | undefined;
   #facing = 128;
   #moving = false;
+  #striking = false;
   readonly walk: Walk;
   readonly #link: Link;
   player: Player | undefined;
   #walking: Arrived['walking'];
   readonly #others = new Others();
   /** Those who were drawn last, and how. */
-  #met: ReadonlyMap<number, { readonly look: Look; readonly direction: number; readonly moving: boolean; readonly object: MapObject }> = new Map();
+  #met: ReadonlyMap<number, { readonly look: Look; readonly direction: number; readonly flags: number; readonly object: MapObject }> = new Map();
+  /** Whose picture it is. */
+  readonly #ids = new WeakMap<MapObject, number>();
+  /** When the player's character struck last. */
+  #struck = -Infinity;
   /** What can be taken or opened. */
   readonly finds = new Finds();
   /** Counts the changes of doors and of other things that can be in the way. */
@@ -233,7 +255,7 @@ export class World implements WorldSource {
   #fetch(): void { this.#pieces.want([...this.#atlas.sheets()].sort((a, b) => this.#far(a) - this.#far(b)).flatMap(({ names }) => names)); }
 
   /** What is in sight. */
-  see({ tick, things, moved, gone, tiles, speed }: Sight): void {
+  see({ tick, things, moved, gone, tiles, speed, health }: Sight): void {
     if (speed && this.#walking) this.walk.change(speed.fromStep, speed.speed, this.#link.now());
     const lay = this.finds.version;
     for (const { level, x, y, door, blocked, takesAlong } of tiles) this.#atlas.tell(level, x, y, { door: door === Tile_Door.OPEN ? 'open' : door === Tile_Door.CLOSED ? 'closed' : 'none', blocked, takesAlong });
@@ -245,7 +267,7 @@ export class World implements WorldSource {
       if (thing.id === this.#id) {
         own = thing.position;
         if ('image' in thing) this.look = thing;
-        if (this.walk.idle) this.#turn(thing.facing, false);
+        if (this.walk.idle && this.#toFoe === undefined) this.#turn(thing.facing, false);
         continue;
       }
       if ('kind' in thing && (thing.kind === Thing_Kind.PLAYER || thing.kind === Thing_Kind.CREATURE)) this.#others.see(tick, thing, now);
@@ -263,6 +285,8 @@ export class World implements WorldSource {
       this.finds.forget(id);
       bodies = this.#bodies.delete(id) || bodies;
     }
+    for (const each of health) this.#others.hurt(each);
+    this.player?.saw?.();
     if (bodies) this.#atlas.bodies = this.#bodies.values();
     if (bodies || tiles.length > 0) this.#solids += 1;
     if (this.finds.version !== lay) this.#dirty = true;
@@ -280,12 +304,44 @@ export class World implements WorldSource {
     this.#follow();
   }
 
+  /** Shows what happened in a fight. Nothing else follows from it. */
+  fight({ hits, acts }: Fight): void {
+    const now = this.#link.now();
+    for (const { thing, kind } of acts) if (kind === Act_Kind.STRIKE) {
+      if (thing === this.#id) this.#struck = now;
+      else this.#others.strikes(thing, now);
+    }
+    const shown = hits.flatMap(({ on, result, amount }): Hit[] => {
+      const isOwn = on === this.#id;
+      const at = isOwn ? this.walk.shown(now) : this.#others.get(on)?.at;
+      const kind = result === Hit_Result.HIT ? 'damage' : result === Hit_Result.MISSED ? 'miss' : result === Hit_Result.HEALED ? 'heal' : undefined;
+      return at && kind ? [{ x: at.x / UNITS_PER_TILE - 0.5, y: at.y / UNITS_PER_TILE - 0.5, level: at.level, subLayer: 0, kind, value: amount, isOwn }] : [];
+    });
+    if (shown.length > 0 && this.#state) this.shows?.({ state: this.#state, reset: false, changed: new Map(), hits: shown }, new Set());
+  }
+
+  /** Somebody in sight, and all of them. */
+  being(id: number): Being | undefined { return this.#others.get(id); }
+  beings(): Iterable<Being> { return this.#others.all(); }
+  /** Whom a drawn object is the picture of. */
+  who(object: MapObject): number | undefined { return this.#ids.get(object); }
+  get id(): number { return this.#id; }
+
+  /** Where the player's character looks to see whom it strikes. The server turns only one that stands. */
+  get #toFoe(): number | undefined {
+    const foe = this.player?.foe;
+    const at = foe === undefined ? undefined : this.#others.get(foe)?.at;
+    const { level, x, y } = this.walk.spot;
+    if (!at || at.level !== level || (at.x === x && at.y === y) || Math.hypot(at.x - x, at.y - y) > FACING * UNITS_PER_TILE) return undefined;
+    return facingOf(at.x - x, at.y - y);
+  }
+
   /** Makes the steps that are due. */
   advance(now = this.#link.now()): void {
     if (this.#stopped) return;
     this.walk.advance(now);
     const [x, y] = this.walk.direction;
-    this.#turn(x === 0 && y === 0 ? this.#facing : Math.round((Math.atan2(x, -y) / (2 * Math.PI)) * 256) & 255, this.walk.moving);
+    this.#turn(this.#toFoe ?? (this.walk.idle || (x === 0 && y === 0) ? this.#facing : facingOf(x, y)), this.walk.moving);
   }
 
   /** What a search for a way needs to know. */
@@ -318,8 +374,32 @@ export class World implements WorldSource {
     this.#dark = dark;
     this.advance(now);
     this.#follow(now);
-    const live = this.#held ?? this.#drawn;
-    return live && this.#ownLook.name ? { ...live, label: this.#ownLook.name } : live;
+    const { striking, x: right, y: down } = this.#strike(this.#struck, now, this.#facing, this.#ownLook);
+    if (striking !== this.#striking) {
+      this.#striking = striking;
+      this.#own = undefined;
+      this.#dirty = true;
+    }
+    const drawn = this.#held ?? this.#drawn;
+    const live = drawn && (right !== 0 || down !== 0) ? { ...drawn, x: drawn.x + right, y: drawn.y + down } : drawn;
+    const [{ name }, health] = [this.#ownLook, this.player?.health];
+    return live && { ...live, ...(name && { label: name }), ...(health !== undefined && { health }) };
+  }
+
+  /** How somebody shows a strike now: with the pictures of it, or with a jump forward and back. */
+  #strike(struck: number, now: number, facing: number, look: Look): { readonly striking: boolean; readonly x: number; readonly y: number } {
+    const gone = now - struck;
+    if (gone > LONG_MS || !this.#pack) return CALM;
+    const { animation, pace } = this.#animationOf(look);
+    const pictures = this.#pack.strikes(animation);
+    if (pictures > 0) return gone < Math.max(BRIEF_MS, Math.min(LONG_MS, pictures * pace * EIGHTH_MS)) ? STRIKING : CALM;
+    if (gone >= BRIEF_MS || gone < 0) return CALM;
+    const [far, angle] = [LUNGE * Math.sin((gone / BRIEF_MS) * Math.PI), (facing / 128) * Math.PI];
+    return { striking: false, x: far * Math.sin(angle), y: -far * Math.cos(angle) };
+  }
+
+  #animationOf({ image, animation, isCreature }: Look): { readonly animation: string; readonly pace: number } {
+    return { animation: isCreature || image || animation ? animation : STAND_IN, pace: isCreature ? CREATURE_PACE : PLAYER_PACE };
   }
 
   /** Everybody else in sight. */
@@ -327,13 +407,17 @@ export class World implements WorldSource {
     if (!this.#pack || !this.#state) return [];
     // Until the new place shows, nobody who is there may be seen in the old one.
     const shown = this.#others.shown(now).filter(({ key }) => (!this.#held && !this.#waiting) || this.#met.has(key));
-    this.#met = new Map(shown.map(({ key, facing, moving, look }) => {
-      const [direction, before] = [eighth(facing), this.#met.get(key)];
-      const isSame = before?.look === look && before.direction === direction && before.moving === moving;
-      return [key, isSame ? before : { look, direction, moving, object: this.#person(facing, moving, look) }];
+    const strikes = new Map(shown.map(({ key, struck, facing, look }) => [key, this.#strike(struck, now, facing, look)]));
+    this.#met = new Map(shown.map(({ id, key, facing, moving, look }) => {
+      const [direction, before, flags] = [eighth(facing), this.#met.get(key), strikes.get(key)!.striking ? ATTACKING : moving ? MOVING : 0];
+      const isSame = before?.look === look && before.direction === direction && before.flags === flags;
+      if (isSame) return [key, before];
+      const object = this.#person(facing, flags, look);
+      this.#ids.set(object, id);
+      return [key, { look, direction, flags, object }];
     }));
     const explored = this.#explored.get(this.#plane);
-    return shown.map(({ key, level, x, y, look }) => {
+    return shown.map(({ id, key, level, x, y, look }) => {
       // Whoever sees somebody also sees what they stand on.
       const { x: column, y: row } = tileOf({ x, y });
       const [tiles, at] = [explored?.get(level), tileKey(column, row)];
@@ -341,7 +425,9 @@ export class World implements WorldSource {
         tiles.add(at);
         this.#dirty = true;
       }
-      return { key, level, x: x / UNITS_PER_TILE - 0.5, y: y / UNITS_PER_TILE - 0.5, object: this.#met.get(key)!.object, ...(!look.isCreature && look.name && { label: look.name }) };
+      const { x: right, y: down } = strikes.get(key)!;
+      const { health, canBeAttacked } = this.#others.get(id) ?? {};
+      return { key, who: id, level, x: x / UNITS_PER_TILE - 0.5 + right, y: y / UNITS_PER_TILE - 0.5 + down, object: this.#met.get(key)!.object, ...(!look.isCreature && look.name && { label: look.name }), ...(health && { health }), ...(canBeAttacked && { canBeAttacked }) };
     });
   }
 
@@ -546,20 +632,20 @@ export class World implements WorldSource {
   }
 
   #withPlayer(under: Tile): Tile {
-    const own = this.#own ??= this.#person(this.#facing, this.#moving, this.#ownLook);
+    const own = this.#own ??= this.#person(this.#facing, this.#striking ? ATTACKING : this.#moving ? MOVING : 0, this.#ownLook);
     if (this.#ownTile?.under !== under || this.#ownTile.own !== own) {
       this.#ownTile = { under, own, tile: { ...under, objects: new Map([...under.objects, [own.layer, own]]) } };
     }
     return this.#ownTile.tile;
   }
 
-  #person(facing: number, moving: boolean, { name, isCreature, ...look }: Look): MapObject {
+  #person(facing: number, flags: number, { name, isCreature, ...look }: Look): MapObject {
     const { image, animation: wanted } = isCreature || look.image || look.animation ? look : { image: STAND_IN, animation: STAND_IN };
     const animation = this.#pack!.animation(wanted);
     return {
       layer: LayerKind.LIVING, flags: 0, face: animation ?? this.#pack!.face(image || wanted, false), ...(name && { name }),
       // The art counts from 1, which is no direction, and then clockwise from north.
-      ...(animation !== undefined && { animated: { speed: isCreature ? CREATURE_PACE : PLAYER_PACE, direction: 2 + eighth(facing), flags: moving ? MOVING : 0, state: 0 } }),
+      ...(animation !== undefined && { animated: { speed: isCreature ? CREATURE_PACE : PLAYER_PACE, direction: 2 + eighth(facing), flags, state: 0 } }),
     };
   }
 

@@ -1,16 +1,16 @@
 /** Something that works on the player for a while, such as poison or a potion. */
 export interface Effect {
   readonly key: string;
-  readonly face: number;
+  /** Its picture, if it has one. */
+  readonly face: number | undefined;
   readonly name: string;
   /** What it does; may be empty. */
   readonly text: string;
   /** When it should end, in the time of `performance.now()`. Undefined if the end is not known. */
   readonly ends: number | undefined;
+  /** Never good. Others may be either. */
+  readonly isHarmful: boolean;
 }
-
-/** The server does not tell good from bad. These are never good; many others may be either. */
-export const harmful = ({ key }: Effect): boolean => /^(poison|disease|condition):/.test(key);
 
 /** Whole seconds left. */
 export const left = ({ ends }: Effect, now: number): number | undefined => (ends === undefined ? undefined : Math.max(0, Math.ceil((ends - now) / 1000)));

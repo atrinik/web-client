@@ -6,11 +6,13 @@ import { PacketReader, ProtocolError } from '../protocol/packet.ts';
 /** Kinds of a PLAYER_STATUS packet. */
 const Change = { ALL: 0, SET: 1, REMOVE: 2 } as const;
 const MOST = 48;
+/** The server does not tell good from bad, but these are never good. */
+const HARMFUL = /^(poison|disease|condition):/;
 
 function read(reader: PacketReader, now: number): Effect {
   const [key, face, name, text, seconds] = [reader.string(64), reader.u16(), plain(reader.string(128)), plain(reader.string(1024)), reader.i32()];
   if (key === '' || seconds < -1) throw new ProtocolError('invalid effect');
-  return { key, face, name, text, ends: seconds < 0 ? undefined : now + seconds * 1000 };
+  return { key, face, name, text, ends: seconds < 0 ? undefined : now + seconds * 1000, isHarmful: HARMFUL.test(key) };
 }
 
 /** What works on the player. An effect stays until the server takes it away, also when its time seems to be over. */

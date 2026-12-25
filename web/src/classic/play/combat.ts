@@ -1,4 +1,5 @@
 import { signal } from '@preact/signals';
+import { Offers } from '../../play/offers.ts';
 import type { Target } from '../../play/play.ts';
 import { around, type Someone } from '../../world/around.ts';
 import { cellOf, type MapState } from '../../world/map.ts';
@@ -11,8 +12,6 @@ const PATIENCE_MS = 3000;
 /** The server drops a target that is out of sight for a moment; how often to choose it again, and how many times in a row. */
 const AGAIN_MS = 500;
 const AGAIN = 6;
-/** After this long the choice of a target begins with the nearest again. */
-const AFRESH_MS = 5000;
 /** How long the server may take to answer the choice of a target. */
 const ANSWER_MS = 1500;
 /** How long to wait on the way to a friend without moving, and how long the way may take. */
@@ -23,6 +22,7 @@ const WAY_MS = 60_000;
 export const HEARING = 2;
 
 const KINDS = ['self', 'enemy', 'neutral', 'friend'] as const;
+const WORDS = { enemy: 'enemy', neutral: 'neutral', friend: 'friendly' } as const;
 
 /** Choosing whom to fight, and fighting. */
 export class Combat {
@@ -31,23 +31,22 @@ export class Combat {
   readonly fighting = signal(false);
   readonly #session: Session;
   readonly #state: () => MapState | undefined;
-  /** Who was offered since the choice began afresh, so that asking again goes on to the next. */
-  readonly #offered = new Set<number>();
+  readonly #offers = new Offers();
+  readonly #health: () => number;
   /** The choice that the server has not answered yet. */
   #wanted: { id: number | undefined; at: number } | undefined;
   /** Whether to strike, as last asked for and not yet answered. */
   #asked: boolean | undefined;
   /** Set while the striking is held back, with whom it was for and what to do when the server has stopped it. */
   #held: { then: (() => void) | undefined; stopped: boolean; target: number | undefined } | undefined;
-  #kind: boolean | undefined;
-  #offeredAt = -Infinity;
   /** The one being walked after, and where it was when the way was last asked for. */
   #chased: { id: number; x: number; y: number; asked: number; seen: number; chosen: number; again: number; answered: boolean; arrive: ((someone: Someone) => void) | undefined; stood: string; since: number } | undefined;
 
-  constructor(session: Session, state: () => MapState | undefined) {
-    this.#session = session;
-    this.#state = state;
+  constructor(session: Session, state: () => MapState | undefined, health: () => number = () => 100) {
+    [this.#session, this.#state, this.#health] = [session, state, health];
   }
+
+  get health(): number { return this.#health(); }
 
   receive(body: Uint8Array): void {
     const reader = new PacketReader(body);
@@ -58,7 +57,7 @@ export class Combat {
     // To the player, a fight that is held back goes on.
     if (!this.#held) this.fighting.value = strikes;
     reader.u8(); // whether friends count as enemies too
-    const target = kind === undefined || kind === 'self' ? undefined : { id, kind, name, level, color: /^[0-9a-f]{6}$/i.test(color) ? color : 'ffffff' };
+    const target = kind === undefined || kind === 'self' ? undefined : { id, kind, name, about: `Level ${level} · ${WORDS[kind]}`, color: /^[0-9a-f]{6}$/i.test(color) ? color : 'ffffff' };
     this.target.value = target;
     if (this.#wanted && target?.id === this.#wanted.id) this.#wanted = undefined;
     if (strikes === this.#asked) this.#asked = undefined;
@@ -150,7 +149,7 @@ export class Combat {
   /** Forgets the target, and whom the choice has offered. */
   clear(): void {
     this.stop();
-    this.#offered.clear();
+    this.#offers.clear();
     this.#wanted = { id: undefined, at: performance.now() };
     if (this.#held) this.#held.target = undefined;
     if (this.#session.phase === 'playing') this.#session.command(new PacketWriter(Send.TARGET).u8(2));
@@ -171,16 +170,8 @@ export class Combat {
   next(friend: boolean, now = performance.now()): void {
     const state = this.#state();
     if (!state) return;
-    if (this.#kind !== friend || now - this.#offeredAt > AFRESH_MS) this.#offered.clear();
-    [this.#kind, this.#offeredAt] = [friend, now];
-    const all = around(state).filter((someone) => someone.friend === friend);
-    let found = all.find(({ id }) => !this.#offered.has(id) && id !== this.target.value?.id);
-    if (!found) {
-      this.#offered.clear();
-      found = all.find(({ id }) => id !== this.target.value?.id) ?? all[0];
-    }
+    const found = this.#offers.next(around(state).filter((someone) => someone.friend === friend), friend, this.target.value?.id, now);
     if (!found) return;
-    this.#offered.add(found.id);
     this.stop();
     this.select(found);
   }

@@ -11,12 +11,18 @@ export interface Live {
   readonly jump: number;
   /** What to write above the head. */
   readonly label?: string;
+  /** The health to show there, in percent. */
+  readonly health?: number;
 }
 
 /** Somebody who is drawn where the source says for each frame, apart from the tiles. */
 export interface Figure extends Omit<Live, 'jump'> {
   /** Another one is somebody else, or somebody who did not walk here. It is never used again. */
   readonly key: number;
+  /** The number by which the target of the game is named. */
+  readonly who?: number;
+  /** A click means them even where only a wall shows before them. */
+  readonly canBeAttacked?: boolean;
   /** The same one for as long as they look the same. */
   readonly object: MapObject;
 }

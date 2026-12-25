@@ -55,7 +55,7 @@ function start(items: Items = [SWORD, ARROWS, RING, SACK, QUIVER, LAMP, OIL, BRE
   return { own, asked, notes, tell, open, shelf, does, act, done, refuse };
 }
 const names = (shelf: { readonly things: readonly Thing[] } | undefined) => shelf?.things.map(({ called }) => called);
-const lies = (id: number, more: Partial<Found> = {}): Found => ({ id, kind: Thing_Kind.ITEM, name: `thing ${id}`, count: 1, others: 0, image: '', animation: '', at: { level: 0, x: 512, y: 512 }, tile: { x: 0, y: id }, object: undefined, ...more });
+const lies = (id: number, more: Partial<Found> = {}): Found => ({ id, kind: Thing_Kind.ITEM, name: `thing ${id}`, count: 1, others: 0, opens: true, image: '', animation: '', at: { level: 0, x: 512, y: 512 }, tile: { x: 0, y: id }, object: undefined, ...more });
 
 test('things show in their groups, and what is worn on the body only', () => {
   const { own, shelf } = start();
@@ -232,18 +232,32 @@ test('what is left after taking all is told about', () => {
   assert.match(notes.at(-1)!, /too heavy/);
 });
 
+test('a corpse of others says so, and opens once the server lets it', () => {
+  const { own, asked, notes } = start();
+  const corpse = lies(30, { kind: Thing_Kind.CORPSE, name: 'corpse of a rat', opens: false });
+  const does = () => own.near(true).flatMap(({ things }) => things).find(({ id }) => id === 30)!;
+  own.lying.value = [corpse];
+  own.meet(corpse);
+  assert.deepEqual([asked.length, notes, does().deeds().length, does().facts], [0, ['Somebody else may take the corpse of a rat first. Wait a little.'], 0, ['Those who fought may open it first.']]);
+  const now = { ...corpse, opens: true };
+  own.lying.value = [now];
+  own.meet(now);
+  assert.deepEqual([asked.at(-1)!.case, does().deeds().map(({ label }) => label)], ['open', ['Open']]);
+});
+
 test('no more requests wait than the server allows', () => {
   const { own, act, asked, notes, done } = start();
   for (let i = 0; i < 20; i += 1) act('breads', 'Eat');
-  assert.deepEqual([asked.length, notes.length], [16, 4]);
+  // One place is left for choosing a target.
+  assert.deepEqual([asked.length, notes.length], [15, 5]);
   done(1);
   act('breads', 'Eat');
-  assert.equal(asked.length, 17);
-  for (let request = 2; request <= 17; request += 1) done(request);
+  assert.equal(asked.length, 16);
+  for (let request = 2; request <= 16; request += 1) done(request);
   own.lying.value = Array.from({ length: 30 }, (_, at) => lies(100 + at));
   own.takeAll();
-  assert.ok(asked.length - 17 <= 16);
-  assert.deepEqual([notes.length, notes.at(-1)], [5, 'That is a lot at once. Take all again for the rest.']);
+  assert.ok(asked.length - 16 <= 15);
+  assert.deepEqual([notes.length, notes.at(-1)], [6, 'That is a lot at once. Take all again for the rest.']);
 });
 
 test('details are asked for once, and again when the thing has changed', () => {

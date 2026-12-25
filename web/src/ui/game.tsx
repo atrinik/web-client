@@ -25,6 +25,8 @@ import { Failing, Waiting } from './waiting.tsx';
 
 /** How long large words stay. */
 const ANNOUNCE_MS = 4000;
+/** And how long the dark, as in the style sheet. */
+const DARK_MS = 2400;
 
 /** Holds the canvas, which belongs to the game and not to the page. */
 function World({ play }: { play: Play }) {
@@ -54,16 +56,14 @@ function Lost({ app, version }: { app: App; version: Version }) {
   );
 }
 
-const KINDS = { enemy: 'enemy', neutral: 'neutral', friend: 'friendly' } as const;
-
 function TargetPanel({ play }: { play: Having<'combat'> }) {
   const target = play.combat.target.value;
   if (!target) return null;
   return (
     <section class="centre panel" aria-label="Target">
       <strong style={`color:#${target.color}`}>{target.name}</strong>
-      <small>Level {target.level} · {KINDS[target.kind]}</small>
-      <Bar label="Target health" value={play.stats?.value.get(Stat.TARGET_HEALTH) ?? 100} maximum={100} fill="health" thin />
+      <small>{target.about}</small>
+      <Bar label="Target health" value={play.combat.health} maximum={100} fill="health" thin />
     </section>
   );
 }
@@ -72,9 +72,10 @@ function Announcement({ play }: { play: Play }) {
   const announcement = play.announcement.value;
   useEffect(() => {
     if (!announcement) return;
-    const timer = setTimeout(() => (play.announcement.value = undefined), ANNOUNCE_MS);
+    const timer = setTimeout(() => (play.announcement.value = undefined), announcement.dark === undefined ? ANNOUNCE_MS : DARK_MS);
     return () => clearTimeout(timer);
   }, [announcement]);
+  if (announcement?.dark !== undefined) return <div class="dark" role="status"><strong style={`color:#${announcement.color}`}>{announcement.text}</strong>{announcement.dark}</div>;
   return announcement ? <p class="announcement" role="status" style={`color:#${announcement.color}`}>{announcement.text}</p> : null;
 }
 
@@ -219,7 +220,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
       }}>
       <World play={play} />
       <div class="corner">
-        <Me play={play} rules={app.rules.value} />
+        <Me play={play} />
         <Failing app={app} />
         {has(play, 'party') && <Companions play={play} type={type} />}
       </div>
@@ -241,7 +242,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
       <div class={open.value === 'inventory' ? 'windows with-ground' : 'windows'}>
         {open.value === 'inventory' && has(play, 'inventory') && <InventoryWindow key={keyOf(play)} play={play} library={library} close={close} />}
         {open.value === 'skills' && has(play, 'items', 'firing', 'stats') && <SkillsWindow key={keyOf(play)} play={play} library={library} rules={app.rules.value} close={close} />}
-        {open.value === 'character' && has(play, 'stats') && <CharacterWindow play={play} rules={app.rules.value} close={close} />}
+        {open.value === 'character' && has(play, 'condition') && <CharacterWindow play={play} close={close} />}
         {open.value === 'party' && has(play, 'party') && <PartyWindow key={keyOf(play)} play={play} type={type} close={close} />}
         {open.value === 'settings' && <SettingsWindow app={app} close={close} />}
         {page ? <PageWindow key={keyOf(page)} page={page} context={context} close={closePage} />

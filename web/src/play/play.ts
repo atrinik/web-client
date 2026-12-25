@@ -4,6 +4,7 @@ import type { Message, Self } from '../server.ts';
 import type { Chart } from '../world/chart.ts';
 import type { MapState } from '../world/map.ts';
 import type { WorldSource } from '../world/source.ts';
+import type { Condition } from './condition.ts';
 import type { Effect } from './effects.ts';
 import type { Exploration } from './exploration.ts';
 import type { Inventory } from './inventory.ts';
@@ -28,12 +29,15 @@ export interface Target {
   /** How dangerous it is, as a colour. */
   readonly color: string;
   readonly name: string;
-  readonly level: number;
+  /** More about them in a few words. */
+  readonly about: string;
 }
 
 /** Whom the player fights, or means. */
 export interface Combat {
   readonly target: ReadonlySignal<Target | undefined>;
+  /** The target's, in percent. */
+  readonly health: number;
   /** Whether the player strikes enemies beside them. */
   readonly fighting: ReadonlySignal<boolean>;
   /** Whether the player follows somebody. */
@@ -77,8 +81,8 @@ interface Always {
   /** Why the world cannot be seen yet. */
   readonly loading: Signal<string>;
   readonly lines: ReadonlySignal<readonly Line[]>;
-  /** Large words for a moment, such as the name of a place. */
-  readonly announcement: Signal<{ readonly text: string; readonly color: string } | undefined>;
+  /** Large words for a moment, such as the name of a place. With `dark`, which says more in small ones, nothing else shows meanwhile. */
+  readonly announcement: Signal<{ readonly text: string; readonly color: string; readonly dark?: string } | undefined>;
   /** The file name of the music that belongs here, or nothing. */
   readonly music: ReadonlySignal<string>;
   /** The world as it was last told. */
@@ -101,6 +105,9 @@ interface Always {
 
 /** What some servers can do and others cannot. The page shows only what is there. */
 interface Abilities {
+  /** How the character is, as the windows show it. */
+  readonly condition: Condition;
+  /** The same as Classic tells it, which the quick slots and the spells still need. */
   readonly stats: ReadonlySignal<Stats>;
   readonly effects: { readonly now: ReadonlySignal<readonly Effect[]> };
   readonly combat: Combat;

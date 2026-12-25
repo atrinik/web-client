@@ -10,6 +10,8 @@ export interface Stand { readonly foot: Spot; readonly offset: readonly [number,
 export interface Drawn {
   /** What lies in sight on the player's level. */
   lying(): Iterable<Placed>;
+  /** Those who are drawn apart from the tiles and can be attacked. They show through walls anyway. */
+  living?(): Iterable<Placed>;
   stand(id: number): Stand | undefined;
   /** The outline of its art, once there is one. */
   outline(id: number): Outline | undefined;
@@ -88,11 +90,16 @@ export class Finds {
   at(x: number, y: number, front: Placed, screen: Screen): number | undefined {
     // An exit is there to be clicked itself.
     if (front.object.exit) return undefined;
+    const inside = (id: number) => {
+      const box = this.#box(id, screen);
+      return box !== undefined && x >= box.left && x < box.left + box.width && y >= box.top && y < box.top + box.height;
+    };
+    // They are drawn on their own level only, and a door is clicked for itself.
+    if (!front.object.door && front.object.layer % 7 >= 2) for (const one of this.#world.living?.() ?? []) if (one.level === front.level && this.#before(front, one) && inside(one.id)) return one.id;
     for (const [id, { placed }] of this.#hidden) {
       // Something beside or behind a thing may show within its box, as may the ground around it.
       if (!this.#before(front, placed) || (front.level === placed.level && front.object.layer % 7 < 2)) continue;
-      const box = this.#box(id, screen);
-      if (box && x >= box.left && x < box.left + box.width && y >= box.top && y < box.top + box.height) return id;
+      if (inside(id)) return id;
     }
     return undefined;
   }

@@ -1,5 +1,5 @@
 import { UNITS_PER_TILE } from '@seraphinastudios/tilewright-pack/walk';
-import { Thing_Kind, type Moved, type Thing } from '@atrinik/play-protocol';
+import { Thing_Kind, type Health, type Moved, type Thing } from '@atrinik/play-protocol';
 import { spotOf, STEP_MS, type Spot } from './walk.ts';
 
 /** Others are drawn this many ticks late, so that one message that is lost or late does not show. */
@@ -56,8 +56,20 @@ interface Sample extends Spot {
 }
 /** What somebody looks like, with the names of their pictures. */
 export interface Look { readonly name: string; readonly image: string; readonly animation: string; readonly isCreature: boolean }
+/** What a fight needs to know of somebody, by the last word of the server. */
+export interface Being {
+  readonly id: number;
+  readonly name: string;
+  readonly at: Spot;
+  readonly isCreature: boolean;
+  readonly canBeAttacked: boolean;
+  readonly danger: number;
+  /** In percent, or 0 if nothing is said. */
+  readonly health: number;
+}
 interface Person {
   look: Look;
+  being: Omit<Being, 'id' | 'at'>;
   /** How far a creature walked in the last two ticks that it was seen to walk in, in tiles. The last step before it stands may be short. */
   paces: readonly [number, number];
   /** Where they were, oldest first: one place not later than what is drawn, and what follows. */
@@ -67,18 +79,24 @@ interface Person {
   /** When they were last drawn, and the tick of their last movement then. */
   drawn: number;
   walked: number;
+  /** When they last struck. */
+  struck: number;
 }
 
 /** Somebody as they are to be drawn now. */
 export interface Shown extends Spot {
+  readonly id: number;
   /** The same one for as long as the server says nothing else. */
   readonly look: Look;
   /** Stays the same for as long as they are in sight and walk. */
   readonly key: number;
   readonly facing: number;
   readonly moving: boolean;
+  /** When they last struck. */
+  readonly struck: number;
 }
 
+const isSame = (a: Look, b: Look): boolean => a.name === b.name && a.image === b.image && a.animation === b.animation && a.isCreature === b.isCreature;
 const STILL = { x: 0, y: 0, since: -Infinity };
 const apart = (a: Spot, b: Spot): number => Math.hypot(a.x - b.x, a.y - b.y) / UNITS_PER_TILE;
 /** Whether a creature goes from one place to the other by itself, and is not pushed there. */
@@ -110,11 +128,12 @@ export class Others {
   clear(): void { this.#people.clear(); }
 
   /** Somebody comes into sight, or looks different now. */
-  see(tick: number, { id, kind, name, image, animation, position, facing }: Pick<Thing, 'id' | 'kind' | 'name' | 'image' | 'animation' | 'position' | 'facing'>, now: number): void {
+  see(tick: number, { id, kind, name, image, animation, position, facing, healthPercent = 0, danger = 0, canBeAttacked = false }: Pick<Thing, 'id' | 'kind' | 'name' | 'image' | 'animation' | 'position' | 'facing'> & Partial<Thing>, now: number): void {
     const known = this.#people.get(id);
     const look: Look = { name, image, animation, isCreature: kind === Thing_Kind.CREATURE };
-    if (known) known.look = look;
-    else this.#people.set(id, { look, paces: [0, 0], samples: [], glide: STILL, drawn: -Infinity, walked: -Infinity });
+    const being = { name, isCreature: look.isCreature, canBeAttacked, danger, health: healthPercent };
+    if (known) [known.look, known.being] = [isSame(known.look, look) ? known.look : look, being];
+    else this.#people.set(id, { look, being, paces: [0, 0], samples: [], glide: STILL, drawn: -Infinity, walked: -Infinity, struck: -Infinity });
     this.move(tick, { id, position, facing }, now, true);
   }
 
@@ -142,6 +161,25 @@ export class Others {
     }
   }
 
+  /** Nothing but their health has changed. */
+  hurt({ id, percent }: Pick<Health, 'id' | 'percent'>): void {
+    const person = this.#people.get(id);
+    if (person) person.being = { ...person.being, health: percent };
+  }
+
+  strikes(id: number, now: number): void {
+    const person = this.#people.get(id);
+    if (person) person.struck = now;
+  }
+
+  get(id: number): Being | undefined {
+    const person = this.#people.get(id);
+    const at = person?.samples.at(-1);
+    return at && { id, at, ...person!.being };
+  }
+
+  *all(): Generator<Being> { for (const id of this.#people.keys()) yield this.get(id)!; }
+
   /** Somebody is out of sight. */
   forget(id: number): void { this.#people.delete(id); }
 
@@ -167,12 +205,12 @@ export class Others {
   /** Everybody as they are to be drawn now. */
   shown(now: number): Shown[] {
     const at = this.#clock.at(now);
-    return [...this.#people.values()].map((person) => {
+    return [...this.#people].map(([id, person]) => {
       const { level, x, y, facing, key, moving } = this.#between(person, at);
       const left = this.#left(person, now);
       person.drawn = now;
       if (moving) person.walked = at;
-      return { key, level, x: x + person.glide.x * left, y: y + person.glide.y * left, facing, look: person.look, moving: moving || (left > 0 && !person.look.isCreature) || at - person.walked < LINGER };
+      return { id, key, level, x: x + person.glide.x * left, y: y + person.glide.y * left, facing, look: person.look, struck: person.struck, moving: moving || (left > 0 && !person.look.isCreature) || at - person.walked < LINGER };
     });
   }
 }

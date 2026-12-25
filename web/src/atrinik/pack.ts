@@ -1,4 +1,4 @@
-import { framesOf, type AnimationEntry } from '../assets/animations.ts';
+import { Flag, framesOf, type AnimationEntry } from '../assets/animations.ts';
 import type { ArtIndex, FaceEntry } from '../assets/art.ts';
 import { assetCrc } from '../assets/crc.ts';
 import { Missing, type Files } from '../assets/files.ts';
@@ -26,6 +26,7 @@ export class Pack {
   /** What was asked for and is not there. It is drawn as a plain block. */
   readonly missing = new Set<string>();
   readonly #animations = new Map<string, number>();
+  readonly #strikes = new Map<string, number>();
 
   constructor(index: ArtIndex, { release, animations }: Animations, load?: ConstructorParameters<typeof Library>[4]) {
     this.release = release;
@@ -51,6 +52,21 @@ export class Pack {
   }
 
   animation(name: string): number | undefined { return this.#animations.get(name); }
+
+  /** How many pictures of a strike an animation has for each direction; none if they are those of standing, as for many creatures. */
+  strikes(name: string): number {
+    let count = this.#strikes.get(name);
+    if (count === undefined) {
+      const entry = this.library.animations[this.animation(name) ?? 0];
+      // Only animations with 25 facings tell a strike from standing and walking.
+      const differs = entry?.facings === 25 && [1, 2, 3, 4, 5, 6, 7, 8].some((direction) => {
+        const still = framesOf(entry, direction + 1, 0);
+        return framesOf(entry, direction + 1, Flag.ATTACKING).some((face, at) => face !== still[at]);
+      });
+      this.#strikes.set(name, count = differs ? entry.faces.length / entry.facings : 0);
+    }
+    return count;
+  }
 
   /** The first picture of an animation for a direction, 1 to 9 as `framesOf` counts them, or the last one. */
   still(name: string, direction: number, last = false): number | undefined {

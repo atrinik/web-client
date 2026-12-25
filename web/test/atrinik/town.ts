@@ -43,5 +43,5 @@ export const ROOFS = piece((x, y) => (inHouse(x, y) ? { things: [ROOF] } : undef
 export const pack = (release = 'v1.0.0') => new Pack({
   schema: '', atlases: [], faces: Object.fromEntries(['grass', 'wall', 'table', 'roof.1', 'roof.3', 'man.1', 'door.1', 'door.2', 'rat.1', 'rat.2', 'slime.1'].map((name, at) => [name, [at + 1, 0, 0, 0, 1, 1] as const])),
 }, {
-  schema: '', release, animations: { roof: [9, 'roof.1', 'roof.1', 'roof.1', 'roof.3', ...Array<string>(5).fill('roof.1')], door: [1, 'door.1', 'door.2'], human_male: [9, ...Array<string>(9).fill('man.1')], rat: [9, ...Array<string>(4).fill('rat.1'), ...Array<string>(5).fill('rat.2')] },
+  schema: '', release, animations: { roof: [9, 'roof.1', 'roof.1', 'roof.1', 'roof.3', ...Array<string>(5).fill('roof.1')], door: [1, 'door.1', 'door.2'], guard: [25, ...Array.from({ length: 25 }, (_, block) => (block > 16 ? ['rat.1', 'rat.2'] : ['man.1', 'man.1'])).flat()], bat: [25, ...Array<string>(50).fill('rat.1')], human_male: [9, ...Array<string>(9).fill('man.1')], rat: [9, ...Array<string>(4).fill('rat.1'), ...Array<string>(5).fill('rat.2')] },
 });

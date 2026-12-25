@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { ItemGroup, Feature, Goodbye_Reason, Look_Gender, LoginRefused_Reason, Refused_Reason } from '@atrinik/play-protocol';
+import { ItemGroup, Feature, Goodbye_Reason, Look_Gender, LoginRefused_Reason, Refused_Reason, Thing_Danger, Thing_Kind } from '@atrinik/play-protocol';
 import type { Play } from '../../src/atrinik/play.ts';
 import { refusal } from '../../src/atrinik/words.ts';
 import { change } from '../../src/settings.ts';
@@ -646,8 +646,49 @@ test('things reach the game that they belong to, and refusals whoever asked', as
   assert.deepEqual(food(), [], 'the next character has its own');
 });
 
+test('a fight reaches the game that it belongs to, and only its own requests', async (t) => {
+  const { app, lines, server, enter, settle, pass } = await atList(t, (one) => (one.features = [...one.features, Feature.ITEMS, Feature.FIGHTING]));
+  const game = () => app.play.value as unknown as Play;
+  const progress = (experience: bigint) => ({ level: 1, experience, levelFrom: 0n, nextLevel: 400n });
+  const tell = (health: number, experience = 0n) => server.line.say({ case: 'own', value: { isStart: true, vitals: { health, maxHealth: 32, mana: 1, maxMana: 1 }, progress: progress(experience) } });
+  const rat = () => server.line.say({ case: 'sight', value: { tick: 2, things: [{ id: 9, kind: Thing_Kind.CREATURE, name: 'rat', position: { level: 0, x: 1536, y: 512, aboveGround: 0 }, canBeAttacked: true, danger: Thing_Danger.GREEN, healthPercent: 100 }] } });
+  server.instead = () => {
+    server.arrive('Mira');
+    rat();
+    tell(20);
+    server.line.say({ case: 'targeted', value: { thing: 9, attacks: false } });
+  };
+  await enter();
+  assert.deepEqual([game().condition!.health, game().combat!.target.value!.name], [{ now: 20, most: 32 }, 'rat'], 'what came with the arrival is there');
+  server.instead = (request) => {
+    server.line.say({ case: 'targeted', value: { thing: 9, attacks: true } });
+    server.line.say({ case: 'done', value: { request } });
+  };
+  game().combat!.fight(true);
+  await settle();
+  assert.deepEqual([server.asked.at(-1)![0], game().combat!.foe], ['target', 9]);
+  server.line.say({ case: 'sight', value: { tick: 3, health: [{ id: 9, percent: 35 }, { id: 77, percent: 5 }] } });
+  assert.equal(game().combat!.health, 35);
+  server.instead = (request) => server.refuse(request, Refused_Reason.WRONG_TARGET);
+  game().combat!.fight(false);
+  await settle();
+  assert.deepEqual([game().lines.value.at(-1)!.text, app.error.value], ['You cannot attack them.', '']);
+  // Dying takes the character elsewhere, and all of it is told.
+  server.line.say({ case: 'died', value: { by: 'rat' } });
+  server.arrive('Mira');
+  tell(32);
+  assert.deepEqual([game().combat!.target.value, game().combat!.fighting.value, game().announcement.value!.text], [undefined, false, 'You have died']);
+  assert.match(game().lines.value.at(-1)!.text, /killed by rat/);
+  lines[0]!.cut();
+  await pass(0);
+  assert.deepEqual([game().condition!.level, game().combat!.target.value], [0, undefined], 'after a cut the server tells it anew');
+  tell(7);
+  assert.equal(game().condition!.health.now, 7);
+});
+
 test('a server without items has no inventory', async (t) => {
   const { app, enter } = await atList(t);
   await enter();
-  assert.deepEqual([app.play.value!.inventory, app.play.value!.takeAll], [undefined, undefined]);
+  const { inventory, takeAll, combat, condition, effects } = app.play.value!;
+  assert.deepEqual([inventory, takeAll, combat, condition, effects], Array(5).fill(undefined));
 });

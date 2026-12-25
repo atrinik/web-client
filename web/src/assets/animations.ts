@@ -2,7 +2,7 @@
 export interface AnimationEntry { readonly name: string; readonly facings: number; readonly faces: readonly number[] }
 
 const EMPTY: AnimationEntry = { name: '', facings: 1, faces: [] };
-const Flag = { MOVING: 1, ATTACKING: 2 } as const;
+export const Flag = { MOVING: 1, ATTACKING: 2 } as const;
 
 /** Reads the server's `anims`. An animation's number is its place, from 1. */
 export function parseAnimations(text: string): AnimationEntry[] {

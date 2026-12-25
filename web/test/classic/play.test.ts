@@ -150,7 +150,7 @@ test('an attack walks after the enemy until it is beside the player', () => {
   combat.attack(around(now.state)[0]!);
   assert.deepEqual(take(), [[Send.TARGET, 1, 12, 8, 0, 0, 0, 0, 1], [Send.COMBAT, 1, 0], [Send.MOVE_PATH, 12, 8]]);
   answer(1, 1, 1);
-  assert.deepEqual(combat.target.value, { id: 1, kind: 'enemy', name: 'Rat', level: 3, color: 'ff0000' });
+  assert.deepEqual(combat.target.value, { id: 1, kind: 'enemy', name: 'Rat', about: 'Level 3 · enemy', color: 'ff0000' });
   combat.moved();
   assert.deepEqual(take(), [], 'the way is known');
   now.state = world([[1, 105, 50]]);
