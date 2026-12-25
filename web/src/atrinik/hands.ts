@@ -199,8 +199,13 @@ export class Hands implements Shooting, QuickSlots, Crafts {
 
   /** What will be in a slot once the server has answered. */
   #wanted(at: number): Quick | undefined {
-    const change = [...this.#changes, ...(this.#changing ? [this.#changing] : [])].find(({ slot }) => slot === at + 1);
-    return change ? change.what : this.in(at)?.what;
+    let what = this.in(at)?.what;
+    for (const change of [...(this.#changing ? [this.#changing] : []), ...this.#changes]) {
+      if (change.slot === at + 1) what = change.what;
+      // Nothing is in two slots.
+      else if (what && isSame(change.what, what)) what = undefined;
+    }
+    return what;
   }
 
   empty(slot: number): void { this.#set(slot, undefined); }

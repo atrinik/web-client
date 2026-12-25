@@ -153,6 +153,11 @@ test('slots are changed one after the other, and what was there changes places w
   hands.put(0, { kind: 'item', id: 5 });
   hands.answered(1);
   assert.deepEqual(take(), [set(1, item(6)), set(1, item(5))], 'back again, before the server has answered');
+  hands.answered(2);
+  hands.put(3, { kind: 'item', id: 5 });
+  hands.put(0, { kind: 'item', id: 5 });
+  hands.answered(1);
+  assert.deepEqual(take(), [set(4, item(5)), set(1, item(5))], 'to another slot and back');
 });
 
 test('the last press counts, also if it is for what waits already', () => {
