@@ -323,12 +323,12 @@ export class Belongings implements Inventory {
   #lies(found: Found): Thing {
     const { id, name, count, others, kind, image, animation } = found;
     const isItem = kind === Thing_Kind.ITEM;
-    const see: Deed = { label: others > 0 ? `See all ${others + 1}` : 'Open', run: () => this.#openUp(found) };
+    const see: Deed = { id: 'open', label: others > 0 ? `See all ${others + 1}` : 'Open', run: () => this.#openUp(found) };
     return {
       id, name, count, face: this.#holder.face({ image, animation }), called: count > 1 ? `${name} (${count})` : name,
       isUsed: false, isBad: false, curse: '', text: '',
       facts: others > 0 ? [`and ${others} other ${others === 1 ? 'thing' : 'things'} below`] : [],
-      deeds: () => [...(!isItem || others > 0 ? [see] : []), ...(isItem ? [{ label: others > 0 ? 'Take the top one' : 'Take', counts: true, run: (count: number) => this.#takeUp(found, count) }] : [])],
+      deeds: () => [...(!isItem || others > 0 ? [see] : []), ...(isItem ? [{ id: 'take', label: others > 0 ? 'Take the top one' : 'Take', counts: true, run: (count: number) => this.#takeUp(found, count) }] : [])],
     };
   }
 
