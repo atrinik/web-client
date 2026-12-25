@@ -90,8 +90,11 @@ export interface MapInfo {
   readonly path: string;
 }
 
-/** Damage shown on a tile, or the mark of a kill, for one update. `isOwn` tells whether it is on the player, where the place does not. */
-export interface Hit { readonly isOwn?: boolean; readonly x: number; readonly y: number; readonly level: number; readonly subLayer: number; readonly kind: 'damage' | 'kill' | 'miss' | 'heal'; readonly value: number }
+/**
+ * Damage shown on a tile, or the mark of a kill, for one update. `isOwn` tells whether it is on the player, where the place does
+ * not. Without a sub-layer, it is on whoever stands on the highest floor there.
+ */
+export interface Hit { readonly isOwn?: boolean; readonly x: number; readonly y: number; readonly level: number; readonly subLayer?: number; readonly kind: 'damage' | 'kill' | 'miss' | 'heal'; readonly value: number }
 
 export type Level = ReadonlyMap<number, Tile>;
 

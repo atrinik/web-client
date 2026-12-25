@@ -12,6 +12,7 @@ function check(object: Any): void {
   if (object['contact']) assert.ok(object['contact'].radius <= Math.min(...(object['footprint'] ?? [1, 1])) / 2, 'the contact shadow is larger than its footprint');
   // Pictures that stay together need all to name a pivot or none, so here every picture has one.
   for (const each of object['animation']?.frames ?? (object['texture'] ? [object] : [])) assert.ok(each.pivot?.length === 2 && each.pivot.every(Number.isFinite), `a picture without a pivot: ${each.pivot}`);
+  for (const { frame } of object['glow'] ? object['animation']?.frames ?? [object] : []) assert.ok(object['glow'].radius <= Math.min(frame.width, frame.height), `a glow of ${object['glow'].radius} is wider than its picture: ${frame.width} by ${frame.height}`);
   if (!object['texture']) assert.equal(object['pivot'], undefined, 'only a texture takes a pivot');
   if (object['faces'] || object['shapes']) for (const name of ['scale', 'rotation', 'glow', 'contact', 'showThrough']) assert.ok(!object[name], `faces take no ${name}`);
 }
@@ -35,6 +36,25 @@ export class FakeWorld {
   get(id: number) { return this.objects.get(id); }
   remove(id: number) { return this.objects.delete(id); }
   clear() { this.objects.clear(); return this; }
+  setSurface(level: number, surface: number, value: Any | null) {
+    assert.ok(Number.isInteger(surface) && surface > 0, `a surface needs a number from 1 up: ${surface}`);
+    if (value) checkHeights(value);
+    const map = (this.set['setSurface'] ??= new Map());
+    if (value) map.set(`${level} ${surface}`, value);
+    else map.delete(`${level} ${surface}`);
+    return this;
+  }
+  /** Fails where Tilewright would refuse to draw: an object on a surface that is not there, or ground where its surface has none. */
+  submit() {
+    for (const { id, level = 0, surface = 0, tile: [x, y], anchor } of this.objects.values()) {
+      const field = surface > 0 ? this.set['setSurface']?.get(`${level} ${surface}`) : level === 0 ? this.set['setHeights']?.get('') : this.set['setLevel']?.get(level)?.heights;
+      assert.ok(field || surface === 0, `object ${id} is on a surface that is not there: ${level} ${surface}`);
+      if (anchor !== 'ground') continue;
+      const [column, row] = [x - (field?.origin[0] ?? 0), y - (field?.origin[1] ?? 0)];
+      const height = field && column >= 0 && row >= 0 && column < field.width && row < field.height ? field.values[row * field.width + column] : surface > 0 ? null : 0;
+      assert.notEqual(height, null, `ground ${id} at ${x},${y} lies where surface ${surface} of level ${level} has none`);
+    }
+  }
 }
 for (const name of ['setLevel', 'setFog', 'setWalls', 'setAmbient', 'setLight']) {
   (FakeWorld.prototype as Any)[name] = function (this: FakeWorld, key: unknown, value: unknown) {
