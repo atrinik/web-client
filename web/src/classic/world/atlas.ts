@@ -5,6 +5,8 @@ import type { Cell } from './piece.ts';
 /** The numbers of the links up and down, from 0. */
 const [UP, DOWN] = [8, 9];
 const CROSSES = 2;
+/** Of an occluder: something that nobody sees through. */
+const BLOCKS = 1;
 /** Stops the light of the sky as good as wholly. */
 const COVERED = 200;
 
@@ -77,5 +79,18 @@ export class Atlas {
   clear(level: number, x: number, y: number, upTo: number): boolean {
     for (let above = level + 1; above <= upTo; above += 1) if ((this.at(above, x, y)?.things.size ?? 0) > 0) return false;
     return true;
+  }
+
+  /**
+   * Whether one sees a tile from a higher level: nothing is between, or it lies at the far edge of an opening,
+   * under a wall. One looks from the south-east, so without that edge the room below would end in nothing.
+   */
+  through(level: number, x: number, y: number, upTo: number): boolean {
+    if (this.clear(level, x, y, upTo)) return true;
+    for (let above = level + 1; above <= upTo; above += 1) {
+      const cell = this.at(above, x, y);
+      if (cell && cell.things.size > 0 && !(cell.occluder.bits & BLOCKS)) return false;
+    }
+    return [[1, 0], [0, 1], [1, 1]].some(([dx, dy]) => this.clear(level, x + dx!, y + dy!, upTo));
   }
 }

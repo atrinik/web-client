@@ -106,7 +106,7 @@ the account's one character in, and the page has nothing to choose.
 
 **What shows.** Everything under the open sky and the walls beside it, near or far; the rest only
 once it was in sight. What is out of sight is darker on the small map; the view fades by distance only, as in Classic. Tiles below the player show only where
-nothing lies above them. The server sends hidden rooms only to whoever is inside. Where a
+nothing lies above them, and under a wall at the far edge of such an opening. The server sends hidden rooms only to whoever is inside. Where a
 listed piece is missing, the world is dark and solid. A chunk that is listed anew keeps its old pieces until the new
 ones are there.
 

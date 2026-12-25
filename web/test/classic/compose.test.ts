@@ -210,6 +210,36 @@ test('a cave below does not show from above, nor do its explored parts through t
   assert.deepEqual(faces(5, 5, -1), {});
 });
 
+test('from upstairs, the hall below shows with its walls at the far edges of the opening', () => {
+  const wall = { ...cell([thing(FLOOR, 2), thing(WALL, 3)], ROOFED), occluder: { bits: 1, sides: 0xffff, down: 0 } };
+  const [hall, railing, floor, nothing] = [cell([thing(FLOOR, 1), thing(WALL, 4)], ROOFED), cell([thing(FLOOR, 2), thing(WALL, 5)], ROOFED), cell([thing(FLOOR, 2)], ROOFED), cell([], ROOFED)];
+  // An opening from 4,4 to 6,6: walls to the north and west of it, but a railing at 5,3 and to the east, and a floor to the south.
+  const plan = ['3333333333', '3333333333', '3333333333', '3331121333', '3331000233', '3331000233', '3331000233', '3333333333', '3333333333', '3333333333'];
+  const upstairs = sheet({ level: 1, sky: 0, cells: [nothing, wall, railing, floor], tiles: (x, y) => Number(plan[y]![x]) });
+  // One more level up there is a floor over 3,4 and a wall over 3,5.
+  const attic = sheet({ level: 2, sky: 0, cells: [nothing, floor, wall], tiles: (x, y) => (x === 3 && y === 4 ? 1 : x === 3 && y === 5 ? 2 : 0) });
+  const { update, at } = world([sheet({ sky: 0, cells: [hall] }), upstairs, attic]);
+  const all = Array.from({ length: 100 }, (_, i) => [i % 10, Math.floor(i / 10)] as const);
+  update(all.map(([x, y]) => [x, y, live([object(FLOOR, 1), object(WALL, 4)])]));
+  const from = (level: number) => {
+    update(all.map(([x, y]) => [x, y, undefined]), { level, x: 8 });
+    return Array.from({ length: 5 }, (_, y) => Array.from({ length: 8 }, (_, x) => (at(x, y + 3) ? '#' : '.')).join(''));
+  };
+  assert.deepEqual(from(1), ['...##.#.', '...####.', '...####.', '...####.', '........']);
+  assert.deepEqual(from(2), ['...##.#.', '....###.', '...####.', '...####.', '........']);
+});
+
+test('from upstairs, a gate below stays as it was last seen', () => {
+  const wall = { ...cell([thing(FLOOR, 2), thing(WALL, 3)], ROOFED), occluder: { bits: 1, sides: 0xffff, down: 0 } };
+  const upstairs = sheet({ level: 1, sky: 0, cells: [cell([], ROOFED), wall], tiles: (_, y) => Number(y === 3) });
+  const { update, faces } = world([sheet({ sky: 0, cells: [cell([thing(FLOOR, 1), thing(WALL, 4)], ROOFED)] }), upstairs]);
+  const both = [[5, 3], [5, 4]] as const;
+  update(both.map(([x, y]) => [x, y, live([object(FLOOR, 1), object(WALL, 40)])]));
+  update(both.map(([x, y]) => [x, y, undefined]), { level: 1 });
+  assert.deepEqual(faces(5, 3), { [FLOOR]: 1, [WALL]: 40 });
+  assert.deepEqual(faces(5, 4), { [FLOOR]: 1, [WALL]: 4 }, 'where nothing covers it, it was cut away');
+});
+
 test('the lights of a room come with its tiles', () => {
   const emitter = { radius: 4, flicker: false, color: [255, 200, 100] as const };
   const { at } = world([sheet({ cells: [cell([grass])], lights: [{ x: 3, y: 4, emitter }] })]);
@@ -356,4 +386,27 @@ test('scene and light: a new place while the old one is still shown, and steady 
   assert.doesNotThrow(() => (scene.time = fixed(20)));
   scene.apply(next, new Set(), 20);
   assert.equal(it.whole, false);
+});
+
+test('a whole map says nothing of the ground where it has nothing', () => {
+  const cells = [cell([]), cell([grass]), { ...cell([]), height: 40 }];
+  const { it } = world([sheet({ cells, tiles: (x) => Math.min(x, 2) })]);
+  assert.deepEqual([0, 1, 2, 99].map((x) => it.height(0, x, 0)), [undefined, 0, 40, undefined]);
+});
+
+test('storeys stand on the ground of a whole map, also where that does not show or comes later', () => {
+  // The wall at 6,5 has no floor of its own.
+  const upstairs = sheet({ level: 1, cells: [cell([thing(FLOOR, 2), thing(WALL, 9)]), cell([thing(WALL, 9)])], tiles: (x) => Number(x === 6) });
+  const downstairs = sheet({ cells: [{ ...cell([thing(FLOOR, 1, { height: 50 })]), height: 50 }] });
+  const { it, update, give, at } = world([upstairs], { level: 1 });
+  const fake = new FakeWorld();
+  const art: Sprites = { get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 23 } }), loading: () => false, outline: () => undefined, name: () => 'x' };
+  const cover = new Cover(it);
+  const scene = new Scene(fake as unknown as World, art, [], cover, new Mason((id) => ({ id }) as never));
+  scene.apply({ ...update([[5, 5, live([object(FLOOR, 2), object(WALL, 9)]), 1], [6, 5, live([object(WALL, 9)]), 1]]), reset: true }, new Set(), 0);
+  const heights = () => [...new Set([...fake.objects.values()].filter(({ texture }) => texture.id === 9).map(({ id }) => scene.stand(id)!.foot.height))];
+  assert.deepEqual(heights(), [50]);
+  scene.apply(give([upstairs, downstairs])!, new Set(it.state!.levels.keys()), 10);
+  assert.equal(at(5, 5), undefined, 'the hall below does not show');
+  assert.deepEqual(heights(), [100]);
 });

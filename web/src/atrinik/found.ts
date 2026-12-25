@@ -1,5 +1,6 @@
 import { Thing_Kind, UNITS_PER_TILE, type Position, type Thing } from '@atrinik/play-protocol';
 import { LayerKind, SUB_LAYERS, tileKey, type MapObject, type Tile } from '../world/map.ts';
+import { floorOf, groundOf } from '../world/ground.ts';
 import type { Pack } from './pack.ts';
 import { tileOf, type Ground, type Spot } from './walk.ts';
 
@@ -141,7 +142,9 @@ export class Finds {
     for (const { id, object } of found) if (object) {
       if (![LayerKind.ITEM, LayerKind.ITEM2].some((kind) => kind === layer % SUB_LAYERS)) layer += SUB_LAYERS + LayerKind.ITEM - (layer % SUB_LAYERS);
       if (layer >= SUB_LAYERS * SUB_LAYERS) break;
-      const placed = { ...object, layer };
+      // It lies where people walk, whatever floor its sub-layer has.
+      const height = groundOf(under) - floorOf(under, Math.floor(layer / SUB_LAYERS));
+      const placed = { ...object, layer, ...(height !== 0 && { height }) };
       this.#ids.set(placed, id);
       objects.set(layer, placed);
       layer += 1;

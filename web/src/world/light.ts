@@ -3,6 +3,7 @@ import type { Cover } from './cover.ts';
 import { Sent, STOREY, type Grid } from './grid.ts';
 import { AMBIENT, blend, BLOOM, CAVE, clamp, daylight, FADE_HEIGHT, gradeOf, INDOORS, lamp, LIGHT_TILE, LIGHTING, LOOK, OWN_LIGHT, serverLight, type Daylight, type Mood } from './look.ts';
 import { fixed, type SkyTime } from './sky.ts';
+import { aboveFloor } from './ground.ts';
 import { stops, type Piece } from './walls.ts';
 import { LayerKind, tileKey, tileX, tileY, type Emitter, type Level, type MapState, type Tile } from './map.ts';
 
@@ -218,7 +219,7 @@ export class Lighting {
         }
         lamps.set(name, {
           level, x: tileX(key) + 0.5 + right + dx, y: tileY(key) + 0.5 + down + dy, radius: emitter.radius, color: [...emitter.color], count: 1, tile: [tileX(key), tileY(key)],
-          height: (kind === LayerKind.WALL ? 44 : ground ? 6 : 20) + (object.height ?? 0),
+          height: (kind === LayerKind.WALL ? 44 : ground ? 6 : 20) + aboveFloor(tile, object),
           flicker: emitter.flicker || (object.animated !== undefined && emitter.color[0] > emitter.color[1] && emitter.color[1] > emitter.color[2]),
         });
       }

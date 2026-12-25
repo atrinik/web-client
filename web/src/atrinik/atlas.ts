@@ -337,24 +337,35 @@ export class Atlas implements Grid {
     return true;
   }
 
+  /**
+   * Whether one sees a tile from a higher level: nothing is between, or it lies at the far edge of an opening,
+   * under a wall. One looks from the south-east, so without that edge the room below would end in nothing.
+   */
+  through(level: number, x: number, y: number, upTo: number): boolean {
+    if (this.clear(level, x, y, upTo)) return true;
+    for (let above = level + 1; above <= upTo; above += 1) {
+      const cell = this.cell(above, x, y);
+      if (cell && cell.shown.length > 0 && !(cell.occluder.bits & Bit.BLOCKS)) return false;
+    }
+    return [[1, 0], [0, 1], [1, 1]].some(([dx, dy]) => this.clear(level, x + dx!, y + dy!, upTo));
+  }
+
   /** Reads a tile. Where several pieces of a chunk hold it, the last one counts. */
   #read({ pieces }: Sheet, at: number, open: boolean | undefined): Cell | null {
     const found = pieces.findLast(({ piece, starts }) => piece.ground.some((layer) => layer[at] !== 0) || starts[at] !== starts[at + 1] || piece.zoneGrid[at] !== 0);
     if (!found) return null;
     const { piece, starts } = found;
     const zone = piece.zones[piece.zoneGrid[at]! - 1];
-    const floors = piece.ground.flatMap((layer) => (layer[at] ? [{ look: layer[at]! - 1, z: 0 }] : []));
-    const here = [...floors, ...piece.things.slice(starts[at], starts[at + 1])].map(({ look, z }) => ({ look: piece.looks[look]!, index: look, z }));
+    const grounds = piece.ground.flatMap((layer) => (layer[at] ? [{ look: layer[at]! - 1, z: 0 }] : []));
+    const here = [...grounds, ...piece.things.slice(starts[at], starts[at + 1])].map(({ look, z }) => ({ look: piece.looks[look]!, index: look, z }));
     const height = piece.heights[at]!;
-    const ground = floors.length > 0 || here.some(({ look }) => look.tag === 'ground');
+    const ground = grounds.length > 0 || here.some(({ look }) => look.tag === 'ground');
     const roof = here.some(({ look }) => look.roof);
     // An open door stops neither sight nor people; whatever else is there still does.
     const opaque = here.some(({ look }) => look.opaque && !(open && look.tag === 'door'));
     const hasDoor = here.some(({ look }) => look.tag === 'door');
     const taken = new Set<number>();
-    /** How high the floors are above the ground, by their sub-layers. What is on them is drawn from there. */
-    const raised = new Map<number, number>();
-    const shown: Shown[] = [];
+    const seen: { readonly look: PieceLook; readonly index: number; readonly z: number; readonly layer: number }[] = [];
     for (const { look, index, z } of here) {
       const kind = LAYERS[look.layer];
       if (kind === undefined) continue;
@@ -363,15 +374,14 @@ export class Atlas implements Grid {
       if (sub === SUB_LAYERS) continue;
       const layer = sub * SUB_LAYERS + kind;
       taken.add(layer);
-      if (kind === LayerKind.FLOOR) raised.set(sub, z);
-      let under = 0;
-      if (kind !== LayerKind.FLOOR) for (let below = sub; below >= 0; below -= 1) if (raised.has(below)) {
-        under = raised.get(below)!;
-        break;
-      }
-      const thing = this.#thing(piece, index, layer, kind === LayerKind.FLOOR ? height + z : z - under, look.tag === 'door' ? open ?? look.body === 'none' : false);
-      if (thing) shown.push(thing);
+      seen.push({ look, index, z, layer });
     }
+    // The piece has all heights above the ground of the tile, and the map those of things above the floor of their sub-layer.
+    const floors = new Map(seen.flatMap(({ layer, z }) => (layer % SUB_LAYERS === LayerKind.FLOOR ? [[Math.floor(layer / SUB_LAYERS), height + z] as const] : [])));
+    const shown = seen.flatMap(({ look, index, z, layer }) => {
+      const under = layer % SUB_LAYERS === LayerKind.FLOOR ? 0 : floors.get(Math.floor(layer / SUB_LAYERS)) ?? 0;
+      return this.#thing(piece, index, layer, height + z - under, look.tag === 'door' ? open ?? look.body === 'none' : false) ?? [];
+    });
     return {
       height, ground, opaque, covers: ground || roof, sky: hasSky(zone), light: number(zone?.get('light')) * LIGHT, shown,
       occluder: {
@@ -433,14 +443,16 @@ function describe(look: PieceLook, layer: number, height: number, pack: Pack, op
   // Roofs and lamps stand still, but their direction chooses the picture among those of an animation.
   const face = () => (name === '' ? undefined : pack.still(name, direction + 1, last)) ?? pack.face(image || name, flat);
   const emitter = look.tag === 'light' ? undefined : emitterOf(look);
-  const scale = Math.round(number(fields.get('scale'), 1) * 100);
+  // A side of its own counts before the size of both, and below 0 it is mirrored.
+  const both = number(fields.get('scale'), 1);
+  const [across, up] = ['scale_x', 'scale_y'].map((field) => Math.round((number(fields.get(field)) || both) * 100)) as [number, number];
   const [align, rotate] = [number(fields.get('offset_x')), number(fields.get('rotation_degrees'))];
   return {
     object: {
       layer, flags: 0, face: elsewhere ? 0 : animation ?? face(),
       ...(animation !== undefined && { animated: { speed: Math.max(1, Math.round(steps)), direction: direction + 1, flags: 0, state: 0 } }),
       ...(height !== 0 && { height }), ...(align !== 0 && { align }), ...(rotate !== 0 && { rotate }),
-      ...(scale !== 100 && scale > 0 && { zoom: [scale, scale] as const }),
+      ...((across !== 100 || up !== 100) && { zoom: [across, up] as const }),
       ...(shape > 0 && { part: (shape << 4) | part }),
       ...(fields.get('is_drawn_double') === true && { double: true }),
       ...(look.roof && { roof: true }), ...(look.tag === 'door' && { door: true }), ...(emitter && { emitter }),

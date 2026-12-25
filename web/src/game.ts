@@ -218,8 +218,7 @@ export class Game implements WorldView {
     if (!scene) return;
     if (update.reset) this.overlay.clear();
     scene.apply(update, covered, now);
-    const { player } = update.state;
-    for (const hit of update.hits) if (scene.shows(hit.level)) this.overlay.hit(hit, scene.spot(hit.x, hit.y, hit.level), hit.x === player.x && hit.y === player.y && hit.level === player.level, now);
+    this.overlay.hits(update, scene, now);
   }
 
   readonly #frame = (now: number): void => {

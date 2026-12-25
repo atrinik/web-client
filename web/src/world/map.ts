@@ -33,6 +33,7 @@ export interface MapObject {
   readonly double?: boolean;
   readonly alpha?: number;
   readonly rotate?: number;
+  /** Percent of its size across and up; 0 is as drawn, and below 0 it is mirrored. */
   readonly zoom?: readonly [number, number];
   readonly target?: { readonly id: number; readonly friend: boolean };
   /** Percent of its health. */
@@ -90,7 +91,7 @@ export interface MapInfo {
 }
 
 /** Damage shown on a tile, or the mark of a kill, for one update. */
-export interface Hit { readonly x: number; readonly y: number; readonly level: number; readonly kind: 'damage' | 'kill'; readonly value: number }
+export interface Hit { readonly x: number; readonly y: number; readonly level: number; readonly subLayer: number; readonly kind: 'damage' | 'kill'; readonly value: number }
 
 export type Level = ReadonlyMap<number, Tile>;
 
@@ -106,6 +107,8 @@ export interface MapState {
   readonly height: number;
   /** The player's tile and level, and where they are on that tile, as their own object says too. */
   readonly player: { readonly x: number; readonly y: number; readonly off?: Off; readonly level: number; readonly subLayer: number };
+  /** The level of the open ground, 0 if nothing is said: storeys stand on it, and cellars and caves are below. */
+  readonly ground?: number;
   /** The player's place in the server's own coordinates of this map. */
   readonly position: readonly [number, number];
   readonly levels: ReadonlyMap<number, Level>;
