@@ -358,6 +358,12 @@ test('scene and light: a new place while the old one is still shown, and steady 
   assert.equal(it.whole, false);
 });
 
+test('a whole map says nothing of the ground where it has nothing', () => {
+  const cells = [cell([]), cell([grass]), { ...cell([]), height: 40 }];
+  const { it } = world([sheet({ cells, tiles: (x) => Math.min(x, 2) })]);
+  assert.deepEqual([0, 1, 2, 99].map((x) => it.height(0, x, 0)), [undefined, 0, 40, undefined]);
+});
+
 test('storeys stand on the ground of a whole map, also where that does not show or comes later', () => {
   const upstairs = sheet({ level: 1, cells: [cell([thing(FLOOR, 2), thing(WALL, 9)])] });
   const downstairs = sheet({ cells: [{ ...cell([thing(FLOOR, 1, { height: 50 })]), height: 50 }] });

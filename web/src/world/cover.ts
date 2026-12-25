@@ -18,7 +18,7 @@ export interface Structured {
   readonly version: number;
   /** What stops the sky right above a tile, or undefined where no map is known. */
   stops(level: number, x: number, y: number): number | undefined;
-  /** How high the ground of a tile is, also where it does not show; undefined where no map is known. */
+  /** How high the ground of a tile is, also where it does not show; undefined where no map tells. */
   height(level: number, x: number, y: number): number | undefined;
 }
 

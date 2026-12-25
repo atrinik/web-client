@@ -2,11 +2,15 @@ import { LayerKind, SUB_LAYERS, type MapObject, type Tile } from './map.ts';
 
 const FLOORS = Array.from({ length: SUB_LAYERS }, (_, sub) => sub * SUB_LAYERS + LayerKind.FLOOR);
 
+/** Tiles are replaced and never changed, so each needs a look only once. */
+const known = new WeakMap<Tile, readonly number[]>();
+
 /** How high the floors of a tile are, the lowest sub-layer first. */
-export const floorsOf = ({ objects }: Tile): readonly number[] => FLOORS.flatMap((layer) => {
-  const floor = objects.get(layer);
-  return floor ? [floor.height ?? 0] : [];
-});
+export function floorsOf(tile: Tile): readonly number[] {
+  let floors = known.get(tile);
+  if (!floors) known.set(tile, (floors = FLOORS.flatMap((layer) => tile.objects.get(layer) ?? []).map(({ height = 0 }) => height)));
+  return floors;
+}
 
 /** The floor that things of a sub-layer stand on: the one of that sub-layer, or else the height 0, whatever other floors there are. */
 export const floorOf = ({ objects }: Tile, subLayer: number): number => objects.get(subLayer * SUB_LAYERS + LayerKind.FLOOR)?.height ?? 0;

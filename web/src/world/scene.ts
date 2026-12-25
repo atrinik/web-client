@@ -194,6 +194,8 @@ export class Scene implements Drawn {
   readonly #sent = new Sent();
   readonly #fades: Fades;
   #state: MapState | undefined;
+  /** How high the ground is below storeys where nobody knows it, such as in rooms not seen yet: as the nearest known below the same building. */
+  #guessed: ReadonlyMap<number, number> = new Map();
   /** Which whole maps the storeys were last put on the ground with. */
   #version = 0;
   /** The highest level that is drawn: with a roof or the ground over the player, their own. */
@@ -358,6 +360,11 @@ export class Scene implements Drawn {
       if (everything && this.#tiles.has(level)) mark(level, this.#tiles.get(level)!.keys());
       if (!everything && level > (state.ground ?? 0)) mark(level, rests ? tiles.keys() : update.changed.get(state.ground ?? 0) ?? []);
     }
+    // Knowing more of the ground may lift tiles far from there.
+    const guessed = this.#guess(state);
+    const other = [...new Set([...guessed.keys(), ...this.#guessed.keys()])].filter((key) => guessed.get(key) !== this.#guessed.get(key));
+    this.#guessed = guessed;
+    if (other.length > 0) for (const [level, tiles] of state.levels) if (level > (state.ground ?? 0)) mark(level, other.filter((key) => tiles.has(key)));
     // A tab in the background draws no frames, but what went meanwhile is gone.
     this.#fades.frame(now);
     this.#draw(dirty, now, false, before === undefined || update.reset);
@@ -533,11 +540,40 @@ export class Scene implements Drawn {
 
   /** Storeys stand on the open ground below them, wherever the player is, so that a house keeps its shape on the stairs. */
   #rest(level: number, key: number): number {
-    const { ground = 0, levels } = this.#state!;
-    if (level <= ground) return 0;
+    const state = this.#state!;
+    return level <= (state.ground ?? 0) ? 0 : Math.max(0, this.#open(state, key) ?? this.#guessed.get(key) ?? 0);
+  }
+
+  /** How high the open ground is, if that is known. It does not show under a floor, but the whole map may tell it. */
+  #open({ ground = 0, levels }: MapState, key: number): number | undefined {
+    const known = this.#cover.height(ground, key);
+    if (known !== undefined) return known;
     const tile = levels.get(ground)?.get(key);
-    // The ground does not show under a floor, but the whole map knows it.
-    return Math.max(0, this.#cover.height(ground, key) ?? (tile ? groundOf(tile) : 0));
+    return tile && (tile.objects.size > 0 || tile.height !== 0) ? groundOf(tile) : undefined;
+  }
+
+  /** The ground below every storey where it is not known, from the nearest place that the building reaches; the higher one of two as near. */
+  #guess(state: MapState): Map<number, number> {
+    const above = [...state.levels].flatMap(([level, tiles]) => (level > (state.ground ?? 0) ? [tiles] : []));
+    const unknown = new Set<number>();
+    for (const tiles of above) for (const [key, { objects }] of tiles) if (objects.size > 0 && this.#open(state, key) === undefined) unknown.add(key);
+    const guessed = new Map<number, number>();
+    // Mostly few tiles are unknown, so this begins with what is known around them.
+    const around = new Map<number, number>();
+    for (const key of unknown) for (const beside of besides(key)) {
+      if (unknown.has(beside) || around.has(beside) || !above.some((tiles) => (tiles.get(beside)?.objects.size ?? 0) > 0)) continue;
+      around.set(beside, this.#open(state, beside)!);
+    }
+    const queue = [...around].sort(([, a], [, b]) => b - a);
+    for (let next = 0; next < queue.length && unknown.size > 0; next += 1) {
+      const [key, height] = queue[next]!;
+      for (const beside of besides(key)) {
+        if (!unknown.delete(beside)) continue;
+        guessed.set(beside, height);
+        queue.push([beside, height]);
+      }
+    }
+    return guessed;
   }
 
   /** Larger objects near tiles whose ground moved: they stand on their first tile, not on the one that names them. */
@@ -1045,6 +1081,12 @@ export class Scene implements Drawn {
       if (front >= 0) fog[front] = KNOWN;
     }
   }
+}
+
+/** The eight tiles around one. */
+function besides(key: number): number[] {
+  const [x, y] = [tileX(key), tileY(key)];
+  return [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]].map(([dx, dy]) => tileKey(x + dx!, y + dy!));
 }
 
 /** A picture that stands on the front corner of its tile, square to the viewer, turned over where its zoom is below 0. */

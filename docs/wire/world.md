@@ -531,7 +531,7 @@ What this client does, from looking at the art and at a running server. Nothing 
 | Image anchor | bottom centre, at the front corner of the tile or of the whole footprint |
 | Sloped floors | Tilewright stretches them; neighbours more than 26 pixels apart are a cliff |
 | Where things stand | on the floor of their own sub-layer, at 0 without one, plus their own z. Marks, damage numbers and people of the new server are on the highest floor of the tile |
-| Storeys | stand on the open ground below them, tile by tile, wherever the player is. So they keep their distances when the player goes upstairs, unlike with a base at the player's depth 0. Cellars and caves lift nothing. Which level is the ground follows from the map path: `world_6_44_1` is one level above it. Where the ground does not show, the map piece has its height |
+| Storeys | stand on the open ground below them, tile by tile, wherever the player is. So they keep their distances when the player goes upstairs, unlike with a base at the player's depth 0. Cellars and caves lift nothing. Which level is the ground follows from the map path: `world_6_44_1` is one level above it. Where the ground does not show, the map piece has its height. Rooms nobody has looked into have none in either; there it is as high as at the nearest known place that the same building reaches, or 0 |
 | Mirrored pictures | at their size, turned over. With rotation, glow, several frames or tiles they are at their size but not turned over |
 | Pixel distance between levels | 50: a full wall stands 50 pixels above its floor, and a floor that is missing counts 50 height units |
 | Map height flag | not used; heights always count |

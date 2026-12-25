@@ -155,7 +155,10 @@ export class World implements WorldSource {
       whole: true,
       get version() { return generation() * 1e6 + atlas().version; },
       stops: (level, x, y) => atlas().stops(level, x, y),
-      height: (level, x, y) => atlas().cell(level, x, y)?.height,
+      height: (level, x, y) => {
+        const cell = atlas().cell(level, x, y);
+        return cell && (cell.ground || cell.shown.length > 0 || cell.height !== 0) ? cell.height : undefined;
+      },
     };
     this.cover = new Cover(maps);
   }

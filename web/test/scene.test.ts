@@ -112,6 +112,22 @@ test('levels above the player rest on the ground below them', () => {
   assert.deepEqual(above.heights.values.filter((value: number | null) => value !== null), [20]);
 });
 
+test('a roof over rooms nobody has looked into is as high as the rest of it', () => {
+  const { scene, show, drawn, cover } = start();
+  const ground = (height: number) => tile([object(FLOOR, 1, { height })], { height });
+  const roof = Object.fromEntries(['5,5', '6,5', '7,5', '8,5', '9,5', '6,8', '12,12'].map((at) => [at, tile([object(WALL, 2)])]));
+  const heights = (below: Tiles) => {
+    const at = state(0, 0, { 0: { '0,0': ground(0), ...below }, 1: roof });
+    cover.apply(over(0), at);
+    show(at);
+    return Object.fromEntries(drawn(2).map(({ id, tile: at }) => [`${at}`, scene.stand(id)!.foot.height - 50]));
+  };
+  // The server shows the walls, and sends the rooms empty or not at all. Another roof tells nothing, and without any known ground it is at 0.
+  assert.deepEqual(heights({ '5,5': ground(50), '6,5': tile([]), '9,5': ground(20), '6,8': ground(30) }), { '5,5': 50, '6,5': 50, '7,5': 50, '8,5': 20, '9,5': 20, '6,8': 30, '12,12': 0 });
+  // One look into a room puts right what had to be guessed around it.
+  assert.deepEqual(heights({ '5,5': ground(50), '7,5': ground(40), '9,5': ground(20), '6,8': ground(30) }), { '5,5': 50, '6,5': 50, '7,5': 40, '8,5': 40, '9,5': 20, '6,8': 30, '12,12': 0 });
+});
+
 test('a house keeps its shape wherever in it the player is, also where level 0 is not the ground', () => {
   for (const shift of [0, -1]) {
     const { world, scene, show } = start();
