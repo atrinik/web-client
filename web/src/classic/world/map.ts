@@ -378,7 +378,7 @@ export class MapDecoder {
         if (sub >= SUB_LAYERS || seen & (1 << sub) || kind < 1 || kind > 2) throw new ProtocolError('invalid map hit');
         seen |= 1 << sub;
         if (draft.hits.length >= MAXIMUM_HITS) throw new ProtocolError('too many map hits');
-        draft.hits.push({ x: tileX(key), y: tileY(key), level, kind: kind === 1 ? 'damage' : 'kill', value });
+        draft.hits.push({ x: tileX(key), y: tileY(key), level, subLayer: sub, kind: kind === 1 ? 'damage' : 'kill', value });
       }
     }
     const result: { local?: number[]; occluder?: Occluder } = {};

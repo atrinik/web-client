@@ -91,7 +91,7 @@ test('reads every field of a tile and an object', () => {
     glow: { color: '00ff00', speed: 2 }, roof: true, door: true, exit: true, emitter: { radius: -3, flicker: false, color: [0, 0, 0] },
   });
   assert.deepEqual(found.objects.get(11)?.emitter, { radius: 6, flicker: true, color: [255, 128, 0] });
-  assert.deepEqual(first!.hits, [{ x: 2, y: 3, level: 0, kind: 'damage', value: 12 }, { x: 2, y: 3, level: 0, kind: 'kill', value: 0 }]);
+  assert.deepEqual(first!.hits, [{ x: 2, y: 3, level: 0, subLayer: 0, kind: 'damage', value: 12 }, { x: 2, y: 3, level: 0, subLayer: 6, kind: 'kill', value: 0 }]);
 });
 
 test('a delta changes only what it names, and never an earlier state', () => {

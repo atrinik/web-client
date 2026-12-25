@@ -1207,7 +1207,8 @@ test('whoever is on a deck stands on it and not on the water, and the view goes 
   assert.equal(world.set['setHeights']!.get('').values.find((value: number | null) => value), undefined, 'the ground is still the water');
   assert.deepEqual(center, [0.5 - 2, 0.5 - 2]);
   assert.deepEqual([...scene.labels()].map(({ text, spot }) => [text, spot.height]).sort(), [['Mira', 48 + 60 - 12], ['Rat', 48 + 60 - 12]]);
-  assert.deepEqual([scene.spot(1, 0, 0).height, scene.spot(3, 0, 0).height], [48, 0], 'so do marks and numbers');
+  assert.deepEqual([scene.spot(1, 0, 0).height, scene.spot(3, 0, 0).height], [48, 0], 'so do marks');
+  assert.deepEqual([0, 1, 2].map((subLayer) => scene.spot(1, 0, 0, subLayer).height), [0, 48, 0], 'the numbers of somebody below it stay there');
 });
 
 test('names go with the heads of those who have one', () => {

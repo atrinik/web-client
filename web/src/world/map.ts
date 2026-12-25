@@ -91,7 +91,7 @@ export interface MapInfo {
 }
 
 /** Damage shown on a tile, or the mark of a kill, for one update. */
-export interface Hit { readonly x: number; readonly y: number; readonly level: number; readonly kind: 'damage' | 'kill'; readonly value: number }
+export interface Hit { readonly x: number; readonly y: number; readonly level: number; readonly subLayer: number; readonly kind: 'damage' | 'kill'; readonly value: number }
 
 export type Level = ReadonlyMap<number, Tile>;
 

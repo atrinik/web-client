@@ -246,9 +246,12 @@ export class Scene implements Drawn {
     if (this.#ownTall) yield over(OWN, live.label, live, this.#ownTall);
   }
 
-  /** The ground of a tile. */
-  spot(x: number, y: number, level: number): Spot {
-    return { x, y, height: this.#height(level, tileKey(x, y)) + level * STOREY };
+  /** The ground of a tile, or where things of one of its sub-layers stand, such as below a deck. */
+  spot(x: number, y: number, level: number, subLayer?: number): Spot {
+    const key = tileKey(x, y);
+    const tile = this.#state?.levels.get(level)?.get(key);
+    const height = tile && subLayer !== undefined ? this.#rest(level, key) + floorOf(tile, subLayer) : this.#height(level, key);
+    return { x, y, height: height + level * STOREY };
   }
 
   *lying(): Generator<Placed> {
