@@ -129,6 +129,8 @@ const AROUND = [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0
 const MIDDLE: Off = [0, 0];
 /** In the pictures of people, the body is so many art pixels to the right of the middle. */
 const ASIDE = 7;
+/** The key of the player's own name; those of figures count up from 1. */
+const OWN = 0;
 
 /** The art pixels, right and down, of so many tiles along x and y. */
 const onScreen = (x: number, y: number): readonly [number, number] => [(x - y) * (TILE_WIDTH / 2), (x + y) * (TILE_HEIGHT / 2)];
@@ -221,11 +223,22 @@ export class Scene implements Drawn {
     return actor && this.#at(actor, performance.now());
   }
 
-  /** The names of the figures, above their heads. */
+  /** The faces that show one after the other. */
+  #framesOf({ animated, face }: MapObject): readonly number[] { return animated ? framesOf(this.#animations[face], animated.direction, animated.flags) : [face]; }
+
+  /** The names of the figures and of the player, above their heads. */
   *labels(): Generator<Label> {
     const aside = ASIDE / TILE_WIDTH;
     // A picture stands on the near corner of its tile, not on the middle.
-    for (const [key, { figure: { x, y, label }, height, tall }] of this.#figures) if (label) yield { key, text: label, spot: { x: x + aside, y: y - aside, height: height + (tall?.height ?? 0) - TILE_HEIGHT / 2 } };
+    const over = (key: number, text: string, { x, y, height }: Point3, tall: Drawing['tall']): Label => ({ key, text, spot: { x: x + aside, y: y - aside, height: height + (tall?.height ?? 0) - TILE_HEIGHT / 2 } });
+    for (const [key, { figure, height, tall }] of this.#figures) if (figure.label) yield over(key, figure.label, { ...figure, height }, tall);
+    const [own, live] = [this.#own?.object, this.#live];
+    if (!own || !live?.label || !this.#actors.has('self')) return;
+    if (this.#ownTall?.face !== own.face) {
+      const sprites = this.#framesOf(own).map((face) => this.#art.get(face));
+      if (sprites.every((sprite) => sprite !== undefined)) this.#ownTall = { face: own.face, height: Math.max(...sprites.map(({ frame }) => frame.height)) };
+    }
+    if (this.#ownTall) yield over(OWN, live.label, live, this.#ownTall);
   }
 
   /** The ground of a tile. */
@@ -369,6 +382,7 @@ export class Scene implements Drawn {
   }
 
   /** Where the player is drawn, for a source that says so for each frame, and at which height. */
+  #ownTall: Drawing['tall'];
   #live: (Live & { height: number; readonly at: number }) | undefined;
 
   /** Draws the player's character where it is right now. The ground goes up and down from tile to tile, but nobody jumps there. */
@@ -421,7 +435,7 @@ export class Scene implements Drawn {
       const place = { tile, level, z, subLayer: depthOf(figure, tile), offset: [right + (object.align ?? 0), down] as const };
       let [waits, tall] = [false, known?.tall];
       if (!looks) {
-        const frames = object.animated ? framesOf(this.#animations[object.face], object.animated.direction, object.animated.flags) : [object.face];
+        const frames = this.#framesOf(object);
         const sprites = frames.flatMap((face) => this.#art.get(face) ?? []);
         waits = sprites.length === 0 || sprites.length < frames.length;
         if (!waits) {

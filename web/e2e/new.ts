@@ -322,9 +322,9 @@ try {
     }));
     await page.waitForTimeout(500);
     const [one, two] = [await names(page), await names(guest)];
-    assert.ok(one.some(([text]) => text === other) && !one.some(([text]) => text === hero), `the first sees the name of the other: ${JSON.stringify(one)}`);
-    assert.ok(two.some(([text]) => text === hero) && !two.some(([text]) => text === other), `and the other way round: ${JSON.stringify(two)}`);
-    ok('each reads the name of the other one above their head');
+    assert.ok([hero, other].every((who) => one.some(([text]) => text === who)), `the first sees both names: ${JSON.stringify(one)}`);
+    assert.ok([hero, other].every((who) => two.some(([text]) => text === who)), `and the other way round: ${JSON.stringify(two)}`);
+    ok('each reads the names of both above their heads');
   }
   await guest.keyboard.down('KeyD');
   await page.waitForTimeout(300);

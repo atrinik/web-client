@@ -171,9 +171,9 @@ export class World implements WorldSource {
   }
 
   /** What the player looks like. */
-  set look({ image, animation }: Pick<Look, 'image' | 'animation'>) {
-    if (image === this.#ownLook.image && animation === this.#ownLook.animation) return;
-    this.#ownLook = { ...NOBODY, image, animation };
+  set look({ name, image, animation }: Omit<Look, 'isCreature'>) {
+    if (name === this.#ownLook.name && image === this.#ownLook.image && animation === this.#ownLook.animation) return;
+    this.#ownLook = { ...NOBODY, name, image, animation };
     this.#own = undefined;
     this.#dirty = true;
   }
@@ -297,7 +297,8 @@ export class World implements WorldSource {
     this.#dark = dark;
     this.advance(now);
     this.#follow(now);
-    return this.#held ?? this.#drawn;
+    const live = this.#held ?? this.#drawn;
+    return live && this.#ownLook.name ? { ...live, label: this.#ownLook.name } : live;
   }
 
   /** Everybody else in sight. */

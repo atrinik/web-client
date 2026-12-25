@@ -47,7 +47,7 @@ objects of each kind, one for each sub-layer. A source with `others` gives every
 apart from the tiles, so the world is not composed anew when somebody walks. A `key` that is new fades in, and
 one that is missing fades out where it was.
 
-**Names.** A figure of `others` with a `label` has it above its head. `world/names.ts` writes them as text of the page, not into the picture, so they
+**Names.** A figure of `others` with a `label` has it above its head, and so has the player if `own` gives one. `world/names.ts` writes them as text of the page, not into the picture, so they
 are sharp and as large as the player chose. Five times a second it moves those that would cover each other up by up to four lines, the nearest to the player last; one without room
 waits. In between they only follow their heads.
 

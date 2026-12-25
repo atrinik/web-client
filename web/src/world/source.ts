@@ -9,6 +9,8 @@ export interface Live {
   readonly y: number;
   /** Another number means that it was taken here and did not walk. */
   readonly jump: number;
+  /** What to write above the head. */
+  readonly label?: string;
 }
 
 /** Somebody who is drawn where the source says for each frame, apart from the tiles. */
@@ -17,8 +19,6 @@ export interface Figure extends Omit<Live, 'jump'> {
   readonly key: number;
   /** The same one for as long as they look the same. */
   readonly object: MapObject;
-  /** What to write above them. */
-  readonly label?: string;
 }
 
 /** What there is to draw of one game, wherever it comes from. */

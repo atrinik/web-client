@@ -182,7 +182,7 @@ class AtrinikConnection implements Connection {
     if (character) {
       this.#want('enter', (request) => ({ case: 'enter', value: { request, character: character.number } }));
       this.#world = this.#newWorld();
-      this.#world.look = character.look!;
+      this.#world.look = { ...character.look!, name: character.name };
       if (ticket) ticket.character = character.name;
     }
     const name = character?.name ?? (this.#lists ? ticket?.character ?? '' : id);
