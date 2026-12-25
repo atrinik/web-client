@@ -26,15 +26,16 @@ client is not a source for this repository.
   of Atrinik's content; there are no pictures or whole maps.
 - How art sits on tiles, and how far levels are apart, was measured on the art
   and in this client's own pictures of a local server's maps.
-- The stone, wood, glass and iron of the walls (`web/src/assets/masonry.ts`) are
-  drawn in the browser by this repository's own code, under its MIT licence.
-  There are no image files, and nothing of Atrinik's art is in them. The stones'
-  colours and sizes in `web/src/world/walls.ts` were chosen to resemble
-  Atrinik's walls, with the average colours of those pictures as a guide.
-- The tiles, thatch, boards and slabs of the roofs (`web/src/assets/roofing.ts`)
-  are drawn the same way, under the same licence, without any of Atrinik's art.
-  Their colours, in `web/src/world/roofs.ts`, were chosen by eye to resemble
-  Atrinik's roofs.
+- The field stone of some walls and the wood, glass and iron of their windows
+  (`web/src/assets/masonry.ts`) are drawn in the browser by this repository's own
+  code, under its MIT licence. There are no image files, and nothing of Atrinik's art
+  is in them. The stones' colours and sizes in `web/src/world/walls.ts` were chosen to
+  resemble Atrinik's walls, with the average colours of those pictures as a guide.
+- All other stone, the planks and what covers the roofs are pictures that play.atrinik.com
+  serves from releases of `atrinik/content`: by Seraphina Studios, licensed under CC BY 4.0
+  and made from CC0 sources, with their credits. They are not in this repository, and the
+  tests use made-up ones. The edges and caps of roofs (`web/src/assets/roofing.ts`) are drawn
+  by this repository's own code in the mean colour of those pictures.
 - The rock of the caves (`web/src/assets/rock.ts`) is drawn the same way, under
   the same licence, without any of Atrinik's art.
 - The pictures of people that play.atrinik.com serves come from releases of

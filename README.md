@@ -37,9 +37,9 @@ npm ci && npm run pack-art -- path/to/server/lib/atrinik.0
 npm run dev -- --host 127.0.0.1
 ```
 
-Walls and roofs are drawn as shapes once `npm run fetch-materials` has put the table
-that describes them into `web/public/materials/`, which is not in Git. Without it
-they are the server's pictures.
+Walls and roofs are drawn as shapes once `npm run fetch-materials` has put
+the pictures of stone, wood and roofs, and the table that says where they go, into
+`web/public/materials/`, which is not in Git. Without it they are the server's pictures.
 
 For music, run `npm run fetch-music` once in `web/`. It downloads 410 MB and keeps
 the tracks whose licences are cleared, which are never committed.

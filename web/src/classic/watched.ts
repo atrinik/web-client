@@ -37,7 +37,7 @@ export interface Brought {
 
 export async function artOf(page: Brought, faces: readonly FaceEntry[], animations: readonly AnimationEntry[]): Promise<Library> {
   const missing = (name: string) => Promise.reject(new Missing(name));
-  return new Library({ face: (number) => page.face(faces[number]!.name), text: missing, get: missing }, faces, animations, NO_ART, undefined, await wallKinds(page.materials));
+  return new Library({ face: (number) => page.face(faces[number]!.name), text: missing, get: missing }, faces, animations, NO_ART, undefined, await wallKinds(page.materials, false));
 }
 
 /** The renderer refuses a view with larger pixels, whatever the screen's own are. */

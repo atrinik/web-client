@@ -110,5 +110,10 @@ test('takes the table of walls from where the page has it, and asks for nothing 
     const { kinds } = await artOf({ ...page, materials }, faces, []);
     assert.equal(new Mason((id) => ({ id }) as never, kinds).kinds?.of('roof_brick.111')?.shape, 'roof');
   }
+  const { pictures } = (await artOf({ ...page, materials: '/content/materials' }, faces, [])).kinds!;
+  assert.deepEqual(pictures['clay'], ['/content/materials/clay.png', '/content/materials/clay-half.png']);
+  // Neither what only rocks are of nor what has no pictures yet.
+  assert.deepEqual(['rock', 'ice'].filter((name) => pictures[name]), []);
+  asked.pop();
   assert.deepEqual(asked, ['/content/materials/kinds.json', 'https://art.example/materials/kinds.json']);
 });

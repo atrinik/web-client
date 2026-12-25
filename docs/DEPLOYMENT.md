@@ -50,10 +50,11 @@ server for pictures it does not have.
 `web/tools/fetch-figures.mjs` gets the pictures of people from a pinned content
 release in the same way, and adds their credits to `/art/credits.txt`.
 
-It gets the table that says what the pictures of walls, roofs and cave slopes show
-the same way with `web/tools/fetch-materials.mjs`; raise the version and the hash
-there for a new one. The page draws those as shapes, and the server's pictures
-without the table, so the build fails when it cannot get or read the table.
+It gets the pictures of stone, wood and roofs, and the table that says what the pictures
+of walls, roofs and cave slopes show, the same way with `web/tools/fetch-materials.mjs`;
+raise the version and the hash there for new ones. That adds their credits to
+`/art/credits.txt`. The page draws those as shapes, and the server's pictures without the
+table or where a picture fails to load, so the build fails when it cannot get or read them.
 
 It gets the music the same way with `web/tools/fetch-music.mjs`, from a pinned
 release of [`atrinik/sound`](https://github.com/atrinik/sound). Only tracks whose
