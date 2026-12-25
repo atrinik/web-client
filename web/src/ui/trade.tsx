@@ -22,6 +22,8 @@ function Offered({ play: { trade }, library, ware }: Around & { ware: Ware }) {
   const count = own === undefined ? 1 : Number(own);
   const isWrong = own === '' || !Number.isInteger(count) || count < 1 || count > Math.max(1, most);
   const { label, after, gives, problem, run } = ware.deal(isWrong ? 1 : count, thing?.id);
+  // It is forgotten there, so that it does not come back when there is more again.
+  useEffect(() => { if (most <= 1) typed.value = undefined; }, [most]);
   // For all of them unless the player says otherwise. It stays at that, also if the stack grows.
   const choose = (id: number) => {
     chosen.value = id;

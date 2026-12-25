@@ -254,7 +254,13 @@ try {
   const dagger = (await state(ada)).wares['buy']!.find(({ name: called }) => called === 'dagger')!;
   if (dagger.note === '1 left') {
     await Promise.all([choose('Ada', /^dagger/), choose('Bo', /^dagger/)]);
-    const both = await Promise.all([deal('Ada', /^Buy for/), deal('Bo', /^Buy for/).catch(() => state(bo))]);
+    // Who is too late either hears so, or sees that it is sold out before the click, which then does nothing.
+    const race = (who: Who) => deal(who, /^Buy for/).catch(async (error: unknown) => {
+      const now = await state(pages.get(who)!);
+      if (now.news === '' && !now.waits && now.wares['buy']!.some(({ name: called, note }) => called === 'dagger' && note === 'sold out')) return now;
+      throw error;
+    });
+    const both = await Promise.all([race('Ada'), race('Bo')]);
     assert.equal(both.filter(({ news }) => news.startsWith('You buy')).length, 1, 'one of them gets it');
     for (const page of [ada, bo]) await until(page, 'that it is gone', ({ wares }) => wares['buy']!.some(({ name: called, note }) => called === 'dagger' && note === 'sold out'), 10);
     await shot('Bo', 'sold-out');
