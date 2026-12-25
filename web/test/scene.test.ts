@@ -222,6 +222,59 @@ test('one who glides over a bridge from tile to tile is on it all the way, and c
   assert.deepEqual([drawn(7)[0]!['surface'], drawn(7)[0]!['z'], drawn(7)[0]!['shadow'] !== undefined], [0, 0, true]);
 });
 
+test('whoever keeps walking is drawn from the nearest tile and stays on the bridge, also those of several tiles', (t) => {
+  // A target is asked for whenever the page draws it, not only with a frame.
+  let clock = 0;
+  t.mock.method(performance, 'now', () => clock);
+  /** How high the ground is drawn at the front corner of a tile. */
+  const front = (row: number) => Math.max(ROAD[row] ?? 0, ROAD[row + 1] ?? 0);
+  const wide = (y: number, walker: MapObject): Tiles => {
+    const tiles = bridge({ [`3,${y}`]: [walker] });
+    // Two tiles wide, as those of two tiles need it.
+    for (const [row, height] of ROAD.entries()) tiles[`4,${row}`] = tile([object(FLOOR, 1), object(FLOOR + 7, 3, { height })], { height });
+    return tiles;
+  };
+  for (const size of [1, 2]) for (const pace of [125, 200, 250]) for (const way of [1, -1]) {
+    const { scene, show, drawn } = start();
+    const which = `${size} by ${size}, ${pace} ms, ${way}`;
+    let last: number | undefined;
+    for (let step = 0; step < 11; step += 1) {
+      const [y, begun] = [way > 0 ? 1 + step : 12 - step, 1000 + step * pace];
+      show(state(0, 0, { 0: wide(y, object(LIVING + 7, 7, { target: { id: 42, friend: false }, ...(size > 1 && { part: 0x30 }) })) }), begun);
+      for (let at = 0; at < pace; at += 5) {
+        scene.frame(clock = begun + at);
+        const { tile: [, row], offset: [right, down], z, surface } = drawn(7)[0]!;
+        const beyond = -right / 24;
+        assert.ok(Math.abs(beyond) <= 0.5 + 1e-9, `${which}: ${beyond} from row ${row}`);
+        assert.equal(surface, 1);
+        const height = front(row + size - 1) + z - (down - beyond * 12);
+        const mark = scene.actor(42)!.height;
+        assert.ok(Math.abs(height - mark) < 1.01, `${which}: drawn at ${height}, and the target is at ${mark}`);
+        assert.ok(last === undefined || Math.abs(height - last) < 1.01, `${which}: from ${last} to ${height}`);
+        last = height;
+      }
+    }
+  }
+});
+
+test('whoever stands still on a slope is lifted, with target and view, when the rows before them become known', () => {
+  const [wolf, self] = [object(LIVING + 14, 7, { height: 16, target: { id: 42, friend: false } }), object(LIVING + 7, 9)];
+  const { scene, show, drawn } = start();
+  const all = bridge({ '3,2': [wolf, self] });
+  const known = Object.fromEntries(Object.entries(all).filter(([at]) => Number(at.split(',')[1]) < 3));
+  const at = (tiles: Tiles) => {
+    const next = state(3, 2, { 0: tiles });
+    return { ...next, player: { ...next.player, subLayer: 1 } };
+  };
+  show(at(known), 1000);
+  scene.frame(1010);
+  assert.equal(scene.actor(42)!.height, 16);
+  show(at(all), 2000);
+  const camera = scene.frame(2010)[0];
+  assert.deepEqual([scene.actor(42)!.height, scene.stand(drawn(7)[0]!['id'])!.foot.height, scene.spot(3, 2, 0).height], [24, 24, 24]);
+  assert.equal(camera, 3.5 - 24 / 24);
+});
+
 test('a bridge goes with its tiles and with its level, also while something on it still fades', () => {
   const { world, scene, show } = start();
   const fields = () => [...world.set['setSurface']!].map(([name, { values }]) => [name, values.filter((value: number | null) => value !== null).length]);

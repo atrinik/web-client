@@ -82,8 +82,9 @@ interface Actor {
   settled: boolean;
   /** Its own offset, besides the walking. */
   align: number;
-  /** What it stands on there. */
+  /** What it stands on there, with the front one of its tiles. */
   footing: Footing;
+  size: readonly [number, number] | undefined;
 }
 
 /** Where somebody is drawn, and how high the ground is there. */
@@ -416,6 +417,11 @@ export class Scene implements Drawn {
     this.#fades.drop((level) => !state.levels.has(level) || !this.shows(level));
     this.#grid.follow(state);
     this.#settings();
+    // The ground before those who stand still may have changed, and they are as high as it is drawn there.
+    for (const [who, { id, tile, to, footing, size }] of this.#actors) if (who !== 'self' || !this.#live) {
+      const { level } = this.#placed.get(id)!;
+      to.height = this.#above(level, ...frontTile(tile, size), footing) + level * STOREY;
+    }
     // Both together would make for a long frame, so the light waits for the next one.
     if (update.far && !update.reset && before && [...before.levels.keys()].every((level) => state.levels.has(level))) this.#unlit = 2;
     else this.#light();
@@ -996,7 +1002,7 @@ export class Scene implements Drawn {
     if (layers === undefined) this.#tiles.set(level, (layers = new Map()));
     const here = layers.get(key) ?? new Map<number, number>();
     layers.set(key, here.set(object.layer, id));
-    if (who !== undefined) this.#walk(who, id, known, [x, y], object.off, this.#above(level, ...frontTile([x, y], footprint), { surface, lift: z }) + level * STOREY, object.align ?? 0, { surface, lift: z }, now);
+    if (who !== undefined) this.#walk(who, id, known, [x, y], object.off, this.#above(level, ...frontTile([x, y], footprint), { surface, lift: z }) + level * STOREY, object.align ?? 0, { surface, lift: z }, footprint, now);
   }
 
   /** What an object stands on. A floor is a surface itself. */
@@ -1095,19 +1101,20 @@ export class Scene implements Drawn {
     this.#upper.delete(id);
   }
 
-  #walk(who: string, id: number, known: Actor | undefined, tile: readonly [number, number], [dx, dy]: Off = MIDDLE, height: number, align: number, footing: Footing, now: number): void {
+  #walk(who: string, id: number, known: Actor | undefined, tile: readonly [number, number], [dx, dy]: Off = MIDDLE, height: number, align: number, footing: Footing, size: Actor['size'], now: number): void {
     const to = { x: tile[0] + dx, y: tile[1] + dy, height };
     if (who === 'self' && this.#live) {
-      this.#actors.set(who, { id, tile, from: this.#live, to: this.#live, start: now, duration: 1, stepped: now, pace: PACE_MS, settled: true, align, footing });
+      this.#actors.set(who, { id, tile, from: this.#live, to: this.#live, start: now, duration: 1, stepped: now, pace: PACE_MS, settled: true, align, footing, size });
       return;
     }
     if (known === undefined || Math.max(Math.abs(known.to.x - to.x), Math.abs(known.to.y - to.y)) > STRIDE) {
-      this.#actors.set(who, { id, tile, from: to, to, start: now, duration: 1, stepped: now, pace: PACE_MS, settled: true, align, footing });
+      this.#actors.set(who, { id, tile, from: to, to, start: now, duration: 1, stepped: now, pace: PACE_MS, settled: true, align, footing, size });
       return;
     }
     known.tile = tile;
     known.align = align;
     known.footing = footing;
+    known.size = size;
     known.settled = false;
     if (known.to.x !== to.x || known.to.y !== to.y || known.to.height !== to.height) {
       known.from = this.#at(known, now);
@@ -1133,11 +1140,11 @@ export class Scene implements Drawn {
     actor.settled = now >= actor.start + actor.duration;
     const { to, tile: own, footing } = actor;
     // They change tiles halfway: earlier, they would be before what stands there; later, its ground would cover their feet.
-    const from: readonly [number, number] = [Math.round(actor.from.x), Math.round(actor.from.y)];
-    const early = !actor.settled && now < actor.start + actor.duration / 2;
-    const tile: readonly [number, number] = early ? from : own;
+    const near: readonly [number, number] = [Math.round(x), Math.round(y)];
+    const there = actor.settled || (near[0] === own[0] && near[1] === own[1]);
+    const tile = there ? own : near;
     const { level } = this.#placed.get(actor.id)!;
-    const { surface, lift } = early ? this.#nearest(level, tile, height - level * STOREY) : { surface: footing.surface, lift: footing.lift + height - to.height };
+    const { surface, lift } = there ? { surface: footing.surface, lift: footing.lift + height - to.height } : this.#nearest(level, frontTile(tile, actor.size), height - level * STOREY);
     // On a slope they lean with it, and off a step they fall.
     const lean = Math.abs(actor.from.height - to.height) <= 2 * SLOPE ? lift - footing.lift : 0;
     this.#world.update(actor.id, { tile, level, surface, ...this.#stands({ x, y }, tile, { up: lift, lean }, actor.align), ...this.#shade(actor.id, level, tile, surface) });
