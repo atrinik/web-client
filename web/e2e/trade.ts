@@ -260,9 +260,17 @@ try {
       if (now.news === '' && !now.waits && now.wares['buy']!.some(({ name: called, note }) => called === 'dagger' && note === 'sold out')) return now;
       throw error;
     });
+    /** How many daggers each has, and how much money. */
+    const owned = async () => (await Promise.all([ada, bo].map(state))).map(({ items, money }) => [items.filter((one) => one === 'dagger').length, money] as const);
+    const had = await owned();
     const both = await Promise.all([race('Ada'), race('Bo')]);
     assert.equal(both.filter(({ news }) => news.startsWith('You buy')).length, 1, 'one of them gets it');
     for (const page of [ada, bo]) await until(page, 'that it is gone', ({ wares }) => wares['buy']!.some(({ name: called, note }) => called === 'dagger' && note === 'sold out'), 10);
+    const won = both.findIndex(({ news }) => news.startsWith('You buy'));
+    await until([ada, bo][won]!, 'the dagger', ({ items }) => items.filter((one) => one === 'dagger').length === had[won]![0] + 1, 10);
+    const have = await owned();
+    assert.ok(have[won]![1] < had[won]![1], 'who gets it pays');
+    assert.deepEqual(have[1 - won], had[1 - won], 'and nobody else has it or pays');
     await shot('Bo', 'sold-out');
     assert.ok(await ware(bo, /^dagger/).evaluate((line) => line.getBoundingClientRect().bottom <= line.closest('.body')!.getBoundingClientRect().bottom + 1), 'what is chosen stays in view');
     ok('only one gets the last dagger, and both see that it is sold out');
