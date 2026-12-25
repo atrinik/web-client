@@ -120,6 +120,8 @@ export class World implements WorldSource {
   #met: ReadonlyMap<number, { readonly look: Look; readonly direction: number; readonly flags: number; readonly object: MapObject }> = new Map();
   /** Whose picture it is. */
   readonly #ids = new WeakMap<MapObject, number>();
+  /** Who of those that show can be talked to. */
+  #talkers: number[] = [];
   /** What was said a moment ago, and until when it shows. */
   readonly #said = new Map<number, { readonly words: string; readonly until: number }>();
   /** When the player's character struck last. */
@@ -427,6 +429,7 @@ export class World implements WorldSource {
       return [key, { look, direction, flags, object }];
     }));
     const explored = this.#explored.get(this.#plane);
+    this.#talkers = [];
     return shown.map(({ id, key, level, x, y, look }) => {
       // Whoever sees somebody also sees what they stand on.
       const { x: column, y: row } = tileOf({ x, y });
@@ -437,6 +440,7 @@ export class World implements WorldSource {
       }
       const { x: right, y: down } = strikes.get(key)!;
       const { health, canBeAttacked, canTalk } = this.#others.get(id) ?? {};
+      if (canTalk) this.#talkers.push(id);
       return { key, who: id, level, x: x / UNITS_PER_TILE - 0.5 + right, y: y / UNITS_PER_TILE - 0.5 + down, object: this.#met.get(key)!.object, ...(!look.isCreature && look.name && { label: look.name }), ...(health && { health }), ...(canBeAttacked && { canBeAttacked }), ...(canTalk && { canTalk }) };
     });
   }
@@ -449,7 +453,7 @@ export class World implements WorldSource {
 
   signs(now: number): ReadonlyMap<number, Sign> {
     const signs = new Map<number, Sign>();
-    for (const { id, canTalk } of this.#others.all()) if (canTalk) signs.set(id, TALKS);
+    for (const id of this.#talkers) signs.set(id, TALKS);
     for (const [id, { words, until }] of this.#said) {
       if (now > until) this.#said.delete(id);
       else signs.set(id, { says: words });

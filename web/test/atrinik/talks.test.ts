@@ -104,9 +104,12 @@ test('closing the window ends the talk once the server has answered what was ask
   assert.equal(talks.dialogue.value, undefined, 'it does not open again');
   done();
   assert.deepEqual(asked.at(-1), ['end']);
-  // Whatever comes now, such as a guard, is another talk.
-  speech(3, 'Halt!');
+  // A guard who spoke before the server heard of the end is silent by it, too.
+  speech(3, 'Wait!');
   done();
+  assert.equal(talks.dialogue.value, undefined);
+  // Whatever comes now is another talk.
+  speech(4, 'Halt!');
   assert.equal(text(), 'Halt!');
   answer(0);
   assert.deepEqual([asked.at(-1), talks.dialogue.value], [['end'], undefined], 'without an answer there is still a way out');
@@ -124,6 +127,25 @@ test('nothing is ended that is over by itself', () => {
   assert.equal(asked.length, 2);
   talk();
   assert.equal(asked.length, 3, 'and the next one can begin');
+});
+
+test('somebody who is clicked while the server has not answered is talked to after that', () => {
+  const { talk, speech, done, talks, asked, answer } = start(person(5, 6.5, 5.5), person(6, 6.5, 6.5, { name: 'Smith' }));
+  talk();
+  speech(1, 'Hello', ['Hi']);
+  done();
+  answer(0);
+  talks.close();
+  talk(6);
+  speech(2, 'More');
+  done();
+  assert.deepEqual(asked.at(-1), ['end']);
+  done();
+  assert.deepEqual([asked.at(-1), asked.length], [['talk', 6], 4]);
+  talk(5);
+  talks.close();
+  done();
+  assert.equal(asked.length, 4, 'closing takes that back');
 });
 
 test('an answer that takes the player away says more there, with their own picture', () => {
@@ -157,6 +179,9 @@ test('items and what was learned show in their place, and unknown kinds as text 
 test('the player goes close to whoever they want to talk to, wherever those go', () => {
   const { talks, people, around, asked } = start(person(5, 12.5, 5.5), person(6, 6.5, 5.5, { canTalk: false }));
   assert.deepEqual([talks.goal(6), talks.goal(7)], [undefined, undefined]);
+  around.spot = at(5.5, 5.5, 1);
+  assert.equal(talks.goal(5), undefined, 'nobody walks to another level');
+  around.spot = at(5.5, 5.5);
   const goal = talks.goal(5)!;
   assert.deepEqual([goal.follows, goal.stays, goal.near(around.spot), goal.tile], [true, undefined, false, { x: 12, y: 5 }]);
   people.set(5, person(5, 7.5, 6.5));

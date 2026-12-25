@@ -59,6 +59,8 @@ export class Talks implements Talk {
   #asked: Asked | undefined;
   /** The player has closed the window while a request was on its way. */
   #leaves = false;
+  /** Whom the player wants to talk to once the server has answered. */
+  #next: number | undefined;
 
   constructor(hall: Hall) { this.#hall = hall; }
 
@@ -77,11 +79,19 @@ export class Talks implements Talk {
   }
 
   /** The player is on another plane, or anew in the world. That ends every talk; an answer that led there says more later. */
-  arrived(): void { this.ended(); }
+  arrived(): void {
+    this.#next = undefined;
+    this.ended();
+  }
+
+  /** The pictures are there now. */
+  redraw(): void { if (this.dialogue.value && this.#speech) this.dialogue.value = this.#read(this.#speech); }
 
   /** The answer to a request. Returns whether it was one of these. */
   answered(request: number): boolean {
     if (this.#asked?.request !== request) return false;
+    // That ends whatever was open on the server, also a text that came meanwhile.
+    if (this.#asked.what === 'end') this.ended();
     this.#free();
     return true;
   }
@@ -104,9 +114,12 @@ export class Talks implements Talk {
   #free(): void {
     this.#asked = undefined;
     this.waits.value = false;
-    if (!this.#leaves) return;
+    const leaves = this.#leaves;
     this.#leaves = false;
-    if (this.#speech) this.close();
+    if (leaves && this.#speech) return this.#end();
+    const next = this.#next === undefined ? undefined : this.#hall.get(this.#next);
+    this.#next = undefined;
+    if (next) this.#start(next);
   }
 
   #show(): void {
@@ -157,24 +170,28 @@ export class Talks implements Talk {
   }
 
   close(): void {
+    this.#next = undefined;
     if (!this.#speech) return;
     this.dialogue.value = undefined;
     if (this.#asked) this.#leaves = true;
-    else {
-      this.#speech = undefined;
-      this.#wait({ request: this.#hall.end(), what: 'end', name: '' });
-    }
+    else this.#end();
+  }
+
+  #end(): void {
+    this.#speech = undefined;
+    this.#wait({ request: this.#hall.end(), what: 'end', name: '' });
   }
 
   /** Talks to somebody who is close enough. */
   #start({ id, name }: Being): void {
-    if (!this.#asked) this.#wait({ request: this.#hall.talk(id), what: 'talk', name });
+    if (this.#asked) this.#next = id;
+    else this.#wait({ request: this.#hall.talk(id), what: 'talk', name });
   }
 
-  /** Walking to somebody to talk to them. Nothing if they never talk. */
+  /** Walking to somebody to talk to them. Nothing if they never talk, or are on another level, where no way is looked for. */
   goal(id: number): Goal | undefined {
     const being = this.#hall.get(id);
-    if (!being?.canTalk) return undefined;
+    if (!being?.canTalk || being.at.level !== this.#hall.spot.level) return undefined;
     let last = being;
     const far = (from: Spot, { at }: Being) => Math.hypot(at.x - from.x, at.y - from.y) / UNITS_PER_TILE;
     const isThey = (one: Being | undefined): one is Being => one !== undefined && one.canTalk && one.name === being.name;

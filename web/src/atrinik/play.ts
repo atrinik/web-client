@@ -191,6 +191,7 @@ export class Play implements AnyPlay {
   set pack(pack: Pack) {
     this.#pack.value = pack;
     this.journal?.redraw();
+    this.talk?.redraw();
   }
 
   at({ name, music }: Place): void {

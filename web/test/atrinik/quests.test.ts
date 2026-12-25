@@ -55,7 +55,9 @@ test('parts are inside of others once those have begun, and no circle hangs the 
   say({ parts: [part(7, 1), part(5, 1, { inside: 7 })] });
   assert.deepEqual(shape(), [[1, [[6, []], [7, [[5, []]]]]]]);
   say({ parts: [part(6, 1, { inside: 99 }), part(8, 1, { inside: 8 })] });
-  assert.deepEqual(shape(), [[1, [[6, []], [7, [[5, []]]]]]]);
+  assert.deepEqual(shape(), [[1, [[6, []], [7, [[5, []]]], [8, []]]]]);
+  say({ parts: [part(9, 1, { inside: 10 }), part(10, 1, { inside: 9 })] });
+  assert.deepEqual((shape()[0] as [number, [number][]])[1].map(([id]) => id), [6, 7, 8, 9, 10], 'all of them show');
 });
 
 test('a quest that begins again is another one, and unknown states count as running', () => {
@@ -76,4 +78,15 @@ test('after a cut the journal stays until it comes again, with its marks', () =>
   assert.equal(after.names().length, 2);
   after.say({ isStart: true, quests: [quest(1, 'New'), quest(2, 'Seen')] });
   assert.deepEqual([[...after.own.news.value], after.told], [[1], []]);
+});
+
+test('what happened while the line was cut is marked, and the rest is not', () => {
+  const [before, between, after] = [start(), start(), start()];
+  before.say({ isStart: true, quests: [quest(1, 'Same'), quest(2, 'Done'), quest(3, 'Counted')], parts: [part(1, 1, need(1)), part(2, 3, need(0))] });
+  between.own.resume(before.own);
+  // Cut once more before the journal came.
+  after.own.resume(between.own);
+  after.say({ isStart: true, quests: [quest(4, 'Same'), quest(5, 'Done', State.COMPLETED), quest(6, 'Counted'), quest(7, 'Begun')], parts: [part(5, 4, { ...need(1), name: 'Part 1' })] });
+  after.say({ parts: [part(6, 6, { ...need(1), name: 'Part 2' })] }, 0);
+  assert.deepEqual([...after.own.news.value].sort(), [5, 6, 7]);
 });

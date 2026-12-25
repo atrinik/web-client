@@ -219,7 +219,7 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .dialogue .body .icon, .answers .icon, .page .icon { display: inline-grid; margin-right: 0.6rem; vertical-align: middle; }
 .answers { display: grid; gap: 4px; max-height: 45%; margin-top: 0.8rem; overflow: auto; }
 .answers .link { width: 100%; padding: 0.45rem 0.7rem; border-radius: 6px; background: var(--raised); text-align: left; text-decoration: none; }
-.answers button.link { display: flex; gap: 0.6rem; }
+.answers button.give { display: flex; gap: 0.6rem; }
 .answers.many { flex: 0 20 auto; min-height: 9rem; max-height: none; }
 .answers.waiting button { opacity: 0.6; }
 .answers kbd { min-width: 1.4em; font: inherit; color: var(--quiet); }

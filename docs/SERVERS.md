@@ -170,7 +170,7 @@ What others say aloud is among the chat and for a few seconds above their heads.
 and a click on it means them, also where a wall is before them. A click on the wall itself does not.
 
 **The journal.** All of it comes after each arrival at a new connection, perhaps in several messages of which only the first is marked. So nothing within two seconds of that one is
-news. After that each change is told in a line and marks the quest until the player opens the journal. A quest that begins again has another number.
+news. After that each change is told in a line and marks the quest until the player opens the journal. After a cut, what is not as it was before is marked, too. A quest that begins again has another number.
 
 **Speed.** Whoever carries too much gets slower. The server names the first step with the new speed; `Walk` keeps the
 changes and makes the waiting steps again, each with its own speed, so nothing has to be corrected.

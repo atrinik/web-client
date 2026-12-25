@@ -69,8 +69,9 @@ function Conversation({ play, library, context, dialogue }: { play: Having<'talk
       </header>
       <div class="body" ref={text} tabIndex={0} onClick={letGo}>{parts.map((part, at) => <Said key={at} part={part} library={library} context={inside} />)}</div>
       {refused?.value && <p class="failed" role="alert">{refused.value}</p>}
-      {answers.length > 0 && <ul class={`answers${waits?.value ? ' waiting' : ''}${answers.length > MANY && answers[0]!.give ? ' many' : ''}`}>{answers.map(({ text: answer, give }, at) => (
-        <li key={at}>{give ? <button class="link" aria-disabled={waits?.value ?? false} onClick={give}>{at < NUMBERED && !byTouch() && <kbd>{at + 1}</kbd>}<span>{plain(answer)}</span></button> : <Rich text={answer} context={inside} />}</li>
+      {/* A held key gives one answer, not one to each text. */}
+      {answers.length > 0 && <ul onKeyDown={(event) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); }} class={`answers${waits?.value ? ' waiting' : ''}${answers.length > MANY && answers[0]!.give ? ' many' : ''}`}>{answers.map(({ text: answer, give }, at) => (
+        <li key={at}>{give ? <button class="link give" aria-disabled={waits?.value ?? false} onClick={give}>{at < NUMBERED && !byTouch() && <kbd>{at + 1}</kbd>}<span>{plain(answer)}</span></button> : <Rich text={answer} context={inside} />}</li>
       ))}</ul>}
       {/* Every answer of the server brings a new box. */}
       {input && <Input key={keyOf(dialogue)} play={play} input={input} />}
