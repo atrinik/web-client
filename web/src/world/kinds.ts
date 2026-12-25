@@ -2,7 +2,7 @@
 
 /** Where the client's own page has the table. */
 export const MATERIALS = 'materials/';
-/** How long the table may take. Nobody is to wait for it before a game. */
+/** How long the table may take. The game starts after it, or without it. */
 const TABLE_MS = 15_000;
 /** The form of the table that this reads. */
 const VERSION = 1;

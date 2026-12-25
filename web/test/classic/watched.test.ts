@@ -102,7 +102,7 @@ test('takes the table of walls from where the page has it, and asks for nothing 
   const asked: string[] = [];
   context.mock.method(globalThis, 'fetch', async (url: string) => { asked.push(url); return Response.json(TABLE); });
   const faces = [{ name: 'roof_brick.111', size: 1, crc: 1 }];
-  const page = { face: async (name: string) => new TextEncoder().encode(name) };
+  const page = { letters: new TextEncoder(), async face(name: string) { return this.letters.encode(name); } };
   const plain = await artOf(page, faces, []);
   assert.deepEqual([plain.kinds, asked], [undefined, []]);
   assert.equal(new TextDecoder().decode(await plain.client.face(0)), 'roof_brick.111');
