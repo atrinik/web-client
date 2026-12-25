@@ -42,6 +42,7 @@ function start(missing = new Set<number>(), names: Record<number, string> = {}, 
     const update: MapUpdate = { state: next, reset, changed, hits: [] };
     last = next;
     scene.apply(update, new Set(), now);
+    world.submit();
   };
   const drawn = (face: number) => [...world.objects.values()].filter((each) => each['texture']?.id === face);
   return { world, scene, show, drawn, missing, cover };
@@ -95,7 +96,287 @@ test('creatures and doors show through what hides them', () => {
 test('things on a bridge stand on the bridge', () => {
   const { show, drawn } = start();
   show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), object(FLOOR + 7, 3, { height: 40 }), object(WALL, 2), object(WALL + 7, 4)]) } }));
-  assert.deepEqual([drawn(3)[0]!['z'], drawn(2)[0]!['z'], drawn(4)[0]!['z']], [40, 0, 40]);
+  assert.deepEqual([3, 2, 4].map((face) => [drawn(face)[0]!['surface'], drawn(face)[0]!['z'] ?? 0]), [[1, 0], [0, 0], [1, 0]]);
+});
+
+/** A bridge from north to south at x 3, over water that is 0 high, with the road of Asteria's. */
+const ROAD = [0, 8, 16, 24, 32, 40, 48, 48, 48, 40, 32, 24, 16, 8, 0];
+const bridge = (more: Record<string, MapObject[]> = {}): Tiles => {
+  const tiles: Tiles = {};
+  for (let y = 0; y < ROAD.length; y += 1) for (let x = 0; x < 7; x += 1) {
+    const road = x === 3 ? [object(FLOOR + 7, 3, { height: ROAD[y]! })] : [];
+    tiles[`${x},${y}`] = tile([object(FLOOR, 1), ...road, ...more[`${x},${y}`] ?? []], { height: x === 3 ? ROAD[y]! : 0 });
+  }
+  return tiles;
+};
+
+test('the road of a bridge is ground over the water, with heights of its own', () => {
+  const { world, show, drawn } = start(new Set(), {}, undefined, {});
+  show(state(0, 0, { 0: bridge({ '3,1': [object(FLOOR + 8, 1)] }) }));
+  const water = world.set['setHeights']!.get('').values;
+  assert.deepEqual([...new Set(water)].sort(), [0, null], 'the water stays flat');
+  const { origin, width, height, values } = world.set['setSurface']!.get('0 1');
+  assert.deepEqual([origin, width, height, values], [[3, 0], 1, ROAD.length, ROAD]);
+  assert.deepEqual([...new Set(drawn(1).map(({ anchor }) => anchor))], ['ground']);
+  const [mask] = drawn(1).filter(({ rank }) => rank === 1);
+  assert.deepEqual([mask!['surface'], mask!['z'] ?? 0], [1, 0], 'a mask on the road bends with it');
+});
+
+test('floors with grass, reeds or railings in them are ground too, and rock is not', () => {
+  const world = new FakeWorld();
+  const heights: Record<number, number> = { 1: 23, 2: 27, 3: 37, 4: 47 };
+  const art: Sprites = { get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: heights[face]! } }), loading: () => false, outline: () => undefined, name: () => 'x' };
+  const scene = new Scene(world as unknown as World, art, [], new Cover(), new Mason((id) => ({ id }) as never));
+  const tiles = { '0,0': tile([object(FLOOR, 2), object(1, 3)]), '1,0': tile([object(FLOOR, 1), object(1, 4), object(8, 1, { height: 9 })]), '2,0': tile([object(1, 1)]) };
+  scene.apply({ state: state(0, 0, { 0: tiles }), reset: true, changed: new Map(), hits: [] }, new Set(), 0);
+  world.submit();
+  const of = (x: number) => [...world.objects.values()].filter((each) => each['tile'][0] === x).map((each) => each['anchor']);
+  assert.deepEqual([of(0), of(1), of(2)], [['ground', 'ground'], ['ground', 'standing', 'standing'], ['standing']], 'and nothing lies where there is no ground');
+});
+
+test('people on a bridge and below it are each on their own ground, with their shadows', () => {
+  const [above, below] = [object(LIVING + 7, 7, { target: { id: 1, friend: false } }), object(LIVING, 8, { target: { id: 2, friend: false } })];
+  const { scene, show, drawn } = start();
+  show(state(0, 0, { 0: bridge({ '3,7': [above, below] }) }));
+  const [on, under] = [drawn(7)[0]!, drawn(8)[0]!];
+  assert.deepEqual([on, under].map(({ surface, z }) => [surface, z]), [[1, 0], [0, 0]]);
+  // What the light throws would fall on the water as well, which nobody on a bridge does.
+  assert.deepEqual([on, under].map(({ shadow, contact }) => [shadow !== undefined, contact !== undefined]), [[false, true], [true, true]]);
+  assert.deepEqual([scene.actor(1)!.height, scene.actor(2)!.height], [48, 0]);
+  assert.deepEqual([undefined, 0, 1].map((subLayer) => scene.spot(3, 7, 0, subLayer).height), [48, 0, 48]);
+});
+
+test('things on a ramp are as high as it is drawn at their feet', () => {
+  const { scene, show, drawn } = start();
+  // Up to the south the front corner is as high as the next row; down to the south as high as the tile.
+  show(state(0, 0, { 0: bridge({ '3,2': [object(ITEM + 7, 4, { height: 5 })], '3,10': [object(ITEM + 7, 5)] }) }));
+  assert.deepEqual([4, 5].map((face) => [drawn(face)[0]!['z'], scene.stand(drawn(face)[0]!['id'])!.foot.height]), [[5, 24 + 5], [0, 32]]);
+  assert.deepEqual([2, 10].map((y) => scene.spot(3, y, 0).height), [24, 32]);
+});
+
+test('whoever walks over a bridge goes up and down with it, evenly, and the shadow at the feet too', () => {
+  const { scene, show, drawn } = start();
+  show(state(3, 0, { 0: bridge({ '3,0': [me] }) }));
+  const rat = object(LIVING, 7);
+  let before = 0;
+  for (let step = 0; step <= 1400; step += 1) {
+    const y = step / 100;
+    const figure = { key: 1, level: 0, x: 3, y, object: rat, label: 'Rat' };
+    scene.frame(step * 4, { level: 0, x: 3, y, jump: 1, label: 'Mira' }, [figure]);
+    // The front corner of each row, which is on the same line as those of the rows beside it.
+    const front = (row: number) => Math.max(ROAD[row]!, ROAD[row + 1] ?? 0);
+    const [row, part] = [Math.floor(y), y % 1];
+    const height = front(row) + (part > 0 ? part * (front(row + 1) - front(row)) : 0);
+    for (const face of [9, 7]) {
+      const { surface, z, tile: [, at], offset, shadow } = drawn(face)[0]!;
+      assert.deepEqual([surface, z, shadow], [1, 0, undefined], `at ${y}`);
+      // Tilewright moves the shadow at the feet by the offset, so it goes up with them.
+      assert.ok(Math.abs(front(at) - (offset[1] - (y - at) * 12) - height) < 1e-6, `${face} at ${y}: ${offset[1]}`);
+    }
+    for (const { spot } of scene.labels()) assert.ok(Math.abs(spot.height - height - 60 + 12) < 1e-6);
+    assert.ok(Math.abs(height - before) < 0.1 || step === 0);
+    before = height;
+  }
+});
+
+test('health, targets and numbers are where people are drawn on a bridge, also between two rows of it', () => {
+  const { scene, show } = start();
+  show(state(3, 7, { 0: bridge({ '3,7': [me], '3,2': [object(LIVING, 8, { target: { id: 5, friend: false } })] }) }));
+  const rat = { key: 1, who: 9, canBeAttacked: true, level: 0, x: 3, object: object(LIVING, 7), health: 40 };
+  for (const [y, height] of [[2, 24], [2.25, 26], [2.75, 30], [7, 48]] as const) {
+    scene.frame(1000 + y * 1000, { level: 0, x: 3, y, jump: y, health: 90 }, [{ ...rat, y }]);
+    assert.deepEqual([...scene.labels()].map(({ health, spot }) => [health, spot.height]), [[40, height + 60 - 12], [90, height + 60 - 12]]);
+    assert.deepEqual([scene.actor(9)!.height, scene.spot(3, y, 0).height], [height, height], `the target and its numbers at ${y}`);
+  }
+  assert.deepEqual([scene.actor(5)!.height, scene.spot(3, 2, 0, 0).height, scene.spot(3, 2, 0, 1).height], [0, 0, 24], 'whoever is under the bridge has them there');
+});
+
+test('whoever stands still goes over to the road when it becomes known, also where it is no higher', () => {
+  const { scene, show, drawn } = start();
+  // The front corner of the last row is at 0 on the road as well, so nothing else tells that they went over.
+  const at = (now: number) => scene.frame(now, undefined, [{ key: 1, level: 0, x: 3, y: 14, object: wolf }]);
+  const water = Object.fromEntries(Object.entries(bridge()).map(([at, { objects }]) => [at, tile([objects.get(FLOOR)!])]));
+  show(state(0, 0, { 0: water }));
+  at(0);
+  assert.equal(drawn(7)[0]!['surface'], 0);
+  show(state(0, 0, { 0: bridge() }), 10);
+  at(16);
+  assert.deepEqual([drawn(7)[0]!['surface'], drawn(7)[0]!['shadow']], [1, undefined]);
+});
+
+test('one who glides over a bridge from tile to tile is on it all the way, and casts a shadow again beside it', () => {
+  const { scene, show, drawn } = start();
+  const wolf = object(LIVING + 7, 7, { target: { id: 42, friend: false } });
+  let now = 1000;
+  const heights: number[] = [];
+  for (const y of [2, 3, 4, 3, 2]) {
+    show(state(0, 0, { 0: bridge({ [`3,${y}`]: [{ ...wolf }] }) }), now);
+    for (let i = 0; i <= 10; i += 1) {
+      scene.frame(now += 100);
+      const { surface, z, shadow } = drawn(7)[0]!;
+      assert.deepEqual([surface, z, shadow], [1, 0, undefined]);
+      heights.push(scene.stand(drawn(7)[0]!['id'])!.foot.height);
+    }
+  }
+  assert.deepEqual([Math.min(...heights), Math.max(...heights)], [24, 40]);
+  show(state(0, 0, { 0: bridge({ '4,2': [object(LIVING, 7, { target: { id: 42, friend: false } })] }) }), now);
+  scene.frame(now + 1000);
+  assert.deepEqual([drawn(7)[0]!['surface'], drawn(7)[0]!['z'], drawn(7)[0]!['shadow'] !== undefined], [0, 0, true]);
+});
+
+test('whoever keeps walking is drawn from the nearest tile and stays on the bridge, also those of several tiles', (t) => {
+  // A target is asked for whenever the page draws it, not only with a frame.
+  let clock = 0;
+  t.mock.method(performance, 'now', () => clock);
+  /** How high the ground is drawn at the front corner of a tile. */
+  const front = (row: number) => Math.max(ROAD[row] ?? 0, ROAD[row + 1] ?? 0);
+  const wide = (y: number, walker: MapObject): Tiles => {
+    const tiles = bridge({ [`3,${y}`]: [walker] });
+    // Three tiles wide, as the largest of them need it.
+    for (const [row, height] of ROAD.entries()) for (const x of [4, 5]) tiles[`${x},${row}`] = tile([object(FLOOR, 1), object(FLOOR + 7, 3, { height })], { height });
+    return tiles;
+  };
+  for (const size of [1, 2, 3]) for (const pace of [125, 200, 250]) for (const way of [1, -1]) {
+    const { scene, show, drawn } = start();
+    const which = `${size} by ${size}, ${pace} ms, ${way}`;
+    let last: number | undefined;
+    for (let step = 0; step < 12; step += 1) {
+      const [y, begun] = [way > 0 ? step : 11 - step, 1000 + step * pace];
+      show(state(0, 0, { 0: wide(y, object(LIVING + 7, 7, { target: { id: 42, friend: false }, ...(size > 1 && { part: size > 2 ? 0x60 : 0x30 }) })) }), begun);
+      for (let at = 0; at < pace; at += 5) {
+        scene.frame(clock = begun + at);
+        const { tile: [, row], offset: [right, down], z, surface } = drawn(7)[0]!;
+        const beyond = -right / 24;
+        assert.ok(Math.abs(beyond) <= 0.5 + 1e-9, `${which}: ${beyond} from row ${row}`);
+        assert.equal(surface, 1);
+        const height = front(row + size - 1) + z - (down - beyond * 12);
+        const mark = scene.actor(42)!.height;
+        assert.ok(Math.abs(height - mark) < 1.01, `${which}: drawn at ${height}, and the target is at ${mark}`);
+        assert.ok(last === undefined || Math.abs(height - last) < 1.01, `${which}: from ${last} to ${height}`);
+        last = height;
+      }
+    }
+  }
+});
+
+test('whoever stands still on a slope is lifted, with target and view, when the rows before them become known', () => {
+  const [wolf, self] = [object(LIVING + 14, 7, { height: 16, target: { id: 42, friend: false } }), object(LIVING + 7, 9)];
+  const { scene, show, drawn } = start();
+  const all = bridge({ '3,2': [wolf, self] });
+  const known = Object.fromEntries(Object.entries(all).filter(([at]) => Number(at.split(',')[1]) < 3));
+  const at = (tiles: Tiles) => {
+    const next = state(3, 2, { 0: tiles });
+    return { ...next, player: { ...next.player, subLayer: 1 } };
+  };
+  show(at(known), 1000);
+  scene.frame(1010);
+  assert.equal(scene.actor(42)!.height, 16);
+  show(at(all), 2000);
+  const camera = scene.frame(2010)[0];
+  assert.deepEqual([scene.actor(42)!.height, scene.stand(drawn(7)[0]!['id'])!.foot.height, scene.spot(3, 2, 0).height], [24, 24, 24]);
+  assert.equal(camera, 3.5 - 24 / 24);
+});
+
+test('whoever steps off a bridge casts a shadow from the moment they are beside it', () => {
+  const { scene, show, drawn } = start();
+  const wolf = (layer: number) => object(layer, 7, { target: { id: 42, friend: false } });
+  show(state(0, 0, { 0: bridge({ '3,7': [wolf(LIVING + 7)] }) }), 0);
+  show(state(0, 0, { 0: bridge({ '4,7': [wolf(LIVING)] }) }), 5000);
+  const seen = new Set<string>();
+  for (let now = 5000; now <= 5600; now += 10) {
+    scene.frame(now);
+    const { surface, shadow } = drawn(7)[0]!;
+    seen.add(`${surface} ${shadow !== undefined}`);
+  }
+  assert.deepEqual([...seen], ['1 false', '0 true']);
+});
+
+test('walls on a bridge stand on the bridge', () => {
+  const { world, show } = start(new Set(), { 2: 'wall_stone1.d.111' });
+  show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), object(FLOOR + 7, 3, { height: 48 }), object(WALL + 7, 2)], { height: 48 }) } }));
+  const [shape] = [...world.objects.values()].filter((each) => each['shapes']);
+  assert.deepEqual([shape!['surface'], shape!['z']], [1, 0]);
+});
+
+test('boulders stand, although they are no taller than the ground', () => {
+  const { show, drawn } = start(new Set(), { 1: 'rock2.101' });
+  show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1, { height: 0 }), object(1, 1)]) } }));
+  assert.deepEqual(drawn(1).map(({ anchor }) => anchor), ['standing', 'standing']);
+});
+
+test('what is sunk in the ground shows only what is above it, and gives its light all the same', () => {
+  const burn = { name: 'fire', facings: 1, faces: [4, 5] };
+  const { world, scene, show, drawn } = start(new Set(), {}, undefined, {}, [burn, burn]);
+  const emitter = { radius: 5, flicker: false, color: [255, 200, 100] as const };
+  const fire = (z: number, more: Partial<MapObject> = {}) => object(ITEM, 2, { height: z, emitter, ...more });
+  const lake = (thing: MapObject, before = 0): Tiles => Object.fromEntries([0, 1, 2].flatMap((x) => [0, 1, 2].map((y) => [`${x},${y}`, tile([object(FLOOR, 1, { height: x + y === 2 ? before : 0 }), ...(x + y === 0 ? [thing] : [])])])));
+  const lights = () => [...world.set['setLight']?.values() ?? []].length;
+  const look = () => drawn(2).map(({ z, frame, pivot }) => [z, frame.height, pivot]);
+  show(state(0, 0, { 0: lake(fire(-36)) }));
+  assert.deepEqual(look(), [[0, 24, [24, 24]]], 'what is above the water stays where it was');
+  const lit = lights();
+  assert.ok(lit > 0);
+  show(state(0, 0, { 0: lake(fire(-58, { glow: { color: 'ff8000', speed: 0 } })) }), 0, true);
+  assert.deepEqual([look(), drawn(2)[0]!['glow'].radius], [[[0, 2, [24, 2]]], 2], 'its glow is no wider than what is left of it');
+  show(state(0, 0, { 0: lake(fire(-60)) }), 0, true);
+  assert.deepEqual([look(), lights()], [[], lit]);
+  // Where the ground before it is lower, as at the foot of a platform, or not known, it is seen whole.
+  show(state(0, 0, { 0: lake(fire(-36), -20) }), 0, true);
+  assert.deepEqual(look(), [[-36, 60, [24, 60]]]);
+  for (const z of [-36, -60]) {
+    const tiles = lake(fire(z));
+    show(state(0, 0, { 0: { '0,0': tiles['0,0']! } }), 0, true);
+    assert.deepEqual(look(), [[z, 60, [24, 60]]]);
+    show(state(0, 0, { 0: tiles }));
+    scene.frame(1000);
+    assert.deepEqual(look(), z === -36 ? [[0, 24, [24, 24]]] : [], 'and is cut when that becomes known');
+    show(state(0, 0, { 0: { ...tiles, '1,1': tile([object(FLOOR, 1, { height: -8 })]) } }));
+    assert.deepEqual(look(), [[z, 60, [24, 60]]], 'and whole again when it goes down');
+  }
+  show(state(0, 0, { 0: lake(object(LIVING, 2, { height: -36 })) }), 0, true);
+  assert.deepEqual(look(), [[-36, 60, [24, 60]]], 'whoever wades is left alone');
+  show(state(0, 0, { 0: lake(object(ITEM, 1, { height: -36, animated: { speed: 1, direction: 0, flags: 0, state: 0 } })) }), 0, true);
+  const [moving] = [...world.objects.values()].filter((each) => each['animation']);
+  assert.deepEqual([moving!['z'], moving!['animation'].frames.map(({ frame, pivot }: any) => [frame.height, pivot])], [0, [[24, [24, 24]], [24, [24, 24]]]]);
+});
+
+test('the view of a live character climbs evenly over a slope, also with updates on the way', () => {
+  const { scene, show } = start();
+  let last: number | undefined, now = 0;
+  const slope = (at: number): Tiles => Object.fromEntries(Array.from({ length: 12 }, (_, y) => [`3,${y}`, tile([object(FLOOR, 1, { height: 8 * y }), ...(y === at ? [object(LIVING, 9)] : [])], { height: 8 * y })]));
+  for (let y = 1; y < 9; y += 0.04, now += 16) {
+    if (now % 192 === 0) show(state(3, Math.round(y), { 0: slope(Math.round(y)) }), now);
+    const [view] = scene.frame(now, { level: 0, x: 3, y, jump: 0 });
+    assert.ok(last === undefined || Math.abs(view - last) < 0.03, `${y}: from ${last} to ${view}`);
+    last = view;
+  }
+});
+
+test('larger, doubled, scaled and turned things stay whole when they are sunk, and so does what has lower ground on one side', () => {
+  const lake = (thing: MapObject, low = ''): Tiles => Object.fromEntries([0, 1, 2].flatMap((x) => [0, 1, 2].map((y) => [`${x},${y}`, tile([object(FLOOR, 1, { height: `${x},${y}` === low ? -20 : 0 }), ...(x + y === 0 ? [thing] : [])])])));
+  const look = (thing: MapObject, low?: string) => {
+    const { show, drawn } = start();
+    show(state(0, 0, { 0: lake(thing, low) }));
+    return drawn(2).map(({ z, frame }) => [z, frame.height]);
+  };
+  assert.deepEqual(look(object(ITEM, 2, { height: -36 })), [[0, 24]]);
+  for (const more of [{ zoom: [50, 50] as const }, { rotate: 90 }, { part: 0x10 }]) assert.deepEqual(look(object(ITEM, 2, { height: -36, ...more } as Partial<MapObject>)), [[-36, 60]], JSON.stringify(more));
+  assert.equal(look(object(WALL, 2, { height: -36, double: true }))[0]![1], 60);
+  for (const side of ['1,0', '0,1', '1,1']) assert.deepEqual(look(object(ITEM, 2, { height: -36 }), side), [[-36, 60]], side);
+});
+
+test('a bridge goes with its tiles and with its level, also while something on it still fades', () => {
+  const { world, scene, show } = start();
+  const fields = () => [...world.set['setSurface']!].map(([name, { values }]) => [name, values.filter((value: number | null) => value !== null).length]);
+  show(state(0, 0, { 0: bridge({ '3,7': [object(ITEM + 7, 4)] }), 1: { '9,9': tile([object(FLOOR + 14, 1)]) } }));
+  assert.deepEqual(fields(), [['0 1', ROAD.length], ['1 2', 1]]);
+  const water = Object.fromEntries(Object.entries(bridge()).map(([at, { objects }]) => [at, tile([objects.get(FLOOR)!])]));
+  show(state(0, 0, { 0: water }), 100);
+  scene.frame(110);
+  world.submit();
+  assert.deepEqual(fields(), [['0 1', 0]]);
+  show(state(0, 0, { 0: water }), 1000, true);
+  assert.deepEqual(fields(), []);
 });
 
 test('what is in a sub-layer without a floor stands at height 0, whatever is below', () => {
@@ -108,21 +389,22 @@ test('what is in a sub-layer without a floor stands at height 0, whatever is bel
     '0,0': tile([...deck, object(WALL + 7, 5), object(WALL + 14, 2), object(ITEM + 14, 4, { height: 50, emitter }), object(1 + 14, 6), object(6 + 14, 7, { height: 3 })], { height: 48 }),
     '3,0': tile([...deck, object(WALL + 14, ROOF, { roof: true })], { height: 48 }), '6,0': tile([...deck, object(WALL + 14, ROCK)], { height: 48 }), '9,0': tile([...deck, object(WALL + 14, STONE)], { height: 48 }),
   } }));
-  assert.deepEqual([5, 2, 4, 6, 7].map((face) => drawn(face)[0]!['z'] ?? 0), [48, 0, 50, 0, 3]);
+  // On whatever is right below: the road, or the water under it.
+  assert.deepEqual([5, 2, 4, 6, 7].map((face) => [drawn(face)[0]!['surface'], drawn(face)[0]!['z'] ?? 0]), [[1, 0], [0, 0], [1, 2], [0, 0], [0, 3]]);
   for (const x of [3, 6, 9]) {
     const [shape] = [...world.objects.values()].filter((each) => each['tile'][0] === x && !each['texture']);
-    assert.equal(shape!['z'], 0, `the shape at ${x}`);
+    assert.deepEqual([shape!['surface'], shape!['z']], [0, 0], `the shape at ${x}`);
   }
   const [lamp] = [...world.set['setLight']!.values()].filter(({ radius, position }) => position[0] === 0.5 && radius > 2);
   assert.equal(lamp.height, 20 + 2, 'its light starts above the road, not a storey higher');
 });
 
 test('what stands on a floor goes up and down with it', () => {
-  const { show, drawn } = start();
+  const { scene, show, drawn } = start();
   const [wall, water] = [object(WALL + 7, 2), object(FLOOR, 1)];
   for (const height of [48, 40, undefined]) {
     show(state(0, 0, { 0: { '0,0': tile([water, wall, ...(height ? [object(FLOOR + 7, 3, { height })] : [])]) } }));
-    assert.equal(drawn(2)[0]!['z'], height ?? 0);
+    assert.equal(scene.stand(drawn(2)[0]!['id'])!.foot.height, height ?? 0);
   }
 });
 
@@ -330,9 +612,9 @@ test('creatures glide from tile to tile and keep their identity', () => {
   show(state(0, 0, { 0: { '4,3': tile([{ ...wolf }]), '0,0': tile([me]) } }), 5000);
   assert.equal(drawn(7).length, 1);
   assert.equal(drawn(7)[0]!['id'], id);
-  assert.deepEqual(drawn(7)[0]!['tile'], [4, 3]);
-  assert.deepEqual(drawn(7)[0]!['offset'], [-24, -12], 'still where it was');
+  assert.deepEqual([drawn(7)[0]!['tile'], drawn(7)[0]!['offset']], [[3, 3], [0, 0]], 'still where it was');
   scene.frame(6000);
+  assert.deepEqual(drawn(7)[0]!['tile'], [4, 3]);
   assert.deepEqual(drawn(7)[0]!['offset'].map(Math.abs), [0, 0]);
   show(state(0, 0, { 0: { '0,0': tile([me]) } }), 7000);
   scene.frame(7300);
@@ -355,9 +637,9 @@ test('what is between two tiles is drawn there, and walks from there', () => {
   scene.frame(6000);
   assert.deepEqual([drawn(7)[0]!['tile'], drawn(7)[0]!['offset']], [[3, 3], [0, 6]]);
   show(here({ ...wolf, off: [-0.5, 0.25] }, '4,3'), 9000);
-  assert.deepEqual([drawn(7)[0]!['tile'], drawn(7)[0]!['offset']], [[4, 3], [-24, -6]], 'the same place, seen from the next tile');
+  assert.deepEqual([drawn(7)[0]!['tile'], drawn(7)[0]!['offset']], [[3, 3], [0, 6]], 'still on the tile that it comes from');
   scene.frame(10_000);
-  assert.deepEqual(drawn(7)[0]!['offset'], [-18, -3]);
+  assert.deepEqual([drawn(7)[0]!['tile'], drawn(7)[0]!['offset']], [[4, 3], [-18, -3]]);
 });
 
 test('lamps between tiles keep to their own places, and off the wall', () => {
@@ -469,14 +751,25 @@ test('a large item whose picture comes with another of its parts does not blink'
   assert.deepEqual(drawn(8).map(({ alpha = 1, tile: at }) => [alpha, at]), [[1, [4, 4]]]);
 });
 
-test('one that walks away from the viewer stays before the ground it leaves', () => {
-  const { show, drawn, scene } = start();
-  const wolf = object(LIVING, 7, { target: { id: 42, friend: false } });
-  show(state(0, 0, { 0: { '3,3': tile([wolf]) } }), 1000);
-  show(state(0, 0, { 0: { '2,3': tile([{ ...wolf }]) } }), 5000);
-  assert.deepEqual(drawn(7)[0]!['tile'], [3, 3]);
-  scene.frame(9000);
-  assert.deepEqual(drawn(7)[0]!['tile'], [2, 3]);
+const bare = (): Tiles => Object.fromEntries([3, 4].map((x) => [`${x},3`, tile([object(FLOOR, 1)])]));
+
+test('whoever walks is drawn from the tile that they are nearer to, toward the viewer and away', () => {
+  for (const [from, to] of [[3, 4], [4, 3]] as const) {
+    const { show, drawn, scene } = start();
+    const wolf = object(LIVING, 7, { target: { id: 42, friend: false } });
+    const at = (x: number) => state(0, 0, { 0: { ...bare(), [`${x},3`]: tile([object(FLOOR, 1), { ...wolf }]) } });
+    show(at(from), 1000);
+    show(at(to), 5000);
+    assert.deepEqual([drawn(7)[0]!['tile'], drawn(7)[0]!['offset']], [[from, 3], [0, 0]], 'nothing has moved yet, so nothing changes places');
+    const places: [number, number][] = [];
+    for (let now = 5000; now <= 9000; now += 10) {
+      scene.frame(now);
+      const { tile: [x], offset: [right] } = drawn(7)[0]!;
+      places.push([x, x + right / 24]);
+    }
+    for (const [x, place] of places) assert.ok(Math.abs(place - x) <= 0.5 + 1e-9, `${place} from ${x}`);
+    assert.deepEqual(places.at(-1), [to, to]);
+  }
 });
 
 test('the camera follows the player\'s own figure, which has no target', () => {
@@ -495,7 +788,7 @@ test('art that arrives late is drawn then; an actor keeps its old picture until 
   show(state(0, 0, { 0: { '0,0': tile([object(WALL, 2)]), '3,3': tile([wolf]) } }), 0);
   assert.equal(drawn(2).length, 0);
   show(state(0, 0, { 0: { '0,0': tile([object(WALL, 2)]), '4,3': tile([{ ...wolf, face: 8 }]) } }), 5000);
-  assert.deepEqual(drawn(7)[0]!['tile'], [4, 3]);
+  assert.deepEqual([drawn(7).length, drawn(8).length], [1, 0]);
   missing.clear();
   scene.refresh(5100);
   assert.deepEqual([drawn(2).length, drawn(7).length, drawn(8).length], [1, 0, 1]);
@@ -521,12 +814,12 @@ test('the shadow at the feet is as large as what stands there', () => {
   }
 });
 
-test('a larger object settles when its first tile appears later', () => {
+test('a larger object settles when its front tile appears later', () => {
   const { show, drawn } = start();
-  const big = tile([object(FLOOR, 1, { height: 50 }), object(WALL, 2, { part: 0x33 })], { height: 50 });
-  show(state(0, 0, { 0: { '5,5': big } }));
+  const big = tile([object(FLOOR, 1, { height: 50 }), object(WALL, 2, { part: 0x30 })], { height: 50 });
+  show(state(0, 0, { 0: { '4,4': big } }));
   assert.equal(drawn(2)[0]!['z'], 50);
-  show(state(0, 0, { 0: { '5,5': big, '4,4': tile([object(FLOOR, 1, { height: 50 })], { height: 50 }) } }));
+  show(state(0, 0, { 0: { '4,4': big, '5,5': tile([object(FLOOR, 1, { height: 50 })], { height: 50 }) } }));
   assert.deepEqual([drawn(2).length, drawn(2)[0]!['z']], [1, 0]);
 });
 
@@ -1350,7 +1643,7 @@ test('whoever is on a deck stands on it and not on the water, and the view goes 
   const own = tile([...deck.objects.values(), object(LIVING, 9)], { height: 48 });
   show(state(0, 0, { 0: { ...field(), '0,0': own, '1,0': deck, '2,0': deck } }));
   const center = scene.frame(0, { level: 0, x: 0, y: 0, jump: 1, label: 'Mira' }, [{ key: 1, level: 0, x: 1, y: 0, object: wolf, label: 'Rat' }, { key: 2, level: 0, x: 3, y: 0, object: { ...wolf, face: 8 } }]);
-  assert.deepEqual([9, 7, 8].map((face) => drawn(face)[0]!['z']), [48, 48, 0]);
+  assert.deepEqual([9, 7, 8].map((face) => [drawn(face)[0]!['surface'], drawn(face)[0]!['z']]), [[1, 0], [1, 0], [0, 0]]);
   assert.equal(world.set['setHeights']!.get('').values.find((value: number | null) => value), undefined, 'the ground is still the water');
   assert.deepEqual(center, [0.5 - 2, 0.5 - 2]);
   assert.deepEqual([...scene.labels()].map(({ text, spot }) => [text, spot.height]).sort(), [['Mira', 48 + 60 - 12], ['Rat', 48 + 60 - 12]]);
