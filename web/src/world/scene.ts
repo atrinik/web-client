@@ -1205,7 +1205,8 @@ export class Scene implements Drawn {
         ...(footprint && { footprint }),
         ...((living || object.door) && { showThrough: living ? HIDDEN.living : HIDDEN.door }),
         ...(zoom && { scale: zoom }),
-        ...(object.rotate && { rotation: object.rotate }),
+        // The game counts degrees anticlockwise, and Tilewright clockwise.
+        ...(object.rotate && { rotation: -object.rotate }),
         ...(object.glow && /^[0-9a-f]{6}$/i.test(object.glow.color) && {
           glow: { color: [...hex(object.glow.color), 0.8], radius: Math.min(3, least), ...(object.glow.speed && { pulseMillis: object.glow.speed * TICK_MS }) },
         }),

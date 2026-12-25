@@ -223,7 +223,7 @@ Sources: `socket/request.c`, `libatrinik/socket.h`, `include/object.h`.
 | Flag | Data | Meaning |
 |---|---|---|
 | 1 | u8 | alpha. Absent = opaque |
-| 2 | i16 | rotation, degrees |
+| 2 | i16 | rotation, degrees; positive = anticlockwise [inf]: only so the foam on the maps lies along the ships |
 | 4 | i16, i16 | zoom x, y in percent; 0 or 100 = none, below 0 = mirrored along that axis |
 | 8 | u32, u8 | target id; 1 = friendly. On every living-layer object **except the viewer's own** |
 | 16 | u8 | HP percent (min 1); only on the viewer's current target |
