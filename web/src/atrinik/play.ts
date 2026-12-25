@@ -158,6 +158,7 @@ export class Play implements AnyPlay {
       get settled() { return world.walk.idle; },
       changed: () => this.#run(),
       use: () => this.use(),
+      clicked: () => this.talk?.forget(),
       meant: (who) => this.talk?.goal(who),
       goal: ({ object }) => {
         const [found, who, { inventory }] = [world.finds.of(object), world.who(object), this];

@@ -146,6 +146,11 @@ test('somebody who is clicked while the server has not answered is talked to aft
   talks.close();
   done();
   assert.equal(asked.length, 4, 'closing takes that back');
+  talk(5);
+  talks.goal(6)!.meet();
+  talks.forget();
+  done();
+  assert.equal(asked.length, 5, 'and so does a click on something else');
 });
 
 test('a double click begins one talk', () => {

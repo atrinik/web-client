@@ -90,3 +90,14 @@ test('what happened while the line was cut is marked, and the rest is not', () =
   after.say({ parts: [part(6, 6, { ...need(1), name: 'Part 2' })] }, 0);
   assert.deepEqual([...after.own.news.value].sort(), [5, 6, 7]);
 });
+
+test('a journal that was cut off in the middle makes no news of the rest', () => {
+  const [before, between, after] = [start(), start(), start()];
+  before.say({ isStart: true, quests: [quest(1, 'Old'), quest(2, 'Older')] });
+  before.say({ quests: [quest(3, 'New')] });
+  between.own.resume(before.own);
+  between.say({ isStart: true, quests: [quest(4, 'Old')] });
+  after.own.resume(between.own);
+  after.say({ isStart: true, quests: [quest(5, 'Old'), quest(6, 'Older'), quest(7, 'New')] });
+  assert.deepEqual([...after.own.news.value], [7], 'only what the player has not looked at');
+});
