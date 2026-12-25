@@ -212,6 +212,17 @@ test('rooms never entered stay dark, and what is out of sight is dimmed', () => 
   assert.deepEqual([tile(world, 0, 12, 12)!.fog, tile(world, 0, 30, 30)!.fog], [false, true]);
 });
 
+test('the ground below a house is known for what stands on it, also while it does not show', () => {
+  const { world, deliver } = start();
+  world.list(LIST);
+  world.use(pack());
+  deliver(1, piece(() => ({ ground: GRASS, height: 50 })));
+  deliver(2, ROOFS);
+  world.fill();
+  assert.equal(tile(world, 0, 23, 23), undefined);
+  assert.deepEqual([[23, 23], [10, 10], [99, 99]].map(([x, y]) => world.cover.height(0, tileKey(x!, y!))), [50, 50, undefined]);
+});
+
 test('a room that was seen stays known, but its roof hides it from above', () => {
   const inside = start(0, 23.5, 23.5);
   inside.all();

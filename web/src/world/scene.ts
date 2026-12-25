@@ -194,6 +194,8 @@ export class Scene implements Drawn {
   readonly #sent = new Sent();
   readonly #fades: Fades;
   #state: MapState | undefined;
+  /** Which whole maps the storeys were last put on the ground with. */
+  #version = 0;
   /** The highest level that is drawn: with a roof or the ground over the player, their own. */
   #top = Infinity;
   /** With which frame from now on the light is worked out for what came far off the screen; 0 if it is. */
@@ -338,8 +340,12 @@ export class Scene implements Drawn {
     this.#top = top;
     const still = !update.reset && before && before.player.x === state.player.x && before.player.y === state.player.y;
     if (still && !moved && covered.size === 0 && before.levels.size === state.levels.size && [...before.levels.keys()].every((level) => state.levels.has(level)) && [...update.changed.values()].every((keys) => keys.size === 0)) return;
-    // Upper levels rest on the ground of the player's level and show only under the open sky, so either change concerns them all.
-    const everything = update.reset || moved || before === undefined;
+    // Upper levels show only under the open sky, so a change of that concerns them all.
+    const everything = update.reset || moved || before === undefined || before.ground !== state.ground;
+    // Storeys stand on the ground, also where only a whole map that has just come tells how high that is.
+    const { version } = this.#cover;
+    const rests = version !== this.#version;
+    this.#version = version;
     const dirty = new Map<number, Set<number>>();
     const mark = (level: number, keys: Iterable<number>) => {
       const set = dirty.get(level) ?? new Set<number>();
@@ -350,7 +356,7 @@ export class Scene implements Drawn {
     for (const [level, tiles] of state.levels) {
       mark(level, everything ? tiles.keys() : (update.changed.get(level) ?? []));
       if (everything && this.#tiles.has(level)) mark(level, this.#tiles.get(level)!.keys());
-      if (!everything && level > state.player.level) mark(level, update.changed.get(state.player.level) ?? []);
+      if (!everything && level > (state.ground ?? 0)) mark(level, rests ? tiles.keys() : update.changed.get(state.ground ?? 0) ?? []);
     }
     // A tab in the background draws no frames, but what went meanwhile is gone.
     this.#fades.frame(now);
@@ -525,10 +531,13 @@ export class Scene implements Drawn {
     return tile && `${this.#rest(level, key)} ${this.#terrain(level, key)} ${floorsOf(tile)}`;
   }
 
-  /** Levels above the player's rest on the ground there. */
+  /** Storeys stand on the open ground below them, wherever the player is, so that a house keeps its shape on the stairs. */
   #rest(level: number, key: number): number {
-    const state = this.#state!;
-    return level > state.player.level ? state.levels.get(state.player.level)?.get(key)?.height ?? 0 : 0;
+    const { ground = 0, levels } = this.#state!;
+    if (level <= ground) return 0;
+    const tile = levels.get(ground)?.get(key);
+    // The ground does not show under a floor, but the whole map knows it.
+    return Math.max(0, this.#cover.height(ground, key) ?? (tile ? groundOf(tile) : 0));
   }
 
   /** Larger objects near tiles whose ground moved: they stand on their first tile, not on the one that names them. */
@@ -986,7 +995,6 @@ export class Scene implements Drawn {
     for (const [level, tiles] of state.levels) {
       const part = grid.part(tiles);
       const place = [...part.origin, part.width];
-      // Levels above follow the ground of the player's.
       const heights = new Array<number | null>(part.width * part.height).fill(null);
       const fog = new Uint8Array(grid.size);
       const tall = new Uint8Array(grid.size);

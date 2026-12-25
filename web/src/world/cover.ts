@@ -10,7 +10,7 @@ export interface Structure {
   readonly skies: ReadonlyMap<number, number>;
 }
 
-/** What whole maps tell of the roofs. */
+/** What whole maps tell of the roofs, and of the ground that storeys stand on. */
 export interface Structured {
   /** Whether there are any. */
   readonly whole: boolean;
@@ -18,6 +18,8 @@ export interface Structured {
   readonly version: number;
   /** What stops the sky right above a tile, or undefined where no map is known. */
   stops(level: number, x: number, y: number): number | undefined;
+  /** How high the ground of a tile is, also where it does not show; undefined where no map is known. */
+  height(level: number, x: number, y: number): number | undefined;
 }
 
 /** The roofs seen so far, in the coordinates of the map, and those of whole maps, which count first. */
@@ -137,6 +139,14 @@ export class Cover {
       if (y < height - 1) reach(at + width, at);
     }
     return stops;
+  }
+
+  /** Another one whenever whole maps may tell something else. */
+  get version(): number { return this.#maps?.version ?? 0; }
+
+  /** How high the ground of a tile is by the whole maps, if they know it. */
+  height(level: number, key: number): number | undefined {
+    return this.#maps?.whole ? this.#maps.height(level, tileX(key), tileY(key)) : undefined;
   }
 
   /** What stops the sky above a cell, or undefined if nothing is known of it. */

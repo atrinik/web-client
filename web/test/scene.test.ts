@@ -112,6 +112,40 @@ test('levels above the player rest on the ground below them', () => {
   assert.deepEqual(above.heights.values.filter((value: number | null) => value !== null), [20]);
 });
 
+test('a house keeps its shape wherever in it the player is, also where level 0 is not the ground', () => {
+  for (const shift of [0, -1]) {
+    const { world, scene, show } = start();
+    const [CELLAR, HALL, ROOMS, LOFT] = [11, 12, 13, 14];
+    const at = (its: number, height = 0) => ({ '0,0': tile([object(FLOOR, 1, { height }), object(ITEM, its)], { height }) });
+    // The town and its cellars lie at 50, and the storeys above say 0, as all do that stand on other ground.
+    const levels = { [shift - 1]: at(CELLAR, 50), [shift]: at(HALL, 50), [shift + 1]: at(ROOMS), [shift + 2]: at(LOFT) };
+    const heights = (level: number, reset = false) => {
+      show({ ...state(0, 0, levels, level), ...(shift !== 0 && { ground: shift }) }, 0, reset);
+      const camera = scene.frame(1000)[0];
+      assert.equal(camera, 0.5 - scene.spot(0, 0, level).height / 24, 'the view is on the player');
+      return Object.fromEntries([...world.objects.values()].flatMap(({ id }) => {
+        const [height, face] = [scene.stand(id)?.foot.height, scene.find(id)?.object.face];
+        return face! > 10 ? [[face, height! - shift * 50]] : [];
+      }));
+    };
+    const all = { [CELLAR]: 0, [HALL]: 50, [ROOMS]: 100, [LOFT]: 150 };
+    const upTo = (top: number) => Object.fromEntries(Object.entries(all).filter(([face]) => Number(face) <= top));
+    // Whoever is under a floor sees nothing of what is above.
+    for (const reset of [true, false]) for (const [level, top] of [[0, HALL], [1, ROOMS], [2, LOFT], [1, ROOMS], [0, HALL], [-1, CELLAR]] as const) assert.deepEqual(heights(shift + level, reset), upTo(top), `from level ${level}`);
+  }
+});
+
+test('the storeys of a house beside the player do not move when they go upstairs', () => {
+  const { scene, show, drawn, cover } = start();
+  const [ground, floor] = [tile([object(FLOOR, 1, { height: 50 })], { height: 50 }), tile([object(FLOOR, 1), object(WALL, 2)])];
+  const heightOf = () => scene.stand(drawn(2)[0]!['id'])!.foot.height;
+  for (const level of [0, 1, 0]) {
+    cover.apply(over(0), state(0, 0, {}, level));
+    show(state(0, 0, { 0: { '0,0': ground, '5,5': ground }, 1: { '5,5': floor } }, level));
+    assert.equal(heightOf(), 100, `from level ${level}`);
+  }
+});
+
 test('a half wall gets its upper half, and loses it with the wall', () => {
   const { show, drawn, world, scene } = start();
   show(state(0, 0, { 0: { '0,0': tile([object(WALL, 2, { double: true })]) } }));

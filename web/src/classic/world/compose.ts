@@ -107,6 +107,7 @@ export class Composer implements Structured {
   get whole(): boolean { return this.#taken.size > 0; }
 
   stops(level: number, x: number, y: number): number | undefined { return this.#atlas.stops(level, x, y); }
+  height(level: number, x: number, y: number): number | undefined { return this.#atlas.at(level, x, y)?.height; }
 
   /** Whether something that is in sight belongs to the place, as its author built it; undefined where no piece tells. */
   fixed(level: number, x: number, y: number, object: MapObject): boolean | undefined {

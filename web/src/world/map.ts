@@ -106,6 +106,8 @@ export interface MapState {
   readonly height: number;
   /** The player's tile and level, and where they are on that tile, as their own object says too. */
   readonly player: { readonly x: number; readonly y: number; readonly off?: Off; readonly level: number; readonly subLayer: number };
+  /** The level of the open ground, 0 if nothing is said: storeys stand on it, and cellars and caves are below. */
+  readonly ground?: number;
   /** The player's place in the server's own coordinates of this map. */
   readonly position: readonly [number, number];
   readonly levels: ReadonlyMap<number, Level>;

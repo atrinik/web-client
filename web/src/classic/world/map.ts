@@ -48,6 +48,9 @@ function remember(tile: Tile): Tile {
   return { ...rest, fog: true, objects };
 }
 
+/** How many levels above the open ground a map is. Those of one place are named by their column and row, and the others than the ground's by their level too. */
+const storeyOf = (path: string): number => Number(/_-?\d+_-?\d+_(-?\d{1,2})$/.exec(path)?.[1] ?? 0);
+
 /** An update being built, on levels copied only once they change. */
 class Draft {
   readonly generation: number;
@@ -131,7 +134,7 @@ class Draft {
       state: {
         generation: this.generation, info: this.info, width: this.width, height: this.height,
         player: { x: this.originX + (this.width >> 1), y: this.originY + (this.height >> 1), level: this.base, subLayer },
-        position: [px, py], levels: this.#levels,
+        ground: this.base - storeyOf(this.info.path), position: [px, py], levels: this.#levels,
       },
     };
   }

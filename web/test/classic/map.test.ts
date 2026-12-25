@@ -23,12 +23,12 @@ const levels = (all: Levels) => {
   for (const [depth, body] of Object.entries(all)) out.u8(Number(depth)).u32(body.out.length).add(body);
   return out;
 };
-const meta = () => bytes().text('Town').text('song').text('').u8(0, 0).text('r').text('Region').text('/town');
-const fresh = (all: Levels, { at = [10, 10], parts = 0, side = 24 } = {}) =>
-  bytes().u8(1).add(meta()).u8(side, side, at[0]!, at[1]!, 0).u16(parts).add(levels(all)).done();
+const meta = (path = '/town') => bytes().text('Town').text('song').text('').u8(0, 0).text('r').text('Region').text(path);
+const fresh = (all: Levels, { at = [10, 10], parts = 0, side = 24, path = '/town' } = {}) =>
+  bytes().u8(1).add(meta(path)).u8(side, side, at[0]!, at[1]!, 0).u16(parts).add(levels(all)).done();
 const same = (x: number, y: number, all: Levels, parts = 0) => bytes().u8(0, x, y, 0).u16(parts).add(levels(all)).done();
-const connected = (side: number, shift: number[], x: number, y: number, all: Levels) =>
-  bytes().u8(2).add(meta()).u8(side, ...shift, x, y, 0).u16(0).add(levels(all)).done();
+const connected = (side: number, shift: number[], x: number, y: number, all: Levels, path = '/town') =>
+  bytes().u8(2).add(meta(path)).u8(side, ...shift, x, y, 0).u16(0).add(levels(all)).done();
 const part = (sequence: number, x: number, y: number, all: Levels) => bytes().u8(3, x, y, 0).u16(sequence).add(levels(all)).done();
 
 const word = (x: number, y: number, mask = 0) => (x << 11) | (y << 6) | mask;
@@ -61,6 +61,15 @@ test('reads a new map', () => {
   assert.deepEqual(faces(at(first, 8, 8)), { 0: 7, 5: 9 });
   assert.deepEqual(faces(at(first, 3, 4, 1)), { 0: 7 });
   assert.deepEqual([...first!.changed].map(([level, keys]) => [level, [...keys]]), [[0, [tileKey(8, 8)]], [1, [tileKey(3, 4)]]]);
+});
+
+test('knows the level of the open ground by the name of the map', () => {
+  // A game may begin upstairs, and its levels count from there.
+  const { map, first } = start({ 0: tile(8, 8) }, { path: '/isles/world_6_44_1' });
+  assert.deepEqual([first!.state.player.level, first!.state.ground], [0, -1]);
+  const ways = [[10, -1, '/isles/world_6_44', -1], [10, -1, '/isles/world_6_44_-1', -1], [9, 1, '/isles/world_6_44', -1], [3, 0, '/isles/world_7_44', -1]] as const;
+  for (const [side, up, path, ground] of ways) assert.equal(map.read(connected(side, [0, 0, up], 10, 10, { 0: tile(8, 8) }, path))!.state.ground, ground, path);
+  for (const path of ['/town', '/isles/world_6_44', '/isles/rooms_12', '']) assert.equal(start({ 0: tile(8, 8) }, { path }).first!.state.ground, 0, path);
 });
 
 test('reads every field of a tile and an object', () => {
