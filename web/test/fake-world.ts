@@ -10,6 +10,9 @@ function check(object: Any): void {
   for (const name of ['alpha', 'rotation', 'showThrough', 'grayscale']) assert.ok(Number.isFinite(object[name] ?? 0), `${name} must be finite: ${object[name]}`);
   for (const each of object['scale'] ?? []) assert.ok(each > 0 && each <= 16, `scale must be above 0 and at most 16: ${object['scale']}`);
   if (object['contact']) assert.ok(object['contact'].radius <= Math.min(...(object['footprint'] ?? [1, 1])) / 2, 'the contact shadow is larger than its footprint');
+  // Pictures that stay together need all to name a pivot or none, so here every picture has one.
+  for (const each of object['animation']?.frames ?? (object['texture'] ? [object] : [])) assert.ok(each.pivot?.length === 2 && each.pivot.every(Number.isFinite), `a picture without a pivot: ${each.pivot}`);
+  if (!object['texture']) assert.equal(object['pivot'], undefined, 'only a texture takes a pivot');
   if (object['faces'] || object['shapes']) for (const name of ['scale', 'rotation', 'glow', 'contact', 'showThrough']) assert.ok(!object[name], `faces take no ${name}`);
 }
 

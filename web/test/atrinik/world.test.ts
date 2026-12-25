@@ -6,7 +6,12 @@ import { canReach } from '../../src/atrinik/found.ts';
 import type { Piece } from '@seraphinastudios/tilewright-pack/piece';
 import { Atlas, showsFrom } from '../../src/atrinik/atlas.ts';
 import { World, type Stock } from '../../src/atrinik/world.ts';
-import { LayerKind, tileKey, tileX, tileY } from '../../src/world/map.ts';
+import { LayerKind, tileKey, tileX, tileY, type MapObject, type MapState, type Tile } from '../../src/world/map.ts';
+import type { World as Tilewright } from '@seraphinastudios/tilewright-render';
+import { Cover } from '../../src/world/cover.ts';
+import { Scene } from '../../src/world/scene.ts';
+import { Mason } from '../../src/world/walls.ts';
+import { FakeWorld, type Any } from '../fake-world.ts';
 import { GRASS, pack, piece, ROOF, ROOFS, SIZE, STREET, WALL, type Spot } from './town.ts';
 
 const settled = () => true;
@@ -46,6 +51,27 @@ test('things count from the floor of their own sub-layer, or from 0 without one'
 test('a thing may be larger along one side, or mirrored', () => {
   const zoom = (fields: Record<string, number>) => one({ things: [{ layer: 'item', fields: { image: 'table', ...fields } }] }).shown[0]!.object.zoom;
   assert.deepEqual([zoom({}), zoom({ scale: 1 }), zoom({ scale: 0.8 }), zoom({ scale_x: -1 }), zoom({ scale: 0.5, scale_y: 2 }), zoom({ scale: -1 })], [undefined, undefined, [80, 80], [-100, 100], [50, 200], [-100, -100]]);
+});
+
+test('a thing of a piece stands where the same one of a Classic server does', () => {
+  const [ours] = one({ things: [{ layer: 'wall', fields: { image: 'wall', offset_x: 5, 'part.shape': 1 } }] }).shown;
+  const drawn = (object: MapObject) => {
+    const world = new FakeWorld();
+    const art = { get: () => ({ texture: { id: 1 } as never, frame: { x: 0, y: 0, width: 80, height: 50 } }), loading: () => false, outline: () => undefined, name: () => 'x' };
+    const scene = new Scene(world as unknown as Tilewright, art, [], new Cover(), new Mason((id) => ({ id }) as never));
+    const tile: Tile = { height: 0, fog: false, light: [0, 0, 0, 0, 0, 0, 0], local: [0], occluder: { bits: 0, sides: 0, down: 0 }, objects: new Map([[object.layer, object]]) };
+    const state: MapState = {
+      generation: 1, info: { name: '', music: '', weather: '', region: '', regionId: '', path: '' }, width: 17, height: 17,
+      player: { x: 0, y: 0, level: 0, subLayer: 0 }, position: [0, 0], levels: new Map([[0, new Map([[tileKey(1, 1), tile]])]]),
+    };
+    scene.apply({ state, reset: true, changed: new Map(), hits: [] }, new Set(), 0);
+    const [{ tile: at, footprint, pivot, offset }] = [...world.objects.values()] as [Any];
+    return { at, footprint, pivot, offset };
+  };
+  // Classic names each part, of which the last one has the picture.
+  const theirs: MapObject = { layer: LayerKind.WALL, face: ours!.object.face, flags: 0, align: 5, part: 0x10 };
+  assert.deepEqual(drawn(ours!.object), { at: [1, 1], footprint: [1, 2], pivot: [24 + 4, 50], offset: [5, 0] });
+  assert.deepEqual(drawn(ours!.object), drawn(theirs));
 });
 
 test('several things of a kind get layers above each other', () => {

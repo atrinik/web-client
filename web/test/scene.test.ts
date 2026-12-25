@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { World } from '@seraphinastudios/tilewright-render';
 import { FakeWorld } from './fake-world.ts';
+import type { AnimationEntry } from '../src/assets/animations.ts';
 import { Cover, type Structure, type Structured } from '../src/world/cover.ts';
 import { HIDDEN, lamp, LIGHTING, serverLight } from '../src/world/look.ts';
 import { tileKey, type MapObject, type MapState, type MapUpdate, type Tile } from '../src/world/map.ts';
@@ -22,14 +23,14 @@ const state = (x: number, y: number, levels: Record<number, Tiles>, at = 0): Map
   player: { x, y, level: at, subLayer: 0 }, position: [x, y], levels: new Map(Object.entries(levels).map(([depth, tiles]) => [Number(depth), level(tiles)])),
 });
 
-function start(missing = new Set<number>(), names: Record<number, string> = {}, maps?: Structured) {
+function start(missing = new Set<number>(), names: Record<number, string> = {}, maps?: Structured, widths: Record<number, number> = {}, animations: AnimationEntry[] = []) {
   const world = new FakeWorld();
   const cover = new Cover(maps);
   const art: Sprites = {
-    get: (face) => missing.has(face) ? undefined : { texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: face === 1 ? 23 : 60 } },
+    get: (face) => missing.has(face) ? undefined : { texture: { id: face } as never, frame: { x: 0, y: 0, width: widths[face] ?? 48, height: face === 1 ? 23 : 60 } },
     loading: (face) => missing.has(face), outline: () => undefined, name: (face) => names[face] ?? 'x',
   };
-  const scene = new Scene(world as unknown as World, art, [], cover, new Mason((id) => ({ id }) as never));
+  const scene = new Scene(world as unknown as World, art, animations, cover, new Mason((id) => ({ id }) as never));
   let last: MapState | undefined;
   const show = (next: MapState, now = 0, reset = last === undefined) => {
     if (reset) last = undefined;
@@ -62,6 +63,27 @@ test('floors lie on the ground, and what is on a raised floor stands on it', () 
   assert.equal(drawn(2)[0]!['z'], 5 + 30 - 30);
   const heights = world.set['setHeights']!.get('');
   assert.deepEqual(heights.values.filter((value: number | null) => value !== null), [30]);
+});
+
+test('a picture narrower than its tile begins at the left edge of it, on the ground and on a wall as well', () => {
+  const { show, drawn } = start(new Set(), {}, undefined, { 1: 30, 2: 32, 3: 60, 4: 20, 6: 90 });
+  const things = [object(1, 1), object(ITEM, 2), object(LIVING, 3), object(WALL, 4, { double: true, align: 5 }), object(ITEM + 1, 7, { zoom: [50, 50] })];
+  show(state(0, 0, { 0: { '3,3': tile([object(FLOOR, 5), ...things]), '1,2': tile([object(WALL, 6, { part: 0x11 })]) } }));
+  const pivots = (face: number) => drawn(face).map(({ pivot }) => pivot);
+  assert.deepEqual([1, 2, 3, 5, 7].map(pivots), [[[24, 23]], [[24, 60]], [[30, 60]], [[24, 60]], [[48, 60]]]);
+  assert.equal(drawn(1)[0]!['anchor'], 'ground');
+  assert.deepEqual([pivots(4), drawn(4).map(({ offset }) => offset)], [[[24, 60], [24, 60]], [[5, 0], [5, 0]]], 'both halves, moved from there as the map says');
+  assert.deepEqual([drawn(6)[0]!['footprint'], pivots(6)], [[1, 2], [[24 + 9, 60]]], 'the box around two tiles is 72 wide');
+});
+
+test('the frames of an animation hold still, however wide they are', () => {
+  const walk = { name: 'walk', facings: 1, faces: [2, 3, 4, 5] };
+  const { show, world } = start(new Set(), {}, undefined, { 2: 33, 3: 29, 4: 36, 5: 60 }, [walk, walk]);
+  show(state(0, 0, { 0: { '3,3': tile([object(LIVING, 1, { animated: { speed: 1, direction: 0, flags: 0, state: 0 } })]) } }));
+  const [{ animation, pivot, shadow, contact, offset }] = [...world.objects.values()] as [Record<string, any>];
+  assert.deepEqual(animation.frames.map((frame: any) => frame.pivot), [[24, 60], [24, 60], [24, 60], [30, 60]]);
+  // Tilewright moves shadows with the offset, but not with a pivot: they stay on the middle of the tile, where the feet are.
+  assert.deepEqual([pivot, offset, shadow !== undefined, contact !== undefined], [undefined, [0, 0], true, true]);
 });
 
 test('creatures and doors show through what hides them', () => {
@@ -834,8 +856,8 @@ const STONE = {
   [SOUTH]: 'wall_stone4.d.111', [EAST]: 'wall_stone4.d.131', [CORNER]: 'wall_stone4.d.141', [PANE]: 'wall_stone4_w.111',
   [DOOR]: 'door_wood1.111', [FLAP]: 'door_bar1.111',
 };
-const masonry = () => {
-  const started = start(new Set(), STONE);
+const masonry = (widths?: Record<number, number>) => {
+  const started = start(new Set(), STONE, undefined, widths);
   const all = () => [...started.world.objects.values()];
   const on = (x: number, y: number) => all().filter((each) => each['tile'][0] === x && each['tile'][1] === y);
   return { ...started, on, shapes: (x: number, y: number) => on(x, y).flatMap((each) => each['shapes'] ?? []) };
@@ -1011,6 +1033,7 @@ test('what hangs on a stone wall is in the light before it, and looks the same',
   assert.deepEqual([1, 3, 5, 7, 9].map((x) => hung(x)['faces']?.map((face: any) => face.lightTile)), [[[0, 1]], [[1, 0]], [[0, 1], [1, 0]], undefined, undefined]);
   assert.equal(hung(1)['texture'], undefined);
   assert.equal(hung(1)['pickable'], false);
+  assert.equal(hung(1)['pivot'], undefined);
   // On the screen, from the front corner of the tile.
   const seen = ([x, y, up]: [number, number, number]) => [(x - y) * 24, (x + y - 2) * 12 - up];
   for (const x of [1, 3]) assert.deepEqual(hung(x)['faces'][0].corners.map(seen), [[-24, -60], [24, -60], [24, 0], [-24, 0]]);
@@ -1279,6 +1302,19 @@ test('figures move with every frame, and stand on the ground there', () => {
   assert.equal(world.objects.get(id), before, 'nothing is told of who stands still');
 });
 
+test('what hangs on a stone wall begins at the left edge of its tile too', () => {
+  const { show, on } = masonry({ 5: 20, 6: 60, 7: 40 });
+  show(state(0, 0, { 0: {
+    '1,0': tile([wall(SOUTH), object(6, 5)]), '3,0': tile([wall(CORNER), object(6, 5)]), '5,0': tile([wall(CORNER), object(6, 6)]), '7,0': tile([wall(CORNER), object(6, 7)]),
+  } }));
+  const spans = (x: number) => on(x, 0).find((each) => !each['shapes'])!['faces']
+    .map(({ corners, uvs, lightTile }: any) => [...[0, 1].map((at) => (corners[at][0] - corners[at][1]) * 24), uvs[0][0], uvs[1][0], lightTile[0]].map((each) => Math.round(each * 1e6) / 1e6 + 0));
+  assert.deepEqual(spans(1), [[-24, -4, 0, 1, 0]]);
+  assert.deepEqual(spans(3), [[-24, -4, 0, 1, 0]], 'all of it is on the left side of an outside corner');
+  assert.deepEqual(spans(5), [[-30, 0, 0, 0.5, 0], [0, 30, 0.5, 1, 1]]);
+  assert.deepEqual(spans(7), [[-24, 0, 0, 0.6, 0], [0, 16, 0.6, 1, 1]], 'it is parted at the corner');
+});
+
 test('whoever goes up or down a step is drawn at whole heights, but rises smoothly together with the name', () => {
   for (const [from, to] of [[3, 5], [5, 3]] as const) {
     const { scene, show, drawn } = start();
@@ -1331,6 +1367,7 @@ test('names go with the heads of those who have one', () => {
   };
   const [low, ...more] = at(1);
   assert.deepEqual([low!.key, low!.text, more], [1, 'Mira', []]);
+  assert.deepEqual([low!.spot.x, low!.spot.y], [1, 0], 'over the middle of the tile, where people stand');
   const high = at(5)[0]!;
   assert.deepEqual([high.spot.x - low!.spot.x, high.spot.y - low!.spot.y, high.spot.height - low!.spot.height], [4, 0, 20], 'also up a step');
   scene.frame(6000, undefined, []);
@@ -1349,6 +1386,7 @@ test('the player has a name above the head if the source gives one, and it goes 
   const [one, two] = [at(1.1, 'Mira'), at(1.3, 'Mira')];
   assert.deepEqual([one.length, one[0]!.text, two[0]!.key], [1, 'Mira', one[0]!.key]);
   assert.ok(Math.abs(two[0]!.spot.x - one[0]!.spot.x - 0.2) < 1e-9);
+  assert.deepEqual([one[0]!.spot.x, one[0]!.spot.y], [1.1, 0]);
 });
 
 test('a name is as high as the new look once its picture is there', () => {
