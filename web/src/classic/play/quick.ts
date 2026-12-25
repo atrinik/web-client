@@ -60,7 +60,6 @@ export class Crafts implements AnyCrafts {
     const of = (type: number) => this.#hands.items.own.filter((one) => one.type === type).sort((a, b) => a.name.localeCompare(b.name));
     if (tab === 'spells') return [{ label: 'Spells', crafts: of(Type.SPELL).map((item) => this.#craft(item)) }];
     const skills = of(Type.SKILL);
-    if (skills.length === 0) return [];
     return [
       { title: 'To use', label: 'Skills to use', crafts: skills.filter(isUsable).map((item) => this.#craft(item)) },
       { title: 'At work by themselves', label: 'Skills at work by themselves', crafts: skills.filter((item) => !isUsable(item)).map((item) => this.#craft(item)) },

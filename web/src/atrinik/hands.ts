@@ -1,7 +1,7 @@
 import { batch, signal } from '@preact/signals';
 import { MAXIMUM_QUICK_SLOTS, Refused_Reason as Reason, Slot, Spell_Aim, type ClientMessage, type Item, type Own as Told, type QuickSlot, type Spell } from '@atrinik/play-protocol';
 import type { Growth } from '../play/condition.ts';
-import type { Thing } from '../play/inventory.ts';
+import type { Deed, Thing } from '../play/inventory.ts';
 import { plain } from '../play/markup.ts';
 import type { Cooldown } from '../play/play.ts';
 import { isSame, type Craft, type Crafts, type Filled, type Quick, type QuickSlots, type Shooting } from '../play/quick.ts';
@@ -46,6 +46,9 @@ const MOST = 2;
 export const HAND_REQUESTS = MOST + 1;
 
 const NOBODY: Aim = { case: undefined };
+/** What a slot does with something. It never puts it away: that is for those who look at it. */
+const deedOf = (thing: Thing): Deed | undefined => thing.deeds().find(({ id, isRash }) => id !== 'put' && !isRash);
+interface Change { readonly slot: number; readonly what: Quick | undefined }
 const isAlike = (one: Asked, { action, at, enemy }: Asked): boolean =>
   one.action.case === action.case && (action.case === 'shoot' || (one.action as typeof action).spell === action.spell) && one.enemy === enemy && one.at.case === at.case && one.at.value === at.value;
 
@@ -66,8 +69,8 @@ export class Hands implements Shooting, QuickSlots, Crafts {
   /** What the player wanted since; only the last counts. */
   #next: Action | undefined;
   /** What goes into which slot, one after the other. */
-  readonly #changes: { readonly slot: number; readonly what: Quick | undefined }[] = [];
-  #changing: number | undefined;
+  readonly #changes: Change[] = [];
+  #changing: (Change & { readonly request: number }) | undefined;
 
   constructor(reach: Reach) { this.#reach = reach; }
 
@@ -95,7 +98,7 @@ export class Hands implements Shooting, QuickSlots, Crafts {
 
   /** The answer to a request. Returns whether it was one of these. */
   answered(request: number): boolean {
-    if (this.#changing === request) {
+    if (this.#changing?.request === request) {
       this.#changing = undefined;
       this.#change();
       return true;
@@ -114,7 +117,7 @@ export class Hands implements Shooting, QuickSlots, Crafts {
     const asked = this.#asked.get(request);
     const { action } = asked ?? {};
     const text = action ? shotRefusal(reason, action.case === 'cast' ? this.#spells.value.get(action.spell)?.name ?? 'this spell' : undefined)
-      : this.#changing === request ? 'That could not be put into the quick slot.' : '';
+      : this.#changing?.request === request ? 'That could not be put into the quick slot.' : '';
     if (!this.answered(request)) return false;
     if (text !== '') this.#reach.refuse(text);
     return true;
@@ -143,6 +146,7 @@ export class Hands implements Shooting, QuickSlots, Crafts {
   #act(action: Action): void {
     const at = this.#aim(action);
     const asked: Asked = { action, at, enemy: this.#reach.enemy?.id };
+    this.#next = undefined;
     // The same again would only take the place of what waits already.
     if (this.#waiting.value && isAlike(this.#waiting.value, asked)) return;
     if (this.#asked.size >= MOST) {
@@ -168,11 +172,11 @@ export class Hands implements Shooting, QuickSlots, Crafts {
     // The item may be in a part of the list that is still to come.
     if (!carried) return name === '' ? undefined : { what: undefined, face: this.#reach.face(image), called: name, count: 0, isUsed: false, isBad: false, verb: '', problem: 'none left', isAction: false, waits: false };
     const { item: { worn }, thing } = carried;
-    const [shoots, first] = [worn === Slot.RANGED, thing.deeds()[0]];
+    const [shoots, first] = [worn === Slot.RANGED, deedOf(thing)];
     const { id, face, called, count, isUsed, isBad } = thing;
     return {
       what: { kind: 'item', id }, face, called, count, isUsed, isBad, isAction: shoots, waits: shoots && this.waits,
-      verb: shoots ? 'Shoot' : first?.isRash ? '' : first?.label ?? '', problem: !shoots && (!first || first.isRash) ? 'nothing to use' : '',
+      verb: shoots ? 'Shoot' : first?.label ?? '', problem: !shoots && !first ? 'nothing to use' : '',
     };
   }
 
@@ -181,17 +185,22 @@ export class Hands implements Shooting, QuickSlots, Crafts {
     if (what?.case === 'spell') return this.#act({ case: 'cast', spell: what.value });
     const carried = what?.case === 'item' ? this.#reach.carried(what.value) : undefined;
     if (carried?.item.worn === Slot.RANGED) return this.shoot();
-    const first = carried?.thing.deeds()[0];
-    if (!first?.isRash) first?.run(0);
+    if (carried) deedOf(carried.thing)?.run(0);
   }
 
   put(slot: number, what: Quick, from?: number): void {
     if (slot === from) return;
-    const other = this.in(slot)?.what;
+    const other = this.#wanted(slot);
     if (isSame(other, what)) return;
     this.#set(slot, what);
     // What it came from is empty by then.
     if (from !== undefined && other) this.#set(from, other);
+  }
+
+  /** What will be in a slot once the server has answered. */
+  #wanted(at: number): Quick | undefined {
+    const change = [...this.#changes, ...(this.#changing ? [this.#changing] : [])].find(({ slot }) => slot === at + 1);
+    return change ? change.what : this.in(at)?.what;
   }
 
   empty(slot: number): void { this.#set(slot, undefined); }
@@ -208,7 +217,7 @@ export class Hands implements Shooting, QuickSlots, Crafts {
   #change(): void {
     if (this.#changing !== undefined) return;
     const next = this.#changes.shift();
-    if (next) this.#changing = this.#reach.ask({ case: 'setQuickSlot', value: { slot: next.slot, what: next.what ? { case: next.what.kind, value: next.what.id } : { case: undefined } } });
+    if (next) this.#changing = { ...next, request: this.#reach.ask({ case: 'setQuickSlot', value: { slot: next.slot, what: next.what ? { case: next.what.kind, value: next.what.id } : { case: undefined } } }) };
   }
 
   // The window.

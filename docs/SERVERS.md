@@ -13,6 +13,7 @@ Everything else is shared: drawing, sky, light, sound, controls and windows.
 | `servers.ts` | Which kinds there are. Each is loaded only when the list of servers has one of them that can be played |
 | `server.ts` | `Part` connects and logs in; `Connection` makes and names characters, takes one into the game, and out of it again; `Events` is what it tells |
 | `play/play.ts` | `Play`, a character in the game: what every server has, and the abilities that only some have |
+| `play/quick.ts` | `QuickSlots`, `Crafts` for spells and skills, and `Shooting` |
 | `play/talk.ts` | `Talk`, what somebody says to the player and the answers to it; `Reading`, the pages that Classic's server writes; `Notice`, a hint |
 | `play/trade.ts` | `Trade`, the window for goods and services: what there is, what it costs, and what would happen for how many |
 | `play/journal.ts` | `Journal`, the quests with their parts, and which of them have news |
@@ -39,13 +40,13 @@ game, so the page comes back at once, and with growing pauses if that fails. Aft
 kept and the pictures of the first view are there, for at most 15 seconds.
 
 **Windows ask.** A window, button or key shows only with the abilities it needs:
-`has(play, 'items', 'stats')`. The table of windows in `ui/menu.tsx` lists them, and
+`has(play, 'crafts')`. The table of windows in `ui/menu.tsx` lists them, and
 the help names only the keys that do something.
 
 **Things.** The windows know no kinds of items and no rules. A server's part gives shelves with things, each with its picture,
 its facts in words and its deeds; the first deed is what a second click does, unless it is `isRash`, such as dropping. A shelf can have places for bags. `near`
 is what is open and what lies around, `money` and `refused` are for servers that have a purse and give reasons. A
-thing with `study` can ask its server for more, once somebody looks at it. The quick slots and spells still take Classic's `items`.
+thing with `study` can ask its server for more, once somebody looks at it.
 
 **Talks and quests.** An `Answer` with `give` is a button with a number; without it the text brings links of its own, as in Classic. `waits` is true
 while the server has not answered, and `refused` says why an answer led nowhere. Texts are never HTML: `play/markup.ts` reads the
@@ -53,8 +54,11 @@ marks it knows, drops the others and checks colours. A server has either `journa
 
 **Fights.** `condition` gives level, health, mana and experience, and the lines of the character window in sections, so the page needs no table of
 levels. `combat` has the target with its colour, its health and a few words about it; what a click on somebody means is the server's part's. An effect
-says itself whether it `isHarmful`. The numbers of a fight come as `hits` of a map update, for those between tiles with fractions. `stats` holds Classic's numbers and is
-left only for its quick slots and spells.
+says itself whether it `isHarmful`. The numbers of a fight come as `hits` of a map update, for those between tiles with fractions. 
+
+**Shots, spells and quick slots.** `shooting` is what the button and the key to shoot do; with `cancel` a press that waits can be taken back.
+`crafts` are the spells, and skills, as the window shows them. `slots` are the quick slots, wherever they are kept: what is in one, what a press of it does,
+and what is put into it. `cooldown` is the time until the character can act again. Who sends a request early, and whom it is aimed at, is the server's part's.
 
 **Between tiles.** An object, and the player, belongs to its nearest tile, and `off`
 says how far from the middle of it it is. Without `off`, as in all that Classic sends,
@@ -62,7 +66,7 @@ it stands in the middle. A source with `own` says for each frame where the playe
 the view then follow that, and the height of the ground smoothly. The scene draws objects, their lamps and the view there; the
 maps in the corner and in the window still show the nearest tile. A tile holds seven
 objects of each kind, one for each sub-layer. A source with `others` gives everybody else for each frame, too,
-apart from the tiles, so the world is not composed anew when somebody walks. A `key` that is new fades in, and
+apart from the tiles, so the world is not composed anew when somebody walks. Arrows and the like are among them: whatever `flies` is so high above the ground, and there and gone at once. A `key` of the others that is new fades in, and
 one that is missing fades out where it was.
 
 **Names.** A figure of `others` with a `label` has it above its head, and so has the player if `own` gives one. `world/names.ts` writes them as text of the page, not into the picture, so they

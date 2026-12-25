@@ -40,7 +40,7 @@ test('the spells of Classic are cast from their window, and a press that waits c
   const { fake, did, waiting } = hands([SWORD, SPELL]);
   const [list] = new Crafts(fake).lists('spells');
   assert.deepEqual(list!.crafts.map(({ name, what }) => [name, what]), [['Firebolt', { kind: 'item', id: 5 }]]);
-  assert.deepEqual(new Crafts(fake).lists('skills'), []);
+  assert.deepEqual(new Crafts(fake).lists('skills').map(({ title, crafts }) => [title, crafts.length]), [['To use', 0], ['At work by themselves', 0]]);
   list!.crafts[0]!.use();
   const shooting = new Shooting(fake);
   shooting.shoot();

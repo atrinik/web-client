@@ -31,6 +31,8 @@ const DARK_MS = 2400;
 
 /** What is said as a trade opens comes so soon after it. */
 const TOGETHER_MS = 500;
+/** Two presses of a number so soon after another mean the same. */
+const TWICE_MS = 400;
 
 /** Holds the canvas, which belongs to the game and not to the page. */
 function World({ play }: { play: Play }) {
@@ -183,17 +185,22 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
     open.value = 'chat';
   };
   useEffect(() => {
+    let answered = -Infinity;
     const keys = (event: KeyboardEvent) => {
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || takesKeys(event.target)) return;
       const key = letter(event);
       const digit = /^Digit([1-8])$/.exec(event.code)?.[1];
-      // Only answers of servers that have no quick slots under these keys meanwhile.
+      // Numbers are for the answers of a talk while it has some, and the second of two quick presses is as well, though the first has ended it.
       const number = event.shiftKey ? undefined : /^Digit([1-9])$/.exec(event.code)?.[1];
-      const answer = number === undefined ? undefined : talk?.dialogue.value?.answers[Number(number) - 1]?.give;
+      const answers = talk?.dialogue.value?.answers.flatMap(({ give }) => give ?? []) ?? [];
+      const isAnswer = number !== undefined && (answers.length > 0 || performance.now() - answered < TWICE_MS);
       // Enter presses a button or a link in focus.
       if (play.typing && event.code === 'Enter' && !(event.target as Element).closest?.('a, button, summary')) type(draft.value);
       else if (play.typing && event.key === '/') type('/');
-      else if (answer) answer();
+      else if (isAnswer) {
+        if (answers.length > 0) answered = performance.now();
+        answers[Number(number) - 1]?.();
+      }
       else if (combat && key === 'c') combat.fight(!combat.fighting.value);
       else if (combat && key === 'x') combat.next(false);
       else if (combat && key === 'y') combat.next(true);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decodeServer, encodeServer, ItemGroup, ItemUse, MAXIMUM_ITEM_REQUESTS, Refused_Reason as Reason, Slot, Spell_Aim, type Item, type Own as Told } from '@atrinik/play-protocol';
+import { MOST } from '../../src/atrinik/belongings.ts';
 import { HAND_REQUESTS, Hands, type Handled } from '../../src/atrinik/hands.ts';
 import type { Deed, Thing } from '../../src/play/inventory.ts';
 
@@ -148,6 +149,29 @@ test('slots are changed one after the other, and what was there changes places w
   hands.put(0, { kind: 'item', id: 5 });
   hands.answered(1);
   assert.deepEqual(take(), [], 'it is there already');
+  hands.put(0, { kind: 'item', id: 6 });
+  hands.put(0, { kind: 'item', id: 5 });
+  hands.answered(1);
+  assert.deepEqual(take(), [set(1, item(6)), set(1, item(5))], 'back again, before the server has answered');
+});
+
+test('the last press counts, also if it is for what waits already', () => {
+  const { hands, take } = start({ busyTicks: 20 });
+  hands.shoot();
+  cast(hands, 'Magic bullet');
+  cast(hands, 'Minor healing');
+  cast(hands, 'Magic bullet');
+  assert.equal(take().length, 2);
+  hands.answered(1);
+  assert.deepEqual(take(), [], 'the healing is not wanted any more');
+});
+
+test('a quick slot never puts anything away into what is open', () => {
+  const { hands, have, done } = start({ quickSlots: [slot(1, 5)] });
+  have(5, 'gem', { id: 'put', label: 'Put into chest' });
+  assert.deepEqual([hands.in(0)!.verb, hands.in(0)!.problem], ['', 'nothing to use']);
+  hands.press(0);
+  assert.deepEqual(done, []);
 });
 
 test('the window has the spells and skills by name', () => {
@@ -159,6 +183,6 @@ test('the window has the spells and skills by name', () => {
 });
 
 test('all kinds of requests together are never more than the server allows', () => {
-  // Shots and slots; a target, a talk and two of a trade; the rest is for items.
-  assert.ok(HAND_REQUESTS + 4 + 6 < MAXIMUM_ITEM_REQUESTS);
+  // Things, and shots and slots; a target, a talk and two of a trade.
+  assert.ok(MOST > 6 && MOST + HAND_REQUESTS + 4 <= MAXIMUM_ITEM_REQUESTS);
 });

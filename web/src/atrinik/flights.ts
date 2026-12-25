@@ -17,14 +17,19 @@ export class Flights {
   #next = FIRST;
 
   add({ from, to, ticks }: Shot, object: MapObject, now: number): void {
-    if (from && to) this.#all.push({ key: this.#next++, from, to, since: now, lasts: Math.max(1, ticks) * TICK_MS, object });
+    if (!from || !to) return;
+    // Nobody asks what to draw while the page is hidden.
+    this.#drop(now);
+    this.#all.push({ key: this.#next++, from, to, since: now, lasts: Math.max(1, ticks) * TICK_MS, object });
   }
+
+  #drop(now: number): void { this.#all = this.#all.filter(({ since, lasts }) => now < since + lasts); }
 
   clear(): void { this.#all = []; }
 
   /** Where everything is now. */
   shown(now: number): Figure[] {
-    this.#all = this.#all.filter(({ since, lasts }) => now < since + lasts);
+    this.#drop(now);
     return this.#all.map(({ key, from, to, since, lasts, object }) => {
       const part = Math.max(0, (now - since) / lasts);
       const between = (one: number, other: number) => (one + (other - one) * part) / UNITS_PER_TILE - 0.5;

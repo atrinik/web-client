@@ -44,7 +44,7 @@ interface Load { readonly grams: number; readonly limitGrams: number }
 /** So many places are kept for what the player asks for; looking something up uses the others. */
 const MOST_STUDIES = 6;
 /** One place each is for choosing a target and for talking, two for trading, and some for shots and quick slots, which the server counts together with these. */
-const MOST = MAXIMUM_ITEM_REQUESTS - 4 - HAND_REQUESTS;
+export const MOST = MAXIMUM_ITEM_REQUESTS - 4 - HAND_REQUESTS;
 
 const PLACES: readonly Place[] = ([
   [Slot.NECK, 'Amulet'], [Slot.HEAD, 'Helm'], [Slot.CLOAK, 'Cloak'],
@@ -421,7 +421,7 @@ export class Belongings implements Inventory {
     if (use !== ItemUse.UNSPECIFIED && (use !== ItemUse.LIGHT || deeds.length === 0) && !isUnusable) {
       deeds.push({ id: 'use', label: use === ItemUse.LIGHT && item.isLit ? 'Put out' : USES[use] ?? 'Use', run: () => this.#ask({ case: 'useItem', value: { item: id } }, { errand: use === ItemUse.READ ? 'read' : 'use', what }) });
     }
-    if (open) deeds.push({ label: `Put into ${open.found?.kind === Thing_Kind.ITEM ? 'the heap' : open.title}`, counts: true, run: (count) => this.#ask({ case: 'put', value: { item: id, count, thing: open.thing } }, { errand: 'put', what }) });
+    if (open) deeds.push({ id: 'put', label: `Put into ${open.found?.kind === Thing_Kind.ITEM ? 'the heap' : open.title}`, counts: true, run: (count) => this.#ask({ case: 'put', value: { item: id, count, thing: open.thing } }, { errand: 'put', what }) });
     if (!item.cannotBeDropped) deeds.push({ label: 'Drop', title: 'Whatever you drop is gone after 10 minutes, and anybody can take it', counts: true, isRash: true, run: (count) => this.#ask({ case: 'drop', value: { item: id, count } }, { errand: 'drop', what }) });
     return deeds;
   }
