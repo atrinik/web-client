@@ -373,6 +373,16 @@ test('nothing of a map is left on the next one, not even its top roof', () => {
   for (const kind of ['setWalls', 'setAmbient', 'setFog']) assert.ok([...world.set[kind]!.keys()].every((level) => Number(level) <= 1), kind);
 });
 
+test('the shadow at the feet is as large as what stands there', () => {
+  const { show, drawn } = start();
+  // One tile, two by two, one by two and three by three.
+  for (const [part, contact, cast] of [[undefined, 0.3, 0.22], [0x33, 0.6, 0.44], [0x11, 0.5, 0.44], [0x68, 0.9, 0.66]] as const) {
+    show(state(0, 0, { 0: { '5,5': tile([object(LIVING, 7, { ...(part && { part }), target: { id: part ?? 1, friend: false } })]), '0,0': tile([me]) } }), 0, true);
+    const { contact: under, shadow } = drawn(7)[0]!;
+    assert.deepEqual([under.radius, shadow.radius].map((radius) => Math.round(radius * 100) / 100), [contact, cast], `part ${part}`);
+  }
+});
+
 test('a larger object settles when its first tile appears later', () => {
   const { show, drawn } = start();
   const big = tile([object(FLOOR, 1, { height: 50 }), object(WALL, 2, { part: 0x33 })], { height: 50 });

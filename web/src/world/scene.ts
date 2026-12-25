@@ -894,6 +894,7 @@ export class Scene implements Drawn {
     let alpha = (object.alpha ?? 255) / 255;
     if (object.flags & (State.INVISIBLE | State.ETHEREAL)) alpha *= 0.5;
     const [right, down] = onScreen(...object.off ?? MIDDLE);
+    const size = footprint ?? [1, 1];
     const least = Math.min(...shown.map(({ frame }) => Math.min(frame.width, frame.height)));
     return {
       id, level, tile: [x, y], anchor: flat ? 'ground' : 'standing', rank: kind, subLayer: subLayer * 2,
@@ -918,8 +919,9 @@ export class Scene implements Drawn {
           glow: { color: [...hex(object.glow.color), 0.8], radius: Math.min(3, least), ...(object.glow.speed && { pulseMillis: object.glow.speed * TICK_MS }) },
         }),
         ...(living && {
-          contact: { radius: 0.3, strength: 0.6 },
-          shadow: { height: Math.min(60, Math.max(...shown.map(({ frame }) => frame.height)) * 0.9), radius: 0.22 * Math.max(...(footprint ?? [1])) },
+          // Tilewright takes no more than half of the shorter side.
+          contact: { radius: Math.min(0.3 * Math.max(...size), Math.min(...size) / 2), strength: 0.6 },
+          shadow: { height: Math.min(60, Math.max(...shown.map(({ frame }) => frame.height)) * 0.9), radius: 0.22 * Math.max(...size) },
         }),
       }),
     };

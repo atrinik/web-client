@@ -9,6 +9,7 @@ function check(object: Any): void {
   for (const name of ['offset', 'scale']) for (const each of object[name] ?? []) assert.ok(Number.isFinite(each), `${name} must be finite: ${object[name]}`);
   for (const name of ['alpha', 'rotation', 'showThrough', 'grayscale']) assert.ok(Number.isFinite(object[name] ?? 0), `${name} must be finite: ${object[name]}`);
   for (const each of object['scale'] ?? []) assert.ok(each > 0 && each <= 16, `scale must be above 0 and at most 16: ${object['scale']}`);
+  if (object['contact']) assert.ok(object['contact'].radius <= Math.min(...(object['footprint'] ?? [1, 1])) / 2, 'the contact shadow is larger than its footprint');
   if (object['faces'] || object['shapes']) for (const name of ['scale', 'rotation', 'glow', 'contact', 'showThrough']) assert.ok(!object[name], `faces take no ${name}`);
 }
 
