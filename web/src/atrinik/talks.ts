@@ -184,8 +184,8 @@ export class Talks implements Talk {
 
   /** Talks to somebody who is close enough. */
   #start({ id, name }: Being): void {
-    // The second click of two is no other wish.
-    if (this.#asked) this.#next = this.#asked.thing === id ? undefined : id;
+    // The second click of two is no other wish, unless the window was closed between them.
+    if (this.#asked) this.#next = this.#asked.thing === id && !this.#leaves ? undefined : id;
     else this.#wait({ request: this.#hall.talk(id), what: 'talk', name, thing: id });
   }
 

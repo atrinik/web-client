@@ -191,6 +191,16 @@ test('health, targets and numbers are where people are drawn on a bridge, also b
   assert.deepEqual([scene.actor(5)!.height, scene.spot(3, 2, 0, 0).height, scene.spot(3, 2, 0, 1).height], [0, 0, 24], 'whoever is under the bridge has them there');
 });
 
+test('the sign of whoever can be talked to goes up and down with a bridge', () => {
+  const { scene, show } = start();
+  show(state(3, 7, { 0: bridge() }));
+  const heights = [2, 2.25, 2.75].map((y) => {
+    scene.frame(1000 + y * 1000, undefined, [{ key: 1, who: 9, canTalk: true, level: 0, x: 3, y, object: object(LIVING, 7) }]);
+    return [...scene.labels()].map(({ who, spot }) => [who, spot.height]);
+  });
+  assert.deepEqual(heights, [24, 26, 30].map((height) => [[9, height + 60 - 12]]));
+});
+
 test('whoever stands still goes over to the road when it becomes known, also where it is no higher', () => {
   const { scene, show, drawn } = start();
   // The front corner of the last row is at 0 on the road as well, so nothing else tells that they went over.

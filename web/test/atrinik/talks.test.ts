@@ -155,6 +155,14 @@ test('a double click begins one talk', () => {
   speech(1, 'Hello', ['Hi']);
   done();
   assert.deepEqual([asked, talks.waits.value], [[['talk', 5]], false]);
+  // Closed between two clicks, the second one is meant.
+  talk();
+  talks.close();
+  talk();
+  speech(2, 'Hello again');
+  done();
+  done();
+  assert.deepEqual(asked.slice(1), [['talk', 5], ['end'], ['talk', 5]]);
 });
 
 test('an answer that takes the player away says more there, with their own picture', () => {
