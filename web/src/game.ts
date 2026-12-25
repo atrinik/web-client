@@ -167,7 +167,7 @@ export class Game implements WorldView {
     this.#renderer = renderer;
     this.#world = renderer.world({
       projection: { kind: 'isometric', tileWidth: TILE_WIDTH, tileHeight: TILE_HEIGHT },
-      clearColor: [0, 0, 0, 1], stretch: STRETCH,
+      clearColor: [0, 0, 0, 1], stretch: STRETCH, cutAtFloors: true,
     });
     let complete = () => {};
     const upload = (id: number, pixels: Pixels) => renderer.uploadTexture({ id, ...pixels });

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { framesOf, parseAnimations } from '../src/assets/animations.ts';
 import { Art, NO_ART, parseFaces, type ArtIndex, type ArtSource } from '../src/assets/art.ts';
+import { cut } from '../src/assets/pieces.ts';
 import { assetCrc } from '../src/assets/crc.ts';
 
 test('checksums start at one, unlike an ordinary CRC-32', () => {
@@ -32,17 +33,17 @@ test('reads animations and picks a facing', () => {
 const settle = () => new Promise((done) => setTimeout(done, 5));
 
 function art(index: ArtIndex, png = Buffer.from('png')) {
-  const log: string[] = [];
+  const [log, uploaded]: [string[], number[]] = [[], []];
   const pixels = { width: 48, height: 23, rgba: new Uint8Array(48 * 23 * 4) };
   const source: ArtSource = {
     atlas: async (file) => (log.push(file), pixels),
     face: async (number) => (log.push(`face ${number}`), png),
     decode: async () => pixels,
-    upload: (id, { width, height }) => ({ id, revision: 1, width, height, digest: '' }) as never,
+    upload: (id, { width, height }) => (uploaded.push(id), { id, revision: 1, width, height, digest: '' }) as never,
   };
   const faces = [{ name: 'bug.101', size: 3, crc: assetCrc(png) }, { name: 'a.101', size: 3, crc: assetCrc(png) }, { name: 'b.101', size: 3, crc: assetCrc(png) }];
   let ready = 0;
-  return { log, find: new Art(faces, index, source, () => (ready += 1)), ready: () => ready };
+  return { log, uploaded, find: new Art(faces, index, source, () => (ready += 1)), ready: () => ready };
 }
 const packed = (crc: number): ArtIndex => ({
   ...NO_ART, atlases: [{ file: 'x.png', width: 64, height: 64 }], faces: { 'a.101': [crc, 0, 1, 2, 48, 23], 'b.101': [crc, 0, 9, 9, 48, 23] },
@@ -80,6 +81,39 @@ test('outlines come from the server\'s own file, once, also for packed faces', a
   assert.deepEqual(log, ['face 1']);
   assert.deepEqual(find.outline(1)?.sprite.frame, { x: 0, y: 0, width: 52, height: 27 });
   assert.equal(find.outline(99), undefined);
+});
+
+test('a larger picture is cut into pieces once, each with the front corner of its own tiles', async () => {
+  const { find, log } = art(packed(assetCrc(Buffer.from('png'))));
+  const parts = [{ first: [0, 0], size: [1, 1] }] as const;
+  assert.equal(find.pieces(1, [1, 1], [24, 23], parts), 'loading');
+  assert.equal(find.pending, 1);
+  await settle();
+  assert.deepEqual([find.pieces(1, [1, 1], [24, 23], parts), log, find.pending], [[undefined], ['face 1'], 0], 'the picture is empty');
+  assert.equal(find.pieces(99, [1, 1], [24, 23], parts), undefined);
+});
+
+test('the outline and the pieces of a face are textures of their own', async () => {
+  const { find, uploaded } = art(NO_ART);
+  find.get(1);
+  find.outline(1);
+  find.pieces(1, [1, 1], [24, 23], [{ first: [0, 0], size: [1, 1] }]);
+  await settle();
+  assert.deepEqual([uploaded.length, new Set(uploaded).size], [3, 3]);
+});
+
+test('every pixel of a picture is in the piece whose ground it is over', () => {
+  const [width, height] = [96, 48];
+  const rgba = new Uint8ClampedArray(width * height * 4).fill(255);
+  const parts = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => ({ first: [x!, y!] as const, size: [1, 1] as const }));
+  const { pixels, pieces } = cut({ width, height, rgba }, [2, 2], [48, 48], parts);
+  let seen = 0;
+  for (let at = 3; at < pixels.rgba.length; at += 4) if (pixels.rgba[at]) seen += 1;
+  assert.equal(seen, width * height, 'none is lost or doubled');
+  const at = (part: number, x: number, y: number) => pixels.rgba[(y * pixels.width + part * width + x) * 4 + 3];
+  assert.deepEqual([[48, 12], [72, 24], [24, 24], [48, 36]].map(([x, y]) => [0, 1, 2, 3].filter((part) => at(part, x!, y!))), [[0], [1], [2], [3]]);
+  const corners = pieces.map((piece, part) => [piece!.frame.x - part * width + piece!.pivot[0], piece!.frame.y + piece!.pivot[1]]);
+  assert.deepEqual(corners, [[48, 24], [72, 36], [24, 36], [48, 48]]);
 });
 
 test('refuses a face that is not the listed file', async (t) => {

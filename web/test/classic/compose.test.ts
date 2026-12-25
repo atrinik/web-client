@@ -372,7 +372,7 @@ test('scene and light: a new place while the old one is still shown, and steady 
   const beside = object(ITEM, 9, { emitter: { ...emitter, radius: 2 } });
   const { it, update } = world([sheet({ cells: [cell([grass])], lights: [{ x: 3, y: 4, emitter }, { x: 7, y: 7, emitter }] })]);
   const fake = new FakeWorld();
-  const art: Sprites = { get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 23 } }), loading: () => false, outline: () => undefined, name: () => 'x' };
+  const art: Sprites = { get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 23 } }), loading: () => false, outline: () => undefined, pieces: () => undefined, name: () => 'x' };
   const scene = new Scene(fake as unknown as World, art, [], new Cover(it), new Mason((id) => ({ id }) as never));
   scene.time = fixed(12);
   scene.apply({ state: it.state!, reset: true, changed: new Map(), hits: [] }, new Set(), 0);
@@ -400,7 +400,7 @@ test('storeys stand on the ground of a whole map, also where that does not show 
   const downstairs = sheet({ cells: [{ ...cell([thing(FLOOR, 1, { height: 50 })]), height: 50 }] });
   const { it, update, give, at } = world([upstairs], { level: 1 });
   const fake = new FakeWorld();
-  const art: Sprites = { get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 23 } }), loading: () => false, outline: () => undefined, name: () => 'x' };
+  const art: Sprites = { get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 23 } }), loading: () => false, outline: () => undefined, pieces: () => undefined, name: () => 'x' };
   const cover = new Cover(it);
   const scene = new Scene(fake as unknown as World, art, [], cover, new Mason((id) => ({ id }) as never));
   scene.apply({ ...update([[5, 5, live([object(FLOOR, 2), object(WALL, 9)]), 1], [6, 5, live([object(WALL, 9)]), 1]]), reset: true }, new Set(), 0);
