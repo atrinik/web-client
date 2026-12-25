@@ -10,11 +10,11 @@ const RULE = { radius: 0.3, speed: 0.34, maxClimb: 12 };
 function start(exits: readonly string[] = []) {
   const did: string[] = [];
   const goals = new Map<object, Goal>();
-  const around = { spot: { level: 0, x: 5.5 * UNITS_PER_TILE, y: 5.5 * UNITS_PER_TILE } as Spot };
+  const around = { spot: { level: 0, x: 5.5 * UNITS_PER_TILE, y: 5.5 * UNITS_PER_TILE } as Spot, settled: true };
   const walker = new Walker(RULE);
   const ground = (x: number, y: number) => ({ height: 0, solid: x === 8, radius: x === 3 && y === 6 ? 358 : 0 });
   const steering = new Steering({
-    get spot() { return around.spot; }, walkable: { walker, ground, groundNow: ground, speed: RULE.speed, climb: RULE.maxClimb, takesAlong: (x, y) => exits.includes(`${x} ${y}`), exits: 0 },
+    get spot() { return around.spot; }, get settled() { return around.settled; }, walkable: { walker, ground, groundNow: ground, speed: RULE.speed, climb: RULE.maxClimb, takesAlong: (x, y) => exits.includes(`${x} ${y}`), exits: 0 },
     goal: ({ object }) => goals.get(object), changed: () => {}, use: () => did.push('use'), isLocked: ({ x, y }) => x === 8 && y === 6, stopped: ({ x, y }) => did.push(`stopped ${x} ${y}`),
   });
   /** Walks until there is nowhere to go. */
@@ -151,6 +151,15 @@ test('a click on something to take acts at once if it is near, and otherwise as 
   click(1, 5);
   assert.equal(did.length, 1);
   assert.deepEqual([walk(), did.at(-1), steering.active], [[2, 5], 'meet 1 5', false]);
+  // The server has yet to answer the last steps.
+  around.settled = false;
+  click(5, 5);
+  walk();
+  const near = around.spot;
+  assert.deepEqual([did.at(-1), steering.active, steering.want(near)], ['meet 1 5', true, undefined]);
+  around.settled = true;
+  steering.want(near);
+  assert.deepEqual([did.at(-1), steering.active], ['meet 5 5', false]);
   // Behind the wall, which is too thick to reach over from here.
   click(12, 5);
   walk();
@@ -158,12 +167,12 @@ test('a click on something to take acts at once if it is near, and otherwise as 
   click(5, 1);
   steering.click({ tile: [5, 8, 0] });
   walk();
-  assert.equal(did.length, 3, 'another click forgets it');
+  assert.equal(did.length, 4, 'another click forgets it');
   click(5, 1);
   steering.push(0, 1);
   steering.want(around.spot);
   steering.push(0, 0);
   assert.equal(steering.want(around.spot), undefined, 'and so does a key');
   click(4, 8, 1);
-  assert.equal(did.length, 3, 'what lies on another level is only a place to go to');
+  assert.equal(did.length, 4, 'what lies on another level is only a place to go to');
 });

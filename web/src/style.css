@@ -185,7 +185,7 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .money > .row + .row { margin-top: 0.5rem; }
 .money label { display: flex; gap: 0.4rem; align-items: center; color: var(--quiet); font-size: 0.86em; }
 .money input { width: 6rem; padding: 0.25rem 0.5rem; }
-.refused { position: absolute; bottom: 9.5rem; left: 50%; width: max-content; max-width: min(28rem, calc(100vw - 2 * var(--gap))); padding: 0.5rem 0.9rem; transform: translateX(-50%); color: var(--loud); pointer-events: none; }
+.refused { position: absolute; z-index: 1; bottom: 9.5rem; left: 50%; width: max-content; max-width: min(28rem, calc(100vw - 2 * var(--gap))); padding: 0.5rem 0.9rem; transform: translateX(-50%); color: var(--loud); pointer-events: none; }
 /* What is worn, in the shape of a body. */
 .body-places { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 2px; }
 .body-places .slot { width: auto; height: auto; padding: 3px 2px 2px; }
@@ -335,6 +335,8 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
   /* What lies on the ground is part of the inventory's sheet. */
   .windows:not(.with-ground) .ground, .minimap { display: none; }
   .windows > .window, .nearby { flex: 0 1 auto; }
+  /* Above the sheet. */
+  .refused { top: 4.6rem; bottom: auto; background: var(--solid); }
   /* There is no room for both, so what is read covers the rest until it is closed. */
   .windows > .window ~ .window { flex: 0 1 auto; max-height: none; }
   .windows > .window:has(~ .window), .windows > .window ~ .window ~ .nearby { display: none; }

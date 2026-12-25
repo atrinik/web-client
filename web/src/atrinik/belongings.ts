@@ -90,6 +90,8 @@ export class Belongings implements Inventory {
   #coming: Coming | undefined;
   /** Things that are opened only to empty them. */
   readonly #unseen = new Set<number>();
+  /** Things that are being taken. */
+  readonly #asked = new Set<number>();
   /** The things that the player opened, as they were then. */
   readonly #opening = new Map<number, Found>();
 
@@ -220,7 +222,11 @@ export class Belongings implements Inventory {
     else this.#openUp(found);
   }
 
-  #takeUp({ id, name }: Found, count: number): void { this.#ask({ case: 'take', value: { what: { case: 'thing', value: id }, count } }, { errand: 'take', what: name }); }
+  #takeUp({ id, name }: Found, count: number): void {
+    // It lies there until the answer comes.
+    if (this.#asked.has(id)) return;
+    if (this.#ask({ case: 'take', value: { what: { case: 'thing', value: id }, count } }, { errand: 'take', what: name, over: () => this.#asked.delete(id) })) this.#asked.add(id);
+  }
 
   #openUp(found: Found): void {
     const { id, name } = found;
@@ -237,10 +243,9 @@ export class Belongings implements Inventory {
   /** Takes all that can be carried: out of what is open, or else from the ground within reach. */
   takeAll(): void {
     const open = this.#shown;
-    if (open) return this.#empty(open.thing, open.title);
-    for (const found of this.lying.value) if (found.kind === Thing_Kind.ITEM) {
-      // The rest has to wait until the player asks again.
-      if (this.#waiting.size + 3 > MAXIMUM_ITEM_REQUESTS) return;
+    if (open) return this.#empty(open.thing);
+    for (const found of this.lying.value) if (found.kind === Thing_Kind.ITEM && !this.#asked.has(found.id) && !this.#unseen.has(found.id)) {
+      if (this.#waiting.size + 3 > MAXIMUM_ITEM_REQUESTS) return this.#tell('That is a lot at once. Take all again for the rest.');
       if (found.others === 0) {
         this.#takeUp(found, 0);
         continue;
@@ -248,14 +253,14 @@ export class Belongings implements Inventory {
       // A heap has to be open for that. Nobody needs to see it.
       this.#unseen.add(found.id);
       this.#ask({ case: 'open', value: { thing: found.id } }, { errand: 'open', what: found.name });
-      this.#empty(found.id, 'the heap', [Reason.GONE]);
+      this.#empty(found.id, [Reason.GONE]);
       this.#ask({ case: 'close', value: { thing: found.id } }, { errand: 'close', what: '', done: () => this.closed(found.id), over: () => this.#unseen.delete(found.id) });
     }
   }
 
-  #empty(thing: number, what: string, quiet: readonly Reason[] = []): void {
+  #empty(thing: number, quiet: readonly Reason[] = []): void {
     this.#ask({ case: 'takeAll', value: { thing } }, {
-      errand: 'takeAll', what, quiet,
+      errand: 'takeAll', what: this.#open.value?.found?.kind === Thing_Kind.CHEST ? 'chest' : 'heap', quiet,
       done: () => { if (this.#open.value?.thing === thing && this.#open.value.items.size > 0) this.#tell('The rest is too heavy for you, or cannot be taken.'); },
     });
   }
@@ -375,19 +380,20 @@ export class Belongings implements Inventory {
     if (worn !== Slot.UNSPECIFIED || (item.fits !== Slot.UNSPECIFIED && !isUnusable)) deeds.push(...this.#wearing(item, undefined));
     if (bag?.usedFor) deeds.push({ label: 'Take out', title: `It makes your ${groupName(bag.usedFor)} lighter`, run: () => this.#ask({ case: 'takeOff', value: { item: id } }, { errand: 'takeOff', what }) });
     else if (bag?.onlyFor && !isUnusable) deeds.push(this.#bagging(item, bag.onlyFor));
-    if (use !== ItemUse.UNSPECIFIED && use !== ItemUse.LIGHT && !isUnusable) {
+    // What is held to be lit has that already.
+    if (use !== ItemUse.UNSPECIFIED && (use !== ItemUse.LIGHT || deeds.length === 0) && !isUnusable) {
       deeds.push({ label: USES[use] ?? 'Use', run: () => this.#ask({ case: 'useItem', value: { item: id } }, { errand: use === ItemUse.READ ? 'read' : 'use', what }) });
     }
     if (open) deeds.push({ label: `Put into ${open.found?.kind === Thing_Kind.ITEM ? 'the heap' : open.title}`, counts: true, run: (count) => this.#ask({ case: 'put', value: { item: id, count, thing: open.thing } }, { errand: 'put', what }) });
-    if (!item.cannotBeDropped) deeds.push({ label: 'Drop', title: 'Whatever you drop is gone after 10 minutes, and anybody can take it', counts: true, run: (count) => this.#ask({ case: 'drop', value: { item: id, count } }, { errand: 'drop', what }) });
+    if (!item.cannotBeDropped) deeds.push({ label: 'Drop', title: 'Whatever you drop is gone after 10 minutes, and anybody can take it', counts: true, isRash: true, run: (count) => this.#ask({ case: 'drop', value: { item: id, count } }, { errand: 'drop', what }) });
     return deeds;
   }
 
   /** Putting on and taking off, also for lamps, which are lit while they are held. */
   #wearing(item: Item, place: Place | undefined): readonly Deed[] {
-    const { id, worn, fits: slot, use } = item;
+    const { id, worn, fits: slot, use, isLit } = item;
     const [what, isOn, isHeld] = [nameOf(item), worn !== Slot.UNSPECIFIED, HELD.includes(worn === Slot.UNSPECIFIED ? slot : worn)];
-    const label = use === ItemUse.LIGHT ? (isOn ? 'Put out' : 'Light') : isOn ? (isHeld ? 'Put away' : 'Take off') : isHeld ? 'Ready' : 'Wear';
+    const label = use === ItemUse.LIGHT && isOn === isLit ? (isOn ? 'Put out' : 'Light') : isOn ? (isHeld ? 'Put away' : 'Take off') : isHeld ? 'Ready' : 'Wear';
     const into = place && fits(item, place.id) ? place.id as Slot : Slot.UNSPECIFIED;
     return [{
       label,

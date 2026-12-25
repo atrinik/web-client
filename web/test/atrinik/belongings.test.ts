@@ -92,6 +92,24 @@ test('each thing offers what can be done with it', () => {
   assert.deepEqual(does('sword'), ['Drop']);
 });
 
+test('nothing is dropped by a second click', () => {
+  const { own } = start();
+  const first = ['Weapons', 'Materials and other things'].map((name) => own.shelves().find((shelf) => shelf.name === name)!.things.at(-1)!.deeds()[0]!);
+  assert.deepEqual(first.map(({ label, isRash }) => [label, isRash]), [['Ready', undefined], ['Drop', true]]);
+});
+
+test('what is being taken is not asked for again', () => {
+  const { own, asked, done } = start();
+  own.lying.value = [lies(20)];
+  own.takeAll();
+  own.takeAll();
+  own.meet(lies(20));
+  assert.equal(asked.length, 1);
+  done();
+  own.takeAll();
+  assert.equal(asked.length, 2);
+});
+
 test('a bag goes to a group, lies in its place there and comes out again', () => {
   const { own, act, asked, done, tell, shelf } = start();
   const spare = () => shelf('Weapons')!.spare!();
@@ -182,11 +200,12 @@ test('an arrival closes what was open, and forgets a list that was not complete'
 });
 
 test('a heap shows once, and all of what lies around is taken without showing it', () => {
-  const { own, asked, open } = start();
+  const { own, asked, open, done } = start();
   const heap = lies(20, { others: 2 });
   own.lying.value = [heap, lies(21)];
   own.meet(lies(21));
   assert.deepEqual(asked.at(-1), { case: 'take', value: { what: { case: 'thing', value: 21 }, count: 0 } });
+  done();
   own.meet(heap);
   open(20, [SWORD, BREAD, LAMP]);
   assert.deepEqual(own.near(false).map(({ title, things }) => [title, things.length]), [['On the ground here', 3], ['Within reach', 1]]);
@@ -224,7 +243,7 @@ test('no more requests wait than the server allows', () => {
   own.lying.value = Array.from({ length: 30 }, (_, at) => lies(100 + at));
   own.takeAll();
   assert.ok(asked.length - 17 <= 16);
-  assert.equal(notes.length, 4, 'the rest waits for the next press');
+  assert.deepEqual([notes.length, notes.at(-1)], [5, 'That is a lot at once. Take all again for the rest.']);
 });
 
 test('details are asked for once, and again when the thing has changed', () => {

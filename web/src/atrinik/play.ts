@@ -5,7 +5,7 @@ import type { Message, Self } from '../server.ts';
 import { Chart } from '../world/chart.ts';
 import type { MapState } from '../world/map.ts';
 import { Belongings, type Asked } from './belongings.ts';
-import { faceOf, isNear } from './found.ts';
+import { canReach, faceOf } from './found.ts';
 import type { Pack } from './pack.ts';
 import { Steering } from './steering.ts';
 import { STEP_MS, type Spot } from './walk.ts';
@@ -66,14 +66,15 @@ export class Play implements AnyPlay {
     this.moving = new Steering({
       get spot() { return world.walk.spot; },
       get walkable() { return world.walkable; },
+      get settled() { return world.walk.idle; },
       changed: () => this.#run(),
       use: () => this.use(),
       goal: ({ object }) => {
         const found = world.finds.of(object);
         const { inventory } = this;
         return found && inventory && {
-          tile: found.tile, level: found.at.level, near: (at) => isNear(found.at, at),
-          meet: () => { if (world.finds.get(found.id)) inventory.meet(found); },
+          tile: found.tile, level: found.at.level, near: (at) => canReach(at, found, world.walkable?.groundNow),
+          meet: () => (world.finds.get(found.id) ? inventory.meet(found) : this.note('It is not there any more.')),
           fail: () => this.note(`You cannot get to the ${found.name} from here.`),
         };
       },

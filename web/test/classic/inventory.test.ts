@@ -36,6 +36,11 @@ test('Classic keeps its one list with its own tabs', () => {
   assert.deepEqual([inventory.load.isTooMuch, inventory.load.text], [false, 'Carrying 2.5 kg of 9 kg']);
 });
 
+test('a spell has no weight to tell of', () => {
+  const { inventory: { outfit } } = start([item(1, { type: Type.SPELL, level: 5, flags: Flag.WORN }), item(2, { type: 34 })]);
+  assert.deepEqual([outfit.get(1)!.facts, outfit.get(2)!.facts.length > 0], [[], true]);
+});
+
 test('what lies on the ground and what is open show with all that can be done', () => {
   const chest = item(9, { type: Type.CONTAINER, name: 'chest', place: GROUND });
   const { inventory, did } = start([item(1)], { ground: [chest, item(5, { place: GROUND })], open: chest, inside: [item(6, { place: 9 }), item(7, { place: 9 })], more: { next: true } });

@@ -10,6 +10,8 @@ export interface Deed {
   readonly pressed?: boolean;
   /** The player can say for how many; `run` gets 0 for all. */
   readonly counts?: boolean;
+  /** Nothing that a second click should do. */
+  readonly isRash?: boolean;
   run(count: number): void;
 }
 
@@ -37,7 +39,7 @@ export interface Thing {
   /** What is worth telling besides, in a few words each. */
   readonly facts: readonly string[];
   readonly text: string;
-  /** What can be done with it; the first is what a second click does. */
+  /** What can be done with it; the first is what a second click does, unless it is rash. */
   deeds(): readonly Deed[];
   readonly choice?: Choice | undefined;
   /** Finds out more about it, which `facts` and `text` have later. */

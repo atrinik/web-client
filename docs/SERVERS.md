@@ -40,7 +40,7 @@ kept and the pictures of the first view are there, for at most 15 seconds.
 the help names only the keys that do something.
 
 **Things.** The windows know no kinds of items and no rules. A server's part gives shelves with things, each with its picture,
-its facts in words and its deeds; the first deed is what a second click does. A shelf can have places for bags. `near`
+its facts in words and its deeds; the first deed is what a second click does, unless it is `isRash`, such as dropping. A shelf can have places for bags. `near`
 is what is open and what lies around, `money` and `refused` are for servers that have a purse and give reasons. A
 thing with `study` can ask its server for more, once somebody looks at it. The quick slots, spells and talk still take Classic's `items`.
 
@@ -136,8 +136,8 @@ content. The page knows of a creature only while it is in sight.
 what the server's messages say, in their order; a window that is closed goes at once, but the messages count until the
 answer. At most 16 requests wait, and six of those are for looking things up, which happens once for each thing that is
 chosen. A refusal shows for six seconds where the player looks, and stays among the messages. Of the things on a tile the server tells only the newest and
-how many others there are; opening it shows all. A click on a thing walks there and takes or opens it as soon as it is
-within 1.5 tiles, and G takes all that is, opening each heap unseen for a moment. Chests and furniture are listed only
+how many others there are; opening it shows all. A click on a thing walks there and takes or opens it once it is
+within 1.5 tiles with nothing solid between and the server has answered the last step, since a request may overtake steps, and G takes all that is, opening each heap unseen for a moment. Chests and furniture are listed only
 while the inventory is open, since a house is full of them. The numbers of items are counted apart from those of things in the world.
 
 **Speed.** Whoever carries too much gets slower. The server names the first step with the new speed; `Walk` keeps the

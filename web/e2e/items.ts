@@ -158,6 +158,11 @@ try {
   ok('all of it is there after a cut');
 
   await page.setViewportSize({ width: 320, height: 640 });
+  // What a refusal says is not under the inventory.
+  await page.evaluate(() => { (window.atrinik.app.play.value as unknown as Play).inventory!.refused.value = { text: 'It is not there any more.' }; });
+  const said = (await page.locator('.refused').boundingBox())!;
+  const sheet = (await inventory.boundingBox())!;
+  assert.ok(said.y + said.height <= sheet.y && said.x >= 0 && said.x + said.width <= 320, 'a refusal shows above the inventory');
   await carried('Clothing', 'sandals').click();
   await press('Wear');
   await carried('Clothing', 'sandals').waitFor({ state: 'detached' });

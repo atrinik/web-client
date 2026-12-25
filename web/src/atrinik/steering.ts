@@ -21,6 +21,8 @@ export interface Goal {
 export interface Wheel {
   readonly spot: Spot;
   readonly walkable: Walkable | undefined;
+  /** The server has answered every step, so the player is where the page has them. */
+  readonly settled: boolean;
   /** The player wants something else than before. */
   changed(): void;
   /** Uses the stairs or whatever else is on the player's tile. */
@@ -114,10 +116,11 @@ export class Steering implements Moving {
     this.#wheel.changed();
   }
 
-  /** Does what the player came for, if that is close enough by now. */
+  /** Whether what the player came for is close enough by now. It is done once the server knows that, too: a request may overtake steps. */
   #meet(at: Spot): boolean {
     const goal = this.#goal;
     if (!goal?.near(at)) return false;
+    if (!this.#wheel.settled) return true;
     [this.#goal, this.#way] = [undefined, undefined];
     goal.meet();
     return true;

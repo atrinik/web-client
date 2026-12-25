@@ -18,10 +18,14 @@ const LIST_PX = 90;
 /** How long the reason for a refusal shows. It stays among the messages. */
 const REFUSED_MS = 6000;
 
+/** Lets the player drag things to the quick slots, where there are any. */
+const carrying = (play: Around['play']) => (has(play, 'items') ? (event: PointerEvent, id: number) => carry(event, play.items, id) : undefined);
+
 /** The places on the body, what is in them and what could be. */
 function Worn({ play, library }: Around) {
   const at = useSignal<Place | undefined>(undefined);
   const chosen = useSignal<number | undefined>(undefined);
+  const press = carrying(play);
   const byKey = useRef(false);
   /** Whether to show what is being changed, and not something chosen since. */
   const follows = useSignal(false);
@@ -102,13 +106,13 @@ function Worn({ play, library }: Around) {
       {place && fitting.length > 0 && (
         <>
           <h3>You carry</h3>
-          <Slots label={`For ${place.name}`} things={fitting} library={library} chosen={chosen.value} choose={(id) => { chosen.value = id; follows.value = false; }} act={act} />
+          <Slots label={`For ${place.name}`} things={fitting} library={library} press={press} chosen={chosen.value} choose={(id) => { chosen.value = id; follows.value = false; }} act={act} />
         </>
       )}
       {others.length > 0 && (
         <>
           <h3>Also in use</h3>
-          <Slots label="Also in use" things={others} library={library} chosen={chosen.value} choose={(id) => { at.value = undefined; chosen.value = id; follows.value = false; }} act={act} />
+          <Slots label="Also in use" things={others} library={library} press={press} chosen={chosen.value} choose={(id) => { at.value = undefined; chosen.value = id; follows.value = false; }} act={act} />
         </>
       )}
     </div>
@@ -136,7 +140,7 @@ function Purse({ money, load }: { money: NonNullable<Having<'inventory'>['invent
     <div class="money" onClick={letGo}>
       <div class="row"><strong>Money</strong><span>{money.text}</span>{money.copper > 0 && <button aria-expanded={open.value} onClick={() => (open.value = !open.value)}>Drop…</button>}</div>
       {open.value && money.copper > 0 && (
-        <Amount of={money.copper}>{(count, wrong) => <button disabled={wrong} onClick={() => { money.drop(count || money.copper); open.value = false; leaveField(); }}>Drop</button>}</Amount>
+        <Amount of={money.copper} unit="copper">{(count, wrong) => <button disabled={wrong} onClick={() => { money.drop(count || money.copper); open.value = false; leaveField(); }}>Drop</button>}</Amount>
       )}
       <p class={load.isTooMuch ? 'loud' : 'quiet'}>{load.text}</p>
     </div>
@@ -156,7 +160,7 @@ export function InventoryWindow({ play, library, close }: Around & { close: () =
   const spare = shelf && !bag ? shelf.spare?.() ?? [] : [];
   const thing = place.value ? bag ?? spare.find(({ id }) => id === chosen.value) : shelves.flatMap(({ things }) => things).find(({ id }) => id === chosen.value);
   const { money, load } = inventory;
-  const press = has(play, 'items') ? (event: PointerEvent, id: number) => carry(event, play.items, id) : undefined;
+  const press = carrying(play);
   const choose = (id: number) => { [chosen.value, place.value] = [id, undefined]; };
   // Below the list, which scrolls.
   const below = (

@@ -6,7 +6,7 @@ import { fixed } from '../world/sky.ts';
 import type { Figure, Live, WorldSource } from '../world/source.ts';
 import { Atlas, showsFrom, type Cell } from './atlas.ts';
 import { Finds, type Found } from './found.ts';
-import { Others, type Look } from './others.ts';
+import { Others, SPEED, type Look } from './others.ts';
 import type { Pack } from './pack.ts';
 import type { Pieces } from './pieces.ts';
 import { clear, remembered, SIGHT } from './sight.ts';
@@ -102,7 +102,7 @@ export class World implements WorldSource {
   /** What can be taken or opened. */
   readonly finds = new Finds();
   /** What is within reach, and where the player and how the things were when that was found out. */
-  #reached: { readonly found: readonly Found[]; readonly version: number; readonly at: Spot } | undefined;
+  #reached: { readonly found: readonly Found[]; readonly version: string; readonly at: Spot } | undefined;
   /** What else stops people, by its number. */
   readonly #bodies = new Map<number, { readonly level: number; readonly x: number; readonly y: number; readonly body: 'square' | 'round' }>();
   /** Where the player was drawn before being taken away, until the new place shows. */
@@ -203,7 +203,8 @@ export class World implements WorldSource {
     this.#others.clear();
     this.finds.clear();
     this.#others.heard(tick, this.#link.now());
-    if (walking) this.#others.speed = walking.speed;
+    // The player's own may be less, with much to carry.
+    if (walking) this.#others.speed = Math.max(SPEED, walking.speed);
     const { version } = this.#atlas;
     this.#atlas = new Atlas(chunkTiles);
     this.#atlas.version = version + 1;
@@ -243,7 +244,7 @@ export class World implements WorldSource {
       }
       if ('kind' in thing && (thing.kind === Thing_Kind.PLAYER || thing.kind === Thing_Kind.CREATURE)) this.#others.see(tick, thing, now);
       else if ('kind' in thing && Finds.has(thing.kind)) this.finds.see(thing);
-      else this.#others.move(tick, thing, now, true);
+      else if (!this.finds.move(thing.id, thing.position!)) this.#others.move(tick, thing, now, true);
       const { level, x, y } = thing.position!;
       const body = 'body' in thing ? (thing.body === Thing_Body.SQUARE ? 'square' : thing.body === Thing_Body.ROUND ? 'round' : undefined) : this.#bodies.get(thing.id)?.body;
       bodies = this.#bodies.delete(thing.id) || bodies;
@@ -360,9 +361,10 @@ export class World implements WorldSource {
 
   /** Finds out what is within reach. */
   #reach(): void {
-    const [{ version }, at, last] = [this.finds, this.walk.spot, this.#reached];
+    // Doors open and close as well.
+    const [version, at, last] = [`${this.finds.version} ${this.#atlas.version}`, this.walk.spot, this.#reached];
     if (last?.version === version && last.at.level === at.level && last.at.x === at.x && last.at.y === at.y) return;
-    const found = this.finds.near(at);
+    const found = this.finds.near(at, this.walkable?.groundNow);
     const isSame = last?.found.length === found.length && found.every((one, index) => one === last.found[index]);
     this.#reached = { found: isSame ? last!.found : found, version, at };
     if (!isSame) this.player?.reaches(found);

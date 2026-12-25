@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decodeServer, encodeServer, Thing_Body, Thing_Kind, Tile_Door, type Arrived, type Pieces as List, type Positions, type Sight } from '@atrinik/play-protocol';
+import { canReach } from '../../src/atrinik/found.ts';
 import type { Piece } from '@seraphinastudios/tilewright-pack/piece';
 import { Atlas, showsFrom } from '../../src/atrinik/atlas.ts';
 import { World, type Stock } from '../../src/atrinik/world.ts';
@@ -638,12 +639,22 @@ test('the page hears what is within reach, on the same level', () => {
   assert.deepEqual([heard, world.within.map(({ id }) => id)], [[[31, 30]], [31, 30]], 'the nearest first');
   walk(50);
   assert.equal(heard.length, 1, 'nothing is new');
+  see(world, { tick: 3, moved: [{ id: 30, position: position(0, 10.5, 13.5) }] });
+  walk(50);
+  assert.deepEqual([heard.at(-1), world.finds.get(30)!.tile], [[31], { x: 10, y: 13 }], 'it was put elsewhere');
   world.player!.want = () => [127, 0];
   walk(1500);
   assert.deepEqual(heard.at(-1), []);
   assert.ok(heard.some((ids) => ids.includes(32)));
   world.arrived(arrived(0, 10.5, 10.5, 'cave'));
   assert.equal(world.finds.get(32), undefined, 'things do not follow to another plane');
+});
+
+test('nothing can be reached past something solid', () => {
+  const at = (x: number, y: number) => ({ level: 0, x: x * 1024, y: y * 1024 });
+  const wall = (x: number) => ({ solid: x === 5, height: 0, radius: 0 });
+  const reach = (from: number, to: number, y = 0.5) => canReach(at(from, 0.5), { at: at(to, y), tile: { x: Math.floor(to), y: 0 } }, wall);
+  assert.deepEqual([reach(3.5, 4.5), reach(4.8, 6.2), reach(4.5, 5.5), reach(5.5, 6.5), reach(3, 4.6)], [true, false, true, true, false]);
 });
 
 test('a slower character is told by the server and foreseen by the page', () => {

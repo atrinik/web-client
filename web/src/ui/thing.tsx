@@ -15,8 +15,14 @@ export const leaveField = (): void => {
   if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
 };
 
+/** Does what is done most with a thing. */
+const actOn = (thing: Thing): void => {
+  const [first] = thing.deeds();
+  if (!first?.isRash) first?.run(0);
+};
+
 /** Things to choose from. A second click on one does what is done most with it. */
-export function Slots({ things, library, chosen, choose, act = (thing) => thing.deeds()[0]?.run(0), press, label }: {
+export function Slots({ things, library, chosen, choose, act = actOn, press, label }: {
   things: readonly Thing[]; library: Library | undefined; chosen: number | undefined; choose: (id: number) => void; act?: (thing: Thing) => void;
   press?: ((event: PointerEvent, id: number) => void) | undefined; label: string;
 }) {
@@ -37,7 +43,7 @@ export function Slots({ things, library, chosen, choose, act = (thing) => thing.
 }
 
 /** How many to do something with; all of them unless the player says otherwise. */
-export function Amount({ of, children }: { of: number; children: (count: number, wrong: boolean) => ComponentChildren }) {
+export function Amount({ of, unit = '', children }: { of: number; unit?: string; children: (count: number, wrong: boolean) => ComponentChildren }) {
   const typed = useSignal('');
   const count = typed.value === '' ? 0 : Number(typed.value);
   const wrong = typed.value !== '' && !(Number.isInteger(count) && count > 0);
@@ -45,7 +51,7 @@ export function Amount({ of, children }: { of: number; children: (count: number,
     <div class="row">
       {children(count >= of ? 0 : count, wrong)}
       {of > 1 && (
-        <label>of {of}, only
+        <label>of {of}{unit && ` ${unit}`}, only
           <input inputMode="numeric" autocomplete="off" placeholder="all" aria-invalid={wrong} value={typed.value}
             onInput={(event) => (typed.value = event.currentTarget.value.trim())} />
         </label>
@@ -72,8 +78,9 @@ export function About({ thing, children }: { thing: Thing; children?: ComponentC
   const { called, facts, text, count, choice } = thing;
   const deeds = thing.deeds();
   useEffect(() => thing.study?.());
+  // A button stays the same when its label changes, or it would lose the focus.
   const button = ({ label, title, pressed, run }: Deed, amount = 0, wrong = false) => (
-    <button key={label} class={label === deeds[0]!.label ? 'primary' : undefined} title={title} aria-pressed={pressed} disabled={wrong} onClick={() => run(amount)}>{label}</button>
+    <button class={label === deeds[0]!.label && !deeds[0]!.isRash ? 'primary' : undefined} title={title} aria-pressed={pressed} disabled={wrong} onClick={() => run(amount)}>{label}</button>
   );
   const counted = deeds.filter(({ counts }) => counts);
   // What is done most comes first, wherever that is.

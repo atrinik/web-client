@@ -1,7 +1,7 @@
-import { Thing_Kind, UNITS_PER_TILE, type Thing } from '@atrinik/play-protocol';
+import { Thing_Kind, UNITS_PER_TILE, type Position, type Thing } from '@atrinik/play-protocol';
 import { LayerKind, SUB_LAYERS, tileKey, type MapObject, type Tile } from '../world/map.ts';
 import type { Pack } from './pack.ts';
-import { tileOf, type Spot } from './walk.ts';
+import { tileOf, type Ground, type Spot } from './walk.ts';
 
 /** How far away something can be reached, in tiles. */
 const REACH = 1.5;
@@ -25,8 +25,20 @@ export interface Found {
 const NAMES: Readonly<Partial<Record<Thing_Kind, string>>> = { [Thing_Kind.ITEM]: 'thing', [Thing_Kind.CHEST]: 'chest', [Thing_Kind.CORPSE]: 'corpse' };
 const keyOf = (level: number, x: number, y: number): string => `${level} ${tileKey(x, y)}`;
 
-/** Whether something is close enough to somebody. */
-export const isNear = (one: Spot, other: Spot): boolean => one.level === other.level && Math.hypot(one.x - other.x, one.y - other.y) <= REACH * UNITS_PER_TILE;
+/** In how many parts the server looks at the line to something. */
+const PARTS = 16;
+
+/** Whether somebody can take or open something, by the server's rule: it is close enough, and nothing solid is between. */
+export function canReach(from: Spot, { at, tile }: Pick<Found, 'at' | 'tile'>, ground: Ground | undefined): boolean {
+  const [x, y] = [at.x - from.x, at.y - from.y];
+  if (at.level !== from.level || Math.hypot(x, y) > REACH * UNITS_PER_TILE) return false;
+  const own = tileOf(from);
+  for (let part = 1; ground && part < PARTS; part += 1) {
+    const on = tileOf({ x: from.x + Math.trunc((x * part) / PARTS), y: from.y + Math.trunc((y * part) / PARTS) });
+    if ((on.x !== own.x || on.y !== own.y) && (on.x !== tile.x || on.y !== tile.y) && ground(on.x, on.y).solid) return false;
+  }
+  return true;
+}
 
 /** Items, chests and corpses in sight. The server tells of the newest item on each tile only. */
 export class Finds {
@@ -78,6 +90,16 @@ export class Finds {
     return true;
   }
 
+  /** Something was put elsewhere. Returns whether it is one of these. */
+  move(id: number, { level, x, y }: Position): boolean {
+    const found = this.#all.get(id);
+    if (!found) return false;
+    this.forget(id);
+    const moved = { ...found, at: { level, x, y }, tile: tileOf({ x, y }) };
+    this.#put({ ...moved, object: this.#look(moved) });
+    return true;
+  }
+
   clear(): void {
     for (const map of [this.#all, this.#tiles, this.#drawn]) map.clear();
     this.#ids = new WeakMap();
@@ -88,9 +110,9 @@ export class Finds {
   /** What a drawn object is. */
   of(object: MapObject): Found | undefined { return this.#all.get(this.#ids.get(object) ?? 0); }
   /** What can be reached from a place, the nearest first. */
-  near(at: Spot): readonly Found[] {
+  near(at: Spot, ground: Ground | undefined): readonly Found[] {
     const far = ({ at: { x, y } }: Found) => Math.hypot(x - at.x, y - at.y);
-    return [...this.#all.values()].filter((found) => isNear(found.at, at)).sort((a, b) => far(a) - far(b) || a.id - b.id);
+    return [...this.#all.values()].filter((found) => canReach(at, found, ground)).sort((a, b) => far(a) - far(b) || a.id - b.id);
   }
 
   #look({ id, kind, name, count, image, animation, at, tile }: Omit<Found, 'object'>): MapObject | undefined {

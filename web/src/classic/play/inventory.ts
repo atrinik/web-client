@@ -81,7 +81,7 @@ export class Inventory implements Shown {
   #thing(item: Item, deeds: () => readonly Deed[]): Thing {
     const { id, face, name, count, flags, text } = item;
     return {
-      id, face, name, count, text, deeds, called: called(item), facts: facts(item),
+      id, face, name, count, text, deeds, called: called(item), facts: item.type === Type.SPELL ? [] : facts(item),
       isUsed: (flags & Flag.WORN) !== 0, isBad: (flags & (Flag.CURSED | Flag.DAMNED | Flag.UNPAID)) !== 0,
       curse: flags & Flag.DAMNED ? 'damned' : flags & Flag.CURSED ? 'cursed' : '',
     };
