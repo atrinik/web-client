@@ -12,7 +12,7 @@ import { Lighting } from './light.ts';
 import type { SkyTime } from './sky.ts';
 import type { Label } from './names.ts';
 import type { Figure, Live } from './source.ts';
-import { Grid, Sent, STOREY, TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
+import { Grid, KEPT, Sent, STOREY, TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
 import { heightOfRoof, isRoof, Roofer, roofOf, type Fall, type Roof } from './roofs.ts';
 import { Quarry, rockOf, type Rock } from './rocks.ts';
 import { hang, heightOf, isDoor, isPlain, LINTEL, pieceOf, type Joins, type Mason, type Piece } from './walls.ts';
@@ -194,6 +194,8 @@ export class Scene implements Drawn {
   readonly #sent = new Sent();
   readonly #fades: Fades;
   #state: MapState | undefined;
+  /** How high the open ground was where it was last known. It does not move, but goes out of sight below whoever is upstairs. */
+  readonly #seen = new Map<number, number>();
   /** How high the ground is below storeys where nobody knows it, such as in rooms not seen yet: as the nearest known below the same building. */
   #guessed: ReadonlyMap<number, number> = new Map();
   /** Which whole maps the storeys were last put on the ground with. */
@@ -351,6 +353,7 @@ export class Scene implements Drawn {
     const { version } = this.#cover;
     const rests = version !== this.#version;
     this.#version = version;
+    const learned = this.#learn(update, before);
     const dirty = new Map<number, Set<number>>();
     const mark = (level: number, keys: Iterable<number>) => {
       const set = dirty.get(level) ?? new Set<number>();
@@ -361,7 +364,7 @@ export class Scene implements Drawn {
     for (const [level, tiles] of state.levels) {
       mark(level, everything ? tiles.keys() : (update.changed.get(level) ?? []));
       if (everything && this.#tiles.has(level)) mark(level, this.#tiles.get(level)!.keys());
-      if (!everything && level > (state.ground ?? 0)) mark(level, rests ? tiles.keys() : update.changed.get(state.ground ?? 0) ?? []);
+      if (!everything && level > (state.ground ?? 0)) mark(level, rests ? tiles.keys() : learned);
     }
     // Knowing more of the ground may lift tiles far from there.
     const guessed = this.#guess(state);
@@ -513,6 +516,7 @@ export class Scene implements Drawn {
     for (const map of [this.#tiles, this.#placed, this.#upper, this.#built, this.#roofed, this.#rocky, this.#frames, this.#hung, this.#actors, this.#figures, this.#waiting, this.#ground, this.#lying, this.#revealed, this.#large]) map.clear();
     this.#levels.clear();
     this.#solid = new Set();
+    this.#seen.clear();
     this.#figured = -Infinity;
     this.#sent.forget();
   }
@@ -543,29 +547,51 @@ export class Scene implements Drawn {
 
   /** Storeys stand on the open ground below them, wherever the player is, so that a house keeps its shape on the stairs. */
   #rest(level: number, key: number): number {
-    const state = this.#state!;
-    return level <= (state.ground ?? 0) ? 0 : Math.max(0, this.#open(state, key) ?? this.#guessed.get(key) ?? 0);
+    const { ground = 0 } = this.#state!;
+    return level <= ground ? 0 : Math.max(0, this.#open(ground, key) ?? this.#guessed.get(key) ?? 0);
+  }
+
+  /** Remembers the open ground that an update shows, near the player. Returns the tiles where it is another now. */
+  #learn({ state, changed }: MapUpdate, before: MapState | undefined): Set<number> {
+    const { ground = 0, levels, player } = state;
+    const learned = new Set<number>();
+    const forget = (gone: (key: number) => boolean) => {
+      for (const key of this.#seen.keys()) if (gone(key)) {
+        this.#seen.delete(key);
+        learned.add(key);
+      }
+    };
+    const other = (before?.ground ?? 0) !== ground;
+    if (other) forget(() => true);
+    else if (before?.player.x !== player.x || before.player.y !== player.y) forget((key) => Math.max(Math.abs(tileX(key) - player.x), Math.abs(tileY(key) - player.y)) > KEPT);
+    const tiles = levels.get(ground);
+    for (const key of (other || !before?.levels.has(ground) ? tiles?.keys() : changed.get(ground)) ?? []) {
+      const tile = tiles?.get(key);
+      if (!tile || (tile.objects.size === 0 && tile.height === 0)) continue;
+      const height = groundOf(tile);
+      if (this.#seen.get(key) === height) continue;
+      this.#seen.set(key, height);
+      learned.add(key);
+    }
+    return learned;
   }
 
   /** How high the open ground is, if that is known. It does not show under a floor, but the whole map may tell it. */
-  #open({ ground = 0, levels }: MapState, key: number): number | undefined {
-    const known = this.#cover.height(ground, key);
-    if (known !== undefined) return known;
-    const tile = levels.get(ground)?.get(key);
-    return tile && (tile.objects.size > 0 || tile.height !== 0) ? groundOf(tile) : undefined;
+  #open(ground: number, key: number): number | undefined {
+    return this.#cover.height(ground, key) ?? this.#seen.get(key);
   }
 
   /** The ground below every storey where it is not known, from the nearest place that the building reaches; the higher one of two as near. */
-  #guess(state: MapState): Map<number, number> {
-    const above = [...state.levels].flatMap(([level, tiles]) => (level > (state.ground ?? 0) ? [tiles] : []));
+  #guess({ ground = 0, levels }: MapState): Map<number, number> {
+    const above = [...levels].flatMap(([level, tiles]) => (level > ground ? [tiles] : []));
     const unknown = new Set<number>();
-    for (const tiles of above) for (const [key, { objects }] of tiles) if (objects.size > 0 && this.#open(state, key) === undefined) unknown.add(key);
+    for (const tiles of above) for (const [key, { objects }] of tiles) if (objects.size > 0 && this.#open(ground, key) === undefined) unknown.add(key);
     const guessed = new Map<number, number>();
     // Mostly few tiles are unknown, so this begins with what is known around them.
     const around = new Map<number, number>();
     for (const key of unknown) for (const beside of besides(key)) {
       if (unknown.has(beside) || around.has(beside) || !above.some((tiles) => (tiles.get(beside)?.objects.size ?? 0) > 0)) continue;
-      around.set(beside, this.#open(state, beside)!);
+      around.set(beside, this.#open(ground, beside)!);
     }
     const queue = [...around].sort(([, a], [, b]) => b - a);
     for (let next = 0; next < queue.length && unknown.size > 0; next += 1) {
@@ -927,6 +953,7 @@ export class Scene implements Drawn {
     const first = shown[0]!;
     const flat = (kind === LayerKind.FLOOR || kind === LayerKind.FLOOR_MASK) && z === 0 && !footprint && !object.align && !object.off
       && !object.rotate && !object.zoom && first.frame.width <= TILE_WIDTH + 4 && first.frame.height <= FLAT;
+    // Below 0 it is mirrored, which Tilewright cannot do yet, so only the size counts.
     const zoom = object.zoom?.map((percent) => (percent === 0 ? 1 : Math.min(MAXIMUM_SCALE, Math.abs(percent) / 100))) as [number, number] | undefined;
     let alpha = (object.alpha ?? 255) / 255;
     if (object.flags & (State.INVISIBLE | State.ETHEREAL)) alpha *= 0.5;
@@ -954,7 +981,6 @@ export class Scene implements Drawn {
         ...(object.rotate && { rotation: object.rotate }),
         ...(object.glow && /^[0-9a-f]{6}$/i.test(object.glow.color) && {
           glow: { color: [...hex(object.glow.color), 0.8], radius: Math.min(3, least), ...(object.glow.speed && { pulseMillis: object.glow.speed * TICK_MS }) },
-    // Below 0 it is mirrored, which Tilewright cannot do yet, so only the size counts.
         }),
         ...(living && {
           // Tilewright takes no more than half of the shorter side.

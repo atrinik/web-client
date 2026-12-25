@@ -379,17 +379,18 @@ test('a whole map says nothing of the ground where it has nothing', () => {
 });
 
 test('storeys stand on the ground of a whole map, also where that does not show or comes later', () => {
-  const upstairs = sheet({ level: 1, cells: [cell([thing(FLOOR, 2), thing(WALL, 9)])] });
+  // The wall at 6,5 has no floor of its own.
+  const upstairs = sheet({ level: 1, cells: [cell([thing(FLOOR, 2), thing(WALL, 9)]), cell([thing(WALL, 9)])], tiles: (x) => Number(x === 6) });
   const downstairs = sheet({ cells: [{ ...cell([thing(FLOOR, 1, { height: 50 })]), height: 50 }] });
   const { it, update, give, at } = world([upstairs], { level: 1 });
   const fake = new FakeWorld();
   const art: Sprites = { get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 23 } }), loading: () => false, outline: () => undefined, name: () => 'x' };
   const cover = new Cover(it);
   const scene = new Scene(fake as unknown as World, art, [], cover, new Mason((id) => ({ id }) as never));
-  scene.apply({ ...update([[5, 5, live([object(FLOOR, 2), object(WALL, 9)]), 1]]), reset: true }, new Set(), 0);
-  const heights = () => new Set([...fake.objects.values()].filter(({ texture }) => texture.id === 9).map(({ id }) => scene.stand(id)!.foot.height));
-  assert.deepEqual([...heights()], [50]);
+  scene.apply({ ...update([[5, 5, live([object(FLOOR, 2), object(WALL, 9)]), 1], [6, 5, live([object(WALL, 9)]), 1]]), reset: true }, new Set(), 0);
+  const heights = () => [...new Set([...fake.objects.values()].filter(({ texture }) => texture.id === 9).map(({ id }) => scene.stand(id)!.foot.height))];
+  assert.deepEqual(heights(), [50]);
   scene.apply(give([upstairs, downstairs])!, new Set(it.state!.levels.keys()), 10);
   assert.equal(at(5, 5), undefined, 'the hall below does not show');
-  assert.deepEqual([...heights()], [100]);
+  assert.deepEqual(heights(), [100]);
 });

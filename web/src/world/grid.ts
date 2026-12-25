@@ -7,6 +7,8 @@ export const STOREY = 50;
 /** Holds all remembered tiles, wherever the player is within the jumps. */
 const SIDE = 80;
 const SNAP = 8;
+/** No remembered tile is further from the player than this. */
+export const KEPT = SIDE / 2;
 /** Tiles around a level's own in its part of the grid: a large object reaches 3 further, its ground spreads by 1, and the renderer looks 1 beyond. */
 const MARGIN = 5;
 

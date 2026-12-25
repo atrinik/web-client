@@ -162,6 +162,86 @@ test('the storeys of a house beside the player do not move when they go upstairs
   }
 });
 
+/** Where everything is drawn, and how high the ground of each level is. */
+const placesOf = ({ world, scene }: ReturnType<typeof start>) => [...world.objects.values()]
+  .map(({ id, level: at, tile: place }) => `${at} ${place} ${scene.find(id)!.object.face}: ${scene.stand(id)!.foot.height}`).sort();
+const GROUND = [0, 20, 50];
+const groundAt = (x: number) => tile([object(FLOOR, 1, { height: GROUND[(x >> 2) % 3]! })], { height: GROUND[(x >> 2) % 3]! });
+
+test('upstairs, nothing moves while the ground below comes and goes', () => {
+  const it = start();
+  const { scene, show, cover } = it;
+  const ground = tile([object(FLOOR, 1, { height: 50 })], { height: 50 });
+  const all = ['0,0', '1,0', '2,0', '3,0'];
+  const hall = (...at: string[]) => Object.fromEntries(at.map((each) => [each, ground]));
+  // The wall at 3,0 has no floor of its own.
+  const upstairs = Object.fromEntries(all.map((at, x) => [at, tile([...(x < 3 ? [object(FLOOR, 1)] : []), object(WALL, 2 + x)])]));
+  cover.apply(over(0), state(0, 0, {}, 1));
+  show(state(0, 0, { 0: hall(...all), 1: upstairs }, 1));
+  const before = placesOf(it).filter((each) => each.startsWith('1 '));
+  assert.ok(before.includes('1 3,0 5: 100'));
+  const steps: Record<number, Tiles>[] = [{ 0: hall('0,0', '1,0') }, { 0: {} }, { 0: hall('2,0', '3,0') }, {}, { 0: hall('1,0') }, {}];
+  steps.forEach((below, step) => {
+    const x = step % 3;
+    show(state(x, 0, { ...below, 1: upstairs }, 1), step);
+    assert.deepEqual(placesOf(it).filter((each) => each.startsWith('1 ')), before, `step ${step}`);
+    assert.equal(scene.frame(step)[0], x + 0.5 - 100 / 24, `the view at step ${step}`);
+  });
+});
+
+test('ground that is another now lifts what is above it, also a wall without a floor', () => {
+  const { scene, show, drawn, cover } = start();
+  cover.apply(over(0), state(9, 9, {}));
+  const upstairs = { '0,0': tile([object(WALL, 2)]), '5,0': tile([object(FLOOR, 1), object(WALL, 3)]) };
+  for (const height of [50, 20, 0, 30]) {
+    const ground = tile([object(FLOOR, 1, { height })], { height });
+    show(state(9, 9, { 0: { '0,0': ground, '5,0': ground }, 1: upstairs }));
+    assert.deepEqual([2, 3].map((face) => scene.stand(drawn(face)[0]!['id'])!.foot.height), [50 + height, 50 + height]);
+  }
+});
+
+test('the ground is forgotten far away and on a new map', () => {
+  const { scene, show, cover } = start();
+  const [hall, upstairs] = [{ '0,0': tile([object(FLOOR, 1, { height: 50 })], { height: 50 }) }, { '0,0': tile([object(FLOOR, 1)]) }];
+  const height = (x: number, levels: Record<number, Tiles>, reset = false) => {
+    cover.apply(over(0), state(x, 0, {}, 1));
+    show(state(x, 0, levels, 1), 0, reset);
+    return scene.spot(0, 0, 1).height;
+  };
+  assert.deepEqual([height(0, { 0: hall, 1: upstairs }), height(40, { 1: upstairs }), height(41, { 1: upstairs }), height(0, { 1: upstairs })], [100, 100, 50, 50]);
+  assert.deepEqual([height(0, { 0: hall, 1: upstairs }), height(0, { 1: upstairs }, true)], [100, 50]);
+});
+
+test('however levels come and go, all is as high as for one who has seen the same ground at once', () => {
+  let seed = 11;
+  const chance = (below: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return Math.floor((seed / 2 ** 32) * below); };
+  for (let run = 0; run < 20; run += 1) {
+    const kept = start();
+    const seen: Tiles = {};
+    let levels: Record<number, Tiles> = {};
+    for (let step = 0; step < 12; step += 1) {
+      const own = chance(2);
+      levels = Object.fromEntries([0, 1, 2].filter((depth) => depth === own || chance(4) > 0).map((depth) => {
+        const tiles = { ...levels[depth] };
+        for (let i = 0; i < 12; i += 1) {
+          const [x, y] = [2 + chance(8), 2 + chance(5)];
+          if (chance(3) === 0) delete tiles[`${x},${y}`];
+          else tiles[`${x},${y}`] = depth === 0 ? groundAt(x) : tile([...(chance(2) ? [object(FLOOR, 1)] : []), object(WALL, 2 + chance(3))]);
+        }
+        return [depth, tiles];
+      }));
+      Object.assign(seen, levels[0]);
+      const next = state(0, 0, levels, own);
+      const fresh = start();
+      for (const { cover } of [kept, fresh]) cover.apply(over(0), next);
+      kept.show(next, step);
+      fresh.show(state(0, 0, { 0: seen, 1: {} }, own), step);
+      fresh.show(next, step);
+      assert.deepEqual(placesOf(kept), placesOf(fresh), `run ${run}, step ${step}`);
+    }
+  }
+});
+
 test('a picture with a zoom below 0 has its size', () => {
   const { show, drawn } = start();
   const scale = (zoom: readonly [number, number]) => {

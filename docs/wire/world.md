@@ -277,7 +277,7 @@ Sources: `include/object.h`, `server/move.c`, `server/object.c`, `doc/SPATIAL_3D
 |---|---|
 | Unit | pixels, positive = higher on screen |
 | What is sent | each object's **own** z. The server never adds the floor's z |
-| Relative or absolute? | **Add the floor's z of the same cell and sub-layer to the object's z.** [inf, high]: on raised floors, 12,094 of 12,558 authored walls and 5,047 of 5,053 floor masks have z 0. A sub-layer without a floor counts from 0, whatever floors the others have: the maps have 302 such things over a raised floor |
+| Relative or absolute? | **Add the floor's z of the same cell and sub-layer to the object's z.** [inf, high]: on raised floors, 12,094 of 12,558 authored walls and 5,047 of 5,053 floor masks have z 0. A sub-layer without a floor counts from 0, whatever floors the others have: the maps have about 550 such things over a raised floor |
 | Floor z | height of the tile itself; neighbouring floors with different z make slopes. Stretching rule: [OBS] |
 | Max step | 12 z |
 | Linked levels | a story and a tile count as the same length in the server's 3D geometry (sight, light). No pixel distance is stated |
@@ -530,9 +530,9 @@ What this client does, from looking at the art and at a running server. Nothing 
 |---|---|
 | Image anchor | bottom centre, at the front corner of the tile or of the whole footprint |
 | Sloped floors | Tilewright stretches them; neighbours more than 26 pixels apart are a cliff |
-| Where things stand | on the floor of their own sub-layer, at 0 without one, plus their own z. Marks, damage numbers and people of the new server are on the highest floor of the tile |
-| Storeys | stand on the open ground below them, tile by tile, wherever the player is. So they keep their distances when the player goes upstairs, unlike with a base at the player's depth 0. Cellars and caves lift nothing. Which level is the ground follows from the map path: `world_6_44_1` is one level above it. Where the ground does not show, the map piece has its height. Rooms nobody has looked into have none in either; there it is as high as at the nearest known place that the same building reaches, or 0 |
-| Mirrored pictures | at their size, turned over. With rotation, glow, several frames or tiles they are at their size but not turned over |
+| Where things stand | on the floor of their own sub-layer, at 0 without one, plus their own z. Marks and people of the new server are on the highest floor of the tile, damage numbers on the floor of the sub-layer that the server names |
+| Storeys | stand on the open ground below them, tile by tile, wherever the player is. So they keep their distances when the player goes upstairs, unlike with a base at the player's depth 0. Cellars and caves lift nothing. Which level is the ground follows from the map path: `world_6_44_1` is one level above it. Where the ground does not show, the map piece has its height, and without one it stays as high as it was last seen. Rooms nobody has looked into have none in either; there it is as high as at the nearest known place that the same building reaches, or 0 |
+| Mirrored pictures | at their size, but not turned over, which Tilewright cannot do yet |
 | Pixel distance between levels | 50: a full wall stands 50 pixels above its floor, and a floor that is missing counts 50 height units |
 | Map height flag | not used; heights always count |
 | Second copy of "double" | 24 pixels higher: a 38-pixel half wall then ends where the 62-pixel walls with windows do |
