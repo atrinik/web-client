@@ -147,6 +147,10 @@ try {
     await until(ada, `something in slot ${at + 1}`, ({ slots }) => slots[at] !== undefined, 10);
   }
   await shot('Ada', 'slots');
+  // A scroll whose spell flies needs a target, and stays without one. Rats that attack would be one, so this comes first.
+  if ((await state(ada)).target !== undefined) await ada.keyboard.press('Escape');
+  await ada.keyboard.press('5');
+  assert.ok((await until(ada, 'the reason', ({ said }) => said.some((line) => line.includes('without a target')), 10)).slots[4]!.startsWith('2 scrolls'));
   await ada.keyboard.press('k');
   const spells = ada.getByRole('region', { name: 'Skills and spells' });
   for (const [at, called] of ['Magic bullet', 'Minor healing'].entries()) await spells.getByRole('button', { name: called }).dragTo(quick(ada).getByRole('button', { name: `Empty quick slot ${at + 7}` }));
@@ -190,11 +194,7 @@ try {
   assert.equal((await state(ada)).items['arrow']!.count, 37, 'three presses, two of them for the same shot');
   ok('an early press waits for its turn, and only once');
 
-  // A scroll needs a target; without one it stays.
-  assert.equal((await state(ada)).target, undefined);
-  await rested(ada);
-  await ada.keyboard.press('5');
-  assert.ok((await until(ada, 'the reason', ({ said }) => said.some((line) => line.includes('without a target')), 10)).slots[4]!.startsWith('2 scrolls'));
+  // It goes to the target.
   for (let tries = 0; (await state(ada)).slots[4]!.startsWith('2 scrolls'); tries += 1) {
     assert.ok(tries < 10, 'a scroll is read');
     await aim(ada);

@@ -52,7 +52,7 @@ const over = (stops: number, holes: readonly (readonly [number, number])[] = [])
   skies: new Map(), levels: [{ depth: 0, cells: Array.from({ length: 17 * 17 }, (_, at) => [at % 17, Math.floor(at / 17)] as const)
     .map(([x, y]) => ({ x, y, stops: holes.some(([left, top]) => left === x && top === y) ? 0 : stops })) }],
 });
-const FLOOR = 0, ITEM = 2, WALL = 4, LIVING = 5;
+const FLOOR = 0, ITEM = 2, WALL = 4, LIVING = 5, EFFECT = 6;
 const me = object(LIVING, 9);
 
 test('floors lie on the ground, and what is on a raised floor stands on it', () => {
@@ -1744,6 +1744,37 @@ test('figures that come later fade in, and fade out where they were', () => {
   scene.frame(2000, undefined, []);
   scene.frame(3000, undefined, []);
   assert.equal(world.objects.size, count);
+});
+
+test('what flies is there and gone at once, above the ground, and nobody can click it', () => {
+  const { scene, show, drawn, world } = start();
+  show(state(0, 0, { 0: field() }));
+  const count = world.objects.size;
+  const arrow = object(EFFECT, 7);
+  const at = (now: number, x: number) => scene.frame(now, undefined, [{ key: 1, level: 0, x, y: 0, object: arrow, flies: 24 }, { key: 2, level: 0, x: 1, y: 0, object: wolf }]);
+  scene.frame(0, undefined, []);
+  at(100, 3);
+  const [shot, other] = [3, 1].map((x) => drawn(7).find((each) => each['tile'][0] === x)!);
+  assert.deepEqual([shot!['alpha'] ?? 1, shot!['z'], shot!['pickable'], shot!['shadow']], [1, 24, false, undefined]);
+  assert.deepEqual([other!['alpha'], other!['z']], [0, 0], 'others fade in, on the ground');
+  at(1000, 4);
+  scene.frame(1010, undefined, []);
+  assert.deepEqual(drawn(7).map((each) => each['tile'][0]), [1], 'only the other one is still going');
+  scene.frame(2000, undefined, []);
+  scene.frame(3000, undefined, []);
+  assert.equal(world.objects.size, count);
+});
+
+test('what flies over a tile that is not known stays at its height', () => {
+  const { scene, show, drawn } = start();
+  show(state(0, 0, { 0: Object.fromEntries([0, 1, 2, 3].map((x) => [`${x},0`, tile([object(FLOOR, 1, { height: 40 })], { height: 40 })])) }));
+  const at = (now: number, x: number) => {
+    scene.frame(now, undefined, [{ key: 1, level: 0, x, y: 0, object: object(EFFECT, 7), flies: 24 }]);
+    return drawn(7)[0]!['z'];
+  };
+  assert.equal(at(0, 3), 24);
+  // The renderer knows no ground there.
+  assert.deepEqual([4, 4.25, 5, 6].map((x, frame) => at(16 * (frame + 1), x)), [64, 64, 64, 64]);
 });
 
 test('figures of a kind do not move their feet in step', () => {
