@@ -195,12 +195,12 @@ test('steps go with the way: nobody walks on the spot, and whoever is quicker ta
     return seen;
   };
   await steps(0.01, 5); // The picture has to be made.
-  const slow = await steps(0.025, 40);
-  assert.ok(slow.length >= 8 && slow.length <= 9, `eight pictures to a tile, not ${slow.length}`);
+  const slow = await steps(0.02, 40);
+  assert.ok(slow.length >= 8 && slow.length <= 9, `eight pictures in 0.8 tiles, not ${slow.length}`);
   assert.ok(slow.every((each, at) => at === 0 || each - slow[at - 1]! === 14 || each === 0), 'one after the other');
-  assert.ok((await steps(0.0125, 40)).length <= 5, 'half as many on half the way');
+  assert.ok((await steps(0.01, 40)).length <= 5, 'half as many on half the way');
   const quick = (await steps(0.15, 100)).length;
-  assert.ok(quick >= 31 && quick <= 34, `not more than a round in 0.4 s, or nobody could see the steps: ${quick} pictures in 1.6 s`);
+  assert.ok(quick >= 39 && quick <= 42, `not more than a round in 0.32 s, or nobody could see the steps: ${quick} pictures in 1.6 s`);
   for (let i = 0; i < 9; i += 1) frame([other(1, walker, x, 2)]);
   assert.equal(picture().length, 4, 'whoever does not move stands');
 });

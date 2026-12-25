@@ -9,7 +9,7 @@ const BODIES: Readonly<Record<string, Body>> = { human_male: 'man', half_elf_mal
 /** Without a direction people face the viewer. */
 const VIEWER = 4;
 /** How many tiles the feet go in one round of the walk, two steps, and how quick a round can be. Whoever is faster than that slides, but still has steps. */
-const [STRIDE, ROUND_MS] = [1, 400];
+const [STRIDE, ROUND_MS] = [0.8, 320];
 /** Whoever has not moved for so long stands. Between two steps there may be a frame without any way. */
 const STOP_MS = 120;
 /** How long each picture of a strike shows. */
