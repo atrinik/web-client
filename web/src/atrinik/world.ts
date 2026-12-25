@@ -155,6 +155,10 @@ export class World implements WorldSource {
       whole: true,
       get version() { return generation() * 1e6 + atlas().version; },
       stops: (level, x, y) => atlas().stops(level, x, y),
+      height: (level, x, y) => {
+        const cell = atlas().cell(level, x, y);
+        return cell && (cell.ground || cell.shown.length > 0 || cell.height !== 0) ? cell.height : undefined;
+      },
     };
     this.cover = new Cover(maps);
   }
@@ -488,7 +492,7 @@ export class World implements WorldSource {
     const atlas = this.#atlas;
     const own = level === this.#at!.level;
     const cell = atlas.cell(level, x, y);
-    const visible = cell && (atlas.exposed(level, x, y) || (this.#explored.get(this.#plane)?.get(level)?.has(key) === true && (level >= this.#at!.level || atlas.clear(level, x, y, this.#at!.level))));
+    const visible = cell && (atlas.exposed(level, x, y) || (this.#explored.get(this.#plane)?.get(level)?.has(key) === true && (level >= this.#at!.level || atlas.through(level, x, y, this.#at!.level))));
     const tile = visible ? this.#made(cell, !own || !this.#sight.has(key), own, dx, dy) : undefined;
     if (!own || dx !== 0 || dy !== 0) return tile && (tile.objects.size > 0 || tile.lights) ? tile : undefined;
     return this.#withPlayer(tile ?? EMPTY);

@@ -49,7 +49,7 @@ function area(store: Store = NOTHING) {
 }
 
 test('a piece says what its author placed', () => {
-  const lamp = [0x01 | 0x02 | 0x04 | 0x08 | 0x10 | 0x20 | 0x40 | 0x80, 31, ...u16(300), 2, 3, 6, ...u16(-20), ...u16(4), 0x33, 128, ...u16(-90), ...u16(150), ...u16(80), 5, 1, 255, 128, 0, 3];
+  const lamp = [0x01 | 0x02 | 0x04 | 0x08 | 0x10 | 0x20 | 0x40 | 0x80, 31, ...u16(300), 2, 3, 6, ...u16(-20), ...u16(4), 0x33, 128, ...u16(-90), ...u16(-150), ...u16(80), 5, 1, 255, 128, 0, 3];
   const found = readPiece(piece({
     objects: [[0, 0, ...u16(7)], lamp], lights: [[1, 0, -3, 0, 0, 0, 0].map((value) => value & 255)],
     cells: [cell(), cell([[0, 0], [5, 1]], [...u32(0x2ffff), ...u16(9), ...u16(0x1234), 6], -40, 30)],
@@ -62,7 +62,7 @@ test('a piece says what its author placed', () => {
     side: 3, exit: true,
     object: {
       layer: 5, face: 300, flags: 0, animated: { speed: 2, direction: 3, flags: 6, state: 0 }, height: -20, align: 4, part: 0x33, alpha: 128,
-      rotate: -90, zoom: [150, 80], emitter: { radius: 5, flicker: true, color: [255, 128, 0] }, door: true, roof: true, double: true,
+      rotate: -90, zoom: [-150, 80], emitter: { radius: 5, flicker: true, color: [255, 128, 0] }, door: true, roof: true, double: true,
     },
   });
   assert.deepEqual(found.lights, [{ x: 1, y: 0, emitter: { radius: -3, flicker: false, color: [0, 0, 0] } }]);

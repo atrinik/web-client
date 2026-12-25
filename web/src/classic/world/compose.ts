@@ -107,6 +107,11 @@ export class Composer implements Structured {
   get whole(): boolean { return this.#taken.size > 0; }
 
   stops(level: number, x: number, y: number): number | undefined { return this.#atlas.stops(level, x, y); }
+  height(level: number, x: number, y: number): number | undefined {
+    const cell = this.#atlas.at(level, x, y);
+    // Where nothing is, or the server keeps something back, a height of 0 says nothing.
+    return cell && (cell.things.size > 0 || cell.height !== 0) ? cell.height : undefined;
+  }
 
   /** Whether something that is in sight belongs to the place, as its author built it; undefined where no piece tells. */
   fixed(level: number, x: number, y: number, object: MapObject): boolean | undefined {
@@ -224,8 +229,9 @@ export class Composer implements Structured {
       const tile = state.levels.get(level)?.get(key);
       const [x, y] = [tileX(key), tileY(key)];
       if (!tile) {
-        // Cut away by the camera, or built anew. Far away it is only forgotten by the map.
-        if (state.levels.has(level) && x >= left && y >= top && x < left + width && y < top + height) this.#seen.get(level)?.delete(key);
+        // Cut away by the camera, or built anew. Far away it is only forgotten by the map, and below a floor only covered.
+        const covered = level < player.level && !this.#atlas.clear(level, x, y, player.level);
+        if (!covered && state.levels.has(level) && x >= left && y >= top && x < left + width && y < top + height) this.#seen.get(level)?.delete(key);
       } else if (tile.inSight) {
         this.#explored.of(level).add(key);
         const seen = this.#difference(tile, this.#atlas.at(level, x, y), key);
@@ -361,7 +367,7 @@ export class Composer implements Structured {
   #visible(level: number, x: number, y: number): boolean {
     const { player } = this.#live!;
     return this.#atlas.exposed(level, x, y)
-      || (this.#explored.get(level)?.has(tileKey(x, y)) === true && (level >= player.level || this.#atlas.clear(level, x, y, player.level)));
+      || (this.#explored.get(level)?.has(tileKey(x, y)) === true && (level >= player.level || this.#atlas.through(level, x, y, player.level)));
   }
 
   #tile(level: number, key: number): Tile | undefined {

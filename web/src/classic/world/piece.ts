@@ -108,7 +108,7 @@ function readObject(reader: PacketReader): Omit<Authored, 'object'> & { readonly
   }
   if (has & Has.ALPHA) object.alpha = reader.u8();
   if (has & Has.ROTATION) object.rotate = reader.i16();
-  if (has & Has.ZOOM) object.zoom = [reader.u16(), reader.u16()];
+  if (has & Has.ZOOM) object.zoom = [reader.i16(), reader.i16()];
   if (has & Has.EMITTER) object.emitter = readEmitter(reader);
   if (kind & Kind.DOOR) object.door = true;
   if (kind & Kind.ROOF) object.roof = true;

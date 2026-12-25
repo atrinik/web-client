@@ -48,6 +48,9 @@ function remember(tile: Tile): Tile {
   return { ...rest, fog: true, objects };
 }
 
+/** How many levels above the open ground a map is. Those of one place are named by their column and row, and the others than the ground's by their level too. */
+const storeyOf = (path: string): number => Number(/_-?\d+_-?\d+_(-?\d{1,2})$/.exec(path)?.[1] ?? 0);
+
 /** An update being built, on levels copied only once they change. */
 class Draft {
   readonly generation: number;
@@ -131,7 +134,7 @@ class Draft {
       state: {
         generation: this.generation, info: this.info, width: this.width, height: this.height,
         player: { x: this.originX + (this.width >> 1), y: this.originY + (this.height >> 1), level: this.base, subLayer },
-        position: [px, py], levels: this.#levels,
+        ground: this.base - storeyOf(this.info.path), position: [px, py], levels: this.#levels,
       },
     };
   }
@@ -335,7 +338,7 @@ export class MapDecoder {
     if (more & UNKNOWN_MORE) throw new ProtocolError('unknown map object flags');
     if (more & More.ALPHA) object.alpha = reader.u8();
     if (more & More.ROTATE) object.rotate = reader.i16();
-    if (more & More.ZOOM) object.zoom = [reader.u16(), reader.u16()];
+    if (more & More.ZOOM) object.zoom = [reader.i16(), reader.i16()];
     if (more & More.TARGET) {
       const [id, friend] = [reader.u32(), reader.u8()];
       if (friend > 1) throw new ProtocolError('invalid map target');
@@ -375,7 +378,7 @@ export class MapDecoder {
         if (sub >= SUB_LAYERS || seen & (1 << sub) || kind < 1 || kind > 2) throw new ProtocolError('invalid map hit');
         seen |= 1 << sub;
         if (draft.hits.length >= MAXIMUM_HITS) throw new ProtocolError('too many map hits');
-        draft.hits.push({ x: tileX(key), y: tileY(key), level, kind: kind === 1 ? 'damage' : 'kill', value });
+        draft.hits.push({ x: tileX(key), y: tileY(key), level, subLayer: sub, kind: kind === 1 ? 'damage' : 'kill', value });
       }
     }
     const result: { local?: number[]; occluder?: Occluder } = {};

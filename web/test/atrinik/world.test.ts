@@ -31,6 +31,21 @@ test('a tile of a piece becomes the shared description', () => {
   assert.equal(cell.shown.length, 2);
 });
 
+test('things count from the floor of their own sub-layer, or from 0 without one', () => {
+  // A road at 48 over water, with a parapet and a pillar that begin at the water, and a lamp on the road.
+  const cell = one({
+    height: 48, ground: { ...GRASS, subLayer: 1 },
+    things: [{ ...WALL, z: -48 }, { ...WALL, subLayer: 2, z: -48 }, { layer: 'item', subLayer: 1, z: 2, fields: { image: 'table' } }, { layer: 'item', subLayer: 3, z: 0, fields: { image: 'table' } }, { layer: 'floor', z: -48, fields: { image: 'grass' } }],
+  });
+  const stands = Object.fromEntries(cell.shown.map(({ object }) => [object.layer, object.height ?? 0]));
+  assert.deepEqual(stands, { [LayerKind.FLOOR + 7]: 48, [LayerKind.FLOOR]: 0, [LayerKind.WALL]: 0, [LayerKind.WALL + 14]: 0, [LayerKind.ITEM + 7]: 2, [LayerKind.ITEM + 21]: 48 });
+});
+
+test('a thing may be larger along one side, or mirrored', () => {
+  const zoom = (fields: Record<string, number>) => one({ things: [{ layer: 'item', fields: { image: 'table', ...fields } }] }).shown[0]!.object.zoom;
+  assert.deepEqual([zoom({}), zoom({ scale: 1 }), zoom({ scale: 0.8 }), zoom({ scale_x: -1 }), zoom({ scale: 0.5, scale_y: 2 }), zoom({ scale: -1 })], [undefined, undefined, [80, 80], [-100, 100], [50, 200], [-100, -100]]);
+});
+
 test('several things of a kind get layers above each other', () => {
   const item = { layer: 'item', fields: { image: 'table' } };
   assert.deepEqual(one({ things: [item, item, item] }).shown.map(({ object }) => object.layer), [2, 9, 16]);
@@ -200,6 +215,45 @@ test('rooms never entered stay dark, and what is out of sight is dimmed', () => 
   assert.ok(tile(world, 0, 20, 23), 'the wall shows');
   assert.ok(tile(world, 1, 23, 23), 'and the roof');
   assert.deepEqual([tile(world, 0, 12, 12)!.fog, tile(world, 0, 30, 30)!.fog], [false, true]);
+});
+
+/** An opening from 4,4 to 6,6 with walls to the north and west of it, but a railing at 5,3, and floors around. */
+const RAILING = { ...WALL, opaque: false };
+const GALLERY = piece((x, y) => (x >= 4 && y >= 4 && x <= 6 && y <= 6 ? undefined : { ground: GRASS, zone: 2, ...((x === 3 || y === 3) && { things: [x === 5 ? RAILING : WALL] }) }));
+
+test('from upstairs, a hall below shows with its walls at the far edges of the opening', () => {
+  // One more level up there is a floor over 3,4 and a wall over 3,5.
+  const attic = piece((x, y) => (x === 3 && (y === 4 || y === 5) ? { ground: GRASS, things: y === 5 ? [WALL] : [] } : undefined));
+  const atlas = atlasOf({ hall: piece(() => ({ ground: GRASS, things: [WALL] })), upstairs: GALLERY, attic }, [[0, 0, 0, 'hall'], [1, 0, 0, 'upstairs'], [2, 0, 0, 'attic']]);
+  const from = (level: number) => Array.from({ length: 5 }, (_, y) => Array.from({ length: 8 }, (_, x) => (atlas.through(0, x, y + 3, level) ? '#' : '.')).join(''));
+  assert.deepEqual(from(1), ['...##.#.', '...####.', '...####.', '...####.', '........']);
+  assert.deepEqual(from(2), ['...##.#.', '....###.', '...####.', '...####.', '........']);
+});
+
+test('whoever goes upstairs still sees the walls of the hall that they were in', () => {
+  const { world, deliver } = start(0, 5.5, 5.5);
+  world.list(LIST);
+  world.use(pack());
+  deliver(1, piece((x, y) => ({ ground: GRASS, zone: 2, things: x === 3 || y === 3 ? [WALL] : [] })));
+  deliver(2, GALLERY);
+  world.fill();
+  assert.ok(tile(world, 0, 8, 8), 'seen from below');
+  world.see(message<Sight>({ case: 'sight', value: { tick: 2, things: [{ id: 7, position: position(1, 8.5, 8.5), facing: 0 }] } }));
+  world.own(performance.now() + 1000);
+  world.fill();
+  assert.equal(world.state!.player.level, 1);
+  assert.deepEqual([[5, 5], [3, 5], [6, 3], [5, 3], [8, 8]].map(([x, y]) => tile(world, 0, x!, y!) !== undefined), [true, true, true, false, false]);
+});
+
+test('the ground below a house is known for what stands on it, also while it does not show', () => {
+  const { world, deliver } = start();
+  world.list(LIST);
+  world.use(pack());
+  deliver(1, piece(() => ({ ground: GRASS, height: 50 })));
+  deliver(2, ROOFS);
+  world.fill();
+  assert.equal(tile(world, 0, 23, 23), undefined);
+  assert.deepEqual([[23, 23], [10, 10], [99, 99]].map(([x, y]) => world.cover.height(0, tileKey(x!, y!))), [50, 50, undefined]);
 });
 
 test('a room that was seen stays known, but its roof hides it from above', () => {

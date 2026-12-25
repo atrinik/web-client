@@ -5,13 +5,14 @@ import { EDGE } from '../assets/outline.ts';
 import type { Cover } from './cover.ts';
 import type { Spot } from './overlay.ts';
 import { Fades } from './fades.ts';
+import { baseOf, floorOf, floorsOf, groundOf } from './ground.ts';
 import type { Drawn, Stand } from './finds.ts';
 import { fogAround, HIDDEN, WATER } from './look.ts';
 import { Lighting } from './light.ts';
 import type { SkyTime } from './sky.ts';
 import type { Label } from './names.ts';
 import type { Figure, Live } from './source.ts';
-import { Grid, Sent, STOREY, TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
+import { Grid, KEPT, Sent, STOREY, TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
 import { heightOfRoof, isRoof, Roofer, roofOf, type Fall, type Roof } from './roofs.ts';
 import { Quarry, rockOf, type Rock } from './rocks.ts';
 import { hang, heightOf, isDoor, isPlain, LINTEL, pieceOf, type Joins, type Mason, type Piece } from './walls.ts';
@@ -193,6 +194,12 @@ export class Scene implements Drawn {
   readonly #sent = new Sent();
   readonly #fades: Fades;
   #state: MapState | undefined;
+  /** How high the open ground was where it was last known. It does not move, but goes out of sight below whoever is upstairs. */
+  readonly #seen = new Map<number, number>();
+  /** How high the ground is below storeys where nobody knows it, such as in rooms not seen yet: as the nearest known below the same building. */
+  #guessed: ReadonlyMap<number, number> = new Map();
+  /** Which whole maps the storeys were last put on the ground with. */
+  #version = 0;
   /** The highest level that is drawn: with a roof or the ground over the player, their own. */
   #top = Infinity;
   /** With which frame from now on the light is worked out for what came far off the screen; 0 if it is. */
@@ -241,9 +248,12 @@ export class Scene implements Drawn {
     if (this.#ownTall) yield over(OWN, live.label, live, this.#ownTall);
   }
 
-  /** The ground of a tile. */
-  spot(x: number, y: number, level: number): Spot {
-    return { x, y, height: this.#height(level, tileKey(x, y)) + level * STOREY };
+  /** The ground of a tile, or where things of one of its sub-layers stand, such as below a deck. */
+  spot(x: number, y: number, level: number, subLayer?: number): Spot {
+    const key = tileKey(x, y);
+    const tile = this.#state?.levels.get(level)?.get(key);
+    const height = tile && subLayer !== undefined ? this.#rest(level, key) + floorOf(tile, subLayer) : this.#height(level, key);
+    return { x, y, height: height + level * STOREY };
   }
 
   *lying(): Generator<Placed> {
@@ -320,7 +330,7 @@ export class Scene implements Drawn {
     for (let level = player.level + 1; level <= Math.max(...levels.keys()); level += 1) {
       const tiles = levels.get(level);
       const tile = tiles?.get(key);
-      if (!tiles || (this.#cover.get(level, key) ?? 0) > 0 || (tile && (floorOf(tile, 0, true) !== undefined || tile.occluder.bits & COVERS))) return player.level;
+      if (!tiles || (this.#cover.get(level, key) ?? 0) > 0 || (tile && (baseOf(tile) !== undefined || tile.occluder.bits & COVERS))) return player.level;
     }
     return Infinity;
   }
@@ -337,8 +347,13 @@ export class Scene implements Drawn {
     this.#top = top;
     const still = !update.reset && before && before.player.x === state.player.x && before.player.y === state.player.y;
     if (still && !moved && covered.size === 0 && before.levels.size === state.levels.size && [...before.levels.keys()].every((level) => state.levels.has(level)) && [...update.changed.values()].every((keys) => keys.size === 0)) return;
-    // Upper levels rest on the ground of the player's level and show only under the open sky, so either change concerns them all.
-    const everything = update.reset || moved || before === undefined;
+    // Upper levels show only under the open sky, so a change of that concerns them all.
+    const everything = update.reset || moved || before === undefined || before.ground !== state.ground;
+    // Storeys stand on the ground, also where only a whole map that has just come tells how high that is.
+    const { version } = this.#cover;
+    const rests = version !== this.#version;
+    this.#version = version;
+    const learned = this.#learn(update, before);
     const dirty = new Map<number, Set<number>>();
     const mark = (level: number, keys: Iterable<number>) => {
       const set = dirty.get(level) ?? new Set<number>();
@@ -349,8 +364,13 @@ export class Scene implements Drawn {
     for (const [level, tiles] of state.levels) {
       mark(level, everything ? tiles.keys() : (update.changed.get(level) ?? []));
       if (everything && this.#tiles.has(level)) mark(level, this.#tiles.get(level)!.keys());
-      if (!everything && level > state.player.level) mark(level, update.changed.get(state.player.level) ?? []);
+      if (!everything && level > (state.ground ?? 0)) mark(level, rests ? tiles.keys() : learned);
     }
+    // Knowing more of the ground may lift tiles far from there.
+    const guessed = this.#guess(state);
+    const other = [...new Set([...guessed.keys(), ...this.#guessed.keys()])].filter((key) => guessed.get(key) !== this.#guessed.get(key));
+    this.#guessed = guessed;
+    if (other.length > 0) for (const [level, tiles] of state.levels) if (level > (state.ground ?? 0)) mark(level, other.filter((key) => tiles.has(key)));
     // A tab in the background draws no frames, but what went meanwhile is gone.
     this.#fades.frame(now);
     this.#draw(dirty, now, false, before === undefined || update.reset);
@@ -496,6 +516,7 @@ export class Scene implements Drawn {
     for (const map of [this.#tiles, this.#placed, this.#upper, this.#built, this.#roofed, this.#rocky, this.#frames, this.#hung, this.#actors, this.#figures, this.#waiting, this.#ground, this.#lying, this.#revealed, this.#large]) map.clear();
     this.#levels.clear();
     this.#solid = new Set();
+    this.#seen.clear();
     this.#figured = -Infinity;
     this.#sent.forget();
   }
@@ -505,27 +526,83 @@ export class Scene implements Drawn {
     return this.shows(level) ? this.#state!.levels.get(level) : undefined;
   }
 
-  /** The height of a tile's lowest floor on its level, in art pixels. */
+  /** How high people stand on a tile, above the plain of its level, in art pixels. */
   #height(level: number, key: number): number {
     const tile = this.#state?.levels.get(level)?.get(key);
-    return this.#rest(level, key) + (tile ? floorOf(tile, 0, true) ?? 0 : 0);
+    return this.#rest(level, key) + (tile ? groundOf(tile) : 0);
   }
 
-  /** The part of it that the renderer knows and adds by itself: nothing where a cell has no floor. */
+  /** The height that the renderer knows and adds by itself, which is that of the water below a bridge: nothing where a cell has no floor. */
   #terrain(level: number, key: number): number {
     const tile = this.#state?.levels.get(level)?.get(key);
-    return tile && floorOf(tile, 0, true) !== undefined ? this.#height(level, key) : 0;
+    const base = tile && baseOf(tile);
+    return base === undefined ? 0 : this.#rest(level, key) + base;
   }
 
   /** Whatever the height of a tile's objects depends on besides themselves. */
   #footing(level: number, key: number): string | undefined {
-    return this.#shown(level)?.has(key) ? `${this.#rest(level, key)} ${this.#terrain(level, key)}` : undefined;
+    const tile = this.#shown(level)?.get(key);
+    return tile && `${this.#rest(level, key)} ${this.#terrain(level, key)} ${floorsOf(tile)}`;
   }
 
-  /** Levels above the player's rest on the ground there. */
+  /** Storeys stand on the open ground below them, wherever the player is, so that a house keeps its shape on the stairs. */
   #rest(level: number, key: number): number {
-    const state = this.#state!;
-    return level > state.player.level ? state.levels.get(state.player.level)?.get(key)?.height ?? 0 : 0;
+    const { ground = 0 } = this.#state!;
+    return level <= ground ? 0 : Math.max(0, this.#open(ground, key) ?? this.#guessed.get(key) ?? 0);
+  }
+
+  /** Remembers the open ground that an update shows, near the player. Returns the tiles where it is another now. */
+  #learn({ state, changed }: MapUpdate, before: MapState | undefined): Set<number> {
+    const { ground = 0, levels, player } = state;
+    const learned = new Set<number>();
+    const forget = (gone: (key: number) => boolean) => {
+      for (const key of this.#seen.keys()) if (gone(key)) {
+        this.#seen.delete(key);
+        learned.add(key);
+      }
+    };
+    const other = (before?.ground ?? 0) !== ground;
+    if (other) forget(() => true);
+    else if (before?.player.x !== player.x || before.player.y !== player.y) forget((key) => Math.max(Math.abs(tileX(key) - player.x), Math.abs(tileY(key) - player.y)) > KEPT);
+    const tiles = levels.get(ground);
+    for (const key of (other || !before?.levels.has(ground) ? tiles?.keys() : changed.get(ground)) ?? []) {
+      const tile = tiles?.get(key);
+      if (!tile || (tile.objects.size === 0 && tile.height === 0)) continue;
+      const height = groundOf(tile);
+      if (this.#seen.get(key) === height) continue;
+      this.#seen.set(key, height);
+      learned.add(key);
+    }
+    return learned;
+  }
+
+  /** How high the open ground is, if that is known. It does not show under a floor, but the whole map may tell it. */
+  #open(ground: number, key: number): number | undefined {
+    return this.#cover.height(ground, key) ?? this.#seen.get(key);
+  }
+
+  /** The ground below every storey where it is not known, from the nearest place that the building reaches; the higher one of two as near. */
+  #guess({ ground = 0, levels }: MapState): Map<number, number> {
+    const above = [...levels].flatMap(([level, tiles]) => (level > ground ? [tiles] : []));
+    const unknown = new Set<number>();
+    for (const tiles of above) for (const [key, { objects }] of tiles) if (objects.size > 0 && this.#open(ground, key) === undefined) unknown.add(key);
+    const guessed = new Map<number, number>();
+    // Mostly few tiles are unknown, so this begins with what is known around them.
+    const around = new Map<number, number>();
+    for (const key of unknown) for (const beside of besides(key)) {
+      if (unknown.has(beside) || around.has(beside) || !above.some((tiles) => (tiles.get(beside)?.objects.size ?? 0) > 0)) continue;
+      around.set(beside, this.#open(ground, beside)!);
+    }
+    const queue = [...around].sort(([, a], [, b]) => b - a);
+    for (let next = 0; next < queue.length && unknown.size > 0; next += 1) {
+      const [key, height] = queue[next]!;
+      for (const beside of besides(key)) {
+        if (!unknown.delete(beside)) continue;
+        guessed.set(beside, height);
+        queue.push([beside, height]);
+      }
+    }
+    return guessed;
   }
 
   /** Larger objects near tiles whose ground moved: they stand on their first tile, not on the one that names them. */
@@ -646,7 +723,7 @@ export class Scene implements Drawn {
     if (!piece && !roof && !rock) return false;
     this.#art.get(object.face); // The small map takes its colour from the picture.
     const subLayer = Math.floor(object.layer / LAYER_KINDS);
-    const up = this.#rest(level, key) + (floorOf(tile, subLayer, false) ?? 0) + (object.height ?? 0);
+    const up = this.#rest(level, key) + floorOf(tile, subLayer) + (object.height ?? 0);
     const foot = up + level * STOREY;
     const id = this.#next++;
     const rest: WorldObjectInput = { id, level, tile: [tileX(key), tileY(key)], anchor: 'standing', rank: LayerKind.WALL, subLayer: subLayer * 2, z: up - this.#terrain(level, key) };
@@ -815,7 +892,7 @@ export class Scene implements Drawn {
     if (object.part !== undefined) this.#large.set(level, (this.#large.get(level) ?? new Set<number>()).add(key));
     const [x, y] = firstTile(key, object);
     // Tilewright adds the height of the tile the art stands on, its first one.
-    const wanted = this.#rest(level, key) + (kind === LayerKind.FLOOR ? 0 : floorOf(tile, subLayer, false) ?? 0) + (object.height ?? 0);
+    const wanted = this.#rest(level, key) + (kind === LayerKind.FLOOR ? 0 : floorOf(tile, subLayer)) + (object.height ?? 0);
     const z = wanted - this.#terrain(level, tileKey(x, y));
     const living = kind === LayerKind.LIVING;
     const who = living ? this.#identify(object, level, tileX(key), tileY(key)) : undefined;
@@ -876,10 +953,12 @@ export class Scene implements Drawn {
     const first = shown[0]!;
     const flat = (kind === LayerKind.FLOOR || kind === LayerKind.FLOOR_MASK) && z === 0 && !footprint && !object.align && !object.off
       && !object.rotate && !object.zoom && first.frame.width <= TILE_WIDTH + 4 && first.frame.height <= FLAT;
-    const zoom = object.zoom?.map((percent) => (percent === 0 ? 1 : Math.min(MAXIMUM_SCALE, percent / 100)));
+    // Below 0 it is mirrored, which Tilewright cannot do yet, so only the size counts.
+    const zoom = object.zoom?.map((percent) => (percent === 0 ? 1 : Math.min(MAXIMUM_SCALE, Math.abs(percent) / 100))) as [number, number] | undefined;
     let alpha = (object.alpha ?? 255) / 255;
     if (object.flags & (State.INVISIBLE | State.ETHEREAL)) alpha *= 0.5;
     const [right, down] = onScreen(...object.off ?? MIDDLE);
+    const size = footprint ?? [1, 1];
     const least = Math.min(...shown.map(({ frame }) => Math.min(frame.width, frame.height)));
     return {
       id, level, tile: [x, y], anchor: flat ? 'ground' : 'standing', rank: kind, subLayer: subLayer * 2,
@@ -898,14 +977,15 @@ export class Scene implements Drawn {
         z, offset: [right + (object.align ?? 0), down],
         ...(footprint && { footprint }),
         ...((living || object.door) && { showThrough: living ? HIDDEN.living : HIDDEN.door }),
-        ...(zoom && { scale: [zoom[0]!, zoom[1]!] }),
+        ...(zoom && { scale: zoom }),
         ...(object.rotate && { rotation: object.rotate }),
         ...(object.glow && /^[0-9a-f]{6}$/i.test(object.glow.color) && {
           glow: { color: [...hex(object.glow.color), 0.8], radius: Math.min(3, least), ...(object.glow.speed && { pulseMillis: object.glow.speed * TICK_MS }) },
         }),
         ...(living && {
-          contact: { radius: 0.3, strength: 0.6 },
-          shadow: { height: Math.min(60, Math.max(...shown.map(({ frame }) => frame.height)) * 0.9), radius: 0.22 * Math.max(...(footprint ?? [1])) },
+          // Tilewright takes no more than half of the shorter side.
+          contact: { radius: Math.min(0.3 * Math.max(...size), Math.min(...size) / 2), strength: 0.6 },
+          shadow: { height: Math.min(60, Math.max(...shown.map(({ frame }) => frame.height)) * 0.9), radius: 0.22 * Math.max(...size) },
         }),
       }),
     };
@@ -983,14 +1063,13 @@ export class Scene implements Drawn {
     for (const [level, tiles] of state.levels) {
       const part = grid.part(tiles);
       const place = [...part.origin, part.width];
-      // Levels above follow the ground of the player's.
       const heights = new Array<number | null>(part.width * part.height).fill(null);
       const fog = new Uint8Array(grid.size);
       const tall = new Uint8Array(grid.size);
       for (const [key, tile] of tiles) {
         const at = grid.at(key);
         if (at < 0) continue;
-        const floor = floorOf(tile, 0, true);
+        const floor = baseOf(tile);
         if (floor !== undefined) heights[(tileY(key) - part.origin[1]) * part.width + tileX(key) - part.origin[0]] = this.#rest(level, key) + floor;
         if (tile.objects.size === 0) continue;
         this.#see(fog, at, key, tile);
@@ -1032,6 +1111,12 @@ export class Scene implements Drawn {
   }
 }
 
+/** The eight tiles around one. */
+function besides(key: number): number[] {
+  const [x, y] = [tileX(key), tileY(key)];
+  return [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]].map(([dx, dy]) => tileKey(x + dx!, y + dy!));
+}
+
 /** The first tile of an object, on which its picture stands; the wire names it on any that is in sight. */
 function firstTile(key: number, { part }: MapObject): readonly [number, number] {
   const shape = part === undefined ? undefined : SHAPES[part >> 4];
@@ -1039,22 +1124,6 @@ function firstTile(key: number, { part }: MapObject): readonly [number, number] 
   return [tileX(key) - ((part! & 15) % shape[0]), tileY(key) - Math.floor((part! & 15) / shape[0])];
 }
 const spotOf = (level: number, key: number, object: MapObject) => `${level} ${firstTile(key, object)}`;
-
-/** The height of the floor an object of a sub-layer stands on: its own or the next below. */
-function floorOf(tile: Tile, subLayer: number, lowest: boolean): number | undefined {
-  if (lowest) {
-    for (let sub = 0; sub < SUB_LAYERS; sub += 1) {
-      const floor = tile.objects.get(sub * LAYER_KINDS + LayerKind.FLOOR);
-      if (floor) return floor.height ?? 0;
-    }
-    return undefined;
-  }
-  for (let sub = subLayer; sub >= 0; sub -= 1) {
-    const floor = tile.objects.get(sub * LAYER_KINDS + LayerKind.FLOOR);
-    if (floor) return floor.height ?? 0;
-  }
-  return undefined;
-}
 
 const hex = (color: string): [number, number, number] =>
   [0, 2, 4].map((at) => parseInt(color.slice(at, at + 2), 16) / 255) as [number, number, number];

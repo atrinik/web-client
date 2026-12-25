@@ -23,12 +23,12 @@ const levels = (all: Levels) => {
   for (const [depth, body] of Object.entries(all)) out.u8(Number(depth)).u32(body.out.length).add(body);
   return out;
 };
-const meta = () => bytes().text('Town').text('song').text('').u8(0, 0).text('r').text('Region').text('/town');
-const fresh = (all: Levels, { at = [10, 10], parts = 0, side = 24 } = {}) =>
-  bytes().u8(1).add(meta()).u8(side, side, at[0]!, at[1]!, 0).u16(parts).add(levels(all)).done();
+const meta = (path = '/town') => bytes().text('Town').text('song').text('').u8(0, 0).text('r').text('Region').text(path);
+const fresh = (all: Levels, { at = [10, 10], parts = 0, side = 24, path = '/town' } = {}) =>
+  bytes().u8(1).add(meta(path)).u8(side, side, at[0]!, at[1]!, 0).u16(parts).add(levels(all)).done();
 const same = (x: number, y: number, all: Levels, parts = 0) => bytes().u8(0, x, y, 0).u16(parts).add(levels(all)).done();
-const connected = (side: number, shift: number[], x: number, y: number, all: Levels) =>
-  bytes().u8(2).add(meta()).u8(side, ...shift, x, y, 0).u16(0).add(levels(all)).done();
+const connected = (side: number, shift: number[], x: number, y: number, all: Levels, path = '/town') =>
+  bytes().u8(2).add(meta(path)).u8(side, ...shift, x, y, 0).u16(0).add(levels(all)).done();
 const part = (sequence: number, x: number, y: number, all: Levels) => bytes().u8(3, x, y, 0).u16(sequence).add(levels(all)).done();
 
 const word = (x: number, y: number, mask = 0) => (x << 11) | (y << 6) | mask;
@@ -63,10 +63,19 @@ test('reads a new map', () => {
   assert.deepEqual([...first!.changed].map(([level, keys]) => [level, [...keys]]), [[0, [tileKey(8, 8)]], [1, [tileKey(3, 4)]]]);
 });
 
+test('knows the level of the open ground by the name of the map', () => {
+  // A game may begin upstairs, and its levels count from there.
+  const { map, first } = start({ 0: tile(8, 8) }, { path: '/isles/world_6_44_1' });
+  assert.deepEqual([first!.state.player.level, first!.state.ground], [0, -1]);
+  const ways = [[10, -1, '/isles/world_6_44', -1], [10, -1, '/isles/world_6_44_-1', -1], [9, 1, '/isles/world_6_44', -1], [3, 0, '/isles/world_7_44', -1]] as const;
+  for (const [side, up, path, ground] of ways) assert.equal(map.read(connected(side, [0, 0, up], 10, 10, { 0: tile(8, 8) }, path))!.state.ground, ground, path);
+  for (const path of ['/town', '/isles/world_6_44', '/isles/rooms_12', '']) assert.equal(start({ 0: tile(8, 8) }, { path }).first!.state.ground, 0, path);
+});
+
 test('reads every field of a tile and an object', () => {
   const body = bytes().u16(word(2, 3, 0x2d)).u16(-40).u8(0).u16(2048).u16(-1, 0, 0, 0, 0, 5).u8(2)
     .u8(5).u16(300).u8(6, 0xff).u8(2).text('Orc').text('ff0000').u8(4, 3, 1, 6).u16(-4).u16(8)
-    .u32(0xfff).u8(128).u16(-90).u16(150, 80).u32(77).u8(1).u8(60).text('00ff00').u8(2).u8(-3, 0, 0, 0, 0)
+    .u32(0xfff).u8(128).u16(-90).u16(-150, 80).u32(77).u8(1).u8(60).text('00ff00').u8(2).u8(-3, 0, 0, 0, 0)
     .u8(11).u16(12).u8(0, 0x80).u32(0x800).u8(6, 1, 255, 128, 0)
     .u8(0x1b).u8(0b101).u16(1, 1, 1, 2, 2, 2).u8(2, 0, 1).u16(12).u8(6, 2).u16(0).u8(2, 0x1f, 0xa3).u16(0x3f0f, 0x4321).u8(9);
   const { first } = start({ 0: body });
@@ -78,11 +87,11 @@ test('reads every field of a tile and an object', () => {
   assert.deepEqual(found.objects.get(5), {
     layer: 5, face: 300, flags: 6, part: 2, name: 'Orc', nameColor: 'ff0000',
     animated: { speed: 4, direction: 3, flags: 1, state: 6 }, height: -4, infravision: true, align: 8, double: true,
-    alpha: 128, rotate: -90, zoom: [150, 80], target: { id: 77, friend: true }, health: 60, priority: true, secondPass: true,
+    alpha: 128, rotate: -90, zoom: [-150, 80], target: { id: 77, friend: true }, health: 60, priority: true, secondPass: true,
     glow: { color: '00ff00', speed: 2 }, roof: true, door: true, exit: true, emitter: { radius: -3, flicker: false, color: [0, 0, 0] },
   });
   assert.deepEqual(found.objects.get(11)?.emitter, { radius: 6, flicker: true, color: [255, 128, 0] });
-  assert.deepEqual(first!.hits, [{ x: 2, y: 3, level: 0, kind: 'damage', value: 12 }, { x: 2, y: 3, level: 0, kind: 'kill', value: 0 }]);
+  assert.deepEqual(first!.hits, [{ x: 2, y: 3, level: 0, subLayer: 0, kind: 'damage', value: 12 }, { x: 2, y: 3, level: 0, subLayer: 6, kind: 'kill', value: 0 }]);
 });
 
 test('a delta changes only what it names, and never an earlier state', () => {

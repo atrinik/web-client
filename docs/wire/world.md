@@ -224,7 +224,7 @@ Sources: `socket/request.c`, `libatrinik/socket.h`, `include/object.h`.
 |---|---|---|
 | 1 | u8 | alpha. Absent = opaque |
 | 2 | i16 | rotation, degrees |
-| 4 | u16, u16 | zoom x, y in percent; 0 or 100 = none |
+| 4 | i16, i16 | zoom x, y in percent; 0 or 100 = none, below 0 = mirrored along that axis |
 | 8 | u32, u8 | target id; 1 = friendly. On every living-layer object **except the viewer's own** |
 | 16 | u8 | HP percent (min 1); only on the viewer's current target |
 | 32 | none | priority; defined, never set by the server |
@@ -277,7 +277,7 @@ Sources: `include/object.h`, `server/move.c`, `server/object.c`, `doc/SPATIAL_3D
 |---|---|
 | Unit | pixels, positive = higher on screen |
 | What is sent | each object's **own** z. The server never adds the floor's z |
-| Relative or absolute? | **Add the floor's z of the same cell and sub-layer to the object's z.** [inf, high]: on raised floors, 12,094 of 12,558 authored walls and 5,047 of 5,053 floor masks have z 0 |
+| Relative or absolute? | **Add the floor's z of the same cell and sub-layer to the object's z.** [inf, high]: on raised floors, 12,094 of 12,558 authored walls and 5,047 of 5,053 floor masks have z 0. A sub-layer without a floor counts from 0, whatever floors the others have: the maps have about 550 such things over a raised floor |
 | Floor z | height of the tile itself; neighbouring floors with different z make slopes. Stretching rule: [OBS] |
 | Max step | 12 z |
 | Linked levels | a story and a tile count as the same length in the server's 3D geometry (sight, light). No pixel distance is stated |
@@ -530,6 +530,9 @@ What this client does, from looking at the art and at a running server. Nothing 
 |---|---|
 | Image anchor | bottom centre, at the front corner of the tile or of the whole footprint |
 | Sloped floors | Tilewright stretches them; neighbours more than 26 pixels apart are a cliff |
+| Where things stand | on the floor of their own sub-layer, at 0 without one, plus their own z. Marks and people of the new server are on the highest floor of the tile, damage numbers on the floor of the sub-layer that the server names |
+| Storeys | stand on the open ground below them, tile by tile, wherever the player is. So they keep their distances when the player goes upstairs, unlike with a base at the player's depth 0. Cellars and caves lift nothing. Which level is the ground follows from the map path: `world_6_44_1` is one level above it. Where the ground does not show, the map piece has its height, and without one it stays as high as it was last seen. Rooms nobody has looked into have none in either; there it is as high as at the nearest known place that the same building reaches, or 0 |
+| Mirrored pictures | at their size, but not turned over, which Tilewright cannot do yet |
 | Pixel distance between levels | 50: a full wall stands 50 pixels above its floor, and a floor that is missing counts 50 height units |
 | Map height flag | not used; heights always count |
 | Second copy of "double" | 24 pixels higher: a 38-pixel half wall then ends where the 62-pixel walls with windows do |
@@ -541,6 +544,7 @@ What this client does, from looking at the art and at a running server. Nothing 
 | Roofs | shapes instead of the pictures, chosen by face name: `roof_<kind>.1<n>1` for brick (red, brown and grey), thatch, wood and sandstone. n is 1 for a slope to the south, 7 east, 8 a hip, 4 a valley, 6 and 2 a hip that ends above another edge, 3 and 5 the strips over the walls to the west and north, and for thatch and sandstone 4 the corner between those. Only for a roof that has no name, animation, flag or other property. The maps lay all of a roof at one height, so only its outermost row slopes; the rest is level, with art laid on it as if the slope went on. Chimneys and level pieces (0) stay pictures |
 | Cave rock | shapes instead of the pictures, chosen by face name: `wall_cave1.1<n>1` and `wall_cave1b.1<n>1`. The name says which corners of the tile are high; rock falls towards where one can walk. Neighbours whose feet are no more than 8 pixels apart meet at their high corners, and rock that ends high towards the viewer has a side there. Only for rock on the wall layer that has no name, animation, flag, shift or other property. `wall_cave2` stays pictures |
 | Doors in stone walls | the server's picture, with the wall going on over it |
+| Levels below the player | through openings only. The server sends the tiles right below an opening, and leaves out those under the walls around it. The client adds these at the two far edges, from the map piece, if they were in sight before, with ground and walls as they were last seen; else a hall seen from upstairs had no walls and ended in black |
 | Levels above the player | not drawn with a roof or the ground over the player, wherever they are and whether remembered or still sent (from caves the server goes on sending roofs of the town above). CELESTIAL_STRUCTURE tells what is right above the player's cell, and only that: in a cave or hall two levels high it says open. There the client goes by a floor it knows higher up over the player, or by a level missing between two others, because the server cut away the ground over the player and nothing of that level was left. A hole of one cell does not count as open |
 | Coming and going | creatures, players and items fade in and out within 250 ms; what fades out is only a picture that cannot be clicked. Ground, walls, spells, the own figure and everything on a new map come at once, unless their pictures are still loading |
 
