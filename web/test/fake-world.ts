@@ -10,6 +10,10 @@ function check(object: Any): void {
   for (const name of ['alpha', 'rotation', 'showThrough', 'grayscale']) assert.ok(Number.isFinite(object[name] ?? 0), `${name} must be finite: ${object[name]}`);
 }
 
+function checkHeights({ elevation = 0, heights, values = heights?.values ?? [] }: Any): void {
+  for (const height of [elevation, ...values]) assert.ok(height === null || Number.isInteger(height), `heights must be integers: ${height}`);
+}
+
 /** Keeps what a scene sent to Tilewright. */
 export class FakeWorld {
   readonly objects = new Map<number, Any>();
@@ -27,6 +31,7 @@ export class FakeWorld {
 }
 for (const name of ['setLevel', 'setFog', 'setWalls', 'setAmbient', 'setLight']) {
   (FakeWorld.prototype as Any)[name] = function (this: FakeWorld, key: unknown, value: unknown) {
+    if (name === 'setLevel' && value !== null) checkHeights(value as Any);
     const map = (this.set[name] ??= new Map());
     if (value === null) map.delete(key);
     else map.set(key, value);
@@ -35,6 +40,7 @@ for (const name of ['setLevel', 'setFog', 'setWalls', 'setAmbient', 'setLight'])
 }
 for (const name of ['setHeights', 'setLighting', 'setBloom', 'setRoundFog', 'setGrade', 'setSlopeLight', 'setSky', 'setCutaway']) {
   (FakeWorld.prototype as Any)[name] = function (this: FakeWorld, value: unknown) {
+    if (name === 'setHeights') checkHeights(value as Any);
     (this.set[name] ??= new Map()).set('', value);
     return this;
   };
