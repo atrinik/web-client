@@ -15,6 +15,7 @@ import type { Figure, Live } from './source.ts';
 import { Grid, KEPT, Sent, STOREY, TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
 import { heightOfRoof, isRoof, Roofer, roofOf, type Fall, type Roof } from './roofs.ts';
 import { Quarry, rockOf, type Rock } from './rocks.ts';
+import { pivotOf } from './pivot.ts';
 import { hang, heightOf, isDoor, isPlain, LINTEL, pieceOf, type Joins, type Mason, type Piece } from './walls.ts';
 import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Off, type Tile } from './map.ts';
 
@@ -128,8 +129,6 @@ interface Rocky {
 const AROUND = [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] as const;
 
 const MIDDLE: Off = [0, 0];
-/** In the pictures of people, the body is so many art pixels to the right of the middle. */
-const ASIDE = 7;
 /** The key of the player's own name; those of figures count up from 1. */
 const OWN = 0;
 
@@ -139,6 +138,14 @@ const onScreen = (x: number, y: number): readonly [number, number] => [(x - y) *
 /** Which of several people on one tile stands before the others: 0 for its far corner, up to 13 for the near one. Lintels of doors come after that. */
 const depthOf = ({ x, y }: { readonly x: number; readonly y: number }, tile: readonly [number, number]): number =>
   Math.max(0, Math.min(2 * SUB_LAYERS - 1, Math.floor((x + y - tile[0] - tile[1] + 1) * SUB_LAYERS)));
+
+/**
+ * The point above the head of somebody who stands at a spot, for names and whatever else belongs there. It is over the middle
+ * of the tile, where the bodies in the pictures are, and at the top of the highest frame, so that it does not nod with their steps.
+ */
+const headOf = ({ x, y, height }: Spot, tall: Drawing['tall']): Spot =>
+  // A picture stands on the near corner of its tile, not on the middle.
+  ({ x, y, height: height + (tall?.height ?? 0) - TILE_HEIGHT / 2 });
 
 type Loose = Map<string, { actor: Actor; object: MapObject }>;
 /** An item that was on a tile before an update. */
@@ -235,17 +242,14 @@ export class Scene implements Drawn {
 
   /** The names of the figures and of the player, above their heads. */
   *labels(): Generator<Label> {
-    const aside = ASIDE / TILE_WIDTH;
-    // A picture stands on the near corner of its tile, not on the middle.
-    const over = (key: number, text: string, { x, y, height }: Point3, tall: Drawing['tall']): Label => ({ key, text, spot: { x: x + aside, y: y - aside, height: height + (tall?.height ?? 0) - TILE_HEIGHT / 2 } });
-    for (const [key, { figure, height, tall }] of this.#figures) if (figure.label) yield over(key, figure.label, { ...figure, height }, tall);
+    for (const [key, { figure, height, tall }] of this.#figures) if (figure.label) yield { key, text: figure.label, spot: headOf({ ...figure, height }, tall) };
     const [own, live] = [this.#own?.object, this.#live];
     if (!own || !live?.label || !this.#actors.has('self')) return;
     if (this.#ownTall?.face !== own.face) {
       const sprites = this.#framesOf(own).map((face) => this.#art.get(face));
       if (sprites.length > 0 && sprites.every((sprite) => sprite !== undefined)) this.#ownTall = { face: own.face, height: Math.max(...sprites.map(({ frame }) => frame.height)) };
     }
-    if (this.#ownTall) yield over(OWN, live.label, live, this.#ownTall);
+    if (this.#ownTall) yield { key: OWN, text: live.label, spot: headOf(live, this.#ownTall) };
   }
 
   /** The ground of a tile, or where things of one of its sub-layers stand, such as below a deck. */
@@ -267,12 +271,16 @@ export class Scene implements Drawn {
 
   stand(id: number): Stand | undefined {
     const [drawn, placed] = [this.#world.get(id), this.#placed.get(id)];
-    const frame = drawn?.frame ?? drawn?.animation?.frames[0]?.frame;
-    if (!drawn || !placed || !frame) return undefined;
+    const { frame, pivot } = (drawn && pictureOf(drawn)) ?? {};
+    if (!drawn || !placed || !frame || !pivot) return undefined;
     const [[x, y], [across, down]] = [drawn.tile, drawn.footprint ?? [1, 1]];
     const height = this.#terrain(placed.level, tileKey(x, y)) + (drawn.z ?? 0) + placed.level * STOREY;
     // Art stands on the front corner of its tiles. A spot is the middle of one.
-    return { foot: { x: x + across - 0.5, y: y + down - 0.5, height }, offset: drawn.offset ?? [0, 0], width: frame.width * (drawn.scale?.[0] ?? 1), height: frame.height * (drawn.scale?.[1] ?? 1) };
+    const [[right, low], [wide, high]] = [drawn.offset ?? [0, 0], drawn.scale ?? [1, 1]];
+    return {
+      foot: { x: x + across - 0.5, y: y + down - 0.5, height }, width: frame.width * wide, height: frame.height * high,
+      offset: [right + (frame.width / 2 - pivot[0]) * wide, low + (frame.height - pivot[1]) * high],
+    };
   }
 
   outline(id: number): Outline | undefined {
@@ -291,11 +299,11 @@ export class Scene implements Drawn {
     if (before === undefined) this.#world.update(id, { showThrough: HIDDEN.thing });
     if (before || (before === 0 && !shown.outline)) return;
     const drawn = this.#world.get(id)!;
-    const line = shown.outline ? this.#next++ : 0;
+    const [line, pivot] = [shown.outline ? this.#next++ : 0, pictureOf(drawn)?.pivot];
     this.#revealed.set(id, line);
     if (shown.outline) this.#world.put({
       id: line, level: drawn.level ?? 0, tile: drawn.tile, anchor: 'standing', rank: drawn.rank!, subLayer: drawn.subLayer! + 1,
-      ...shown.outline.sprite, z: (drawn.z ?? 0) - Math.round(EDGE * (drawn.scale?.[1] ?? 1)), offset: drawn.offset ?? [0, 0], showThrough: 1, emissive: true, pickable: false,
+      ...shown.outline.sprite, ...(pivot && { pivot: [pivot[0] + EDGE, pivot[1] + EDGE] }), z: drawn.z ?? 0, offset: drawn.offset ?? [0, 0], showThrough: 1, emissive: true, pickable: false,
       ...(drawn.footprint && { footprint: drawn.footprint }), ...(drawn.scale && { scale: drawn.scale }), ...(drawn.rotation && { rotation: drawn.rotation }),
     });
   }
@@ -834,8 +842,8 @@ export class Scene implements Drawn {
 
   /** Shows what hangs on a wall in the light before it. */
   #hang(hung: { readonly input: WorldObjectInput; text: string }, pieces: readonly Piece[]): void {
-    const { texture, frame, ...rest } = hung.input;
-    const faces = hang(pieces, texture as Sprite['texture'], frame!);
+    const { texture, frame, pivot, ...rest } = hung.input;
+    const faces = hang(pieces, texture as Sprite['texture'], frame!, pivot![0]);
     const text = faces.map(({ lightTile }) => lightTile!.join()).join(' ');
     if (text === hung.text) return;
     hung.text = text;
@@ -959,12 +967,13 @@ export class Scene implements Drawn {
     if (object.flags & (State.INVISIBLE | State.ETHEREAL)) alpha *= 0.5;
     const [right, down] = onScreen(...object.off ?? MIDDLE);
     const size = footprint ?? [1, 1];
+    const pivot = ({ frame }: Sprite) => pivotOf(frame, size, zoom, object.rotate);
     const least = Math.min(...shown.map(({ frame }) => Math.min(frame.width, frame.height)));
     return {
       id, level, tile: [x, y], anchor: flat ? 'ground' : 'standing', rank: kind, subLayer: subLayer * 2,
-      ...(shown.length === 1 ? { texture: first.texture, frame: first.frame } : {
+      ...(shown.length === 1 ? { texture: first.texture, frame: first.frame, pivot: pivot(first) } : {
         animation: {
-          frames: shown.map(({ texture, frame }) => ({ texture, frame, millis: Math.max(1, object.animated!.speed) * TICK_MS })),
+          frames: shown.map((sprite) => ({ texture: sprite.texture, frame: sprite.frame, pivot: pivot(sprite), millis: Math.max(1, object.animated!.speed) * TICK_MS })),
           ...(!living && { phaseMillis: (key * 7919) % 10_000 }),
         },
       }),
@@ -1123,6 +1132,8 @@ function firstTile(key: number, { part }: MapObject): readonly [number, number] 
   if (!shape) return [tileX(key), tileY(key)];
   return [tileX(key) - ((part! & 15) % shape[0]), tileY(key) - Math.floor((part! & 15) / shape[0])];
 }
+/** The picture of an object, or the first of several. */
+const pictureOf = ({ frame, pivot, animation }: WorldObjectInput) => (frame ? { frame, pivot } : animation?.frames[0]);
 const spotOf = (level: number, key: number, object: MapObject) => `${level} ${firstTile(key, object)}`;
 
 const hex = (color: string): [number, number, number] =>
