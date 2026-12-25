@@ -66,4 +66,12 @@ export class Renderers<R extends Made> {
   }
 }
 
-export const renderers = new Renderers((canvas, options) => TilewrightRenderer.create(canvas, options));
+/**
+ * How much drawing Tilewright takes on. It counts everything that is sent, on the screen or not, at the size it shows, so
+ * the largest zoom costs most: almost 290 million in the densest places of the maps, where its own limit of 268 million
+ * would stop the game, and up to 544 million once it counts large things in parts. This is twice that, rounded up to a
+ * power of two. Tilewright takes no more than 2 ** 32.
+ */
+export const MOST_SAMPLES = 2 ** 31;
+
+export const renderers = new Renderers((canvas, options) => TilewrightRenderer.create(canvas, { ...options, maximumRasterSamples: MOST_SAMPLES }));
