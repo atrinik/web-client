@@ -28,8 +28,6 @@ export interface Market {
   readonly money: bigint;
   /** The number of a picture. */
   face(image: string): number | undefined;
-  /** A talk is waited for, which can open another window. */
-  readonly talks: boolean;
   note(text: string): void;
 }
 
@@ -80,7 +78,11 @@ export class Trades implements Trade {
     const [offers, prices] = [new Map(before?.offers), new Map(before?.prices)];
     for (const part of coming.parts) {
       for (const id of part.offersGone) offers.delete(id);
-      for (const offer of part.offers) offers.set(offer.id, offer);
+      for (const offer of part.offers) {
+        const known = offers.get(offer.id);
+        // It always gives the same, and what was looked up about it is kept with it.
+        offers.set(offer.id, known?.gets.case === 'item' ? { ...offer, gets: known.gets, costs: known.costs } : offer);
+      }
       for (const item of part.pricesGone) prices.delete(item);
       // What is said about an item replaces all prices that it had.
       for (const item of new Set(part.prices.map((one) => one.item))) prices.set(item, part.prices.filter((one) => one.item === item));
@@ -112,8 +114,8 @@ export class Trades implements Trade {
   /** The answer to a request. Returns whether it was one of these. */
   answered(request: number): boolean {
     if (this.#ends.delete(request)) {
-      // It ended whatever was open by then. What opens after that comes from a talk that is still to be answered.
-      if (!this.#market.talks) this.ended();
+      // It ended whatever an earlier answer has opened. A later one comes after this.
+      this.ended();
       return true;
     }
     if (this.#asked?.request !== request) return false;

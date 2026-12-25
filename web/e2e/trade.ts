@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 import type { Page, WebSocketRoute } from 'playwright-core';
 import type { Play } from '../src/atrinik/play.ts';
-import { atMost, BROWSERS, local, pageWith, screenshots } from './local.ts';
+import { atMost, BROWSERS, local, pageWith, screenshots, secret } from './local.ts';
 
 const [name = 'chromium', directory = 'e2e/screenshots'] = process.argv.slice(2);
 assert.ok(name in BROWSERS, `one of ${Object.keys(BROWSERS).join(', ')}`);
@@ -65,7 +65,7 @@ async function until(page: Page, what: string, holds: (now: State) => boolean, s
 }
 async function logIn(who: Who, page: Page): Promise<void> {
   await page.fill('[name=account]', `${who} ${letters}`);
-  await page.fill('[name=password]', password);
+  await secret(page, 'password', password);
   await page.getByRole('button', { name: 'Log in' }).last().click();
   await page.getByRole('listitem').getByRole('button').first().click();
   await inWorld(page);
@@ -180,7 +180,7 @@ try {
     await page.goto(pageWith({ backend: 'webgl2', server }));
     await page.getByRole('button', { name: 'New test server' }).click();
     await page.getByRole('button', { name: 'New account' }).click();
-    for (const [field, value] of Object.entries({ account: `${who} ${letters}`, password, again: password, invite: readFileSync(inviteFile, 'utf8').trim() })) await page.fill(`[name=${field}]`, value);
+    for (const [field, value] of Object.entries({ account: `${who} ${letters}`, password, again: password, invite: readFileSync(inviteFile, 'utf8').trim() })) await secret(page, field, value);
     await page.getByRole('button', { name: 'Create account' }).click();
     await page.getByLabel('Character name').fill(`${who} ${letters}`);
     await page.getByRole('button', { name: 'Create character' }).click();
@@ -223,6 +223,21 @@ try {
   await ada.keyboard.press('Enter');
   const torches = await until(ada, 'the torches', ({ money }) => money < 2650, 10);
   assert.deepEqual([torches.money, torches.items.includes('3 torches')], [2620, true]);
+  // The field keeps the keys, so digits are a new count and no answer to the talk. A held key buys once.
+  await until(ada, 'the answer', ({ waits, news }) => !waits && news !== '', 10);
+  await ada.waitForTimeout(500);
+  await ada.keyboard.type('2');
+  assert.equal(await ada.getByLabel('How many').inputValue(), '2');
+  await ada.keyboard.down('Enter');
+  for (let n = 0; n < 12; n += 1) {
+    await ada.waitForTimeout(100);
+    await ada.keyboard.down('Enter');
+  }
+  await ada.keyboard.up('Enter');
+  const held = await state(ada);
+  assert.deepEqual([held.money, held.items.includes('5 torches'), held.text !== undefined, held.title !== undefined], [2600, true, true, true]);
+  await ada.keyboard.press('Escape');
+  assert.equal((await state(ada)).text, held.text, 'this only leaves the field');
   // The inventory lies over it for a while.
   await ada.keyboard.press('i');
   await ada.getByRole('region', { name: 'Inventory' }).waitFor();
@@ -245,7 +260,7 @@ try {
     await shot('Bo', 'sold-out');
     assert.ok(await ware(bo, /^dagger/).evaluate((line) => line.getBoundingClientRect().bottom <= line.closest('.body')!.getBoundingClientRect().bottom + 1), 'what is chosen stays in view');
     ok('only one gets the last dagger, and both see that it is sold out');
-  }
+  } else ok('the smith has more than one dagger, so nobody competes for it # SKIP');
 
   await cut('Ada');
   const after = await until(ada, 'the things after a cut', ({ items }) => items.length > 0);
@@ -258,10 +273,15 @@ try {
     await press(who, 'Sell');
     const { money } = await state(page);
     await choose(who, /^40 arrows/);
-    await press(who, /^All/);
+    // All but one, and then the last, for which there is nothing to say.
+    await window_(page).getByLabel('How many').fill('39');
+    const most = await deal(who, /^Sell for/);
+    assert.ok(most.money > money && most.news.startsWith('You sell 39 arrows'), most.news);
+    await ware(page, /^arrow/).waitFor();
+    assert.equal(await window_(page).getByLabel('How many').count(), 0);
     await shot(who, 'sell');
     const now = await deal(who, /^Sell for/);
-    assert.ok(now.money > money && now.news.startsWith('You sell 40 arrows'), now.news);
+    assert.ok(now.money > most.money && now.news.startsWith('You sell arrow'), now.news);
     await until(page, 'the end of the arrows', ({ items, wares }) => !items.some((one) => one.includes('arrow')) && !wares['sell']!.some(({ name: called }) => called.includes('arrow')), 10);
   }
   ok('each sells what they have found');
@@ -279,7 +299,17 @@ try {
   await walk(ada, 24, 1660, 1.5);
   await until(ada, 'the end of the trade', ({ title }) => title === undefined);
   assert.equal(await window_(ada).count(), 0);
+  await visit('Ada', 'Conbran');
+  // One thing after the other: first what is said, then the trade.
+  await ada.keyboard.press('Escape');
+  await until(ada, 'the end of the talk', ({ text, title }) => text === undefined && title !== undefined, 10);
+  await ada.keyboard.press('Escape');
+  await until(ada, 'the end of the trade', ({ title }) => title === undefined, 10);
+  // On the phone the talk lies behind the trade.
+  const said = bo.locator('.dialogue');
+  assert.deepEqual([await said.count(), await said.isVisible()], [1, false]);
   await bo.getByRole('button', { name: /^Close Conbran/ }).tap();
+  await said.waitFor({ state: 'visible' });
   await bo.waitForTimeout(500);
   assert.equal((await state(bo)).title, undefined);
   ok('walking away ends it, and so does closing it');

@@ -30,6 +30,9 @@ const ANNOUNCE_MS = 4000;
 /** And how long the dark, as in the style sheet. */
 const DARK_MS = 2400;
 
+/** What is said as a trade opens comes so soon after it. */
+const TOGETHER_MS = 500;
+
 /** Holds the canvas, which belongs to the game and not to the page. */
 function World({ play }: { play: Play }) {
   const place = useRef<HTMLDivElement>(null);
@@ -113,19 +116,20 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
   };
   /** On a phone, where both take the same place, a window that was opened after the last words lies over them. In Classic it lies behind. */
   const raised = useSignal(false);
-  /** What is said as a trade opens belongs to it, and lies behind it. */
-  const opens = useRef(false);
-  useEffect(() => {
-    raised.value = opens.current && stall !== undefined;
-    opens.current = false;
-  }, [dialogue]);
   const close = () => (open.value = '');
+  const before = useRef({ dialogue, key: stall?.key, since: 0 });
   useEffect(() => {
-    if (!stall) return;
-    putAway();
-    close();
-    raised.value = opens.current = true;
-  }, [stall?.key]);
+    const { dialogue: said, key, since } = before.current;
+    const opens = stall !== undefined && stall.key !== key;
+    before.current = { dialogue, key: stall?.key, since: opens ? performance.now() : since };
+    if (opens) {
+      putAway();
+      close();
+      raised.value = true;
+    }
+    // What is said as a trade opens belongs to it, and lies behind it. It comes with the next message.
+    else if (dialogue !== said && (stall === undefined || performance.now() - since > TOGETHER_MS)) raised.value = false;
+  }, [dialogue, stall?.key]);
   const closeChat = () => { if (open.value === 'chat') close(); };
   /** The line for typing is to have the focus as soon as it shows. */
   const typing = useRef(false);

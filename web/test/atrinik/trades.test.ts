@@ -21,8 +21,9 @@ const SPELL: Offer = { id: 40, price: 6_000_000n, gets: { case: 'spell', value: 
 
 function start(items: Carried = [goods(1, 'arrow', { count: 50 }), goods(2, 'ring', { identified: false, count: 3 })], copper = 1000n) {
   const [asked, notes]: [unknown[][], string[]] = [[], []];
-  const around = { now: 0, talks: false };
-  const things = new Belongings({ ask: () => 900 + notes.length, face: ({ image }) => image.length, note: () => undefined });
+  const around = { now: 0 };
+  const looked: unknown[] = [];
+  const things = new Belongings({ ask: (what) => 900 + looked.push(what), face: ({ image }) => image.length, note: () => undefined });
   const carries = (value: Carrying) => things.inventory(message<Told>({ case: 'inventory', value }));
   const carry = (money: bigint) => carries({ money: { copper: money, grams: 1 } });
   carries({ isStart: true, items, money: { copper, grams: 1 }, load: { grams: 1, limitGrams: 9 } });
@@ -35,7 +36,7 @@ function start(items: Carried = [goods(1, 'arrow', { count: 50 }), goods(2, 'rin
     accept: (offer, count, price, item) => ask({ case: 'accept', value: { request: 1, offer, count, price, item } }, 'accept', offer, count, price, item),
     sell: (thing, item, count, price) => ask({ case: 'sell', value: { request: 1, thing, item, count, price } }, 'sell', thing, item, count, price),
     end: () => ask({ case: 'endTrade', value: { request: 1 } }, 'end'),
-    face: (image) => image.length, get talks() { return around.talks; }, note: (text) => notes.push(text),
+    face: (image) => image.length, note: (text) => notes.push(text),
   });
   const tell = (value: Trading) => {
     trades.receive(message<Message>({ case: 'trade', value: { thing: 7, ...value } }));
@@ -53,7 +54,7 @@ function start(items: Carried = [goods(1, 'arrow', { count: 50 }), goods(2, 'rin
     around.now += 1000;
     return trades.news.value?.text;
   };
-  return { trades, things, asked, notes, around, carry, tell, open, counter, ware, done, refuse };
+  return { trades, looked, asked, notes, around, carry, tell, open, counter, ware, done, refuse };
 }
 
 test('goods, services and what sells each have their counter', () => {
@@ -127,10 +128,15 @@ test('a changed price is shown before anything is bought at it', () => {
 });
 
 test('what others buy does not hold up the player', () => {
-  const { open, ware, trades, asked } = start();
+  const { open, ware, trades, asked, looked } = start();
   open([offer(1, 'sword', 350_000n, { isLimited: true, stock: 5 })]);
+  const studied = () => {
+    ware('buy', 'sword').study!();
+    return looked.length;
+  };
+  studied();
   trades.receive(message<Message>({ case: 'trade', value: { thing: 7, offers: [offer(1, 'sword', 350_000n, { isLimited: true, stock: 4 })] } }));
-  assert.deepEqual([ware('buy', 'sword').note, ware('buy', 'sword').most], ['4 left', 4]);
+  assert.deepEqual([ware('buy', 'sword').note, ware('buy', 'sword').most, studied()], ['4 left', 4, 1], 'and nothing is looked up again');
   ware('buy', 'sword').deal(1).run!();
   assert.equal(asked.length, 1);
 });
@@ -206,7 +212,7 @@ test('other things can be the price', () => {
 });
 
 test('closing goes at once, and what was on its way does not open it again', () => {
-  const { trades, open, tell, asked, done, around } = start();
+  const { trades, open, tell, asked, done } = start();
   open([offer(1, 'sword', 1_000n)]);
   trades.close();
   assert.deepEqual([trades.stall.value, asked], [undefined, [['end']]]);
@@ -216,12 +222,11 @@ test('closing goes at once, and what was on its way does not open it again', () 
   open([offer(3, 'bow', 1n)]);
   done();
   assert.equal(trades.stall.value, undefined);
-  // And one that a talk opens after it, with both answers together.
+  // And one that a talk opens after it.
   open([offer(4, 'bow', 1n)]);
   trades.close();
-  around.talks = true;
-  open([offer(5, 'bow', 1n)]);
   done();
+  open([offer(5, 'bow', 1n)]);
   assert.equal((trades.stall.value as Stall | undefined)?.counters[0]!.wares.length, 1);
   assert.equal(trades.answered(99), false);
   assert.equal(trades.denied(99, Reason.GONE), false);

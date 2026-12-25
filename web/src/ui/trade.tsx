@@ -1,5 +1,5 @@
 import { useSignal } from '@preact/signals';
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import type { Library } from '../assets/library.ts';
 import type { Having } from '../play/play.ts';
 import type { Stall, Ware } from '../play/trade.ts';
@@ -17,27 +17,46 @@ function Offered({ play: { trade }, library, ware }: Around & { ware: Ware }) {
   const thing = ware.things?.find(({ id }) => id === chosen.value);
   useEffect(() => thing?.study?.());
   const most = ware.things ? Math.min(ware.most, thing?.count ?? 1) : ware.most;
-  // A service is for the whole stack unless the player says otherwise.
-  const count = typed.value === undefined ? (ware.things ? most : 1) : Number(typed.value);
-  const isWrong = typed.value === '' || !Number.isInteger(count) || count < 1 || count > Math.max(1, most);
+  // Where there is no choice, what was typed before does not count.
+  const own = most > 1 ? typed.value : undefined;
+  const count = own === undefined ? 1 : Number(own);
+  const isWrong = own === '' || !Number.isInteger(count) || count < 1 || count > Math.max(1, most);
   const { label, after, gives, problem, run } = ware.deal(isWrong ? 1 : count, thing?.id);
+  // For all of them unless the player says otherwise. It stays at that, also if the stack grows.
+  const choose = (id: number) => {
+    chosen.value = id;
+    typed.value = String(Math.min(ware.most, ware.things?.find((one) => one.id === id)?.count ?? 1));
+  };
   const set = (to: number) => (typed.value = String(Math.max(1, Math.min(most, to))));
-  const waits = trade.waits.value;
+  const [waits, news] = [trade.waits.value, trade.news.value];
+  const field = useRef<HTMLInputElement>(null);
+  /** The last deal was made from the field, which then keeps the keys: digits would answer a talk. */
+  const inField = useRef(false);
+  useLayoutEffect(() => {
+    if (news?.isBad === false) typed.value = undefined;
+    if (news && inField.current && document.activeElement === field.current) field.current?.select();
+  }, [news]);
   return (
     <Details name={ware.name} facts={ware.facts} text={ware.text}>
       {ware.things && ware.things.length > 0 && (
         <div class="for-which">
-          <Slots label="For which of your things" things={ware.things} library={library} chosen={thing?.id} choose={(id) => { chosen.value = id; typed.value = undefined; }} act={() => undefined} />
+          <Slots label="For which of your things" things={ware.things} library={library} chosen={thing?.id} choose={choose} act={() => undefined} />
           {thing && <p><strong>{thing.called}</strong> <small>{thing.facts.join(' · ')}</small></p>}
         </div>
       )}
       {/* A held key buys once. */}
-      <form class="deal" onKeyDown={(event) => { if (event.repeat && event.key === 'Enter') event.preventDefault(); }}
-        onSubmit={(event) => { event.preventDefault(); if (isWrong || waits || !run) return; leaveField(); run(); }}>
+      <form class="deal" onPointerDown={() => (inField.current = false)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            if (event.repeat) event.preventDefault();
+            inField.current = event.target === field.current;
+          } else if (event.key === 'Escape' && event.target === field.current) field.current?.blur();
+        }}
+        onSubmit={(event) => { event.preventDefault(); if (isWrong || waits || !run) return; if (!inField.current) leaveField(); run(); }}>
         {most > 1 && (
           <div class="row count">
             <button type="button" aria-label="One less" disabled={!isWrong && count <= 1} onClick={() => set(isWrong ? 1 : count - 1)}>−</button>
-            <input aria-label="How many" inputMode="numeric" autocomplete="off" aria-invalid={isWrong} value={typed.value ?? count} onFocus={(event) => event.currentTarget.select()}
+            <input ref={field} aria-label="How many" inputMode="numeric" autocomplete="off" aria-invalid={isWrong} value={own ?? count} onFocus={(event) => event.currentTarget.select()}
               onInput={(event) => (typed.value = event.currentTarget.value.trim())} />
             <button type="button" aria-label="One more" disabled={!isWrong && count >= most} onClick={() => set(isWrong ? 1 : count + 1)}>+</button>
             {(ware.hasAll || ware.things) && <button type="button" onClick={() => set(most)}>All {most}</button>}

@@ -125,14 +125,14 @@ export class Play implements AnyPlay {
         talk.greet(target?.canTalk ? target.id : undefined);
       };
     }
-    const { inventory: things, talk: talks } = this;
-    if (deal && things && talks) {
+    const { inventory: things } = this;
+    if (deal && things) {
       this.trade = new Trades({
         now: link.now, carried: () => things.carried(), show: (item) => things.show(item), offered: (items) => things.offered(items), get money() { return things.copper; },
         accept: (offer, count, price, item) => deal((request) => ({ case: 'accept', value: { request, offer, count, price, item } })),
         sell: (thing, item, count, price) => deal((request) => ({ case: 'sell', value: { request, thing, item, count, price } })),
         end: () => deal((request) => ({ case: 'endTrade', value: { request } })),
-        face: (image) => this.#pack.value?.face(image, false), get talks() { return talks.waits.peek(); }, note: (text) => this.note(text),
+        face: (image) => this.#pack.value?.face(image, false), note: (text) => this.note(text),
       });
     }
     this.moving = new Steering({
