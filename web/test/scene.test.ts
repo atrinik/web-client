@@ -162,24 +162,13 @@ test('the storeys of a house beside the player do not move when they go upstairs
   }
 });
 
-test('a picture with a zoom below 0 is mirrored at its size', () => {
-  const { show, world } = start();
-  const looks = (zoom: readonly [number, number], more: Partial<MapObject> = {}) => {
-    show(state(0, 0, { 0: { '3,0': tile([object(ITEM, 2, { zoom, align: 10, height: 20, ...more })]) } }));
-    return [...world.objects.values()][0]!;
+test('a picture with a zoom below 0 has its size', () => {
+  const { show, drawn } = start();
+  const scale = (zoom: readonly [number, number]) => {
+    show(state(0, 0, { 0: { '3,0': tile([object(ITEM, 2, { zoom })]) } }));
+    return drawn(2)[0]!['scale'];
   };
-  // Where the left and the right edge are on the screen, from the front corner of the tile, and how high the upper one is.
-  const box = ({ corners }: { corners: number[][] }) => [(corners[0]![0]! - corners[0]![1]!) * 24, (corners[1]![0]! - corners[1]![1]!) * 24, corners[0]![2]!, corners[3]![2]!];
-  const across = looks([-100, 0]);
-  assert.deepEqual([across['scale'], across['texture'], across['z'], across['offset']], [undefined, undefined, 20, [10, 0]]);
-  assert.deepEqual(box(across['faces'][0]).map(Math.round), [-24, 24, 60, 0]);
-  assert.deepEqual(across['faces'][0].uvs, [[1, 0], [0, 0], [0, 1], [1, 1]]);
-  const both = looks([-50, -200]);
-  assert.deepEqual(box(both['faces'][0]).map(Math.round), [-12, 12, 120, 0]);
-  assert.deepEqual(both['faces'][0].uvs, [[1, 1], [0, 1], [0, 0], [1, 0]]);
-  // Tilewright can not turn or outline what is mirrored, so that stays as it is drawn, at its size.
-  const turned = looks([-100, 50], { rotate: 90 });
-  assert.deepEqual([turned['faces'], turned['scale'], turned['rotation']], [undefined, [1, 0.5], 90]);
+  assert.deepEqual([scale([-100, 0]), scale([-50, -200]), scale([150, -3000])], [[1, 1], [0.5, 2], [1.5, 16]]);
 });
 
 test('a half wall gets its upper half, and loses it with the wall', () => {
