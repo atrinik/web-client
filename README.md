@@ -170,8 +170,8 @@ read the journal, take her stick from the treant, each their own, and bring it b
 and the command gets the word `treant`, for near the one with the stick and strong enough to win, or `tavern`, for beside Melanye.
 
 `npm run e2e:trade -- chromium` trades on the new server: two people, one of them on a small screen with a finger, buy a sword from the smith Conbran, sell loot, have
-something identified, and let the priest Conuld end a weakness, also over a cut and a new start of the server. It needs the same two, and the command gets the word
-`smith` or `priest`. The head of `e2e/trade.ts` says what the characters are to have then.
+something identified, let the priest Conuld end a weakness, and learn a spell from Feldain, also over a cut and a new start of the server. It needs the same two, and the command gets the word
+`smith`, `priest` or `teacher`. The head of `e2e/trade.ts` says what the characters are to have then.
 
 The gateway's `-record DIRECTORY` keeps what a local server sends, for decoder
 tests. Use it with throwaway accounts only.

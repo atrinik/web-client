@@ -25,14 +25,15 @@ export function Bar({ label, value, maximum, fill, text, thin = false }: {
   );
 }
 
-/** A window; `below` stays in sight while the rest scrolls. */
-export function Window({ title, close, below, kind = '', children }: { title: string; close?: () => void; below?: ComponentChildren; kind?: string; children: ComponentChildren }) {
+/** A window; `above` and `below` stay in sight while the rest scrolls. */
+export function Window({ title, close, above, below, kind = '', children }: { title: string; close?: () => void; above?: ComponentChildren; below?: ComponentChildren; kind?: string; children: ComponentChildren }) {
   return (
     <section class={`window${below ? ' long' : ''}${kind && ` ${kind}`}`} aria-label={title}>
       <header>
         <h2>{title}</h2>
         {close && <button class="close" aria-label={`Close ${title}`} onClick={close}>×</button>}
       </header>
+      {above}
       <div class="body" tabIndex={0} onClick={letGo}>{children}</div>
       {below}
     </section>

@@ -188,10 +188,11 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .money input { width: 6rem; padding: 0.25rem 0.5rem; }
 .refused { position: absolute; z-index: 1; bottom: 9.5rem; left: 50%; width: max-content; max-width: min(28rem, calc(100vw - 2 * var(--gap))); padding: 0.5rem 0.9rem; transform: translateX(-50%); color: var(--loud); pointer-events: none; }
 /* Goods with their prices, one line each. */
+.trade > .tabs { flex: none; }
 .wares { display: grid; gap: 3px; }
 .ware { display: flex; gap: 0.6rem; align-items: center; width: 100%; min-height: 42px; padding: 0.25rem 0.6rem; text-align: left; }
 .ware > .icon { flex: none; }
-.ware > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ware > .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .ware[aria-pressed=true] { outline: 2px solid #dfe5ea; outline-offset: -2px; }
 .ware.gone { opacity: 0.6; }
 .price { flex: none; max-width: 48%; text-align: right; font-variant-numeric: tabular-nums; }
@@ -203,7 +204,7 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .for-which .slots { max-height: 8.5rem; overflow: auto; scrollbar-width: thin; }
 .for-which p { margin-top: 0.4rem; }
 /* It keeps its room, so that no button moves from under the pointer. */
-.news { min-height: 2.6em; }
+.outcome { min-height: 2.6em; }
 /* What is worn, in the shape of a body. */
 .body-places { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 2px; }
 .body-places .slot { width: auto; height: auto; padding: 3px 2px 2px; }

@@ -1,5 +1,5 @@
 import { useSignal } from '@preact/signals';
-import { useEffect } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import type { Library } from '../assets/library.ts';
 import type { Having } from '../play/play.ts';
 import type { Stall, Ware } from '../play/trade.ts';
@@ -51,13 +51,22 @@ function Offered({ play: { trade }, library, ware }: Around & { ware: Ware }) {
 }
 
 function Wares({ wares, library, chosen, choose }: { wares: readonly Ware[]; library: Library | undefined; chosen: string | undefined; choose: (id: string) => void }) {
+  const list = useRef<HTMLUListElement>(null);
+  // What is told about the chosen one takes room from the list, and more of it when the server has told more.
+  useEffect(() => {
+    const body = list.current?.closest('.body');
+    if (!body || chosen === undefined) return;
+    const sizes = new ResizeObserver(() => body.querySelector('.ware[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' }));
+    sizes.observe(body);
+    return () => sizes.disconnect();
+  }, [chosen]);
   return (
-    <ul class="wares">
+    <ul class="wares" ref={list}>
       {wares.map(({ id, face, name, price, note, most }) => (
         <li key={id}>
           <button class={most === 0 ? 'ware gone' : 'ware'} aria-pressed={id === chosen} onClick={() => choose(id)}>
-            <Icon library={library} face={face} size={32} />
-            <span>{name}</span>
+            {face !== undefined && <Icon library={library} face={face} size={32} />}
+            <span class="what">{name}</span>
             <span class="price">{price}{note && <small>{note}</small>}</span>
           </button>
         </li>
@@ -80,16 +89,18 @@ export function TradeWindow({ play, library, stall }: Around & { stall: Stall })
     <>
       {ware && <Offered key={ware.id} play={play} library={library} ware={ware} />}
       <div class="money">
-        <p class={news?.isBad ? 'news loud' : 'news'} role="status">{news?.text}</p>
+        <p class={news?.isBad ? 'outcome loud' : 'outcome'} role="status">{news?.text}</p>
         <div class="row"><strong>Money</strong><span>{money}</span></div>
       </div>
     </>
   );
+  const above = (
+    <div class="tabs" role="group" aria-label="What to do">
+      {counters.map(({ id, name }) => <button key={id} aria-pressed={id === counter.id} onClick={() => { tab.value = id; trade.news.value = undefined; }}>{name}</button>)}
+    </div>
+  );
   return (
-    <Window title={title} close={() => trade.close()} below={below} kind="trade">
-      <div class="tabs" role="group" aria-label="What to do">
-        {counters.map(({ id, name }) => <button key={id} aria-pressed={id === counter.id} onClick={() => { tab.value = id; trade.news.value = undefined; }}>{name}</button>)}
-      </div>
+    <Window title={title} close={() => trade.close()} above={above} below={below} kind="trade">
       {counter.wares.length === 0 ? <p class="quiet">{counter.empty}</p> : (
         <Wares key={counter.id} wares={counter.wares} library={library} chosen={ware?.id} choose={(id) => { chosen.value = { ...chosen.value, [counter.id]: id }; trade.news.value = undefined; }} />
       )}

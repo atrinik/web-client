@@ -1,13 +1,14 @@
 /**
  * Two people on a local new server trade in Brynknot side by side, one with the mouse and the keys and one with a
  * finger on a small screen: they buy a sword from the smith, sell what they have found, and let the priest end the
- * weakness after a death. In between the line is cut and the server starts again.
+ * weakness after a death. At last they learn a spell. In between the line is cut and the server starts again.
  *
  *   ATRINIK_INVITE_FILE=path ATRINIK_RESTART=command npm run e2e:trade -- [chromium|firefox|webkit] [directory for screenshots]
  *
  * The command starts the server again with the same state, after putting all characters somewhere. It gets one more
  * word: `smith`, beside the smith Conbran, with 3000 copper coins, 40 arrows and a sword that is not identified, and
- * weak from a death; or `priest`, beside the priest Conuld, with nothing else changed. If the smith has just one
+ * weak from a death; `priest`, beside the priest Conuld, with nothing else changed; or `teacher`, beside Feldain, with
+ * 20000 copper coins. If the smith has just one
  * dagger left, both try to buy it.
  */
 import assert from 'node:assert/strict';
@@ -70,7 +71,7 @@ async function logIn(who: Who, page: Page): Promise<void> {
   await inWorld(page);
 }
 /** The server starts anew, and everybody comes back to it. */
-async function anew(what: 'smith' | 'priest'): Promise<void> {
+async function anew(what: 'smith' | 'priest' | 'teacher'): Promise<void> {
   await promisify(execFile)('bash', ['-c', `${restart} ${what}`]);
   await Promise.all([...pages].map(async ([who, page]) => {
     // The new server does not know the old login any more.
@@ -192,7 +193,7 @@ try {
   await Promise.all([visit('Ada', 'Conbran'), visit('Bo', 'Conbran')]);
   for (const [page, who] of [[ada, 'Ada'], [bo, 'Bo']] as const) {
     const now = await state(page);
-    assert.deepEqual([now.money, now.wares['buy']!.length > 30, now.effects.includes('weakness'), now.said.some((line) => line.includes('still to come'))], [3000, true, true, false]);
+    assert.deepEqual([now.money, now.wares['buy']!.length > 30, now.effects.includes('Weakness'), now.said.some((line) => line.includes('still to come'))], [3000, true, true, false]);
     await shot(who, 'shop');
   }
   ok('both see the goods of the smith');
@@ -242,6 +243,7 @@ try {
     assert.equal(both.filter(({ news }) => news.startsWith('You buy')).length, 1, 'one of them gets it');
     for (const page of [ada, bo]) await until(page, 'that it is gone', ({ wares }) => wares['buy']!.some(({ name: called, note }) => called === 'dagger' && note === 'sold out'), 10);
     await shot('Bo', 'sold-out');
+    assert.ok(await ware(bo, /^dagger/).evaluate((line) => line.getBoundingClientRect().bottom <= line.closest('.body')!.getBoundingClientRect().bottom + 1), 'what is chosen stays in view');
     ok('only one gets the last dagger, and both see that it is sold out');
   }
 
@@ -274,7 +276,7 @@ try {
   ok('a service for one thing takes the thing that was chosen');
 
   // Walking away ends it.
-  await walk(ada, 27, 1665, 1.5);
+  await walk(ada, 24, 1660, 1.5);
   await until(ada, 'the end of the trade', ({ title }) => title === undefined);
   assert.equal(await window_(ada).count(), 0);
   await bo.getByRole('button', { name: /^Close Conbran/ }).tap();
@@ -287,24 +289,46 @@ try {
   for (const who of PEOPLE) {
     const page = pages.get(who)!;
     const before = await state(page);
-    assert.ok(before.effects.includes('weakness') && before.said.some((line) => line.includes('wake up here')));
+    assert.ok(before.effects.includes('Weakness') && before.said.some((line) => line.includes('wake up here')));
     await choose(who, /^Removal of depletion/);
     await shot(who, 'priest');
     await deal(who, /^Have it done for/);
-    const now = await until(page, 'the end of the weakness', ({ effects }) => !effects.includes('weakness'), 10);
+    const now = await until(page, 'the end of the weakness', ({ effects }) => !effects.includes('Weakness'), 10);
     assert.ok(now.money < before.money);
     const again = await deal(who, /^Have it done for/);
     assert.deepEqual([again.money, again.news], [now.money, 'You do not need that now, so it costs you nothing.']);
   }
   await shot('Bo', 'healed');
   await cut('Bo');
-  await until(bo, 'the things after a cut', ({ items, effects }) => items.length > 0 && !effects.includes('weakness'));
+  await until(bo, 'the things after a cut', ({ items, effects }) => items.length > 0 && !effects.includes('Weakness'));
   await visit('Bo', 'Conuld');
   ok('the priest ends the weakness, once, also after a cut');
+
+  await anew('teacher');
+  await Promise.all([visit('Ada', 'Feldain'), visit('Bo', 'Feldain')]);
+  for (const who of PEOPLE) {
+    const page = pages.get(who)!;
+    assert.deepEqual((await state(page)).wares['buy']!.map(({ name: called }) => called).sort(), ['Cause light wounds', 'Magic bullet', 'Minor healing']);
+    await choose(who, /^Minor healing/);
+    await shot(who, 'spells');
+    const { money, news } = await deal(who, /^Learn for 50 silver$/);
+    if (news === 'You cannot learn minor healing now.') {
+      // Servers up to v1.44.0 sell none.
+      assert.equal(money, 20_000);
+      ok('this server sells no spells, and says so');
+      continue;
+    }
+    assert.deepEqual([money, news], [15_000, 'You have learned minor healing for 50 silver.']);
+    await shot(who, 'learned');
+    const again = await deal(who, /^Learn for/);
+    assert.deepEqual([again.money, again.news], [15_000, 'You know minor healing already.']);
+    ok(`${who} learns a spell, and pays for it once`);
+  }
   assert.deepEqual(errors, []);
 } catch (error) {
   for (const [who, page] of pages) {
-    await shot(who, 'failed').catch(() => {});
+    // Not at the login, which shows the invite code.
+    if (await page.evaluate(() => window.atrinik.app.stage.value === 'game').catch(() => false)) await shot(who, 'failed').catch(() => {});
     console.error(who, JSON.stringify(await state(page).catch(String)));
   }
   throw error;
