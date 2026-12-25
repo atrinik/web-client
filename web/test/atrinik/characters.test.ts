@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { ItemGroup, Feature, Goodbye_Reason, Look_Gender, LoginRefused_Reason, Refused_Reason, Thing_Danger, Thing_Kind } from '@atrinik/play-protocol';
+import { ItemGroup, Feature, Goodbye_Reason, Line_Kind, Look_Gender, LoginRefused_Reason, Refused_Reason, Thing_Danger, Thing_Kind } from '@atrinik/play-protocol';
 import type { Play } from '../../src/atrinik/play.ts';
 import { refusal } from '../../src/atrinik/words.ts';
 import { change } from '../../src/settings.ts';
@@ -691,4 +691,50 @@ test('a server without items has no inventory', async (t) => {
   await enter();
   const { inventory, takeAll, combat, condition, effects } = app.play.value!;
   assert.deepEqual([inventory, takeAll, combat, condition, effects], Array(5).fill(undefined));
+});
+
+const speech = (number: number, text: string) => ({ number, thing: 9, title: 'Mira', parts: [{ text }], answers: [{ number: 4, text: 'Yes' }] });
+
+test('what is said shows among the messages: aloud with the speaker, the rest as it is', async (t) => {
+  const { app, server, enter } = await atList(t, (one) => (one.features = [...one.features, Feature.ITEMS, Feature.TALKING]));
+  await enter();
+  const play = app.play.value as Play;
+  const say = (value: object) => server.line.say({ case: 'line', value: value as never });
+  say({ kind: Line_Kind.ALOUD, thing: 9, name: 'Mira', text: 'Fresh [b]fish[/b]!', color: 'green' });
+  say({ kind: Line_Kind.TOLD, text: 'It echoes.', color: 'url(x)' });
+  say({ kind: Line_Kind.HINT, text: 'Press T.', seconds: 3 });
+  say({ kind: Line_Kind.TOLD, text: '  ' });
+  say({ kind: 77, text: 'Later.' });
+  assert.deepEqual(play.lines.value.map(({ kind, text }) => [kind, text]), [[4, 'Mira says: Fresh [b]fish[/b]!'], [2, 'It echoes.'], [2, 'Press T.'], [2, 'Later.']]);
+  assert.match(play.lines.value[1]!.color, /^[0-9a-f]{6}$/, 'a wrong colour is none');
+  assert.deepEqual([play.notice.value?.text, play.notice.value?.milliseconds], ['Press T.', 3000]);
+});
+
+test('the server may begin a talk with the arrival, and a cut ends it without a word', async (t) => {
+  const { app, lines, server, enter, pass } = await atList(t, (one) => (one.features = [...one.features, Feature.ITEMS, Feature.TALKING]));
+  server.instead = () => {
+    server.arrive('Mira');
+    server.line.say({ case: 'speech', value: speech(3, 'Halt!') });
+  };
+  await enter();
+  const talk = () => (app.play.value as Play).talk!;
+  assert.equal(talk().dialogue.value?.title, 'Mira');
+  await pass(1000);
+  server.instead = (request) => server.refuse(request, Refused_Reason.NOT_POSSIBLE);
+  talk().dialogue.value!.answers[0]!.give!();
+  await pass(0);
+  const [what, value] = server.asked.at(-1)!;
+  assert.deepEqual([what, value['speech'], value['what']], ['answer', 3, { case: 'answer', value: 4 }]);
+  assert.notEqual(talk().refused.value, '');
+  lines[0]!.cut();
+  await pass(5000);
+  assert.deepEqual([lines.length, talk().dialogue.value], [2, undefined]);
+});
+
+test('a server without talks offers none, and what it says of them is ignored', async (t) => {
+  const { app, server, enter } = await atList(t, (one) => (one.features = [...one.features, Feature.ITEMS]));
+  await enter();
+  const play = app.play.value as Play;
+  server.line.say({ case: 'speech', value: speech(1, 'Hello') });
+  assert.deepEqual([play.talk, play.journal, play.greet, app.stage.value], [undefined, undefined, undefined, 'game']);
 });

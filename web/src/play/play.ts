@@ -9,9 +9,10 @@ import type { Effect } from './effects.ts';
 import type { Exploration } from './exploration.ts';
 import type { Inventory } from './inventory.ts';
 import type { Item, Items } from './items.ts';
+import type { Journal } from './journal.ts';
 import type { Party } from './party.ts';
 import type { Stats } from './stats.ts';
-import type { Talk } from './talk.ts';
+import type { NoticeSignal, Reading, Talk } from './talk.ts';
 
 /** What the world view tells and is told. `Game` is the real one; tests have their own. */
 export interface WorldView {
@@ -31,6 +32,8 @@ export interface Target {
   readonly name: string;
   /** More about them in a few words. */
   readonly about: string;
+  /** Whether the player can talk to them; missing where only trying it tells. */
+  readonly canTalk?: boolean;
 }
 
 /** Whom the player fights, or means. */
@@ -129,6 +132,10 @@ interface Abilities {
   readonly exploration: Exploration;
   readonly party: Party;
   readonly talk: Talk;
+  readonly reading: Reading;
+  readonly journal: Journal;
+  /** A hint that the server shows for a while. */
+  readonly notice: NoticeSignal;
   /** Greets the present target, or whoever is near. */
   greet(): void;
   readonly typing: Typing;

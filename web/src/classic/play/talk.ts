@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 import type { Item } from '../../play/items.ts';
 import { parseMarkup, plain, plainText, type Link } from '../../play/markup.ts';
-import type { Dialogue, Notice, Page } from '../../play/talk.ts';
+import type { Dialogue, Notice, Page, Reading, Talk as AnyTalk } from '../../play/talk.ts';
 import type { Someone } from '../../world/around.ts';
 import { cellOf, type MapState } from '../../world/map.ts';
 import { Send } from '../protocol/commands.ts';
@@ -51,14 +51,14 @@ export function readDialogue(body: Uint8Array, before?: Dialogue): Dialogue | un
       objects.set(item.id, item);
     } else if (kind === Kind.RESTORE) {
       if (before) {
-        ({ title, text, icon, animation } = { icon: undefined, animation: undefined, ...before });
-        [answers, objects] = [[...before.answers], new Map(before.objects)];
+        ({ title, icon, animation } = { icon: undefined, animation: undefined, ...before });
+        [text, answers, objects] = [before.parts[0]?.text ?? '', before.answers.map((answer) => answer.text), new Map(before.objects)];
         if (before.input) ({ text: start, prefix, raw, empty } = before.input);
       }
     } else if (kind !== Kind.TAB && kind !== Kind.BOTTOM) break; // Nothing behind an unknown kind can be read.
   }
   return {
-    title: plain(title), text, answers: answers.slice(0, ANSWERS), objects: new Map([...objects].slice(-OBJECTS)),
+    title: plain(title), parts: [{ text }], answers: answers.slice(0, ANSWERS).map((answer) => ({ text: answer })), objects: new Map([...objects].slice(-OBJECTS)),
     ...(icon !== undefined && { icon }), ...(animation && { animation }),
     ...(start !== undefined && { input: { text: start, prefix, raw, empty } }),
   };
@@ -121,7 +121,7 @@ export interface TalkEvents {
 }
 
 /** Talking to others, and everything that comes to be read. */
-export class Talk {
+export class Talk implements AnyTalk, Reading {
   readonly dialogue = signal<Dialogue | undefined>(undefined);
   readonly page = signal<Page | undefined>(undefined);
   readonly notice = signal<Notice | undefined>(undefined);

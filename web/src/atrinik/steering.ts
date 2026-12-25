@@ -15,8 +15,10 @@ export interface Goal {
   meet(): void;
   /** There is no way to it. */
   fail(): void;
-  /** It may walk away. Then the player goes after it, until it is over or they want something else. Such a goal is never met. */
+  /** It may walk away. Then the player goes after it, until it is met or over or they want something else. */
   readonly follows?: true;
+  /** It is never met: the player stays with it. */
+  readonly stays?: true;
   isOver?(): boolean;
   /** Nobody goes after it any more. */
   ended?(): void;
@@ -36,6 +38,8 @@ export interface Wheel {
   use(): void;
   /** What a thing can be clicked for, if anything. */
   goal(placed: Placed): Goal | undefined;
+  /** What the sign above somebody can be clicked for. */
+  meant(who: number): Goal | undefined;
   /** Whether a door there will not open. */
   isLocked(at: TileXY): boolean;
   /** The player went to something, but cannot get onto its tile. */
@@ -94,12 +98,12 @@ export class Steering implements Moving {
     this.#wheel.changed();
   }
 
-  click({ placed, tile }: Target): void {
+  click({ who, placed, tile }: Target): void {
     const { spot, walkable } = this.#wheel;
     if (!walkable) return;
     const { x, y } = tileOf(spot);
     this.#drop();
-    this.#goal = placed && this.#wheel.goal(placed);
+    this.#goal = (who === undefined ? undefined : this.#wheel.meant(who)) ?? (placed && this.#wheel.goal(placed));
     if (this.#goal?.follows) return this.follow(this.#goal);
     if (this.#goal?.level === spot.level) {
       [this.#thing, this.#way] = [undefined, new Way(spot, this.#goal.tile, walkable)];
@@ -160,7 +164,9 @@ export class Steering implements Moving {
     if (goal.isOver?.() || goal.level !== at.level) return void this.#drop();
     if (goal.near(at)) {
       this.#way = this.#sought = undefined;
-      return undefined;
+      if (goal.stays || !this.#wheel.settled) return undefined;
+      this.#goal = undefined;
+      return void goal.meet();
     }
     const { tile } = goal;
     if (!this.#way || this.#sought?.tile.x !== tile.x || this.#sought.tile.y !== tile.y) {

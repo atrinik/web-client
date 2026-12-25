@@ -1,7 +1,7 @@
 import type { Spot } from './overlay.ts';
 
-/** What shows over a head: a name, the health in percent, or both. The spot is in art pixels above the flat ground. */
-export interface Label { readonly key: number; readonly text?: string | undefined; readonly health?: number | undefined; readonly spot: Spot }
+/** What shows over a head: a name, the health in percent, or both. `who` is the number that the game has for them. The spot is in art pixels above the flat ground. */
+export interface Label { readonly key: number; readonly who?: number | undefined; readonly text?: string | undefined; readonly health?: number | undefined; readonly spot: Spot }
 
 /** How often names look for a place where they cover no other. */
 const ARRANGE_MS = 200;

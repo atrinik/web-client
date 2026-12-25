@@ -1,12 +1,8 @@
 import type { ComponentChildren } from 'preact';
 import type { Library } from '../assets/library.ts';
-import { parseLink, parseMarkup, type Link, type Node, type Tag } from '../play/markup.ts';
+import { colorOf, parseLink, parseMarkup, type Link, type Node, type Tag } from '../play/markup.ts';
 import { Icon } from './icon.tsx';
 
-const COLORS: Readonly<Record<string, string>> = {
-  green: '#7fd07a', yellow: '#ffe066', red: '#ff7a70', blue: '#8fb8ff', white: '#fff', orange: '#ffb454', purple: '#d59cff',
-  gray: '#b0b6bd', brown: '#c89a6a', black: '#8a8f96', pink: '#ff9ecb', cyan: '#6fe3e8',
-};
 const FONTS: Readonly<Record<string, string>> = { serif: 'Georgia, "Noto Serif", serif', mono: 'ui-monospace, "Noto Sans Mono", monospace', pecita: '"Segoe Script", "Comic Sans MS", cursive' };
 
 export interface RichContext {
@@ -29,7 +25,8 @@ function sized(value: string): string | undefined {
 function render(tag: Tag, context: RichContext): ComponentChildren {
   const { name, value, children } = tag;
   const inside = nodes(children, context);
-  if (Object.hasOwn(COLORS, name)) return <span style={`color:${COLORS[name]}`}>{inside}</span>;
+  const color = colorOf(name === 'c' ? value : name);
+  if (color !== undefined) return <span style={`color:${color}`}>{inside}</span>;
   switch (name) {
     case 'b': return <b>{inside}</b>;
     case 'i': return <i>{inside}</i>;
@@ -37,7 +34,6 @@ function render(tag: Tag, context: RichContext): ComponentChildren {
     case 'title': return <strong class="title">{inside}</strong>;
     case 'center': return <span class="centred">{inside}</span>;
     case 'padding': return <span class="padded">{inside}</span>;
-    case 'c': return /^#[0-9a-f]{6}$/i.test(value) ? <span style={`color:${value}`}>{inside}</span> : inside;
     case 'size': return <span style={sized(value)}>{inside}</span>;
     case 'font': {
       const [family = '', size = ''] = value.split(' ');

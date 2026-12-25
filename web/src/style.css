@@ -219,7 +219,35 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .dialogue .body .icon, .answers .icon, .page .icon { display: inline-grid; margin-right: 0.6rem; vertical-align: middle; }
 .answers { display: grid; gap: 4px; max-height: 45%; margin-top: 0.8rem; overflow: auto; }
 .answers .link { width: 100%; padding: 0.45rem 0.7rem; border-radius: 6px; background: var(--raised); text-align: left; text-decoration: none; }
+.answers button.link { display: flex; gap: 0.6rem; }
+.answers.many { flex: 0 20 auto; min-height: 9rem; max-height: none; }
+.answers.waiting button { opacity: 0.6; }
+.answers kbd { min-width: 1.4em; font: inherit; color: var(--quiet); }
+.dialogue .failed { margin-top: 0.7rem; color: var(--loud); }
+.dialogue .shown { display: flex; gap: 0.7rem; align-items: center; width: fit-content; max-width: 100%; margin: 0.6rem 0; padding: 0.35rem 0.8rem 0.35rem 0.4rem; border-radius: 7px; background: var(--raised); white-space: normal; }
+.dialogue .shown .icon { margin: 0; }
+.dialogue .shown small { display: block; color: var(--quiet); }
 .dialogue form { flex-wrap: nowrap; margin-top: 0.8rem; }
+.menu .dot { display: inline-block; width: 8px; height: 8px; margin-left: 0.4rem; border-radius: 50%; background: var(--loud); vertical-align: middle; }
+.journal { display: grid; gap: 0.5rem; }
+.journal h3 { margin: 0.6rem 0 0; }
+.quest { border-radius: 7px; background: var(--raised); }
+.quest > summary { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.5rem 0.7rem; cursor: pointer; font-weight: 600; }
+.quest > summary > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.quest > summary small { font-weight: 400; color: var(--quiet); }
+.quest > summary .new { color: var(--loud); }
+.quest.completed > summary, .quest.failed > summary { font-weight: 400; }
+.parts { display: grid; gap: 0.7rem; padding: 0 0.7rem 0.7rem; }
+.parts .parts { margin-top: 0.6rem; padding: 0 0 0 0.8rem; border-left: 2px solid var(--line); }
+.parts li:is(.completed, .failed) { color: var(--quiet); }
+.parts p { white-space: pre-line; overflow-wrap: anywhere; }
+.parts strong { display: block; font-weight: 600; }
+.parts .tick { margin-right: 0.4rem; color: var(--good); }
+.parts .failed > strong .tick { color: var(--bad); }
+.need { display: flex; gap: 0.6rem; align-items: center; margin-top: 0.4rem; color: var(--text); }
+.need > span:not(.icon) { flex: 1; min-width: 0; }
+.need b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.need.met b { color: var(--good); }
 .keys { display: grid; gap: 0.2rem; margin: 0.8rem 0; }
 .keys div { display: grid; grid-template-columns: 7.5rem 1fr; gap: 0.6rem; }
 .keys dt { color: var(--quiet); }
@@ -304,6 +332,8 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 
   .menu { left: var(--gap); height: 3.6rem; padding: 4px; }
   .menu > button { display: grid; flex: 1 1 0; gap: 2px; place-content: center; justify-items: center; min-width: 0; padding: 0; font-size: 0.76rem; line-height: 1.2; }
+  .menu .dot { position: absolute; margin: 0.3rem 0 0 1.9rem; }
+  .menu .more .dot { position: static; }
   .menu svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .menu .on { background: var(--hover); }
   .more { position: absolute; right: 0; bottom: calc(100% + var(--gap)); z-index: 1; display: grid; gap: 4px; width: 12rem; padding: 6px; border-radius: 10px; background: var(--solid); }
@@ -347,6 +377,7 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
   .windows > .window ~ .window { flex: 0 1 auto; max-height: none; }
   .windows > .window:has(~ .window), .windows > .window ~ .window ~ .nearby { display: none; }
   .windows { top: auto; left: var(--gap); bottom: var(--menu); width: auto; max-height: 62dvh; }
+  .windows.raised { z-index: 1; }
   .window { background: var(--solid); }
   .window .close { padding: 0.5rem 0.9rem; }
   .region { height: min(40rem, calc(100dvh - var(--menu) - var(--gap))); }

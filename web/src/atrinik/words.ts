@@ -52,6 +52,19 @@ const DID_NOT: Readonly<Record<Errand, string>> = {
 /** Why somebody cannot be the target. */
 export const targetRefusal = (reason: Reason): string => (reason === Reason.WRONG_TARGET ? 'You cannot attack them.' : reason === Reason.NO_TARGET ? 'There is nobody to attack.' : 'That is not possible right now.');
 
+/** Why somebody does not talk. */
+export function talkRefusal(reason: Reason, name: string): string {
+  switch (reason) {
+    case Reason.OUT_OF_REACH: return `You are too far away from ${name} to talk.`;
+    case Reason.GONE: return `${name} is not here any more.`;
+    case Reason.NOTHING_TO_SAY: return `${name} has nothing to say to you.`;
+    // Whoever trades, repairs or heals does so in windows that this server does not have yet.
+    default: return `${name} cannot talk to you now. Trade and other services are still to come.`;
+  }
+}
+/** Why an answer does not count. The server does not say what is missing. */
+export const answerRefusal = (reason: Reason): string => (reason === Reason.GONE ? '' : 'That is not possible right now. Perhaps you lack something for it, or it is still to come.');
+
 /** Why something with an item is not possible. `what` is its name, or for a bag that of the group. */
 export function itemRefusal(errand: Errand, reason: Reason, what: string): string {
   switch (reason) {

@@ -20,6 +20,7 @@
     "e2e:new": "node e2e/new.ts",
     "e2e:items": "node e2e/items.ts",
     "e2e:fights": "node e2e/fights.ts",
+    "e2e:talks": "node e2e/talks.ts",
     "pack-art": "node tools/pack-art.mjs",
     "fetch-music": "node tools/fetch-music.mjs"
   },

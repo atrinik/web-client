@@ -2,6 +2,13 @@
 export type Node = string | Tag;
 export interface Tag { readonly name: string; readonly value: string; readonly children: readonly Node[] }
 
+const COLORS: Readonly<Record<string, string>> = {
+  green: '#7fd07a', yellow: '#ffe066', red: '#ff7a70', blue: '#8fb8ff', white: '#ffffff', orange: '#ffb454', purple: '#d59cff',
+  gray: '#b0b6bd', brown: '#c89a6a', black: '#8a8f96', pink: '#ff9ecb', cyan: '#6fe3e8',
+};
+/** A colour of the game, by its name or as six digits after `#`; undefined for anything else. */
+export const colorOf = (color: string): string | undefined => (Object.hasOwn(COLORS, color) ? COLORS[color] : /^#[0-9a-f]{6}$/i.test(color) ? color : undefined);
+
 /** Tags that stand alone. */
 const VOID: ReadonlySet<string> = new Set(['p', 'x', 'y', 'img', 'icon', 'obj', 'bar', 'border']);
 const PAIRED: ReadonlySet<string> = new Set([

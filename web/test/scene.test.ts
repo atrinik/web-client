@@ -1374,6 +1374,14 @@ test('names go with the heads of those who have one', () => {
   assert.deepEqual([...scene.labels()], []);
 });
 
+test('whoever can be talked to has a place for a sign, but is not found through what is before them', () => {
+  const { scene, show } = start();
+  show(state(1, 0, { 0: field(20) }));
+  scene.frame(1000, undefined, [{ key: 1, who: 9, canTalk: true, level: 0, x: 3, y: 0, object: wolf }, { key: 2, who: 10, level: 0, x: 5, y: 0, object: wolf }]);
+  assert.deepEqual([...scene.labels()].map(({ key, who, text, health }) => [key, who, text, health]), [[1, 9, undefined, undefined]]);
+  assert.equal([...scene.living()].length, 0);
+});
+
 test('health shows above heads, also without a name, and a figure is found by the number of its target', () => {
   const { scene, show } = start();
   show(state(1, 0, { 0: { ...field(20), '1,0': tile([object(FLOOR, 1), wolf]) } }));

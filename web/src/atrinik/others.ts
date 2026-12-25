@@ -63,6 +63,7 @@ export interface Being {
   readonly at: Spot;
   readonly isCreature: boolean;
   readonly canBeAttacked: boolean;
+  readonly canTalk: boolean;
   readonly danger: number;
   /** In percent, or 0 if nothing is said. */
   readonly health: number;
@@ -128,10 +129,10 @@ export class Others {
   clear(): void { this.#people.clear(); }
 
   /** Somebody comes into sight, or looks different now. */
-  see(tick: number, { id, kind, name, image, animation, position, facing, healthPercent = 0, danger = 0, canBeAttacked = false }: Pick<Thing, 'id' | 'kind' | 'name' | 'image' | 'animation' | 'position' | 'facing'> & Partial<Thing>, now: number): void {
+  see(tick: number, { id, kind, name, image, animation, position, facing, healthPercent = 0, danger = 0, canBeAttacked = false, canTalk = false }: Pick<Thing, 'id' | 'kind' | 'name' | 'image' | 'animation' | 'position' | 'facing'> & Partial<Thing>, now: number): void {
     const known = this.#people.get(id);
     const look: Look = { name, image, animation, isCreature: kind === Thing_Kind.CREATURE };
-    const being = { name, isCreature: look.isCreature, canBeAttacked, danger, health: healthPercent };
+    const being = { name, isCreature: look.isCreature, canBeAttacked, canTalk, danger, health: healthPercent };
     if (known) [known.look, known.being] = [isSame(known.look, look) ? known.look : look, being];
     else this.#people.set(id, { look, being, paces: [0, 0], samples: [], glide: STILL, drawn: -Infinity, walked: -Infinity, struck: -Infinity });
     this.move(tick, { id, position, facing }, now, true);
@@ -177,6 +178,8 @@ export class Others {
     const at = person?.samples.at(-1);
     return at && { id, at, ...person!.being };
   }
+
+  look(id: number): Look | undefined { return this.#people.get(id)?.look; }
 
   *all(): Generator<Being> { for (const id of this.#people.keys()) yield this.get(id)!; }
 

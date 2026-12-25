@@ -3,6 +3,7 @@ import { Cover, type Structured } from '../world/cover.ts';
 import { STOREY, TILE_HEIGHT, TILE_WIDTH } from '../world/grid.ts';
 import { LayerKind, MAXIMUM_DEPTH, tileKey, type Level, type MapInfo, type MapObject, type Hit, type MapState, type MapUpdate, type Tile } from '../world/map.ts';
 import { fixed } from '../world/sky.ts';
+import type { Sign } from '../world/signs.ts';
 import type { Figure, Live, WorldSource } from '../world/source.ts';
 import { Atlas, showsFrom, type Cell } from './atlas.ts';
 import { Finds, type Found } from './found.ts';
@@ -119,6 +120,8 @@ export class World implements WorldSource {
   #met: ReadonlyMap<number, { readonly look: Look; readonly direction: number; readonly flags: number; readonly object: MapObject }> = new Map();
   /** Whose picture it is. */
   readonly #ids = new WeakMap<MapObject, number>();
+  /** What was said a moment ago, and until when it shows. */
+  readonly #said = new Map<number, { readonly words: string; readonly until: number }>();
   /** When the player's character struck last. */
   #struck = -Infinity;
   /** What can be taken or opened. */
@@ -206,7 +209,7 @@ export class World implements WorldSource {
   }
 
   /** What the player looks like. */
-  set look({ name, image, animation }: Omit<Look, 'isCreature'>) {
+  set ownLook({ name, image, animation }: Omit<Look, 'isCreature'>) {
     if (name === this.#ownLook.name && image === this.#ownLook.image && animation === this.#ownLook.animation) return;
     this.#ownLook = { ...NOBODY, name, image, animation };
     this.#own = undefined;
@@ -215,7 +218,7 @@ export class World implements WorldSource {
 
   /** Goes on from the connection before: what was seen is still known. */
   resume(before: World): void {
-    this.look = before.#ownLook;
+    this.ownLook = before.#ownLook;
     this.#explored = before.#explored;
     this.#pieces.adopt(before.#pieces);
     this.#touch();
@@ -266,7 +269,7 @@ export class World implements WorldSource {
     for (const thing of [...things, ...moved]) {
       if (thing.id === this.#id) {
         own = thing.position;
-        if ('image' in thing) this.look = thing;
+        if ('image' in thing) this.ownLook = thing;
         if (this.walk.idle && this.#toFoe === undefined) this.#turn(thing.facing, false);
         continue;
       }
@@ -323,6 +326,13 @@ export class World implements WorldSource {
   /** Somebody in sight, and all of them. */
   being(id: number): Being | undefined { return this.#others.get(id); }
   beings(): Iterable<Being> { return this.#others.all(); }
+  /** What somebody in sight looks like, or the player's own character. */
+  look(id: number): Look | undefined { return id === this.#id ? this.#ownLook : this.#others.look(id); }
+  /** Whether nothing stops sight between two places, by the server's rule. */
+  sees(from: Spot, to: Spot): boolean {
+    const at = ({ level, ...spot }: Spot) => [level, tileOf(spot).x, tileOf(spot).y] as const;
+    return clear(this.#atlas, at(from), at(to));
+  }
   /** Whom a drawn object is the picture of. */
   who(object: MapObject): number | undefined { return this.#ids.get(object); }
   get id(): number { return this.#id; }
@@ -426,9 +436,25 @@ export class World implements WorldSource {
         this.#dirty = true;
       }
       const { x: right, y: down } = strikes.get(key)!;
-      const { health, canBeAttacked } = this.#others.get(id) ?? {};
-      return { key, who: id, level, x: x / UNITS_PER_TILE - 0.5 + right, y: y / UNITS_PER_TILE - 0.5 + down, object: this.#met.get(key)!.object, ...(!look.isCreature && look.name && { label: look.name }), ...(health && { health }), ...(canBeAttacked && { canBeAttacked }) };
+      const { health, canBeAttacked, canTalk } = this.#others.get(id) ?? {};
+      return { key, who: id, level, x: x / UNITS_PER_TILE - 0.5 + right, y: y / UNITS_PER_TILE - 0.5 + down, object: this.#met.get(key)!.object, ...(!look.isCreature && look.name && { label: look.name }), ...(health && { health }), ...(canBeAttacked && { canBeAttacked }), ...(canTalk && { canTalk }) };
     });
+  }
+
+  /** Shows for a while above somebody what they say. */
+  says(id: number, text: string): void {
+    const words = text.length > SAID_LETTERS ? `${text.slice(0, SAID_LETTERS).trimEnd()}…` : text;
+    this.#said.set(id, { words, until: this.#link.now() + SAID_MS + words.length * LETTER_MS });
+  }
+
+  signs(now: number): ReadonlyMap<number, Sign> {
+    const signs = new Map<number, Sign>();
+    for (const { id, canTalk } of this.#others.all()) if (canTalk) signs.set(id, TALKS);
+    for (const [id, { words, until }] of this.#said) {
+      if (now > until) this.#said.delete(id);
+      else signs.set(id, { says: words });
+    }
+    return signs;
   }
 
   /** Whether the place to show is still on its way. */
@@ -657,6 +683,9 @@ export class World implements WorldSource {
   }
 }
 
+const TALKS: Sign = {};
+/** How long words show above a head, with more for each letter, and how many letters of them. */
+const [SAID_MS, LETTER_MS, SAID_LETTERS] = [2500, 50, 140];
 const NOBODY: Look = { name: '', image: '', animation: '', isCreature: false };
 const NOWHERE: MapInfo = { name: '', music: '', weather: '', region: '', regionId: '', path: '' };
 const sameSpot = (a: MapState['player'], b: MapState['player']): boolean =>

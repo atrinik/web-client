@@ -1,6 +1,8 @@
 import { signal } from '@preact/signals';
-import type { Place } from '@atrinik/play-protocol';
+import { Line_Kind, type ClientMessage, type Line as Said, type Place } from '@atrinik/play-protocol';
+import { colorOf, plain } from '../play/markup.ts';
 import type { Line, Play as AnyPlay, WorldView } from '../play/play.ts';
+import type { Notice } from '../play/talk.ts';
 import type { Message, Self } from '../server.ts';
 import { Chart } from '../world/chart.ts';
 import type { MapState } from '../world/map.ts';
@@ -9,7 +11,9 @@ import { Combat } from './combat.ts';
 import { canReach, faceOf } from './found.ts';
 import { Own } from './own.ts';
 import type { Pack } from './pack.ts';
+import { Quests } from './quests.ts';
 import { Steering } from './steering.ts';
+import { Talks } from './talks.ts';
 import { STEP_MS, type Spot } from './walk.ts';
 import type { World } from './world.ts';
 
@@ -18,6 +22,13 @@ const MESSAGES = 300;
 
 /** A locked door says so again only after a while. */
 const LOCKED_MS = 3000;
+
+/** What is said aloud belongs to the chat, and what the player is told to the game. `play/chat.ts` sorts by these. */
+const [GAME, SAID] = [2, 4];
+
+type Speaking = Extract<ClientMessage['message'], { case: 'talk' | 'answer' | 'endTalk' }>;
+/** A request of a talk. */
+export type Spoken = { [One in Speaking['case']]: { case: One; value: Omit<Extract<Speaking, { case: One }>['value'], '$typeName' | '$unknown'> } }[Speaking['case']];
 
 /** What the character needs from the connection. */
 export interface Link {
@@ -29,6 +40,8 @@ export interface Link {
   ask?: ((asked: Asked) => number) | undefined;
   /** Asks for a target; missing if the server knows no fighting. Returns the number of the request. */
   target?: ((thing: number, attack: boolean) => number) | undefined;
+  /** Sends a request of a talk, which gets its number; missing if the server knows no talking. Returns the number. */
+  talk?: ((message: (request: number) => Spoken) => number) | undefined;
 }
 
 /** A character on the new server. What it cannot do yet is left out. */
@@ -51,6 +64,11 @@ export class Play implements AnyPlay {
   readonly combat?: Combat;
   readonly condition?: Own;
   readonly effects?: Own;
+  readonly talk?: Talks;
+  readonly journal?: Quests;
+  /** Talks to the target, or to whoever is near. */
+  readonly greet?: () => void;
+  readonly notice = signal<Notice | undefined>(undefined);
   readonly #pack = signal<Pack | undefined>(undefined);
   chart = new Chart();
   view: WorldView | undefined;
@@ -64,7 +82,7 @@ export class Play implements AnyPlay {
     this.character = character;
     this.world = world;
     this.#link = link;
-    const { ask, target } = link;
+    const { ask, target, talk: speak } = link;
     if (ask) {
       const inventory = this.inventory = new Belongings({ ask, face: (item) => this.#pack.value && faceOf(this.#pack.value, item), note: (text) => this.note(text) });
       inventory.lying.value = world.within;
@@ -79,15 +97,37 @@ export class Play implements AnyPlay {
         get spot() { return world.walk.spot; }, get ground() { return world.walkable?.groundNow; }, get own() { return world.id; },
       });
     }
+    if (speak) {
+      const talk = this.talk = new Talks({
+        now: link.now, get own() { return world.id; }, get spot() { return world.walk.spot; }, get: (id) => world.being(id), all: () => world.beings(), sees: (from, to) => world.sees(from, to),
+        talk: (thing) => speak((request) => ({ case: 'talk', value: { request, thing } })),
+        answer: (speech, value) => speak((request) => ({ case: 'answer', value: { request, speech, what: { case: 'answer', value } } })),
+        end: () => speak((request) => ({ case: 'endTalk', value: { request } })),
+        picture: (id) => {
+          const [look, pack] = [world.look(id), this.#pack.value];
+          if (!look || !pack) return {};
+          const number = pack.animation(look.animation);
+          return number === undefined ? { face: pack.face(look.image || look.animation, false) } : { animation: { number } };
+        },
+        face: (item) => this.#pack.value && faceOf(this.#pack.value, item), follow: (goal) => this.moving.follow(goal), note: (text) => this.note(text),
+      });
+      this.journal = new Quests({ now: link.now, face: (image) => this.#pack.value?.face(image, false), tell: (text) => this.#write({ kind: 0, color: 'f0c274', text }) });
+      this.greet = () => {
+        const target = this.combat?.target.value;
+        talk.greet(target?.canTalk ? target.id : undefined);
+      };
+    }
     this.moving = new Steering({
       get spot() { return world.walk.spot; },
       get walkable() { return world.walkable; },
       get settled() { return world.walk.idle; },
       changed: () => this.#run(),
       use: () => this.use(),
+      meant: (who) => this.talk?.goal(who),
       goal: ({ object }) => {
         const [found, who, { inventory }] = [world.finds.of(object), world.who(object), this];
-        if (who !== undefined) return this.combat?.goal(who);
+        // Whom the player fights is not talked to by a click.
+        if (who !== undefined) return (this.combat?.foe === who ? undefined : this.talk?.goal(who)) ?? this.combat?.goal(who);
         return found && inventory && {
           tile: found.tile, level: found.at.level, near: (at) => canReach(at, world.finds.get(found.id) ?? found, world.walkable?.groundNow),
           meet: () => {
@@ -148,7 +188,10 @@ export class Play implements AnyPlay {
   begin(id: number): void { this.self.value = { id, weight: 0, name: this.character }; }
 
   /** The pictures have arrived. */
-  set pack(pack: Pack) { this.#pack.value = pack; }
+  set pack(pack: Pack) {
+    this.#pack.value = pack;
+    this.journal?.redraw();
+  }
 
   at({ name, music }: Place): void {
     this.place.value = name;
@@ -162,8 +205,18 @@ export class Play implements AnyPlay {
     if (large) this.announcement.value = { text, color: 'ffffff' };
   }
 
-  note(text: string): void {
-    const line: Message = { kind: 0, color: 'a9b0b8', text };
+  /** Something that is said outside of any window. */
+  said({ kind, thing, name, text, color, seconds }: Said): void {
+    if (text.trim() === '') return;
+    if (kind === Line_Kind.HINT) this.notice.value = { text, action: '', milliseconds: seconds * 1000 };
+    const isAloud = kind === Line_Kind.ALOUD;
+    if (isAloud && thing !== 0) this.world.says(thing, plain(text));
+    this.#write({ kind: isAloud ? SAID : GAME, color: colorOf(color)?.slice(1) ?? 'eef0f2', text: name === '' ? text : `${name}${isAloud ? ' says' : ''}: ${text}` });
+  }
+
+  note(text: string): void { this.#write({ kind: 0, color: 'a9b0b8', text }); }
+
+  #write(line: Message): void {
     this.lines.value = [...this.lines.value.slice(1 - MESSAGES), { ...line, id: this.#next++ }];
   }
 
@@ -176,6 +229,7 @@ export class Play implements AnyPlay {
     this.music.value = before.music.value;
     this.lines.value = before.lines.value;
     this.#next = before.#next;
+    if (before.journal) this.journal?.resume(before.journal);
   }
 
   stop(): void {

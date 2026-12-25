@@ -10,12 +10,13 @@ const RULE = { radius: 0.3, speed: 0.34, maxClimb: 12 };
 function start(exits: readonly string[] = []) {
   const did: string[] = [];
   const goals = new Map<object, Goal>();
+  const signs = new Map<number, Goal>();
   const around = { spot: { level: 0, x: 5.5 * UNITS_PER_TILE, y: 5.5 * UNITS_PER_TILE } as Spot, settled: true };
   const walker = new Walker(RULE);
   const ground = (x: number, y: number) => ({ height: 0, solid: x === 8, radius: x === 3 && y === 6 ? 358 : 0 });
   const steering = new Steering({
     get spot() { return around.spot; }, get settled() { return around.settled; }, walkable: { walker, ground, groundNow: ground, speed: RULE.speed, climb: RULE.maxClimb, takesAlong: (x, y) => exits.includes(`${x} ${y}`), exits: 0 },
-    goal: ({ object }) => goals.get(object), changed: () => {}, use: () => did.push('use'), isLocked: ({ x, y }) => x === 8 && y === 6, stopped: ({ x, y }) => did.push(`stopped ${x} ${y}`),
+    goal: ({ object }) => goals.get(object), meant: (who) => signs.get(who), changed: () => {}, use: () => did.push('use'), isLocked: ({ x, y }) => x === 8 && y === 6, stopped: ({ x, y }) => did.push(`stopped ${x} ${y}`),
   });
   /** Walks until there is nowhere to go. */
   const walk = () => {
@@ -27,7 +28,7 @@ function start(exits: readonly string[] = []) {
     }
     return [Math.floor(around.spot.x / UNITS_PER_TILE), Math.floor(around.spot.y / UNITS_PER_TILE)];
   };
-  return { steering, around, did, walk, goals };
+  return { steering, around, did, walk, goals, signs };
 }
 const thing = (x: number, y: number, kind: number = LayerKind.ITEM) => ({ placed: { id: 1, level: 0, x, y, object: { layer: kind, flags: 0, face: 1 } } });
 
@@ -175,4 +176,23 @@ test('a click on something to take acts at once if it is near, and otherwise as 
   assert.equal(steering.want(around.spot), undefined, 'and so does a key');
   click(4, 8, 1);
   assert.equal(did.length, 4, 'what lies on another level is only a place to go to');
+});
+
+test('a click on a sign means whoever it is above, whatever lies behind it, and they are met once', () => {
+  const { steering, walk, did, around, signs } = start();
+  const tile = { x: 2, y: 7 };
+  signs.set(4, {
+    follows: true, get tile() { return { ...tile }; }, level: 0, fail: () => did.push('fail'), meet: () => did.push('met'),
+    near: ({ x, y }) => Math.hypot(x / UNITS_PER_TILE - tile.x - 0.5, y / UNITS_PER_TILE - tile.y - 0.5) < 2,
+  });
+  steering.click({ ...thing(6, 2), who: 4 });
+  tile.x = 1;
+  around.settled = false;
+  walk();
+  assert.deepEqual([did, steering.active], [[], true], 'only once the server knows that the player is there');
+  around.settled = true;
+  walk();
+  assert.deepEqual([did, steering.active], [['met'], false]);
+  steering.click({ tile: [6, 2, 0], who: 5 });
+  assert.deepEqual(walk(), [6, 2], 'somebody who has nothing to say is no goal');
 });
