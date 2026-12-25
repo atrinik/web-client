@@ -14,7 +14,7 @@ test('a login leads straight into the game', async (t) => {
   const play: AnyPlay = app.play.value!;
   assert.deepEqual([play.self.value!.name, play.self.value!.id, play.place.value, play.music.value], ['walker', 7, 'Brynknot', 'town.ogg']);
   assert.deepEqual(lines[0]!.heard, ['hello', 'login', 'tokenReceived']);
-  assert.equal(play.stats ?? play.items ?? play.party, undefined, 'windows for what the server cannot do have nothing to show');
+  assert.equal(play.items ?? play.party, undefined, 'windows for what the server cannot do have nothing to show');
 });
 
 test('every sign of life is answered, and a silent server is given up', async (t) => {

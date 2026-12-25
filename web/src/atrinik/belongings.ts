@@ -8,6 +8,7 @@ import type { Deed, Inventory, Outfit, Pile, Place, Shelf, Thing } from '../play
 import type { Page } from '../play/talk.ts';
 import { calledOf, coins, factsOf, groupName, groupOf, GROUPS, nameOf, USES } from './facts.ts';
 import type { Found } from './found.ts';
+import { HAND_REQUESTS } from './hands.ts';
 import { itemRefusal, type Errand } from './words.ts';
 
 type Case = 'take' | 'takeAll' | 'drop' | 'dropMoney' | 'put' | 'wear' | 'takeOff' | 'useBag' | 'useItem' | 'examine' | 'open' | 'close';
@@ -42,8 +43,8 @@ interface Load { readonly grams: number; readonly limitGrams: number }
 
 /** So many places are kept for what the player asks for; looking something up uses the others. */
 const MOST_STUDIES = 6;
-/** One place each is for choosing a target and for talking, and two for trading, which the server counts together with these. */
-const MOST = MAXIMUM_ITEM_REQUESTS - 4;
+/** One place each is for choosing a target and for talking, two for trading, and some for shots and quick slots, which the server counts together with these. */
+const MOST = MAXIMUM_ITEM_REQUESTS - 4 - HAND_REQUESTS;
 
 const PLACES: readonly Place[] = ([
   [Slot.NECK, 'Amulet'], [Slot.HEAD, 'Helm'], [Slot.CLOAK, 'Cloak'],
@@ -215,6 +216,9 @@ export class Belongings implements Inventory {
     return true;
   }
 
+  /** Tells the player why something did not work, where they see it. */
+  refuse(text: string): void { this.#tell(text); }
+
   #tell(text: string): void {
     this.refused.value = { text };
     this.#holder.note(text);
@@ -271,6 +275,16 @@ export class Belongings implements Inventory {
   }
 
   get #shown(): Opened | undefined { return this.#open.value?.isHidden === false ? this.#open.value : undefined; }
+
+  // For the quick slots.
+
+  /** Something that the player carries. */
+  get(id: number): { readonly item: Item; readonly thing: Thing } | undefined {
+    const item = this.#own.value.get(id);
+    return item && { item, thing: this.#carried(item) };
+  }
+
+  worn(slot: Slot): Item | undefined { return [...this.#own.value.values()].find(({ worn }) => worn === slot); }
 
   // For the trade.
 

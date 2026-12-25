@@ -1,9 +1,9 @@
 import { batch, computed, signal, type ReadonlySignal } from '@preact/signals';
-import { MAXIMUM_ACCEPTED, Refused_Reason as Reason, Spell_Aim, type Item, type Offer, type Price, type Spell, type Trade as Told } from '@atrinik/play-protocol';
+import { MAXIMUM_ACCEPTED, Refused_Reason as Reason, type Item, type Offer, type Price, type Trade as Told } from '@atrinik/play-protocol';
 import { plain } from '../play/markup.ts';
 import type { Thing } from '../play/inventory.ts';
 import type { Counter, Deal, Stall, Trade, Ware } from '../play/trade.ts';
-import { calledOf, coins, priceOf } from './facts.ts';
+import { calledOf, coins, priceOf, spellFacts } from './facts.ts';
 import { dealRefusal, type Bargain } from './words.ts';
 
 /** A new window, another price and the answer to the last request take no click for so long: it was meant for what showed before. */
@@ -38,9 +38,6 @@ interface Asked { readonly request: number; readonly bargain: Bargain; readonly 
 
 const signed = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1);
 const aloud = (copper: bigint): string => (copper === 0n ? 'nothing' : coins(copper));
-const spellFacts = ({ mana, aim, tiles }: Spell): string[] => [
-  'a spell', ...(mana > 0 ? [`takes ${mana} mana`] : []), ...(aim === Spell_Aim.LINE ? ['flies straight ahead'] : aim === Spell_Aim.PLAYER ? ['for you or another player'] : []), ...(tiles > 0 ? [`reaches ${tiles} tiles`] : []),
-];
 
 /** The window for goods and services. `spec/play.md` has the rules under "Trade". */
 export class Trades implements Trade {
@@ -216,7 +213,7 @@ export class Trades implements Trade {
     if (gets.case === 'spell') {
       const { name, description, image } = gets.value;
       return [{
-        ...terms, most: Math.min(1, terms.most), name: signed(name), face: this.#market.face(image), facts: spellFacts(gets.value), text: plain(description),
+        ...terms, most: Math.min(1, terms.most), name: signed(name), face: this.#market.face(image), facts: ['a spell', ...spellFacts(gets.value)], text: plain(description),
         deal: () => none ?? this.#deal('learn', 'Learn', price, 1, costs, name, `You have learned ${name} for {sum}.`, () => this.#market.accept(id, 1, price, 0)),
       }];
     }

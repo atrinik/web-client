@@ -52,6 +52,22 @@ const DID_NOT: Readonly<Record<Errand, string>> = {
 /** Why somebody cannot be the target. */
 export const targetRefusal = (reason: Reason): string => (reason === Reason.WRONG_TARGET ? 'You cannot attack them.' : reason === Reason.NO_TARGET ? 'There is nobody to attack.' : 'That is not possible right now.');
 
+/** Why nothing was shot, or a spell not cast; nothing if the player has done something else instead. `spell` is its name. */
+export function shotRefusal(reason: Reason, spell: string | undefined): string {
+  switch (reason) {
+    case Reason.INTERRUPTED: return '';
+    case Reason.GONE: return spell === undefined ? 'They are not here any more.' : `You cannot cast ${spell} at them any more.`;
+    case Reason.NO_TARGET: return 'You have no target.';
+    case Reason.WRONG_TARGET: return spell === undefined ? 'You cannot shoot at them.' : `You cannot cast ${spell} at them.`;
+    case Reason.OUT_OF_REACH: return 'They are too far away.';
+    case Reason.TOO_LITTLE_MANA: return `You do not have enough mana for ${spell ?? 'that'}.`;
+    case Reason.NOTHING_TO_SHOOT: return 'You have nothing ready to shoot or throw. Get a bow, a wand or something to throw ready first.';
+    // The server does not tell which: a wand can be empty, too.
+    case Reason.NO_AMMUNITION: return 'There is nothing left to shoot with it.';
+    default: return spell === undefined ? 'You cannot shoot here.' : `You cannot cast ${spell} here.`;
+  }
+}
+
 /** Why somebody does not talk. */
 export function talkRefusal(reason: Reason, name: string): string {
   switch (reason) {
@@ -97,13 +113,16 @@ export function itemRefusal(errand: Errand, reason: Reason, what: string): strin
     case Reason.CURSED: return `A curse keeps you from taking off the ${what}.`;
     case Reason.NO_BAG_SLOT: return `There is no free place for a bag with your ${what}. Take the one there out first.`;
     case Reason.NOT_FOR_GROUP: return `This bag is not made for ${what}.`;
+    // Of a scroll whose spell flies.
+    case Reason.NO_TARGET: return `The ${what} needs a target. Choose an enemy first.`;
+    case Reason.WRONG_TARGET: return `The ${what} does not work on them. Choose an enemy first.`;
     case Reason.CANNOT_USE: return `The ${what} cannot be used like this yet.`;
     case Reason.LOCKED: return `The ${what} is locked, and you do not have the right key.`;
     case Reason.TRAPPED: return `There was a trap on the ${what}! It has gone off. You can open it now.`;
     case Reason.NOT_YOURS: return `Somebody else may take the ${what} first. Wait a little.`;
     case Reason.CANNOT_PUT: return `There is no room there for the ${what}, or it has to stay with you.`;
     // What belongs to the place says so only when somebody tries.
-    case Reason.NOT_POSSIBLE: return errand === 'take' ? `The ${what} cannot be taken from here, only looked at.` : errand === 'takeAll' ? 'Nothing here can be taken, only looked at.' : DID_NOT[errand];
+    case Reason.NOT_POSSIBLE: return errand === 'use' ? `You cannot use the ${what} just now.` : errand === 'take' ? `The ${what} cannot be taken from here, only looked at.` : errand === 'takeAll' ? 'Nothing here can be taken, only looked at.' : DID_NOT[errand];
     default: return DID_NOT[errand];
   }
 }

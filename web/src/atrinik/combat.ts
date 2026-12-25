@@ -60,6 +60,12 @@ export class Combat implements AnyCombat {
   /** Whom the character strikes. */
   get foe(): number | undefined { return this.#told.attacks && this.#told.thing !== 0 ? this.#told.thing : undefined; }
 
+  /** The enemy that the player has chosen, and whether the server has been told of it, with or without an answer. */
+  get enemy(): { readonly id: number; readonly isTold: boolean } | undefined {
+    const being = this.#arena.get(this.#aim.thing);
+    return being?.canBeAttacked ? { id: being.id, isTold: !this.#next } : undefined;
+  }
+
   // What the server says.
 
   targeted({ thing, attacks }: Pick<Targeted, 'thing' | 'attacks'>): void {

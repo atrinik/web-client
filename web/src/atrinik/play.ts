@@ -9,6 +9,7 @@ import type { MapState } from '../world/map.ts';
 import { Belongings, type Asked } from './belongings.ts';
 import { Combat } from './combat.ts';
 import { canReach, faceOf } from './found.ts';
+import { Hands, type Handled } from './hands.ts';
 import { Own } from './own.ts';
 import type { Pack } from './pack.ts';
 import { Quests } from './quests.ts';
@@ -49,6 +50,8 @@ export interface Link {
   talk?: ((message: (request: number) => Spoken) => number) | undefined;
   /** The same for a trade. */
   trade?: ((message: (request: number) => Traded) => number) | undefined;
+  /** Sends a shot, a spell or a change of a quick slot; missing if the server knows no fighting. Returns the number of the request. */
+  act?: ((asked: Handled) => number) | undefined;
 }
 
 /** A character on the new server. What it cannot do yet is left out. */
@@ -69,6 +72,12 @@ export class Play implements AnyPlay {
   /** Takes what is open or within reach. */
   readonly takeAll?: () => void;
   readonly combat?: Combat;
+  /** All of these are the same. */
+  readonly hands?: Hands;
+  readonly shooting?: Hands;
+  readonly slots?: Hands;
+  readonly crafts?: Hands;
+  readonly cooldown?: Hands['cooldown'];
   readonly condition?: Own;
   readonly effects?: Own;
   readonly talk?: Talks;
@@ -90,7 +99,7 @@ export class Play implements AnyPlay {
     this.character = character;
     this.world = world;
     this.#link = link;
-    const { ask, target, talk: speak, trade: deal } = link;
+    const { ask, target, talk: speak, trade: deal, act } = link;
     if (ask) {
       const inventory = this.inventory = new Belongings({ ask, face: (item) => this.#pack.value && faceOf(this.#pack.value, item), note: (text) => this.note(text) });
       inventory.lying.value = world.within;
@@ -126,6 +135,14 @@ export class Play implements AnyPlay {
       };
     }
     const { inventory: things } = this;
+    const { combat: fight, condition: state } = this;
+    if (act && things && fight && state) {
+      this.hands = this.shooting = this.slots = this.crafts = new Hands({
+        now: link.now, ask: act, get enemy() { return fight.enemy; }, get facing() { return world.facing; }, get mana() { return state.mana.now; }, get skills() { return state.skills; },
+        carried: (id) => things.get(id), worn: (slot) => things.worn(slot), face: (image) => this.#pack.value?.face(image, false), refuse: (text) => things.refuse(text),
+      });
+      this.cooldown = this.hands.cooldown;
+    }
     if (deal && things) {
       this.trade = new Trades({
         now: link.now, carried: () => things.carried(), show: (item) => things.show(item), offered: (items) => things.offered(items), get money() { return things.copper; },
@@ -249,6 +266,7 @@ export class Play implements AnyPlay {
     this.lines.value = before.lines.value;
     this.#next = before.#next;
     if (before.journal) this.journal?.resume(before.journal);
+    if (this.slots && before.slots) this.slots.row.value = before.slots.row.value;
     if (before.trade?.doubt) this.note(before.trade.doubt);
   }
 

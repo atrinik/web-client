@@ -1,4 +1,4 @@
-import { Thing_Body, Thing_Kind, Tile_Door, UNITS_PER_TILE, Act_Kind, Hit_Result, type Arrived, type Chunk, type Fight, type Pieces as List, type Positions, type Sight } from '@atrinik/play-protocol';
+import { Thing_Body, Thing_Kind, Tile_Door, UNITS_PER_TILE, Act_Kind, Hit_Result, type Arrived, type Chunk, type Fight, type Pieces as List, type Positions, type Shot, type Sight } from '@atrinik/play-protocol';
 import { Cover, type Structured } from '../world/cover.ts';
 import { STOREY, TILE_HEIGHT, TILE_WIDTH } from '../world/grid.ts';
 import { LayerKind, MAXIMUM_DEPTH, tileKey, type Level, type MapInfo, type MapObject, type Hit, type MapState, type MapUpdate, type Tile } from '../world/map.ts';
@@ -6,6 +6,7 @@ import { fixed } from '../world/sky.ts';
 import type { Sign } from '../world/signs.ts';
 import type { Figure, Live, WorldSource } from '../world/source.ts';
 import { Atlas, showsFrom, type Cell } from './atlas.ts';
+import { Flights } from './flights.ts';
 import { Finds, type Found } from './found.ts';
 import { Others, SPEED, type Being, type Look } from './others.ts';
 import type { Pack } from './pack.ts';
@@ -116,6 +117,7 @@ export class World implements WorldSource {
   player: Player | undefined;
   #walking: Arrived['walking'];
   readonly #others = new Others();
+  readonly #flights = new Flights();
   /** Those who were drawn last, and how. */
   #met: ReadonlyMap<number, { readonly look: Look; readonly direction: number; readonly flags: number; readonly object: MapObject }> = new Map();
   /** Whose picture it is. */
@@ -234,6 +236,7 @@ export class World implements WorldSource {
     this.#own = undefined;
     this.#bodies.clear();
     this.#others.clear();
+    this.#flights.clear();
     this.finds.clear();
     this.#others.heard(tick, this.#link.now());
     // The player's own may be less, with much to carry.
@@ -310,9 +313,14 @@ export class World implements WorldSource {
   }
 
   /** Shows what happened in a fight. Nothing else follows from it. */
-  fight({ hits, acts }: Fight): void {
+  fight({ hits, acts, shots }: Fight): void {
     const now = this.#link.now();
-    for (const { thing, kind } of acts) if (kind === Act_Kind.STRIKE) {
+    for (const shot of shots) if (shot.from && shot.to) this.#flights.add(shot, this.#missile(shot, facingOf(shot.to.x - shot.from.x, shot.to.y - shot.from.y)), now);
+    for (const { thing, kind } of acts) {
+      // Nobody jumps forward to shoot or cast.
+      const look = this.look(thing);
+      const shows = kind === Act_Kind.STRIKE || ((kind === Act_Kind.SHOOT || kind === Act_Kind.CAST) && look !== undefined && (this.#pack?.strikes(this.#animationOf(look).animation) ?? 0) > 0);
+      if (!shows) continue;
       if (thing === this.#id) this.#struck = now;
       else this.#others.strikes(thing, now);
     }
@@ -338,6 +346,8 @@ export class World implements WorldSource {
   /** Whom a drawn object is the picture of. */
   who(object: MapObject): number | undefined { return this.#ids.get(object); }
   get id(): number { return this.#id; }
+  /** Where the player's character looks. */
+  get facing(): number { return this.#facing; }
 
   /** Where the player's character looks to see whom it strikes. The server turns only one that stands. */
   get #toFoe(): number | undefined {
@@ -417,6 +427,7 @@ export class World implements WorldSource {
   /** Everybody else in sight. */
   others(now: number): readonly Figure[] {
     if (!this.#pack || !this.#state) return [];
+    const flying = this.#held || this.#waiting ? [] : this.#flights.shown(now);
     // Until the new place shows, nobody who is there may be seen in the old one.
     const shown = this.#others.shown(now).filter(({ key }) => (!this.#held && !this.#waiting) || this.#met.has(key));
     const strikes = new Map(shown.map(({ key, struck, facing, look }) => [key, this.#strike(struck, now, facing, look)]));
@@ -430,7 +441,7 @@ export class World implements WorldSource {
     }));
     const explored = this.#explored.get(this.#plane);
     this.#talkers = [];
-    return shown.map(({ id, key, level, x, y, look }) => {
+    return [...flying, ...shown.map(({ id, key, level, x, y, look }): Figure => {
       // Whoever sees somebody also sees what they stand on.
       const { x: column, y: row } = tileOf({ x, y });
       const [tiles, at] = [explored?.get(level), tileKey(column, row)];
@@ -442,7 +453,7 @@ export class World implements WorldSource {
       const { health, canBeAttacked, canTalk } = this.#others.get(id) ?? {};
       if (canTalk) this.#talkers.push(id);
       return { key, who: id, level, x: x / UNITS_PER_TILE - 0.5 + right, y: y / UNITS_PER_TILE - 0.5 + down, object: this.#met.get(key)!.object, ...(!look.isCreature && look.name && { label: look.name }), ...(health && { health }), ...(canBeAttacked && { canBeAttacked }), ...(canTalk && { canTalk }) };
-    });
+    })];
   }
 
   /** Shows for a while above somebody what they say. */
@@ -667,6 +678,15 @@ export class World implements WorldSource {
       this.#ownTile = { under, own, tile: { ...under, objects: new Map([...under.objects, [own.layer, own]]) } };
     }
     return this.#ownTile.tile;
+  }
+
+  /** What flies turns its picture along its way, if there are pictures for that. */
+  #missile({ image, animation: wanted }: Shot, facing: number): MapObject {
+    const animation = this.#pack?.animation(wanted);
+    return {
+      layer: LayerKind.EFFECT, flags: 0, face: animation ?? this.#pack?.face(image || wanted, false) ?? 0,
+      ...(animation !== undefined && { animated: { speed: PLAYER_PACE, direction: 2 + eighth(facing), flags: 0, state: 0 } }),
+    };
   }
 
   #person(facing: number, flags: number, { name, isCreature, ...look }: Look): MapObject {

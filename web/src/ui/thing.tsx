@@ -8,7 +8,7 @@ import { onSecond } from './twice.ts';
 
 /** How many there are, as it fits on a slot. */
 export const amount = (count: number): string => (count < 10_000 ? String(count) : `${Math.floor(count / 1000)}k`);
-export const look = ({ isBad, isUsed }: Thing): string => (isBad ? 'slot bad' : isUsed ? 'slot worn' : 'slot');
+export const look = ({ isBad, isUsed }: Pick<Thing, 'isBad' | 'isUsed'>): string => (isBad ? 'slot bad' : isUsed ? 'slot worn' : 'slot');
 
 /** After something was done, the keys belong to the game again and not to the field typed in before. */
 export const leaveField = (): void => {
