@@ -647,6 +647,10 @@ test('a wall that reaches above the road over it goes on from there, and drawn w
   }
   show(state(0, 0, { 0: bridge({}) }));
   assert.equal(drawn(2).length, 0, 'both go together');
+  const { show: two, drawn: under } = start();
+  const roads = [object(FLOOR + 7, 3, { height: 20 }), object(FLOOR + 14, 3, { height: 40 })];
+  two(state(0, 0, { 0: { '3,7': tile([object(FLOOR, 1), ...roads, object(WALL, 2)]) } }));
+  assert.deepEqual(under(2).map(({ z }) => z), [0, 20], 'from the lower of two roads on');
   // Things below the road end there, and so would a scaled wall, of which the maps have none.
   for (const other of [object(ITEM, 2), object(WALL, 2, { zoom: [100, 66] })]) {
     const { show: lay, drawn: laid } = start();
@@ -680,6 +684,28 @@ test('a wide bed is two narrow ones under whoever is on them, and goes as one', 
   for (const { id } of drawn(1002)) assert.equal(scene.find(id)?.object.face, 2);
   show(state(0, 0, { 0: { '4,4': ground, '5,5': ground } }), 1000);
   assert.equal(drawn(1002).length, 0);
+});
+
+test('both halves of a bed stand on the floor and at the height of the whole, also where a tile before it is not known', () => {
+  const floor = tile([object(FLOOR, 5, { height: 50 })], { height: 50 });
+  const bed = object(ITEM + 1, 2, { part: 0x30, height: 4, align: -8, alpha: 128 });
+  for (const front of [{ '5,5': floor }, {}]) {
+    const { show, drawn } = start(new Set(), { 2: 'bed_double.171' });
+    show(state(0, 0, { 0: { '4,4': tile([object(FLOOR, 5, { height: 50 }), bed], { height: 50 }), '5,4': floor, '4,5': floor, ...front } }));
+    // Tilewright adds the floor of the front tile of each half, and 0 where it knows none.
+    assert.deepEqual(drawn(1002).map(({ z }) => z), [4, '5,5' in front ? 4 : 54]);
+    assert.deepEqual(drawn(1002).map(({ offset, alpha }) => [offset, alpha]), [[[-8, 0], 128 / 255], [[-8, 0], 128 / 255]]);
+  }
+});
+
+test('open ground fades out where the known ends, but the floors of upper storeys do not', () => {
+  const fogAt = (at: number, ground?: number) => {
+    const { world, show } = start();
+    show({ ...state(4, 4, { [at]: { '4,4': tile([object(FLOOR, 1)]) } }, at), ...(ground !== undefined && { ground }) });
+    const { tiles, origin, width } = world.set['setFog']!.get(at);
+    return tiles[(4 - origin[1]) * width + 5 - origin[0]];
+  };
+  assert.deepEqual([fogAt(0), fogAt(1), fogAt(1, 1), fogAt(-1)].map((fog) => fog > 0), [false, true, false, false]);
 });
 
 test('a tree stands on the tiles of its trunk, where its picture was before', () => {

@@ -1059,15 +1059,17 @@ export class Scene implements Drawn {
    * bed is two narrow ones, so that whoever is on it is not under it. Undefined for anything else.
    */
   #split(whole: WorldObjectInput, object: MapObject, [x, y]: readonly [number, number], box: readonly [number, number]): readonly WorldObjectInput[] | 'loading' | undefined {
-    if (whole.animation || !whole.pivot || whole.scale || whole.rotation || object.align || object.off) return undefined;
+    if (whole.animation || !whole.pivot || whole.scale || whole.rotation || object.off) return undefined;
     const kind = object.layer % LAYER_KINDS;
-    const [flat, bed] = [(kind === LayerKind.FLOOR || kind === LayerKind.FLOOR_MASK) && whole.z === 0, /^bed_/.test(this.#art.name(object.face)) && box[0] === 2 && box[1] === 2];
+    const [flat, bed] = [(kind === LayerKind.FLOOR || kind === LayerKind.FLOOR_MASK) && whole.z === 0 && !object.align, /^bed_/.test(this.#art.name(object.face)) && box[0] === 2 && box[1] === 2];
     if (!flat && !bed) return undefined;
     const parts: Part[] = flat ? Array.from({ length: box[0] * box[1] }, (_, at) => ({ first: [at % box[0], Math.floor(at / box[0])], size: [1, 1] }))
       : [0, 1].map((column) => ({ first: [column, 0], size: [1, 2] }));
     const pieces = this.#art.pieces(object.face, box, whole.pivot, parts);
     if (!pieces || pieces === 'loading') return pieces;
     const { level, surface, rank, subLayer, alpha, emissive } = whole;
+    // Of the front one of some tiles, on which Tilewright puts what stands on them.
+    const floor = (tile: readonly [number, number], size: readonly [number, number]) => this.#floor(level!, surface!, tileKey(...frontTile(tile, size))) ?? 0;
     return pieces.flatMap((piece, at) => {
       const { first, size } = parts[at]!;
       const tile = [x + first[0], y + first[1]] as const;
@@ -1079,7 +1081,7 @@ export class Scene implements Drawn {
         ...(flat ? { rank: rank!, subLayer: subLayer! } : { rank: LayerKind.WALL, subLayer: subLayer! + 2 }),
         texture: piece.texture, frame: piece.frame, pivot: piece.pivot, ...(alpha !== undefined && { alpha }), ...(emissive && { emissive }),
       };
-      return [flat ? { ...input, anchor: 'ground' as const } : { ...input, anchor: 'standing' as const, footprint: size, underfoot: true, z: whole.z!, offset: whole.offset! }];
+      return [flat ? { ...input, anchor: 'ground' as const } : { ...input, anchor: 'standing' as const, footprint: size, underfoot: true, z: whole.z! + floor([x, y], box) - floor(tile, size), offset: whole.offset! }];
     }).map((piece, at) => (at === 0 ? piece : { ...piece, id: this.#next++ }));
   }
 
@@ -1331,7 +1333,7 @@ export class Scene implements Drawn {
       else this.#world.setLevel(level, { elevation: level * STOREY, heights: values });
       this.#lay(level, decks);
       // Open ground fades out where the known ends; trees, walls and upper floors do not.
-      const spread = grid.spread(fog, part, 1, level === state.player.level ? tall : undefined);
+      const spread = grid.spread(fog, part, 1, level === state.player.level && level <= (state.ground ?? 0) ? tall : undefined);
       if (this.#sent.changed(`fog ${level}`, place, spread)) this.#world.setFog(level, { ...part, tiles: spread });
     }
     for (const level of [...this.#levels]) {
@@ -1366,7 +1368,7 @@ export class Scene implements Drawn {
 
   /**
    * What is known shows, and the round fog dims what is far away; only what was never seen is dark.
-   * A larger object shows with any part known, so all of its tiles count.
+   * A larger object shows with any part known, so all of its tiles count, except for a tree, which shows once the foot of its trunk is known.
    */
   #see(fog: Uint8Array, at: number, key: number, tile: Tile): void {
     fog[at] = KNOWN;

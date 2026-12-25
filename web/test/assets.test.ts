@@ -33,17 +33,17 @@ test('reads animations and picks a facing', () => {
 const settle = () => new Promise((done) => setTimeout(done, 5));
 
 function art(index: ArtIndex, png = Buffer.from('png')) {
-  const log: string[] = [];
+  const [log, uploaded]: [string[], number[]] = [[], []];
   const pixels = { width: 48, height: 23, rgba: new Uint8Array(48 * 23 * 4) };
   const source: ArtSource = {
     atlas: async (file) => (log.push(file), pixels),
     face: async (number) => (log.push(`face ${number}`), png),
     decode: async () => pixels,
-    upload: (id, { width, height }) => ({ id, revision: 1, width, height, digest: '' }) as never,
+    upload: (id, { width, height }) => (uploaded.push(id), { id, revision: 1, width, height, digest: '' }) as never,
   };
   const faces = [{ name: 'bug.101', size: 3, crc: assetCrc(png) }, { name: 'a.101', size: 3, crc: assetCrc(png) }, { name: 'b.101', size: 3, crc: assetCrc(png) }];
   let ready = 0;
-  return { log, find: new Art(faces, index, source, () => (ready += 1)), ready: () => ready };
+  return { log, uploaded, find: new Art(faces, index, source, () => (ready += 1)), ready: () => ready };
 }
 const packed = (crc: number): ArtIndex => ({
   ...NO_ART, atlases: [{ file: 'x.png', width: 64, height: 64 }], faces: { 'a.101': [crc, 0, 1, 2, 48, 23], 'b.101': [crc, 0, 9, 9, 48, 23] },
@@ -91,6 +91,15 @@ test('a larger picture is cut into pieces once, each with the front corner of it
   await settle();
   assert.deepEqual([find.pieces(1, [1, 1], [24, 23], parts), log, find.pending], [[undefined], ['face 1'], 0], 'the picture is empty');
   assert.equal(find.pieces(99, [1, 1], [24, 23], parts), undefined);
+});
+
+test('the outline and the pieces of a face are textures of their own', async () => {
+  const { find, uploaded } = art(NO_ART);
+  find.get(1);
+  find.outline(1);
+  find.pieces(1, [1, 1], [24, 23], [{ first: [0, 0], size: [1, 1] }]);
+  await settle();
+  assert.deepEqual([uploaded.length, new Set(uploaded).size], [3, 3]);
 });
 
 test('every pixel of a picture is in the piece whose ground it is over', () => {
