@@ -148,9 +148,12 @@ try {
   };
   await fill(4, /^2 scrolls/);
   // A scroll whose spell flies needs a target, and stays without one. Rats that attack would be one, so this comes first of all.
+  // Escape would close the inventory before it lets go of a target.
+  await ada.keyboard.press('i');
   if ((await state(ada)).target !== undefined) await ada.keyboard.press('Escape');
   await ada.keyboard.press('5');
   assert.ok((await until(ada, 'the reason', ({ said }) => said.some((line) => line.includes('without a target')), 10)).slots[4]!.startsWith('2 scrolls'));
+  await ada.keyboard.press('i');
   for (const [at, called] of [[0, /^short bow/], [1, /^40 arrows/], [2, /throwing daggers/], [3, /^wand/], [5, /^potion/]] as const) await fill(at, called);
   await shot('Ada', 'slots');
   await ada.keyboard.press('k');

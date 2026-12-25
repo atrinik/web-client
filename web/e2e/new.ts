@@ -353,8 +353,8 @@ try {
   const windows = page.getByRole('navigation').getByRole('button');
   const offered = (await windows.allInnerTexts()).map((text) => text.trim()).filter((text) => text !== '');
   const can = await page.evaluate(() => {
-    const { inventory, condition, journal } = window.atrinik.app.play.value as unknown as Partial<Play>;
-    return { Inventory: inventory !== undefined, Character: condition !== undefined, Journal: journal !== undefined };
+    const { inventory, crafts, condition, journal } = window.atrinik.app.play.value as unknown as Partial<Play>;
+    return { Inventory: inventory !== undefined, Skills: crafts !== undefined, Character: condition !== undefined, Journal: journal !== undefined };
   });
   assert.deepEqual(offered, ['Inventory', 'Skills', 'Character', 'Map', 'Journal', 'Help', 'Settings'].filter((name) => can[name as keyof typeof can] ?? true));
   assert.equal(await page.getByPlaceholder(/Say something/).count(), 0);
