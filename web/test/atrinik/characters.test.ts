@@ -589,13 +589,13 @@ test('whoever enters from the list after a loss starts anew', async (t) => {
   // Back at the list, since the character cannot enter again.
   server.inside = undefined;
   server.instead = (request) => server.refuse(request, Refused_Reason.CANNOT_SAVE);
+  server.characters = [entry(3, 'Tom Tailor')];
   server.line.cut();
   await pass(0);
-  server.characters = [entry(3, 'Tom Tailor')];
-  server.inside = undefined;
-  server.line.cut();
-  await pass(5000);
+  assert.equal(app.stage.value, 'characters');
+  server.instead = undefined;
   await enter('3');
+  // As the first time, the page tries at once.
   server.line.cut();
   await pass(0);
   assert.deepEqual([app.stage.value, app.lost.value, app.play.value!.character], ['game', undefined, 'Tom Tailor']);

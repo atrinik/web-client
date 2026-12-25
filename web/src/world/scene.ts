@@ -236,7 +236,7 @@ export class Scene implements Drawn {
     if (!own || !live?.label || !this.#actors.has('self')) return;
     if (this.#ownTall?.face !== own.face) {
       const sprites = this.#framesOf(own).map((face) => this.#art.get(face));
-      if (sprites.every((sprite) => sprite !== undefined)) this.#ownTall = { face: own.face, height: Math.max(...sprites.map(({ frame }) => frame.height)) };
+      if (sprites.length > 0 && sprites.every((sprite) => sprite !== undefined)) this.#ownTall = { face: own.face, height: Math.max(...sprites.map(({ frame }) => frame.height)) };
     }
     if (this.#ownTall) yield over(OWN, live.label, live, this.#ownTall);
   }
