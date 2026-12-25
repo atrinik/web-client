@@ -88,6 +88,10 @@ is slow. The packed art goes to `web/public/art/`. It is not in Git, and
 `npm run build` leaves it out, because some of it has no settled licence record
 yet; only the build for play.atrinik.com has it ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
 
+Humans and half-elves are put together in the browser from pictures of a body,
+hair and clothes. `npm run fetch-figures` gets those into `web/public/figures/`,
+which is not in Git either. Without them these people have the old pictures.
+
 ### The new server
 
 Atrinik's new server ([`atrinik/server`](https://github.com/atrinik/server)) has its own protocol and world.
