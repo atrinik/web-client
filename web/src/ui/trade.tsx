@@ -1,5 +1,5 @@
 import { useSignal } from '@preact/signals';
-import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import type { Library } from '../assets/library.ts';
 import type { Having } from '../play/play.ts';
 import type { Stall, Ware } from '../play/trade.ts';
@@ -27,15 +27,14 @@ function Offered({ play: { trade }, library, ware }: Around & { ware: Ware }) {
     chosen.value = id;
     typed.value = String(Math.min(ware.most, ware.things?.find((one) => one.id === id)?.count ?? 1));
   };
-  const set = (to: number) => (typed.value = String(Math.max(1, Math.min(most, to))));
-  const [waits, news] = [trade.waits.value, trade.news.value];
+  const set = (to: number) => {
+    typed.value = String(Math.max(1, Math.min(most, to)));
+    if (!inField.current) leaveField();
+  };
+  const waits = trade.waits.value;
   const field = useRef<HTMLInputElement>(null);
-  /** The last deal was made from the field, which then keeps the keys: digits would answer a talk. */
+  /** Enter in the field leaves the keys there, since digits would answer a talk. */
   const inField = useRef(false);
-  useLayoutEffect(() => {
-    if (news?.isBad === false) typed.value = undefined;
-    if (news && inField.current && document.activeElement === field.current) field.current?.select();
-  }, [news]);
   return (
     <Details name={ware.name} facts={ware.facts} text={ware.text}>
       {ware.things && ware.things.length > 0 && (
@@ -45,14 +44,21 @@ function Offered({ play: { trade }, library, ware }: Around & { ware: Ware }) {
         </div>
       )}
       {/* A held key buys once. */}
-      <form class="deal" onPointerDown={() => (inField.current = false)}
+      <form class="deal" onClick={(event) => event.stopPropagation() /* Enter clicks the button, too, and that would leave the field. */} onPointerDown={() => (inField.current = false)}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {
             if (event.repeat) event.preventDefault();
             inField.current = event.target === field.current;
           } else if (event.key === 'Escape' && event.target === field.current) field.current?.blur();
         }}
-        onSubmit={(event) => { event.preventDefault(); if (isWrong || waits || !run) return; if (!inField.current) leaveField(); run(); }}>
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (isWrong || waits || !run) return;
+          run();
+          // The number stays, and the next one that is typed takes its place.
+          if (inField.current) field.current?.select();
+          else leaveField();
+        }}>
         {most > 1 && (
           <div class="row count">
             <button type="button" aria-label="One less" disabled={!isWrong && count <= 1} onClick={() => set(isWrong ? 1 : count - 1)}>−</button>
