@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { credit } from './credits.mjs';
 
 const VERSION = '1.42.0';
 const SHA256 = 'f29704f6a81386fda1de01e2f55716db1982a4a4a2fd9faae6ef74660f06688b';
@@ -27,7 +28,7 @@ try {
     .map((entry) => join(entry.parentPath, entry.name).slice(attribution.length + 1))
     .sort();
   const credits = files.map((file) => `==== ${file} ====\n\n${readFileSync(join(attribution, file), 'utf8').trim()}\n`).join('\n');
-  writeFileSync(join(out, 'credits.txt'), `Credits and licences of Atrinik's art, from content release ${VERSION}\nhttps://github.com/atrinik/content\n\n${credits}`);
+  credit(join(out, 'credits.txt'), "Atrinik's art", `Credits and licences, from content release ${VERSION}\nhttps://github.com/atrinik/content\n\n${credits}`);
 } finally {
   rmSync(directory, { recursive: true });
 }

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { rock, ROCK } from '../src/assets/rock.ts';
-import { Quarry, rockOf, type Rock } from '../src/world/rocks.ts';
+import { Quarry, rockOf as rockOfKind, type Rock } from '../src/world/rocks.ts';
+import { KINDS } from './kinds-table.ts';
+
+const rockOf = (face: string) => rockOfKind(KINDS.of(face));
 
 const NAMES: Record<string, string> = {
   0: '.101', 1: '.111', 2: '.121', 3: '.131', 4: '.141', 5: '.151', 6: '.161', 7: '.171', 8: '.181', a: 'b.121', b: 'b.141', c: 'b.161',

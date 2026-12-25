@@ -5,6 +5,7 @@ import { check, decode } from './pixels.ts';
 import { parseRegion, type Region } from './region.ts';
 import { isFace, NO_ART, packedPlace, parseFaces, type ArtIndex, type FaceEntry } from './art.ts';
 import { Missing, type Files } from './files.ts';
+import { wallKinds, type Kinds } from '../world/kinds.ts';
 
 export const ART = 'art/';
 /** The largest region's picture has 1.4 MB and 2232 pixels. */
@@ -40,6 +41,8 @@ export class Library {
   readonly animations: readonly AnimationEntry[];
   readonly index: ArtIndex;
   readonly colors: Colors;
+  /** What the pictures of walls and roofs show, where the page has the table that tells it. */
+  readonly kinds: Kinds | undefined;
   readonly #regions = new Map<string, Promise<RegionMap>>();
   readonly #numbers = new Map<string, number>();
   readonly #pictures = new Map<number, Picture | undefined>();
@@ -50,7 +53,8 @@ export class Library {
   readonly #arrived = signal(0);
   #gone = false;
 
-  constructor(client: Files, faces: readonly FaceEntry[], animations: readonly AnimationEntry[], index: ArtIndex, load = own) {
+  constructor(client: Files, faces: readonly FaceEntry[], animations: readonly AnimationEntry[], index: ArtIndex, load = own, kinds?: Kinds) {
+    this.kinds = kinds;
     this.#own = load;
     this.client = client;
     this.faces = faces;
@@ -61,10 +65,10 @@ export class Library {
   }
 
   static async load(client: Files): Promise<Library> {
-    const [faces, animations, index] = await Promise.all([
-      client.text('bmaps').then(parseFaces), client.text('anims').then(parseAnimations), artIndex(),
+    const [faces, animations, index, kinds] = await Promise.all([
+      client.text('bmaps').then(parseFaces), client.text('anims').then(parseAnimations), artIndex(), wallKinds(location.href),
     ]);
-    return new Library(client, faces, animations, index);
+    return new Library(client, faces, animations, index, own, kinds);
   }
 
   /** The map of a region by its short name. What fails is asked for again the next time. */

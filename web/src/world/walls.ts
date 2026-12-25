@@ -2,10 +2,9 @@ import type { FaceInput, MaterialInput, OpeningInput, TextureHandle, WallShapeIn
 import type { Pixels } from '../assets/art.ts';
 import { brighter, FITTINGS, masonry, REPEAT, type Fitting, type Masonry } from '../assets/masonry.ts';
 import { STOREY, TILE_WIDTH } from './grid.ts';
+import type { Kind, Kinds, Opening } from './kinds.ts';
 import { LayerKind, type MapObject } from './map.ts';
 
-/** How high a wall is that the server does not send as doubled. */
-const LOWERED = 24;
 /** What a window stops of the light, 0 to 255. */
 const GLASS = 70;
 const SOLID = 255;
@@ -17,7 +16,7 @@ const SOFTEN = 0.14;
 /** Below the numbers of the server's own faces, above those of the atlases. */
 const TEXTURES = 900;
 
-/** The kinds of stone the maps know, by the number in the names of their pieces. */
+/** How the stone of these walls is drawn, by the number in the names of their pieces. All others stay pictures. */
 const STONES: Readonly<Record<string, Masonry>> = {
   '': { stone: [128, 110, 91], joint: [78, 64, 45], rows: [13, 12, 13, 12], lengths: [16, 20, 24, 28] },
   1: { stone: [140, 115, 88], joint: [92, 76, 52], rows: [16, 17, 17], lengths: [16, 17, 18], carved: 3 },
@@ -39,28 +38,25 @@ const STONES: Readonly<Record<string, Masonry>> = {
   17: { stone: [72, 75, 68], joint: [38, 46, 36], rows: [8, 9, 8, 8, 9, 8], lengths: [12, 14, 16, 18], moss: [48, 74, 38] },
 };
 
-type Hole = 'window' | 'grille' | 'framed' | 'open';
 /** What stands on one side of a tile. */
-export type Side = 'wall' | Hole | undefined;
+export type Side = 'wall' | Opening | undefined;
 
 /** A piece of wall, which stands on the two front edges of its tile, or as a post on the corner between them. */
 export interface Piece {
   readonly stone: string;
   readonly south: Side;
   readonly east: Side;
+  /** Art pixels, unless the server sends it as doubled. */
+  readonly height: number;
 }
 
-/** The last number of a piece's name says which sides it has. */
-const SIDES: Readonly<Record<string, readonly [south: boolean, east: boolean]>> = { 1: [true, false], 3: [false, true], 4: [true, true], 8: [false, false] };
-
-/** The wall that a face shows, or nothing for all others, which stay pictures. */
-export function pieceOf(face: string): Piece | undefined {
-  const match = /^wall_stone(\d*)(?:\.d\.1([1348])1|_w([12]?)\.1([13])1)$/.exec(face);
-  if (!match || !Object.hasOwn(STONES, match[1]!)) return undefined;
-  const [, stone, solid, hole, side] = match;
-  const what = solid ? 'wall' : hole === '' ? 'window' : hole === '1' ? 'grille' : stone === '9' ? 'framed' : 'open';
-  const [south, east] = SIDES[solid ?? side!]!;
-  return { stone: stone!, south: south ? what : undefined, east: east ? what : undefined };
+/** The wall that a picture shows, or nothing for all others, which stay pictures. */
+export function pieceOf(kind: Kind | undefined): Piece | undefined {
+  if (kind?.shape !== 'wall' || kind.top !== undefined) return undefined;
+  const stone = /^wall_stone(\d*)[._]/.exec(kind.name)?.[1];
+  if (stone === undefined || !Object.hasOwn(STONES, stone)) return undefined;
+  const what = kind.opening ?? 'wall';
+  return { stone, south: kind.south ? what : undefined, east: kind.east ? what : undefined, height: kind.height };
 }
 
 /** Whether an object is nothing but a wall. Whatever else it is or does has to show as the server sent it. */
@@ -74,9 +70,8 @@ export const isDoor = (face: string): boolean => /^(?:door_wood|door_lock|gate_l
 /** How high above its foot the wall goes on over a door. */
 export const LINTEL = 45;
 
-/** Windows are always as high as a storey. */
-export const heightOf = (piece: Piece, object: MapObject): number =>
-  (object.double || (piece.south ?? 'wall') !== 'wall' || (piece.east ?? 'wall') !== 'wall' ? STOREY : LOWERED);
+/** How high a wall is, in art pixels. */
+export const heightOf = (piece: Piece, object: MapObject): number => (object.double ? STOREY : piece.height);
 
 /** What each side of a tile stops of the light: towards lower y, higher x, higher y and lower x. */
 export function stops({ south, east }: Piece): readonly [number, number, number, number] {
@@ -118,8 +113,12 @@ export class Mason {
   readonly #textures = new Map<string, TextureHandle>();
   readonly #holes = new Map<string, OpeningInput>();
 
-  constructor(upload: (id: number, pixels: Pixels) => TextureHandle) {
+  /** What the pictures of walls and roofs show; without it, all of them stay pictures. */
+  readonly kinds: Kinds | undefined;
+
+  constructor(upload: (id: number, pixels: Pixels) => TextureHandle, kinds?: Kinds) {
     this.#upload = upload;
+    this.kinds = kinds;
   }
 
   /** `foot` is how high the wall starts above the ground of the map, so that its pattern runs on from below. */
@@ -150,7 +149,7 @@ export class Mason {
     return { texture: this.texture(name, FITTINGS[name]), rise: 24 };
   }
 
-  #hole(what: Hole, stone: string): OpeningInput {
+  #hole(what: Opening, stone: string): OpeningInput {
     const key = `${what} ${what === 'framed' ? stone : ''}`;
     let hole = this.#holes.get(key);
     if (hole === undefined) {

@@ -9,6 +9,7 @@ import { tileKey, type MapObject, type MapState, type MapUpdate, type Tile } fro
 import { Scene, type Sprites } from '../src/world/scene.ts';
 import type { Pieces } from '../src/assets/art.ts';
 import { Mason } from '../src/world/walls.ts';
+import { KINDS } from './kinds-table.ts';
 import { Grid } from '../src/world/grid.ts';
 import { fixed } from '../src/world/sky.ts';
 
@@ -33,7 +34,7 @@ function start(missing = new Set<number>(), names: Record<number, string> = {}, 
     pieces: (face, _, pivot, parts): Pieces | 'loading' => missing.has(face + 1000) ? 'loading' : parts.map((_, at) => ({ texture: { id: face + 1000 } as never, frame: { x: at * 100, y: 0, width: 96, height: 60 }, pivot })),
     name: (face) => names[face] ?? 'x',
   };
-  const scene = new Scene(world as unknown as World, art, animations, cover, new Mason((id) => ({ id }) as never));
+  const scene = new Scene(world as unknown as World, art, animations, cover, new Mason((id) => ({ id }) as never, KINDS));
   let last: MapState | undefined;
   const show = (next: MapState, now = 0, reset = last === undefined) => {
     if (reset) last = undefined;
@@ -129,7 +130,7 @@ test('floors with grass, reeds or railings in them are ground too, and rock is n
   const world = new FakeWorld();
   const heights: Record<number, number> = { 1: 23, 2: 27, 3: 37, 4: 47 };
   const art: Sprites = { get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: heights[face]! } }), loading: () => false, outline: () => undefined, pieces: () => undefined, name: () => 'x' };
-  const scene = new Scene(world as unknown as World, art, [], new Cover(), new Mason((id) => ({ id }) as never));
+  const scene = new Scene(world as unknown as World, art, [], new Cover(), new Mason((id) => ({ id }) as never, KINDS));
   const tiles = { '0,0': tile([object(FLOOR, 2), object(1, 3)]), '1,0': tile([object(FLOOR, 1), object(1, 4), object(8, 1, { height: 9 })]), '2,0': tile([object(1, 1)]) };
   scene.apply({ state: state(0, 0, { 0: tiles }), reset: true, changed: new Map(), hits: [] }, new Set(), 0);
   world.submit();
@@ -1853,7 +1854,7 @@ test('figures of a kind do not move their feet in step', () => {
   const animations = [{ name: '', facings: 1, faces: [] }, { name: 'walk', facings: 1, faces: [7, 8] }];
   const world = new FakeWorld();
   const art: Sprites = { get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: face === 1 ? 23 : 60 } }), loading: () => false, outline: () => undefined, pieces: () => undefined, name: () => 'x' };
-  const scene = new Scene(world as unknown as World, art, animations, new Cover(), new Mason((id) => ({ id }) as never));
+  const scene = new Scene(world as unknown as World, art, animations, new Cover(), new Mason((id) => ({ id }) as never, KINDS));
   scene.apply({ state: state(0, 0, { 0: field() }), reset: true, changed: new Map(), hits: [] }, new Set(), 0);
   const walking = object(LIVING, 1, { animated: { speed: 4, direction: 1, flags: 1, state: 0 } });
   const phases = (now: number, x: number) => {

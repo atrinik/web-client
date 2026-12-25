@@ -1,5 +1,6 @@
 import type { World, WorldObjectInput } from '@seraphinastudios/tilewright-render';
 import { STOREY } from './grid.ts';
+import type { Kind } from './kinds.ts';
 import { LayerKind, SUB_LAYERS, tileKey, type MapObject, type Tile } from './map.ts';
 import { heightOf, isPlain, LINTEL, pieceOf, type Joins, type Mason, type Piece } from './walls.ts';
 
@@ -60,7 +61,10 @@ export class Buildings {
     this.unframe(id);
   }
 
-  piece(object: MapObject): Piece | undefined { return isPlain(object) ? pieceOf(this.#site.name(object.face)) : undefined; }
+  /** What the picture of an object is of, if the table of walls and roofs tells it. */
+  kind({ face }: MapObject): Kind | undefined { return this.#mason.kinds?.of(this.#site.name(face)); }
+
+  piece(object: MapObject): Piece | undefined { return isPlain(object) ? pieceOf(this.kind(object)) : undefined; }
 
   /** Prepares a wall; `join` draws it. */
   add(id: number, piece: Piece, object: MapObject, foot: number, rest: WorldObjectInput): void {
@@ -110,7 +114,7 @@ export class Buildings {
     const known = this.#frames.get(door);
     if (known?.text === text) return;
     const id = known?.id ?? this.#site.next();
-    const piece: Piece = { stone: wall.piece.stone, south: undefined, east: undefined, [side]: 'wall' };
+    const piece: Piece = { ...wall.piece, south: undefined, east: undefined, [side]: 'wall' };
     this.#frames.set(door, { id, text });
     this.#world.put({
       ...wall.rest, id, tile: [x, y], rank: LayerKind.LIVING, subLayer: SUB_LAYERS * 2, z: wall.foot + LINTEL - level * STOREY - (this.#site.floor(level, wall.rest.surface!, tileKey(x, y)) ?? 0), pickable: false,

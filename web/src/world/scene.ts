@@ -792,8 +792,8 @@ export class Scene implements Drawn {
   /** Prepares a wall or a roof whose piece is known; how it looks depends on its neighbours. */
   #build(level: number, key: number, tile: Tile, object: MapObject): boolean {
     const piece = this.#buildings.piece(object);
-    const roof = isRoof(object) ? roofOf(this.#art.name(object.face)) : undefined;
-    const rock = !piece && !roof && isPlain(object) ? rockOf(this.#art.name(object.face)) : undefined;
+    const roof = isRoof(object) ? roofOf(this.#buildings.kind(object)) : undefined;
+    const rock = !piece && !roof && isPlain(object) ? rockOf(this.#buildings.kind(object)) : undefined;
     if (!piece && !roof && !rock) return false;
     this.#art.get(object.face); // The small map takes its colour from the picture.
     const subLayer = Math.floor(object.layer / LAYER_KINDS);
