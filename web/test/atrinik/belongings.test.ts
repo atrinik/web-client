@@ -266,7 +266,7 @@ test('refusals say what is wrong in plain words', () => {
     return refuse(reason)!;
   };
   for (const reason of Object.values(Reason)) if (typeof reason === 'number') assert.match(why(reason), /^[A-Z].+[.!]$/);
-  assert.match(why(Reason.CURSED, 'ring', 'Take off'), /cursed/);
+  assert.match(why(Reason.CURSED, 'ring', 'Take off'), /curse/);
   assert.match(why(Reason.NO_BAG_SLOT, 'quiver', 'Use for weapons'), /with your weapons/);
   own.meet(lies(5, { kind: Thing_Kind.CHEST, name: 'chest' }));
   assert.match(refuse(Reason.TRAPPED)!, /trap on the chest.*open it now/);

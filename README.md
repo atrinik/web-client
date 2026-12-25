@@ -66,7 +66,7 @@ this is remembered on the device.
 | X, Y | target the nearest enemy or friend; again for the next |
 | R | shoot |
 | F | use what you stand on |
-| G | take everything you stand on |
+| G | take everything that lies here |
 | 1 to 8 | use what is in a quick slot; too early, it waits until you can act (Escape takes it back) |
 | Shift and 1 to 4 | show another row of quick slots |
 | I, K, V, Q | inventory, skills and spells, character, quests |
@@ -91,7 +91,7 @@ yet; only the build for play.atrinik.com has it ([docs/DEPLOYMENT.md](docs/DEPLO
 ### The new server
 
 Atrinik's new server ([`atrinik/server`](https://github.com/atrinik/server)) has its own protocol and world.
-So far people can make an account with an invite code and up to 16 characters, walk through the world, and see each other and the creatures in it. It answers on its own computer
+So far people can make an account with an invite code and up to 16 characters, walk through the world, see each other and the creatures in it, and carry and wear things. It answers on its own computer
 only, and the page offers it only while developing and when the address names it.
 
 ```sh
@@ -155,6 +155,11 @@ their name, opens the windows, cuts the connection, expects to be back without t
 password of both. Nobody else may be near. It tells how long the town took to show, how much was loaded and how long frames take
 while walking, and fails if the server has to correct a step. Where the browser and the server have WebTransport, it starts with that and
 comes back over a WebSocket as well.
+
+`npm run e2e:items -- chromium` plays with things on the new server: a new character takes off its armour, drops it, walks away, picks it
+up with a click and wears it again, and has all of it after a cut. It needs `ATRINIK_INVITE_FILE` as well. `ATRINIK_RESTART` can hold a command
+that starts the server again with the same state, puts a sack among what the character carries and the character
+beside a chest with something to take. Then the run also expects everything back after that, and uses the sack and the chest.
 
 The gateway's `-record DIRECTORY` keeps what a local server sends, for decoder
 tests. Use it with throwaway accounts only.

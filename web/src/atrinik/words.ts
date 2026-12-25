@@ -52,22 +52,22 @@ const DID_NOT: Readonly<Record<Errand, string>> = {
 export function itemRefusal(errand: Errand, reason: Reason, what: string): string {
   switch (reason) {
     case Reason.GONE: return errand === 'drop' && what === 'money' ? 'You do not have that much money.' : 'It is not there any more.';
-    case Reason.OUT_OF_REACH: return `The ${what} is out of reach. Go closer first.`;
+    case Reason.OUT_OF_REACH: return `You cannot reach the ${what} from here. Go closer first.`;
     case Reason.TOO_HEAVY: return errand === 'takeAll' ? 'All of that is too heavy for you.' : `The ${what} would be too heavy for you. If there are several, take fewer at a time.`;
     case Reason.TOO_MANY_ITEMS: return 'You carry too many different things. Drop some first.';
     case Reason.CANNOT_DROP: return `The ${what} cannot be dropped here.`;
     case Reason.CANNOT_WEAR: return `The ${what} cannot be worn there.`;
     case Reason.LEVEL_TOO_LOW: return `Your level is too low for the ${what}.`;
-    case Reason.CURSED: return `The ${what} is cursed, and you cannot take it off.`;
+    case Reason.CURSED: return `A curse keeps you from taking off the ${what}.`;
     case Reason.NO_BAG_SLOT: return `There is no free place for a bag with your ${what}. Take the one there out first.`;
     case Reason.NOT_FOR_GROUP: return `This bag is not made for ${what}.`;
     case Reason.CANNOT_USE: return `The ${what} cannot be used like this yet.`;
     case Reason.LOCKED: return `The ${what} is locked, and you do not have the right key.`;
     case Reason.TRAPPED: return `There was a trap on the ${what}! It has gone off. You can open it now.`;
-    case Reason.NOT_YOURS: return `The ${what} is still kept for somebody else.`;
+    case Reason.NOT_YOURS: return `Somebody else may take the ${what} first. Wait a little.`;
     case Reason.CANNOT_PUT: return `There is no room there for the ${what}, or it has to stay with you.`;
     // What belongs to the place says so only when somebody tries.
-    case Reason.NOT_POSSIBLE: return errand === 'take' ? `The ${what} belongs here. You can look at it, but not take it.` : errand === 'takeAll' ? 'All of that belongs here. You can look at it, but not take it.' : DID_NOT[errand];
+    case Reason.NOT_POSSIBLE: return errand === 'take' ? `The ${what} cannot be taken from here, only looked at.` : errand === 'takeAll' ? 'Nothing here can be taken, only looked at.' : DID_NOT[errand];
     default: return DID_NOT[errand];
   }
 }

@@ -18,6 +18,7 @@
     "e2e:phone": "node e2e/phone.ts",
     "e2e:deploy": "node e2e/deploy.ts",
     "e2e:new": "node e2e/new.ts",
+    "e2e:items": "node e2e/items.ts",
     "pack-art": "node tools/pack-art.mjs",
     "fetch-music": "node tools/fetch-music.mjs"
   },

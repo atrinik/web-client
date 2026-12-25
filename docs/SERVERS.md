@@ -13,6 +13,7 @@ Everything else is shared: drawing, sky, light, sound, controls and windows.
 | `servers.ts` | Which kinds there are. Each is loaded only when the list of servers has one of them that can be played |
 | `server.ts` | `Part` connects and logs in; `Connection` makes and names characters, takes one into the game, and out of it again; `Events` is what it tells |
 | `play/play.ts` | `Play`, a character in the game: what every server has, and the abilities that only some have |
+| `play/inventory.ts` | `Inventory`, what one carries, wears and can reach, and what can be done with it, as the windows show it |
 | `world/source.ts`, `world/map.ts` | `WorldSource`, what there is to draw |
 | `controls.ts` | `Moving`, what walks where the player pushes and clicks; with `aim`, a held mouse button or finger points in any direction |
 | `assets/files.ts` | `Files`, where pictures and lists come from |
@@ -38,6 +39,11 @@ kept and the pictures of the first view are there, for at most 15 seconds.
 `has(play, 'items', 'stats')`. The table of windows in `ui/menu.tsx` lists them, and
 the help names only the keys that do something.
 
+**Things.** The windows know no kinds of items and no rules. A server's part gives shelves with things, each with its picture,
+its facts in words and its deeds; the first deed is what a second click does. A shelf can have places for bags. `near`
+is what is open and what lies around, `money` and `refused` are for servers that have a purse and give reasons. A
+thing with `study` can ask its server for more, once somebody looks at it. The quick slots, spells and talk still take Classic's `items`.
+
 **Between tiles.** An object, and the player, belongs to its nearest tile, and `off`
 says how far from the middle of it it is. Without `off`, as in all that Classic sends,
 it stands in the middle. A source with `own` says for each frame where the player is; the character and
@@ -62,8 +68,8 @@ server's folder, types included. Only `servers.ts` may, with `import()`.
 
 ## The new server
 
-`web/src/atrinik/` follows [`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.41.0/spec/play.md). People
-can make characters and walk through the world so far, and see each other and the creatures in it: the time of day is not there.
+`web/src/atrinik/` follows [`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.42.0/spec/play.md). People
+can make characters and walk through the world so far, see each other and the creatures in it, and carry and wear things: the time of day is not there.
 It is offered only while developing, by an address given by hand ([README](../README.md#the-new-server)).
 
 | File | What it does |
@@ -77,6 +83,9 @@ It is offered only while developing, by an address given by hand ([README](../RE
 | `world.ts` | The `WorldSource`: which tiles show, dimmed or not, and where the player stands |
 | `walk.ts` | Makes the player's steps at once, by the server's rule, and goes on from what the server answers |
 | `others.ts` | Everybody else, people and creatures: where they are drawn between the server's positions, and whether they walk |
+| `found.ts` | What lies or stands around to be taken or opened: where it is drawn, and what is within reach |
+| `belongings.ts` | The `Inventory`: what the character carries and has open, and what the player asks for |
+| `facts.ts` | What the page says about an item, in plain words |
 | `way.ts` | `findWay`, the way to a place that was clicked, and `Way`, which walks it. A better search can take the place of `findWay` |
 | `steering.ts` | The `Moving`: where keys, the pointer and clicks lead |
 | `pack.ts`, `blocks.ts` | Pictures by name, and the grey block for one that is missing |
@@ -123,8 +132,19 @@ together are pushed apart. The server does not say so, so the page tells it by t
 move their feet, unless they are pushed roughly ahead: that looks like a slow walk. How long each picture of an animation shows is not told either: it is half a second, as for nearly all creatures in the
 content. The page knows of a creature only while it is in sight.
 
+**Things.** All that is carried comes after each arrival in the world, in parts that show together, and then what has changed. What is open is only
+what the server's messages say, in their order; a window that is closed goes at once, but the messages count until the
+answer. At most 16 requests wait, and six of those are for looking things up, which happens once for each thing that is
+chosen. A refusal shows for six seconds where the player looks, and stays among the messages. Of the things on a tile the server tells only the newest and
+how many others there are; opening it shows all. A click on a thing walks there and takes or opens it as soon as it is
+within 1.5 tiles, and G takes all that is, opening each heap unseen for a moment. Chests and furniture are listed only
+while the inventory is open, since a house is full of them. The numbers of items are counted apart from those of things in the world.
+
+**Speed.** Whoever carries too much gets slower. The server names the first step with the new speed; `Walk` keeps the
+changes and makes the waiting steps again, each with its own speed, so nothing has to be corrected.
+
 **Pictures.** The server names pictures and animations; the files come with the page.
-`npm run pack-art` also writes `animations.json`, which only this part loads.
+`npm run pack-art` also writes `animations.json`, which only this part loads. The outline of a thing behind a wall is cut out of the packed picture again, since there is no server to ask for the file.
 
 ## Taking Classic out
 

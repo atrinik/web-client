@@ -49,7 +49,7 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 .choices .character .icon { grid-row: span 2; }
 .choices .character strong { align-self: end; }
 .choices .character small { grid-column: 2; align-self: start; }
-.icon { display: grid; place-items: center; overflow: hidden; }
+.icon { display: grid; grid-template: 100% / 100%; place-items: center; overflow: hidden; }
 .icon i { flex: none; image-rendering: pixelated; }
 .about { display: grid; grid-template-columns: 96px 1fr; gap: 1rem; align-items: center; }
 .failing { padding: 0.5rem 0.95rem; color: var(--loud); }
@@ -142,6 +142,11 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .window h2 { min-width: 0; overflow-wrap: anywhere; font-size: 1.05rem; font-weight: 600; }
 .window .close { margin: -0.3rem -0.4rem -0.3rem 0; padding: 0.2rem 0.6rem; background: none; font-size: 1.15rem; line-height: 1; }
 .window .body { overflow: auto; scrollbar-width: thin; }
+.window.long { overflow: auto; scrollbar-width: thin; }
+.window.long > header { flex: none; }
+.window.long > .body { min-height: 3.4rem; }
+/* What is read lies under another window and leaves that some room. */
+.windows > .window ~ .window { flex: 0 0 auto; max-height: 50%; }
 .minimap { flex: none; align-self: end; position: relative; width: 11rem; height: 11rem; padding: 0; overflow: hidden; border: 2px solid var(--line); border-radius: 50%; background: rgb(8 10 12 / 85%); pointer-events: auto; }
 .minimap:hover:not(:disabled) { background: rgb(8 10 12 / 85%); border-color: var(--quiet); }
 .region { position: absolute; top: var(--gap); left: 50%; width: min(48rem, calc(100vw - 2 * var(--gap))); height: min(40rem, max(17rem, calc(100dvh - 10.5rem - var(--gap)))); transform: translateX(-50%); }
@@ -200,7 +205,7 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .details .choice select { width: auto; max-width: 11rem; padding: 0.25rem 0.5rem; }
 .details .choice small { margin-right: 0.4rem; }
 .details .choice button { padding: 0.15rem 0.5rem; }
-.nearby { display: flex; flex: none; flex-direction: column; gap: 12px; max-height: 60%; margin-top: auto; overflow: auto; }
+.nearby { display: flex; flex: 0 1 auto; flex-direction: column; gap: 12px; max-height: 60%; margin-top: auto; overflow: auto; }
 .nearby .window { flex: none; }
 .nearby .details { margin: 0 0 0.7rem; padding: 0 0 0.7rem; border-width: 0 0 1px; }
 /* Always there, so that what appears inside is read out. */
@@ -330,6 +335,9 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
   /* What lies on the ground is part of the inventory's sheet. */
   .windows:not(.with-ground) .ground, .minimap { display: none; }
   .windows > .window, .nearby { flex: 0 1 auto; }
+  /* There is no room for both, so what is read covers the rest until it is closed. */
+  .windows > .window ~ .window { flex: 0 1 auto; max-height: none; }
+  .windows > .window:has(~ .window), .windows > .window ~ .window ~ .nearby { display: none; }
   .windows { top: auto; left: var(--gap); bottom: var(--menu); width: auto; max-height: 62dvh; }
   .window { background: var(--solid); }
   .window .close { padding: 0.5rem 0.9rem; }
