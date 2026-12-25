@@ -1071,6 +1071,35 @@ test('figures move with every frame, and stand on the ground there', () => {
   assert.equal(world.objects.get(id), before, 'nothing is told of who stands still');
 });
 
+test('whoever goes up or down a step is drawn at whole heights, but rises smoothly together with the name', () => {
+  for (const [from, to] of [[3, 5], [5, 3]] as const) {
+    const { scene, show, drawn } = start();
+    const HERO = 9;
+    const tiles = { ...field(20), [`${from},0`]: tile([object(FLOOR, 1, { height: from >= 4 ? 20 : 0 }), object(LIVING, HERO)], { height: from >= 4 ? 20 : 0 }) };
+    show(state(from, 0, { 0: tiles }));
+    const shown: number[][] = [];
+    for (let now = 0; now <= 1000; now += 4) {
+      const x = from + (to - from) * Math.min(1, now / 500);
+      scene.frame(now, { level: 0, x, y: 0, jump: 1, label: 'Mira' }, [{ key: 1, level: 0, x, y: 0, object: wolf, label: 'Rat' }]);
+      const names = [...scene.labels()];
+      shown.push([HERO, 7].map((face, index) => {
+        const [{ tile: [column], z, offset }] = drawn(face) as [{ tile: number[]; z: number; offset: number[] }];
+        assert.ok(Number.isInteger(z) && Math.abs(offset[1]! - (x - column!) * 12) <= 0.5 + 1e-9, 'the offset has only what is left');
+        const height = (column! >= 4 ? 20 : 0) + z - (offset[1]! - (x - column!) * 12);
+        const name = names.find(({ text }) => text === ['Mira', 'Rat'][index])!;
+        assert.ok(Math.abs(name.spot.height - height - 60 + 12) < 1e-9, `the name is at ${name.spot.height}, the feet at ${height}`);
+        return height;
+      }));
+    }
+    const way = Math.sign(to - from);
+    shown.slice(1).forEach((heights, index) => heights.forEach((height, who) => {
+      const change = (height - shown[index]![who]!) * way;
+      assert.ok(change >= -1e-9 && change < 1.5, `a jump of ${change}`);
+    }));
+    assert.deepEqual([shown[0], shown.at(-1)], way > 0 ? [[0, 0], [20, 20]] : [[20, 20], [0, 0]]);
+  }
+});
+
 test('names go with the heads of those who have one', () => {
   const { scene, show } = start();
   show(state(0, 0, { 0: field(20) }));

@@ -2,13 +2,22 @@ import assert from 'node:assert/strict';
 
 export type Any = Record<string, any>;
 
+/** Fails for numbers that Tilewright refuses. */
+function check(object: Any): void {
+  for (const name of ['id', 'level', 'rank', 'subLayer', 'z']) assert.ok(Number.isInteger(object[name] ?? 0), `${name} must be an integer: ${object[name]}`);
+  for (const name of ['tile', 'footprint']) for (const each of object[name] ?? []) assert.ok(Number.isInteger(each), `${name} must be integers: ${object[name]}`);
+  for (const name of ['offset', 'scale']) for (const each of object[name] ?? []) assert.ok(Number.isFinite(each), `${name} must be finite: ${object[name]}`);
+  for (const name of ['alpha', 'rotation', 'showThrough', 'grayscale']) assert.ok(Number.isFinite(object[name] ?? 0), `${name} must be finite: ${object[name]}`);
+}
+
 /** Keeps what a scene sent to Tilewright. */
 export class FakeWorld {
   readonly objects = new Map<number, Any>();
   readonly set: Record<string, Map<unknown, any>> = {};
-  put(object: Any) { this.objects.set(object['id'], object); return this; }
+  put(object: Any) { check(object); this.objects.set(object['id'], object); return this; }
   update(id: number, changes: Any) {
     assert.ok(this.objects.has(id), 'an update of an object that is not there');
+    check(changes);
     this.objects.set(id, { ...this.objects.get(id)!, ...changes });
     return this;
   }

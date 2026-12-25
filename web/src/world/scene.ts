@@ -396,10 +396,17 @@ export class Scene implements Drawn {
     if (own) {
       own.from = own.to = { x, y, height };
       own.settled = true;
-      const [right, down] = onScreen(x - tile[0], y - tile[1]);
-      this.#world.update(own.id, { tile, level, subLayer: depthOf(live, tile), z: height - level * STOREY - this.#terrain(level, key), offset: [right + own.align, down] });
+      this.#world.update(own.id, { tile, level, subLayer: depthOf(live, tile), ...this.#stands(live, tile, height, own.align) });
     }
     return { x, y, height };
+  }
+
+  /** Where somebody is drawn who may be between tiles and between heights. Tilewright takes only whole heights, so the offset has the rest. */
+  #stands({ level, x, y }: Omit<Live, 'jump'>, tile: readonly [number, number], height: number, align: number): { z: number; offset: readonly [number, number] } {
+    const up = height - level * STOREY - this.#terrain(level, tileKey(...tile));
+    const z = Math.round(up);
+    const [right, down] = onScreen(x - tile[0], y - tile[1]);
+    return { z, offset: [right + align, down - (up - z)] };
   }
 
   #climb(height: number, before: { readonly height: number; readonly at: number } | undefined, now: number): number {
@@ -422,7 +429,7 @@ export class Scene implements Drawn {
       if (isKnown === undefined || (!known && !isKnown)) continue;
       gone.delete(key);
       const height = this.#climb(isKnown ? this.#height(level, at) + level * STOREY : known!.height, known, now);
-      const z = height - level * STOREY - this.#terrain(level, at);
+      const { z, offset } = this.#stands(figure, tile, height, object.align ?? 0);
       const before = known?.figure;
       const looks = known !== undefined && before!.object === object && !known.waits;
       // The ground may also change under somebody who stands still.
@@ -431,8 +438,7 @@ export class Scene implements Drawn {
         continue;
       }
       const id = known?.id ?? this.#next++;
-      const [right, down] = onScreen(x - tile[0], y - tile[1]);
-      const place = { tile, level, z, subLayer: depthOf(figure, tile), offset: [right + (object.align ?? 0), down] as const };
+      const place = { tile, level, z, subLayer: depthOf(figure, tile), offset };
       let [waits, tall] = [false, known?.tall];
       if (!looks) {
         const frames = this.#framesOf(object);
