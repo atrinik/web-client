@@ -13,8 +13,8 @@ const GAITS = { walk: { stride: 0.8, round: 320 }, run: { stride: 3.4, round: 45
 /** How long a round of the run may take. At the paces of the live server the feet would otherwise move in slow motion, so the steps are shorter there. */
 const LONGEST_MS = 700;
 /** Whoever is faster than the first, in tiles a second, runs, until they are slower than the second. The pace is a mean over about so long. On the live server
- *  it goes up and down with each tile, so the two are far apart. */
-const [RUNS, WALKS, PACE_MS] = [3.2, 2.2, 120];
+ *  it goes up and down with each tile, and more so when the tiles come unevenly, so the two are far apart. */
+const [RUNS, WALKS, PACE_MS] = [3.2, 1.5, 120];
 /** But first they walk so many tiles, so that nobody runs for a single step: the live server's go over 1.41 tiles at most, in 0.3 seconds. */
 const SET_OUT = 1.5;
 /** Whoever has not moved for so long stands. Between two steps there may be a frame without any way. */
@@ -53,6 +53,8 @@ interface Person {
   moved: number;
   come: number;
   runs: boolean;
+  /** They are elsewhere since the last frame, without a way that could be told. */
+  jumps: boolean;
   /** When the strike that shows ends. */
   until: number;
   waited: number;
@@ -113,7 +115,7 @@ export class People {
       const size = this.#size;
       person = {
         ...now, look, size, worn: this.#figures.wear(size, look, isOwn ? this.#own?.worn : undefined), before: undefined, x: NaN, y: NaN, way: 0, step: (input.id * 0.618) % 1, stood: Infinity,
-        pace: 0, moved: 0, come: 0, runs: false, until: 0, waited: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(look),
+        pace: 0, moved: 0, come: 0, runs: false, jumps: false, until: 0, waited: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(look),
       };
       this.#all.set(input.id, person);
     } else {
@@ -131,6 +133,7 @@ export class People {
     if (!person) return;
     const way = Math.hypot(x - person.x, y - person.y);
     if (way < JUMP) person.way += way;
+    else person.jumps = true;
     [person.x, person.y] = [x, y];
   }
 
@@ -178,18 +181,21 @@ export class People {
 
   /** Works out how fast somebody is, and whether they run. A frame without any way says nothing yet: the next step may only not have come. */
   #hurry(person: Person, clock: number): void {
-    if (person.way > 0) {
+    // The time up to a jump does not count for the way after it, or whoever runs would seem to be slow.
+    if (person.jumps) person.moved = clock;
+    else if (person.way > 0) {
       const took = Math.max(1, clock - person.moved);
       person.pace += ((person.way * 1000) / took - person.pace) * (1 - Math.exp(-took / PACE_MS));
       person.moved = clock;
       person.come += person.way;
     } else if (person.stood >= STOP_MS) [person.pace, person.come] = [0, 0];
+    person.jumps = false;
     person.runs = person.come > SET_OUT && person.pace > (person.runs ? WALKS : RUNS);
   }
 
   #strip(person: Person, clock: number): FigureStrip | undefined {
-    // A blow that has begun is finished.
-    const action = person.strikes || clock < person.until ? 'strike' : person.stood >= STOP_MS ? 'idle' : person.runs && person.worn.wardrobe.runs ? 'run' : 'walk';
+    // A blow that has begun is finished. Whoever is fast walks until the pictures to run are there: the last one may face another way.
+    const action = person.strikes || clock < person.until ? 'strike' : person.stood >= STOP_MS ? 'idle' : person.runs && (person.before ?? person.worn).wardrobe.ran ? 'run' : 'walk';
     const strip = person.worn.figure.strip(action, person.facing);
     if (strip) person.before = undefined;
     return strip ?? person.before?.figure.strip(action, person.facing);

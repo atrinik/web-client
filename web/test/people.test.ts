@@ -220,7 +220,7 @@ async function walks(files = FILES) {
   await go(1, 30);
   await go(6, 30);
   await go(0, 30);
-  return { ...scene, go };
+  return { ...scene, go, x: (to = x) => (x = to) };
 }
 
 test('steps go with the way: nobody walks on the spot, and whoever is quicker takes quicker steps', async () => {
@@ -248,12 +248,65 @@ test('whoever is fast runs, with a margin, and the same foot stays in front', as
   const [before, after] = [up[at - 1]![1] / 8, up[at]![1] / 12];
   const apart = Math.abs(before - after);
   assert.ok(Math.min(apart, 1 - apart) <= 1 / 8, `from ${before} to ${after} of a round`);
-  assert.deepEqual(kinds(await go(2.5, 100)), ['run'], 'still');
-  assert.deepEqual(kinds(await go(2, 100)), ['run', 'walk']);
+  assert.deepEqual(kinds(await go(1.7, 100)), ['run'], 'still');
+  assert.deepEqual(kinds(await go(1.3, 100)), ['run', 'walk']);
   await go(0, 20);
   assert.deepEqual(kinds(await go(2.4, 100, 3)), ['idle', 'walk'], 'frames without any way between the steps make nobody faster');
   await go(4, 60, 3);
   assert.deepEqual(kinds(await go(4, 100, 3)), ['run'], 'or slower');
+});
+
+test('nobody runs before they have walked 1.5 tiles, and whoever is fast does right after that', async () => {
+  const { go } = await walks();
+  // At 6.8 tiles a second that takes 0.22 seconds.
+  assert.deepEqual(kinds(await go(6.8, 22)), ['walk']);
+  assert.deepEqual(kinds(await go(6.8, 3)), ['run']);
+});
+
+test('whoever runs goes on running after a pause without frames', async () => {
+  for (const pace of [3.4, 6.8]) {
+    const { frame, go, x } = await walks();
+    await go(pace, 100);
+    // The page hangs for a second, and they are more than three tiles further.
+    frame([other(1, somebody('human_female', { flags: MOVES }), x() + pace, 2)], { passed: 1000 });
+    x(x() + pace);
+    assert.deepEqual(kinds(await go(pace, 60)), ['run'], `at ${pace} tiles a second`);
+  }
+});
+
+test('whoever runs goes on running while the smaller pictures are on their way', async () => {
+  const { go, rules, frame, people, composed, x } = await walks();
+  await go(6.8, 60);
+  rules.waits = (name) => name.startsWith('woman.1.');
+  for (let i = 0; i < 40; i += 1) {
+    frame([other(1, somebody('human_female', { flags: MOVES }), x(x() + 0.07), 2)], { passed: 10, zoom: 1 });
+    assert.equal(deed({ people, composed })[0], 'run');
+    await new Promise((done) => setTimeout(done, 0));
+  }
+});
+
+test('until the pictures to run are there people walk, and in the right direction', async () => {
+  for (const rule of ['waits', 'fails'] as const) {
+    const scene = start();
+    scene.rules[rule] = (name) => name.includes('run');
+    scene.show(place());
+    await scene.settle([other(1, somebody('human_male'))]);
+    let x = -6;
+    const go = async (way: number, direction: number) => {
+      for (let i = 0; i < 40; i += 1) {
+        scene.frame([other(1, somebody('human_male', { direction, flags: MOVES }), (x += way * 0.1), 2)]);
+        await new Promise((done) => setTimeout(done, 1));
+      }
+      return [deed(scene)[0], scene.people()[0]!['animation'].frames[0].texture.id];
+    };
+    const [there, back, again] = [await go(1, 4), await go(-1, 8), await go(1, 4)];
+    assert.deepEqual([there[0], back[0]], ['walk', 'walk'], rule);
+    assert.notEqual(back[1], there[1], 'another picture after the turn');
+    assert.deepEqual(again, there);
+    if (rule === 'fails') continue;
+    scene.rules.waits = () => false;
+    assert.equal((await go(-1, 8))[0], 'run', 'as soon as they have arrived');
+  }
 });
 
 /** Somebody of the live server, who gets a tile further, or `way`, each time after so many milliseconds. Tells what they did in each frame. */
@@ -281,8 +334,8 @@ test('on the live server nobody runs for a single step, but whoever hurries on d
     assert.deepEqual(kinds(await glides(way, [100, ...Array(5).fill(800)])), Array.from({ length: 13 }, (_, at) => (at % 2 ? 'walk' : 'idle')), 'one now and then');
     assert.deepEqual(kinds(await glides(way, [100, ...Array(11).fill(250)])), ['idle', 'walk', 'run', 'idle'], 'on and on');
   }
-  // A tile takes two ticks of the server or three. That is close to the pace at which people begin to run.
-  for (const times of [[250, 375], [250, 250, 375], [250, 375, 375]]) {
+  // A tile takes two ticks of the server or three, and with an uneven connection it seems to be one or four at times. That is close to the pace at which people begin to run.
+  for (const times of [[250, 375], [250, 250, 375], [250, 375, 375], [250, 375, 250, 500, 125, 375]]) {
     assert.deepEqual(kinds(await glides([1, 0], [100, ...Array.from({ length: 12 }, (_, at) => times[at % times.length]!)])), ['idle', 'walk', 'run', 'idle'], `once, and not back and forth: ${times}`);
   }
 });
