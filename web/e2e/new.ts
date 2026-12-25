@@ -356,7 +356,7 @@ try {
     const { inventory, condition, journal } = window.atrinik.app.play.value as unknown as Partial<Play>;
     return { Inventory: inventory !== undefined, Character: condition !== undefined, Journal: journal !== undefined };
   });
-  assert.deepEqual(offered, ['Inventory', 'Character', 'Map', 'Journal', 'Help', 'Settings'].filter((name) => can[name as keyof typeof can] ?? true));
+  assert.deepEqual(offered, ['Inventory', 'Skills', 'Character', 'Map', 'Journal', 'Help', 'Settings'].filter((name) => can[name as keyof typeof can] ?? true));
   assert.equal(await page.getByPlaceholder(/Say something/).count(), 0);
   for (const what of offered) {
     await windows.filter({ hasText: what }).click();

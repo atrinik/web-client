@@ -142,15 +142,17 @@ try {
   // Ada drags everything into its slot, and Bo chooses the slots in the windows.
   await ada.keyboard.press('i');
   const inventory = ada.getByRole('region', { name: 'Inventory' });
-  for (const [at, called] of [/^short bow/, /^40 arrows/, /throwing daggers/, /^wand/, /^2 scrolls/, /^potion/].entries()) {
+  const fill = async (at: number, called: RegExp) => {
     await inventory.getByRole('button', { name: called }).first().dragTo(quick(ada).getByRole('button', { name: `Empty quick slot ${at + 1}` }));
     await until(ada, `something in slot ${at + 1}`, ({ slots }) => slots[at] !== undefined, 10);
-  }
-  await shot('Ada', 'slots');
-  // A scroll whose spell flies needs a target, and stays without one. Rats that attack would be one, so this comes first.
+  };
+  await fill(4, /^2 scrolls/);
+  // A scroll whose spell flies needs a target, and stays without one. Rats that attack would be one, so this comes first of all.
   if ((await state(ada)).target !== undefined) await ada.keyboard.press('Escape');
   await ada.keyboard.press('5');
   assert.ok((await until(ada, 'the reason', ({ said }) => said.some((line) => line.includes('without a target')), 10)).slots[4]!.startsWith('2 scrolls'));
+  for (const [at, called] of [[0, /^short bow/], [1, /^40 arrows/], [2, /throwing daggers/], [3, /^wand/], [5, /^potion/]] as const) await fill(at, called);
+  await shot('Ada', 'slots');
   await ada.keyboard.press('k');
   const spells = ada.getByRole('region', { name: 'Skills and spells' });
   for (const [at, called] of ['Magic bullet', 'Minor healing'].entries()) await spells.getByRole('button', { name: called }).dragTo(quick(ada).getByRole('button', { name: `Empty quick slot ${at + 7}` }));
@@ -175,6 +177,8 @@ try {
   await until(ada, 'the arrows are ready', ({ items }) => items['arrow']!.worn !== 0);
   await rested(ada);
   await ada.keyboard.press('1');
+  await ada.waitForFunction(() => (window as unknown as { flown: string[] }).flown.length > 0);
+  await shot('Ada', 'flies');
   const first = await until(ada, 'an arrow flies', ({ flown }) => flown.length > 0, 10);
   assert.deepEqual([first.flown, first.items['arrow']!.count], [['arrow'], 39]);
   await until(bo, 'the other one sees it', ({ flown }) => flown.includes('arrow'), 10);
