@@ -232,17 +232,17 @@ test('whoever keeps walking is drawn from the nearest tile and stays on the brid
   const front = (row: number) => Math.max(ROAD[row] ?? 0, ROAD[row + 1] ?? 0);
   const wide = (y: number, walker: MapObject): Tiles => {
     const tiles = bridge({ [`3,${y}`]: [walker] });
-    // Two tiles wide, as those of two tiles need it.
-    for (const [row, height] of ROAD.entries()) tiles[`4,${row}`] = tile([object(FLOOR, 1), object(FLOOR + 7, 3, { height })], { height });
+    // Three tiles wide, as the largest of them need it.
+    for (const [row, height] of ROAD.entries()) for (const x of [4, 5]) tiles[`${x},${row}`] = tile([object(FLOOR, 1), object(FLOOR + 7, 3, { height })], { height });
     return tiles;
   };
-  for (const size of [1, 2]) for (const pace of [125, 200, 250]) for (const way of [1, -1]) {
+  for (const size of [1, 2, 3]) for (const pace of [125, 200, 250]) for (const way of [1, -1]) {
     const { scene, show, drawn } = start();
     const which = `${size} by ${size}, ${pace} ms, ${way}`;
     let last: number | undefined;
-    for (let step = 0; step < 11; step += 1) {
-      const [y, begun] = [way > 0 ? 1 + step : 12 - step, 1000 + step * pace];
-      show(state(0, 0, { 0: wide(y, object(LIVING + 7, 7, { target: { id: 42, friend: false }, ...(size > 1 && { part: 0x30 }) })) }), begun);
+    for (let step = 0; step < 12; step += 1) {
+      const [y, begun] = [way > 0 ? step : 11 - step, 1000 + step * pace];
+      show(state(0, 0, { 0: wide(y, object(LIVING + 7, 7, { target: { id: 42, friend: false }, ...(size > 1 && { part: size > 2 ? 0x60 : 0x30 }) })) }), begun);
       for (let at = 0; at < pace; at += 5) {
         scene.frame(clock = begun + at);
         const { tile: [, row], offset: [right, down], z, surface } = drawn(7)[0]!;
@@ -316,6 +316,8 @@ test('what is sunk in the ground shows only what is above it, and gives its ligh
   assert.deepEqual(look(), [[0, 24, [24, 24]]], 'what is above the water stays where it was');
   const lit = lights();
   assert.ok(lit > 0);
+  show(state(0, 0, { 0: lake(fire(-58, { glow: { color: 'ff8000', speed: 0 } })) }), 0, true);
+  assert.deepEqual([look(), drawn(2)[0]!['glow'].radius], [[[0, 2, [24, 2]]], 2], 'its glow is no wider than what is left of it');
   show(state(0, 0, { 0: lake(fire(-60)) }), 0, true);
   assert.deepEqual([look(), lights()], [[], lit]);
   // Where the ground before it is lower, as at the foot of a platform, or not known, it is seen whole.

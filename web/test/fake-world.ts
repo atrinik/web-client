@@ -12,6 +12,7 @@ function check(object: Any): void {
   if (object['contact']) assert.ok(object['contact'].radius <= Math.min(...(object['footprint'] ?? [1, 1])) / 2, 'the contact shadow is larger than its footprint');
   // Pictures that stay together need all to name a pivot or none, so here every picture has one.
   for (const each of object['animation']?.frames ?? (object['texture'] ? [object] : [])) assert.ok(each.pivot?.length === 2 && each.pivot.every(Number.isFinite), `a picture without a pivot: ${each.pivot}`);
+  for (const { frame } of object['glow'] ? object['animation']?.frames ?? [object] : []) assert.ok(object['glow'].radius <= Math.min(frame.width, frame.height), `a glow of ${object['glow'].radius} is wider than its picture: ${frame.width} by ${frame.height}`);
   if (!object['texture']) assert.equal(object['pivot'], undefined, 'only a texture takes a pivot');
   if (object['faces'] || object['shapes']) for (const name of ['scale', 'rotation', 'glow', 'contact', 'showThrough']) assert.ok(!object[name], `faces take no ${name}`);
 }

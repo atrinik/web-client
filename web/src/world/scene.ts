@@ -1018,7 +1018,7 @@ export class Scene implements Drawn {
    * Where that ground is lower or not known, as at the foot of a platform, the picture stays whole.
    */
   #cut(input: WorldObjectInput, level: number, x: number, y: number): WorldObjectInput | undefined {
-    const { z = 0, surface = 0, animation } = input;
+    const { z = 0, surface = 0, animation, glow } = input;
     const floor = this.#floor(level, surface, tileKey(x, y));
     if (z >= 0 || floor === undefined || input.anchor !== 'standing' || input.footprint || input.scale || input.rotation) return input;
     if ([[1, 0], [0, 1], [1, 1]].some(([dx, dy]) => (this.#floor(level, surface, tileKey(x + dx!, y + dy!)) ?? -Infinity) < floor)) return input;
@@ -1026,8 +1026,14 @@ export class Scene implements Drawn {
       const [{ height, ...rest }, [right, down]] = [picture.frame!, picture.pivot!];
       return { frame: { ...rest, height: height + z }, pivot: [right, down + z] as const };
     };
-    if ((animation?.frames ?? [input]).some((each) => each.frame!.height + z <= 0)) return undefined;
-    return { ...input, z: 0, ...(animation ? { animation: { ...animation, frames: animation.frames.map((each) => ({ ...each, ...cut(each) })) } } : cut(input)) } as WorldObjectInput;
+    const rows = Math.min(...(animation?.frames ?? [input]).map((each) => each.frame!.height + z));
+    if (rows <= 0) return undefined;
+    return {
+      ...input, z: 0,
+      // Tilewright takes no glow that is wider than a picture.
+      ...(glow && { glow: { ...glow, radius: Math.min(glow.radius, rows) } }),
+      ...(animation ? { animation: { ...animation, frames: animation.frames.map((each) => ({ ...each, ...cut(each) })) } } : cut(input)),
+    } as WorldObjectInput;
   }
 
   /** What an object stands on. A floor is a surface itself. */
@@ -1171,10 +1177,16 @@ export class Scene implements Drawn {
     const there = actor.settled || (near[0] === own[0] && near[1] === own[1]);
     const tile = there ? own : near;
     const { level } = this.#placed.get(actor.id)!;
-    const { surface, lift } = there ? { surface: footing.surface, lift: footing.lift + height - to.height } : this.#nearest(level, frontTile(tile, actor.size), height - level * STOREY);
+    const { surface, lift } = there ? { surface: footing.surface, lift: footing.lift + height - to.height } : this.#beside(level, tile, actor.size, height - level * STOREY);
     // On a slope they lean with it, and off a step they fall.
     const lean = Math.abs(actor.from.height - to.height) <= 2 * SLOPE ? lift - footing.lift : 0;
     this.#world.update(actor.id, { tile, level, surface, ...this.#stands({ x, y }, tile, { up: lift, lean }, actor.align), ...this.#shade(actor.id, level, tile, surface) });
+  }
+
+  /** What somebody between two tiles stands on: the surface nearest to them on the first of their tiles, measured from the front one. */
+  #beside(level: number, tile: readonly [number, number], size: Actor['size'], height: number): Footing {
+    const { surface } = this.#nearest(level, tile, height);
+    return { surface, lift: height - this.#above(level, ...frontTile(tile, size), { surface, lift: 0 }) };
   }
 
   /** The surface of a tile that is the nearest to a height, and how far above it that is. */
