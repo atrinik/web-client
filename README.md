@@ -91,7 +91,7 @@ yet; only the build for play.atrinik.com has it ([docs/DEPLOYMENT.md](docs/DEPLO
 ### The new server
 
 Atrinik's new server ([`atrinik/server`](https://github.com/atrinik/server)) has its own protocol and world.
-So far people can make an account with an invite code and up to 16 characters, walk through the world, see each other and the creatures in it, and carry and wear things. It answers on its own computer
+So far people can make an account with an invite code and up to 16 characters, walk through the world, see each other and the creatures in it, carry and wear things, and fight. It answers on its own computer
 only, and the page offers it only while developing and when the address names it.
 
 ```sh
@@ -109,7 +109,7 @@ npm run dev -- --host 127.0.0.1
 
 Open <http://127.0.0.1:5173/?server=ws://127.0.0.1:13327/v1/play> and choose "New test server".
 "New account" takes the invite code. For two players, open the page in two browsers, or in one and its private window.
-To be chased, look for the rats in the sewers of Brynknot. `-art-release` lets the page warn when its pictures are from another release. A
+To fight, look for the rats in the sewers of Brynknot and click one. `-art-release` lets the page warn when its pictures are from another release. A
 picture that is missing shows as a grey block, and the messages say how many are.
 
 ## Checks
@@ -160,6 +160,10 @@ comes back over a WebSocket as well.
 up with a click and wears it again, and has all of it after a cut. It needs `ATRINIK_INVITE_FILE` as well. `ATRINIK_RESTART` can hold a command
 that starts the server again with the same state, puts a sack among what the character carries and the character
 beside a chest with something to take. Then the run also expects everything back after that, and uses the sack and the chest.
+
+`npm run e2e:fights -- chromium` fights on the new server: two people strike rats in the sewers, each learns from it and opens the corpse, one
+is made to wait while leaving, and one dies and wakes up weak, all of it also after a cut. It needs `ATRINIK_INVITE_FILE` and `ATRINIK_RESTART`,
+whose command puts all characters beside rats. The run adds one more word to it: `sewers`, or `weak` if they should have hardly any health.
 
 The gateway's `-record DIRECTORY` keeps what a local server sends, for decoder
 tests. Use it with throwaway accounts only.
