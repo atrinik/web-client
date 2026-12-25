@@ -275,6 +275,40 @@ test('whoever stands still on a slope is lifted, with target and view, when the 
   assert.equal(camera, 3.5 - 24 / 24);
 });
 
+test('what is sunk in the ground shows only what is above it, and gives its light all the same', () => {
+  const burn = { name: 'fire', facings: 1, faces: [4, 5] };
+  const { world, scene, show, drawn } = start(new Set(), {}, undefined, {}, [burn, burn]);
+  const emitter = { radius: 5, flicker: false, color: [255, 200, 100] as const };
+  const fire = (z: number, more: Partial<MapObject> = {}) => object(ITEM, 2, { height: z, emitter, ...more });
+  const lake = (thing: MapObject, before = 0): Tiles => Object.fromEntries([0, 1, 2].flatMap((x) => [0, 1, 2].map((y) => [`${x},${y}`, tile([object(FLOOR, 1, { height: x + y === 2 ? before : 0 }), ...(x + y === 0 ? [thing] : [])])])));
+  const lights = () => [...world.set['setLight']?.values() ?? []].length;
+  const look = () => drawn(2).map(({ z, frame, pivot }) => [z, frame.height, pivot]);
+  show(state(0, 0, { 0: lake(fire(-36)) }));
+  assert.deepEqual(look(), [[0, 24, [24, 24]]], 'what is above the water stays where it was');
+  const lit = lights();
+  assert.ok(lit > 0);
+  show(state(0, 0, { 0: lake(fire(-60)) }), 0, true);
+  assert.deepEqual([look(), lights()], [[], lit]);
+  // Where the ground before it is lower, as at the foot of a platform, or not known, it is seen whole.
+  show(state(0, 0, { 0: lake(fire(-36), -20) }), 0, true);
+  assert.deepEqual(look(), [[-36, 60, [24, 60]]]);
+  for (const z of [-36, -60]) {
+    const tiles = lake(fire(z));
+    show(state(0, 0, { 0: { '0,0': tiles['0,0']! } }), 0, true);
+    assert.deepEqual(look(), [[z, 60, [24, 60]]]);
+    show(state(0, 0, { 0: tiles }));
+    scene.frame(1000);
+    assert.deepEqual(look(), z === -36 ? [[0, 24, [24, 24]]] : [], 'and is cut when that becomes known');
+    show(state(0, 0, { 0: { ...tiles, '1,1': tile([object(FLOOR, 1, { height: -8 })]) } }));
+    assert.deepEqual(look(), [[z, 60, [24, 60]]], 'and whole again when it goes down');
+  }
+  show(state(0, 0, { 0: lake(object(LIVING, 2, { height: -36 })) }), 0, true);
+  assert.deepEqual(look(), [[-36, 60, [24, 60]]], 'whoever wades is left alone');
+  show(state(0, 0, { 0: lake(object(ITEM, 1, { height: -36, animated: { speed: 1, direction: 0, flags: 0, state: 0 } })) }), 0, true);
+  const [moving] = [...world.objects.values()].filter((each) => each['animation']);
+  assert.deepEqual([moving!['z'], moving!['animation'].frames.map(({ frame, pivot }: any) => [frame.height, pivot])], [0, [[24, [24, 24]], [24, [24, 24]]]]);
+});
+
 test('a bridge goes with its tiles and with its level, also while something on it still fades', () => {
   const { world, scene, show } = start();
   const fields = () => [...world.set['setSurface']!].map(([name, { values }]) => [name, values.filter((value: number | null) => value !== null).length]);

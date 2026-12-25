@@ -213,7 +213,7 @@ export class Scene implements Drawn {
   readonly #surfaces = new Map<number, Set<number>>();
   /** The shadows that people cast in the light, also while they cast none. */
   readonly #shadows = new Map<number, NonNullable<WorldObjectInput['shadow']>>();
-  /** Tiles that had a part of a larger object, by level. */
+  /** Tiles that had something that goes by the ground before it, by level: a part of a larger object, or what is sunk. */
   readonly #large = new Map<number, Set<number>>();
   readonly #sent = new Sent();
   readonly #fades: Fades;
@@ -687,7 +687,7 @@ export class Scene implements Drawn {
     return guessed;
   }
 
-  /** Larger objects near tiles whose ground moved: they stand on their front tile, not on the one that names them. */
+  /** Tiles with larger or sunk objects near those whose ground moved: these go by the tiles before them, not only by the one that names them. */
   #lifted(dirty: ReadonlyMap<number, ReadonlySet<number>>): Map<number, Set<number>> {
     const all = new Map<number, Set<number>>();
     for (const [level, keys] of dirty) {
@@ -699,7 +699,7 @@ export class Scene implements Drawn {
         if (this.#ground.get(level)?.get(key) === this.#footing(level, key)) continue;
         for (let dy = 0; dy < LARGEST; dy += 1) for (let dx = 0; dx < LARGEST; dx += 1) {
           const near = tileKey(tileX(key) - dx, tileY(key) - dy);
-          if (large.has(near)) for (const id of drawn.get(near)?.values() ?? []) if (this.#placed.get(id)!.object.part !== undefined) found.add(near);
+          if (large.has(near)) found.add(near);
         }
       }
     }
@@ -727,7 +727,7 @@ export class Scene implements Drawn {
         for (const [layer, id] of drawn?.get(key) ?? []) {
           const object = tile?.objects.get(layer);
           const placed = this.#placed.get(id)!;
-          if (object === placed.object && !moved && !again && !(object.part !== undefined && lifted.get(level)!.has(key))) continue;
+          if (object === placed.object && !moved && !again && !(lifted.get(level)!.has(key) && (object.part !== undefined || this.#isSunk(level, key, tile!, object)))) continue;
           drawn!.get(key)!.delete(layer);
           if (this.#isJoined(id, placed.object)) joins.get(level)!.add(key);
           this.#placed.delete(id);
@@ -971,7 +971,7 @@ export class Scene implements Drawn {
     const kind = object.layer % LAYER_KINDS;
     const subLayer = Math.floor(object.layer / LAYER_KINDS);
     const footprint = object.part === undefined ? undefined : SHAPES[object.part >> 4];
-    if (object.part !== undefined) this.#large.set(level, (this.#large.get(level) ?? new Set<number>()).add(key));
+    if (object.part !== undefined || this.#isSunk(level, key, tile, object)) this.#large.set(level, (this.#large.get(level) ?? new Set<number>()).add(key));
     const [x, y] = firstTile(key, object);
     const footing = this.#footingOf(level, key, tile, object);
     const { surface } = footing;
@@ -984,7 +984,9 @@ export class Scene implements Drawn {
     if (!ready && !known) return;
     if (known) loose.delete(who!);
     const id = known?.id ?? this.#next++;
-    const drawn = ready && this.#input(level, surface, x, y, z, object, frames, shown, footprint, key, id);
+    const whole = ready && this.#input(level, surface, x, y, z, object, frames, shown, footprint, key, id);
+    const drawn = whole && !living && !object.double ? this.#cut(whole, level, x, y) : whole;
+    if (whole && !drawn) return;
     if (drawn) this.#fades.put(who ?? '', drawn, this.#shows(level, key, tile!, object, who, known !== undefined || atOnce, lost), now);
     // Faces can have neither several pictures nor another size.
     if (drawn && kind === LayerKind.EFFECT && drawn.anchor === 'standing' && drawn.frame && !footprint && !object.double && !object.off
@@ -1003,6 +1005,29 @@ export class Scene implements Drawn {
     const here = layers.get(key) ?? new Map<number, number>();
     layers.set(key, here.set(object.layer, id));
     if (who !== undefined) this.#walk(who, id, known, [x, y], object.off, this.#above(level, ...frontTile([x, y], footprint), { surface, lift: z }) + level * STOREY, object.align ?? 0, { surface, lift: z }, footprint, now);
+  }
+
+  /** Whether an object that stays where it is has its foot below its floor. */
+  #isSunk(level: number, key: number, tile: Tile, object: MapObject): boolean {
+    return object.layer % LAYER_KINDS !== LayerKind.LIVING && this.#footingOf(level, key, tile, object).lift < 0;
+  }
+
+  /**
+   * A standing picture without what is below its floor, or nothing if nothing is left: the maps hide things in the ground or in the water,
+   * some for their light alone. Tilewright covers no more than what the ground before it covers of anything that stands there.
+   * Where that ground is lower or not known, as at the foot of a platform, the picture stays whole.
+   */
+  #cut(input: WorldObjectInput, level: number, x: number, y: number): WorldObjectInput | undefined {
+    const { z = 0, surface = 0, animation } = input;
+    const floor = this.#floor(level, surface, tileKey(x, y));
+    if (z >= 0 || floor === undefined || input.anchor !== 'standing' || input.footprint || input.scale || input.rotation) return input;
+    if ([[1, 0], [0, 1], [1, 1]].some(([dx, dy]) => (this.#floor(level, surface, tileKey(x + dx!, y + dy!)) ?? -Infinity) < floor)) return input;
+    const cut = (picture: Pick<WorldObjectInput, 'frame' | 'pivot'>) => {
+      const [{ height, ...rest }, [right, down]] = [picture.frame!, picture.pivot!];
+      return { frame: { ...rest, height: height + z }, pivot: [right, down + z] as const };
+    };
+    if ((animation?.frames ?? [input]).some((each) => each.frame!.height + z <= 0)) return undefined;
+    return { ...input, z: 0, ...(animation ? { animation: { ...animation, frames: animation.frames.map((each) => ({ ...each, ...cut(each) })) } } : cut(input)) } as WorldObjectInput;
   }
 
   /** What an object stands on. A floor is a surface itself. */
