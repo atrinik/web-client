@@ -1132,12 +1132,12 @@ export class Scene implements Drawn {
     const { x, y, height } = this.#at(actor, now);
     actor.settled = now >= actor.start + actor.duration;
     const { to, tile: own, footing } = actor;
-    // Drawn from the nearer of the two tiles, or the ground there would cover it.
+    // They change tiles halfway: earlier, they would be before what stands there; later, its ground would cover their feet.
     const from: readonly [number, number] = [Math.round(actor.from.x), Math.round(actor.from.y)];
-    const near = !actor.settled && from[0] + from[1] > own[0] + own[1];
-    const tile: readonly [number, number] = near ? from : own;
+    const early = !actor.settled && now < actor.start + actor.duration / 2;
+    const tile: readonly [number, number] = early ? from : own;
     const { level } = this.#placed.get(actor.id)!;
-    const { surface, lift } = near ? this.#nearest(level, tile, height - level * STOREY) : { surface: footing.surface, lift: footing.lift + height - to.height };
+    const { surface, lift } = early ? this.#nearest(level, tile, height - level * STOREY) : { surface: footing.surface, lift: footing.lift + height - to.height };
     // On a slope they lean with it, and off a step they fall.
     const lean = Math.abs(actor.from.height - to.height) <= 2 * SLOPE ? lift - footing.lift : 0;
     this.#world.update(actor.id, { tile, level, surface, ...this.#stands({ x, y }, tile, { up: lift, lean }, actor.align), ...this.#shade(actor.id, level, tile, surface) });

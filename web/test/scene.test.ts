@@ -469,9 +469,9 @@ test('creatures glide from tile to tile and keep their identity', () => {
   show(state(0, 0, { 0: { '4,3': tile([{ ...wolf }]), '0,0': tile([me]) } }), 5000);
   assert.equal(drawn(7).length, 1);
   assert.equal(drawn(7)[0]!['id'], id);
-  assert.deepEqual(drawn(7)[0]!['tile'], [4, 3]);
-  assert.deepEqual(drawn(7)[0]!['offset'], [-24, -12], 'still where it was');
+  assert.deepEqual([drawn(7)[0]!['tile'], drawn(7)[0]!['offset']], [[3, 3], [0, 0]], 'still where it was');
   scene.frame(6000);
+  assert.deepEqual(drawn(7)[0]!['tile'], [4, 3]);
   assert.deepEqual(drawn(7)[0]!['offset'].map(Math.abs), [0, 0]);
   show(state(0, 0, { 0: { '0,0': tile([me]) } }), 7000);
   scene.frame(7300);
@@ -494,9 +494,9 @@ test('what is between two tiles is drawn there, and walks from there', () => {
   scene.frame(6000);
   assert.deepEqual([drawn(7)[0]!['tile'], drawn(7)[0]!['offset']], [[3, 3], [0, 6]]);
   show(here({ ...wolf, off: [-0.5, 0.25] }, '4,3'), 9000);
-  assert.deepEqual([drawn(7)[0]!['tile'], drawn(7)[0]!['offset']], [[4, 3], [-24, -6]], 'the same place, seen from the next tile');
+  assert.deepEqual([drawn(7)[0]!['tile'], drawn(7)[0]!['offset']], [[3, 3], [0, 6]], 'still on the tile that it comes from');
   scene.frame(10_000);
-  assert.deepEqual(drawn(7)[0]!['offset'], [-18, -3]);
+  assert.deepEqual([drawn(7)[0]!['tile'], drawn(7)[0]!['offset']], [[4, 3], [-18, -3]]);
 });
 
 test('lamps between tiles keep to their own places, and off the wall', () => {
@@ -608,14 +608,25 @@ test('a large item whose picture comes with another of its parts does not blink'
   assert.deepEqual(drawn(8).map(({ alpha = 1, tile: at }) => [alpha, at]), [[1, [4, 4]]]);
 });
 
-test('one that walks away from the viewer stays before the ground it leaves', () => {
-  const { show, drawn, scene } = start();
-  const wolf = object(LIVING, 7, { target: { id: 42, friend: false } });
-  show(state(0, 0, { 0: { '3,3': tile([wolf]) } }), 1000);
-  show(state(0, 0, { 0: { '2,3': tile([{ ...wolf }]) } }), 5000);
-  assert.deepEqual(drawn(7)[0]!['tile'], [3, 3]);
-  scene.frame(9000);
-  assert.deepEqual(drawn(7)[0]!['tile'], [2, 3]);
+const bare = (): Tiles => Object.fromEntries([3, 4].map((x) => [`${x},3`, tile([object(FLOOR, 1)])]));
+
+test('whoever walks is drawn from the tile that they are nearer to, toward the viewer and away', () => {
+  for (const [from, to] of [[3, 4], [4, 3]] as const) {
+    const { show, drawn, scene } = start();
+    const wolf = object(LIVING, 7, { target: { id: 42, friend: false } });
+    const at = (x: number) => state(0, 0, { 0: { ...bare(), [`${x},3`]: tile([object(FLOOR, 1), { ...wolf }]) } });
+    show(at(from), 1000);
+    show(at(to), 5000);
+    assert.deepEqual([drawn(7)[0]!['tile'], drawn(7)[0]!['offset']], [[from, 3], [0, 0]], 'nothing has moved yet, so nothing changes places');
+    const places: [number, number][] = [];
+    for (let now = 5000; now <= 9000; now += 10) {
+      scene.frame(now);
+      const { tile: [x], offset: [right] } = drawn(7)[0]!;
+      places.push([x, x + right / 24]);
+    }
+    for (const [x, place] of places) assert.ok(Math.abs(place - x) <= 0.5 + 1e-9, `${place} from ${x}`);
+    assert.deepEqual(places.at(-1), [to, to]);
+  }
 });
 
 test('the camera follows the player\'s own figure, which has no target', () => {
@@ -634,7 +645,7 @@ test('art that arrives late is drawn then; an actor keeps its old picture until 
   show(state(0, 0, { 0: { '0,0': tile([object(WALL, 2)]), '3,3': tile([wolf]) } }), 0);
   assert.equal(drawn(2).length, 0);
   show(state(0, 0, { 0: { '0,0': tile([object(WALL, 2)]), '4,3': tile([{ ...wolf, face: 8 }]) } }), 5000);
-  assert.deepEqual(drawn(7)[0]!['tile'], [4, 3]);
+  assert.deepEqual([drawn(7).length, drawn(8).length], [1, 0]);
   missing.clear();
   scene.refresh(5100);
   assert.deepEqual([drawn(2).length, drawn(7).length, drawn(8).length], [1, 0, 1]);
