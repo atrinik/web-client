@@ -57,7 +57,7 @@ test('a thing of a piece stands where the same one of a Classic server does', ()
   const [ours] = one({ things: [{ layer: 'wall', fields: { image: 'wall', offset_x: 5, 'part.shape': 1 } }] }).shown;
   const drawn = (object: MapObject) => {
     const world = new FakeWorld();
-    const art = { get: () => ({ texture: { id: 1 } as never, frame: { x: 0, y: 0, width: 80, height: 50 } }), loading: () => false, outline: () => undefined, name: () => 'x' };
+    const art = { get: () => ({ texture: { id: 1 } as never, frame: { x: 0, y: 0, width: 80, height: 50 } }), loading: () => false, outline: () => undefined, pieces: () => undefined, name: () => 'x' };
     const scene = new Scene(world as unknown as Tilewright, art, [], new Cover(), new Mason((id) => ({ id }) as never));
     const tile: Tile = { height: 0, fog: false, light: [0, 0, 0, 0, 0, 0, 0], local: [0], occluder: { bits: 0, sides: 0, down: 0 }, objects: new Map([[object.layer, object]]) };
     const state: MapState = {
@@ -847,7 +847,7 @@ test('what lies on a bridge is as high as whoever stands there, on its slopes as
     return [tileKey(3, y), finds.on(under, 0, 3, y)] as const;
   }));
   const world = new FakeWorld();
-  const art = { get: (face: number) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 23 } }), loading: () => false, outline: () => undefined, name: () => 'x' };
+  const art = { get: (face: number) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 23 } }), loading: () => false, outline: () => undefined, pieces: () => undefined, name: () => 'x' };
   const scene = new Scene(world as unknown as Tilewright, art, [], new Cover(), new Mason((id) => ({ id }) as never));
   const state: MapState = {
     generation: 1, info: { name: '', music: '', weather: '', region: '', regionId: '', path: '' }, width: 17, height: 17,

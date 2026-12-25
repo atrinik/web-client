@@ -149,7 +149,7 @@ function scene(objects: MapObject[], more: Partial<Tile> = {}, level = 0, size: 
   const world = new FakeWorld();
   const sprite = (width: number, height = width) => ({ texture: { id: width } as never, frame: { x: 0, y: 0, width, height } });
   const line: Outline = { sprite: sprite(24), points: [] };
-  const it = new Scene(world as unknown as World, { get: (face) => sprite(...size(face)), loading: () => false, outline: () => line, name: () => 'x' }, animations, new Cover(), new Mason((id) => ({ id }) as never));
+  const it = new Scene(world as unknown as World, { get: (face) => sprite(...size(face)), loading: () => false, outline: () => line, pieces: () => undefined, name: () => 'x' }, animations, new Cover(), new Mason((id) => ({ id }) as never));
   let first = true;
   const show = (objects: MapObject[], more: Partial<Tile> = {}) => {
     const tile: Tile = { height: 0, fog: false, light: [0, 0, 0, 0, 0, 0, 0], local: [0], occluder: { bits: 0, sides: 0, down: 0 }, objects: new Map(objects.map((each) => [each.layer, each])), ...more };

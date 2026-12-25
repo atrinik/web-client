@@ -7,6 +7,7 @@ import { Cover, type Structure, type Structured } from '../src/world/cover.ts';
 import { HIDDEN, lamp, LIGHTING, serverLight } from '../src/world/look.ts';
 import { tileKey, type MapObject, type MapState, type MapUpdate, type Tile } from '../src/world/map.ts';
 import { Scene, type Sprites } from '../src/world/scene.ts';
+import type { Pieces } from '../src/assets/art.ts';
 import { Mason } from '../src/world/walls.ts';
 import { Grid } from '../src/world/grid.ts';
 import { fixed } from '../src/world/sky.ts';
@@ -28,7 +29,9 @@ function start(missing = new Set<number>(), names: Record<number, string> = {}, 
   const cover = new Cover(maps);
   const art: Sprites = {
     get: (face) => missing.has(face) ? undefined : { texture: { id: face } as never, frame: { x: 0, y: 0, width: widths[face] ?? 48, height: face === 1 ? 23 : 60 } },
-    loading: (face) => missing.has(face), outline: () => undefined, name: (face) => names[face] ?? 'x',
+    loading: (face) => missing.has(face), outline: () => undefined,
+    pieces: (face, _, pivot, parts): Pieces | 'loading' => missing.has(face + 1000) ? 'loading' : parts.map((_, at) => ({ texture: { id: face + 1000 } as never, frame: { x: at * 100, y: 0, width: 96, height: 60 }, pivot })),
+    name: (face) => names[face] ?? 'x',
   };
   const scene = new Scene(world as unknown as World, art, animations, cover, new Mason((id) => ({ id }) as never));
   let last: MapState | undefined;
@@ -125,7 +128,7 @@ test('the road of a bridge is ground over the water, with heights of its own', (
 test('floors with grass, reeds or railings in them are ground too, and rock is not', () => {
   const world = new FakeWorld();
   const heights: Record<number, number> = { 1: 23, 2: 27, 3: 37, 4: 47 };
-  const art: Sprites = { get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: heights[face]! } }), loading: () => false, outline: () => undefined, name: () => 'x' };
+  const art: Sprites = { get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: heights[face]! } }), loading: () => false, outline: () => undefined, pieces: () => undefined, name: () => 'x' };
   const scene = new Scene(world as unknown as World, art, [], new Cover(), new Mason((id) => ({ id }) as never));
   const tiles = { '0,0': tile([object(FLOOR, 2), object(1, 3)]), '1,0': tile([object(FLOOR, 1), object(1, 4), object(8, 1, { height: 9 })]), '2,0': tile([object(1, 1)]) };
   scene.apply({ state: state(0, 0, { 0: tiles }), reset: true, changed: new Map(), hits: [] }, new Set(), 0);
@@ -612,6 +615,106 @@ test('a larger object is drawn once, over all of its tiles', () => {
   assert.equal(world.objects.size, 1);
   assert.deepEqual(drawn(2)[0]!['tile'], [4, 4]);
   assert.deepEqual(drawn(2)[0]!['footprint'], [2, 2]);
+});
+
+test('a floor with an empty picture is not drawn, or what stands below would end at it, but things stand on it', () => {
+  const { show, drawn, cover } = start(new Set(), { 2: 'trans.101', 3: 'transporter.101' });
+  cover.apply(over(0), state(0, 0, { 0: {} }));
+  show(state(4, 4, { 0: { '0,0': tile([object(FLOOR, 1), object(WALL, 4)]), '1,0': tile([object(FLOOR, 3)]) }, 1: { '0,0': tile([object(FLOOR, 2, { height: 10 }), object(WALL, 5)], { height: 10 }) } }));
+  assert.deepEqual([1, 2, 3, 4, 5].map((face) => drawn(face).length), [1, 0, 1, 1, 1]);
+  assert.equal(drawn(5)[0]!['z'], 0, 'on the floor at 10');
+});
+
+test('the flat front of a roof made of walls lets the wall below it go on behind it', () => {
+  const { show, drawn, cover } = start(new Set(), { 2: 'fwall_fstone2d.d.101', 3: 'fwall_fstone2.d.101' });
+  cover.apply(over(0), state(0, 0, { 0: {} }));
+  show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1)]) }, 1: { '5,0': tile([object(WALL, 2, { roof: true })]), '7,0': tile([object(WALL, 3, { roof: true })]) } }));
+  assert.deepEqual([drawn(2)[0]!['overhead'], drawn(3)[0]!['overhead']], [undefined, true]);
+});
+
+test('a wall that reaches above the road over it goes on from there, and drawn where it was', () => {
+  const { show, drawn, scene } = start();
+  for (const [height, up] of [[0, 48], [5, 43]] as const) {
+    const { show: before, drawn: alone } = start();
+    show(state(0, 0, { 0: bridge({ '3,7': [object(WALL, 2, { height })] }) }));
+    before(state(0, 0, { 0: { '3,7': tile([object(FLOOR, 1), object(WALL, 2, { height })]) } }));
+    const same = ({ id, ...rest }: Record<string, any>) => rest;
+    const [whole, parapet] = drawn(2).map(same);
+    assert.deepEqual(whole, same(alone(2)[0]!), 'the wall itself is as without the road');
+    const { frame, pivot, z } = whole!;
+    assert.deepEqual(parapet, { ...whole, z: z + up, pivot: [pivot[0], pivot[1] - up], frame: { ...frame, height: frame.height - up } }, 'still behind what is on the road');
+    assert.deepEqual(drawn(2).map(({ id }) => scene.find(id)?.object.face), [2, 2]);
+  }
+  show(state(0, 0, { 0: bridge({}) }));
+  assert.equal(drawn(2).length, 0, 'both go together');
+  const { show: two, drawn: under } = start();
+  const roads = [object(FLOOR + 7, 3, { height: 20 }), object(FLOOR + 14, 3, { height: 40 })];
+  two(state(0, 0, { 0: { '3,7': tile([object(FLOOR, 1), ...roads, object(WALL, 2)]) } }));
+  assert.deepEqual(under(2).map(({ z }) => z), [0, 20], 'from the lower of two roads on');
+  // Things below the road end there, and so would a scaled wall, of which the maps have none.
+  for (const other of [object(ITEM, 2), object(WALL, 2, { zoom: [100, 66] })]) {
+    const { show: lay, drawn: laid } = start();
+    lay(state(0, 0, { 0: bridge({ '3,7': [other] }) }));
+    assert.equal(laid(2).length, 1);
+  }
+});
+
+test('a mask over several tiles is ground on each of them that has a floor', () => {
+  const { show, drawn, world, missing, scene } = start(new Set([1002]));
+  const mask = tile([object(FLOOR, 5), object(FLOOR + 1, 2, { part: 0x30 })]);
+  const floor = tile([object(FLOOR, 5)]);
+  show(state(0, 0, { 0: { '4,4': mask, '5,4': floor, '4,5': floor } }));
+  assert.equal(drawn(2).length + drawn(1002).length, 0, 'waits for its pieces');
+  missing.clear();
+  scene.refresh(0);
+  world.submit();
+  assert.deepEqual(drawn(1002).map(({ anchor, tile: at, footprint }) => [anchor, at, footprint]), [['ground', [4, 4], undefined], ['ground', [5, 4], undefined], ['ground', [4, 5], undefined]]);
+  for (const { id } of drawn(1002)) assert.equal(scene.find(id)?.object.face, 2);
+  show(state(0, 0, { 0: { '4,4': floor, '5,4': floor, '4,5': floor } }));
+  assert.equal(drawn(1002).length, 0);
+});
+
+test('a wide bed is two narrow ones under whoever is on them, and goes as one', () => {
+  const { show, drawn, scene } = start(new Set(), { 2: 'bed_double.171', 3: 'table.101' });
+  const ground = tile([object(FLOOR, 5)]);
+  show(state(0, 0, { 0: { '4,4': tile([object(FLOOR, 5), object(ITEM + 1, 2, { part: 0x30 })]), '5,5': ground, '8,8': tile([object(FLOOR, 5), object(ITEM + 1, 3, { part: 0x30 })]) } }));
+  assert.deepEqual(drawn(1002).map(({ anchor, tile: at, footprint, underfoot }) => [anchor, at, footprint, underfoot]), [['standing', [4, 4], [1, 2], true], ['standing', [5, 4], [1, 2], true]]);
+  assert.deepEqual(drawn(1002).map(({ rank, subLayer }) => rank === WALL && subLayer > 0), [true, true], 'after the walls beside it and before people');
+  assert.deepEqual([drawn(2).length, drawn(3).length, drawn(3)[0]!['footprint'], drawn(3)[0]!['underfoot']], [0, 1, [2, 2], undefined], 'nobody walks on a table');
+  for (const { id } of drawn(1002)) assert.equal(scene.find(id)?.object.face, 2);
+  show(state(0, 0, { 0: { '4,4': ground, '5,5': ground } }), 1000);
+  assert.equal(drawn(1002).length, 0);
+});
+
+test('both halves of a bed stand on the floor and at the height of the whole, also where a tile before it is not known', () => {
+  const floor = tile([object(FLOOR, 5, { height: 50 })], { height: 50 });
+  const bed = object(ITEM + 1, 2, { part: 0x30, height: 4, align: -8, alpha: 128 });
+  for (const front of [{ '5,5': floor }, {}]) {
+    const { show, drawn } = start(new Set(), { 2: 'bed_double.171' });
+    show(state(0, 0, { 0: { '4,4': tile([object(FLOOR, 5, { height: 50 }), bed], { height: 50 }), '5,4': floor, '4,5': floor, ...front } }));
+    // Tilewright adds the floor of the front tile of each half, and 0 where it knows none.
+    assert.deepEqual(drawn(1002).map(({ z }) => z), [4, '5,5' in front ? 4 : 54]);
+    assert.deepEqual(drawn(1002).map(({ offset, alpha }) => [offset, alpha]), [[[-8, 0], 128 / 255], [[-8, 0], 128 / 255]]);
+  }
+});
+
+test('open ground fades out where the known ends, but the floors of upper storeys do not', () => {
+  const fogAt = (at: number, ground?: number) => {
+    const { world, show } = start();
+    show({ ...state(4, 4, { [at]: { '4,4': tile([object(FLOOR, 1)]) } }, at), ...(ground !== undefined && { ground }) });
+    const { tiles, origin, width } = world.set['setFog']!.get(at);
+    return tiles[(4 - origin[1]) * width + 5 - origin[0]];
+  };
+  assert.deepEqual([fogAt(0), fogAt(1), fogAt(1, 1), fogAt(-1)].map((fog) => fog > 0), [false, true, false, false]);
+});
+
+test('a tree stands on the tiles of its trunk, where its picture was before', () => {
+  const { show, drawn } = start(new Set(), { 2: 'lo_tree6.101', 3: 'lo_tree7.101', 4: 'house.101' }, undefined, { 2: 96, 3: 192, 4: 96 });
+  show(state(0, 0, { 0: { '2,2': tile([object(WALL, 2, { part: 0x30 })]), '6,6': tile([object(WALL, 3, { part: 0xf0 })]), '2,8': tile([object(WALL, 4, { part: 0x30 })]) } }));
+  const of = (face: number) => { const { tile: at, footprint, pivot } = drawn(face)[0]!; return [at, footprint, pivot]; };
+  assert.deepEqual([of(2), of(4)], [[[3, 3], undefined, [48, 60]], [[2, 8], [2, 2], [48, 60]]]);
+  // The front corner of the middle four of sixteen tiles is one tile up from that of all.
+  assert.deepEqual(of(3), [[7, 7], [2, 2], [96, 36]]);
 });
 
 test('creatures glide from tile to tile and keep their identity', () => {
@@ -1780,7 +1883,7 @@ test('what flies over a tile that is not known stays at its height', () => {
 test('figures of a kind do not move their feet in step', () => {
   const animations = [{ name: '', facings: 1, faces: [] }, { name: 'walk', facings: 1, faces: [7, 8] }];
   const world = new FakeWorld();
-  const art: Sprites = { get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: face === 1 ? 23 : 60 } }), loading: () => false, outline: () => undefined, name: () => 'x' };
+  const art: Sprites = { get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: face === 1 ? 23 : 60 } }), loading: () => false, outline: () => undefined, pieces: () => undefined, name: () => 'x' };
   const scene = new Scene(world as unknown as World, art, animations, new Cover(), new Mason((id) => ({ id }) as never));
   scene.apply({ state: state(0, 0, { 0: field() }), reset: true, changed: new Map(), hits: [] }, new Set(), 0);
   const walking = object(LIVING, 1, { animated: { speed: 4, direction: 1, flags: 1, state: 0 } });
