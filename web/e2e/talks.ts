@@ -120,12 +120,19 @@ async function click(page: Page, id: number): Promise<void> {
 }
 /** Taps the sign above somebody, which also shows where a wall hides them. */
 async function tapSign(page: Page, id: number): Promise<void> {
-  const at = await page.evaluate((wanted) => {
-    const { game } = window.atrinik;
-    const label = [...game.scene!.labels()].find(({ who }) => who === wanted);
-    return label && game.locate(label.spot);
-  }, id);
-  assert.ok(at, 'a sign');
+  // It comes with the figure, which waits for its picture, and it moves with the view.
+  let at: readonly [number, number] | undefined;
+  for (let tries = 0; ; tries += 1) {
+    const now = await page.evaluate((wanted) => {
+      const { game } = window.atrinik;
+      const label = [...game.scene!.labels()].find(({ who }) => who === wanted);
+      return label && game.locate(label.spot);
+    }, id);
+    if (now && at && Math.hypot(now[0] - at[0], now[1] - at[1]) < 1) break;
+    assert.ok(tries < 50, 'a sign that stands still');
+    at = now;
+    await page.waitForTimeout(200);
+  }
   await page.touchscreen.tap(at[0], at[1] - 10);
 }
 const melanye = async (page: Page) => (await until(page, 'Melanye', ({ beings }) => beings.some((one) => one.name === 'Melanye' && one.canTalk), 90)).beings.find((one) => one.name === 'Melanye')!;
