@@ -340,6 +340,31 @@ test('what is sunk in the ground shows only what is above it, and gives its ligh
   assert.deepEqual([moving!['z'], moving!['animation'].frames.map(({ frame, pivot }: any) => [frame.height, pivot])], [0, [[24, [24, 24]], [24, [24, 24]]]]);
 });
 
+test('the view of a live character climbs evenly over a slope, also with updates on the way', () => {
+  const { scene, show } = start();
+  let last: number | undefined, now = 0;
+  const slope = (at: number): Tiles => Object.fromEntries(Array.from({ length: 12 }, (_, y) => [`3,${y}`, tile([object(FLOOR, 1, { height: 8 * y }), ...(y === at ? [object(LIVING, 9)] : [])], { height: 8 * y })]));
+  for (let y = 1; y < 9; y += 0.04, now += 16) {
+    if (now % 192 === 0) show(state(3, Math.round(y), { 0: slope(Math.round(y)) }), now);
+    const [view] = scene.frame(now, { level: 0, x: 3, y, jump: 0 });
+    assert.ok(last === undefined || Math.abs(view - last) < 0.03, `${y}: from ${last} to ${view}`);
+    last = view;
+  }
+});
+
+test('larger, doubled, scaled and turned things stay whole when they are sunk, and so does what has lower ground on one side', () => {
+  const lake = (thing: MapObject, low = ''): Tiles => Object.fromEntries([0, 1, 2].flatMap((x) => [0, 1, 2].map((y) => [`${x},${y}`, tile([object(FLOOR, 1, { height: `${x},${y}` === low ? -20 : 0 }), ...(x + y === 0 ? [thing] : [])])])));
+  const look = (thing: MapObject, low?: string) => {
+    const { show, drawn } = start();
+    show(state(0, 0, { 0: lake(thing, low) }));
+    return drawn(2).map(({ z, frame }) => [z, frame.height]);
+  };
+  assert.deepEqual(look(object(ITEM, 2, { height: -36 })), [[0, 24]]);
+  for (const more of [{ zoom: [50, 50] as const }, { rotate: 90 }, { part: 0x10 }]) assert.deepEqual(look(object(ITEM, 2, { height: -36, ...more } as Partial<MapObject>)), [[-36, 60]], JSON.stringify(more));
+  assert.equal(look(object(WALL, 2, { height: -36, double: true }))[0]![1], 60);
+  for (const side of ['1,0', '0,1', '1,1']) assert.deepEqual(look(object(ITEM, 2, { height: -36 }), side), [[-36, 60]], side);
+});
+
 test('a bridge goes with its tiles and with its level, also while something on it still fades', () => {
   const { world, scene, show } = start();
   const fields = () => [...world.set['setSurface']!].map(([name, { values }]) => [name, values.filter((value: number | null) => value !== null).length]);
