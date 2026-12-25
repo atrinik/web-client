@@ -1,5 +1,6 @@
 import type { Cover } from './cover.ts';
 import type { MapObject, MapState, MapUpdate } from './map.ts';
+import type { Sign } from './signs.ts';
 import type { SkyTime } from './sky.ts';
 
 /** Where the player's character is right now, between tiles: (3, 4) is the middle of tile (3, 4). */
@@ -23,6 +24,8 @@ export interface Figure extends Omit<Live, 'jump'> {
   readonly who?: number;
   /** A click means them even where only a wall shows before them. */
   readonly canBeAttacked?: boolean;
+  /** The player can talk to them, which a sign tells. */
+  readonly canTalk?: boolean;
   /** The same one for as long as they look the same. */
   readonly object: MapObject;
 }
@@ -44,6 +47,8 @@ export interface WorldSource {
   own?(now: number, dark: boolean): Live | undefined;
   /** Who else is there, asked for each frame after `own`. Without it they are objects on the tiles. */
   others?(now: number): readonly Figure[];
+  /** Who has something else above the head, by `who`, asked for each frame after `others`. */
+  signs?(now: number): ReadonlyMap<number, Sign>;
   /** The player is somewhere else, of which nothing can be shown yet. */
   readonly hidden?: boolean;
   /** Takes up more of the world that is there without a word from the server; nothing if there is no more for now. Without `all` only what the last time left. */

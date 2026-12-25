@@ -13,6 +13,8 @@ Everything else is shared: drawing, sky, light, sound, controls and windows.
 | `servers.ts` | Which kinds there are. Each is loaded only when the list of servers has one of them that can be played |
 | `server.ts` | `Part` connects and logs in; `Connection` makes and names characters, takes one into the game, and out of it again; `Events` is what it tells |
 | `play/play.ts` | `Play`, a character in the game: what every server has, and the abilities that only some have |
+| `play/talk.ts` | `Talk`, what somebody says to the player and the answers to it; `Reading`, the pages that Classic's server writes; `Notice`, a hint |
+| `play/journal.ts` | `Journal`, the quests with their parts, and which of them have news |
 | `play/inventory.ts` | `Inventory`, what one carries, wears and can reach, and what can be done with it, as the windows show it |
 | `world/source.ts`, `world/map.ts` | `WorldSource`, what there is to draw |
 | `controls.ts` | `Moving`, what walks where the player pushes and clicks; with `aim`, a held mouse button or finger points in any direction |
@@ -42,7 +44,11 @@ the help names only the keys that do something.
 **Things.** The windows know no kinds of items and no rules. A server's part gives shelves with things, each with its picture,
 its facts in words and its deeds; the first deed is what a second click does, unless it is `isRash`, such as dropping. A shelf can have places for bags. `near`
 is what is open and what lies around, `money` and `refused` are for servers that have a purse and give reasons. A
-thing with `study` can ask its server for more, once somebody looks at it. The quick slots, spells and talk still take Classic's `items`.
+thing with `study` can ask its server for more, once somebody looks at it. The quick slots and spells still take Classic's `items`.
+
+**Talks and quests.** An `Answer` with `give` is a button with a number; without it the text brings links of its own, as in Classic. `waits` is true
+while the server has not answered, and `refused` says why an answer led nowhere. Texts are never HTML: `play/markup.ts` reads the
+marks it knows, drops the others and checks colours. A server has either `journal` or, as Classic, `quests` of `reading`.
 
 **Fights.** `condition` gives level, health, mana and experience, and the lines of the character window in sections, so the page needs no table of
 levels. `combat` has the target with its colour, its health and a few words about it; what a click on somebody means is the server's part's. An effect
@@ -74,7 +80,7 @@ server's folder, types included. Only `servers.ts` may, with `import()`.
 ## The new server
 
 `web/src/atrinik/` follows [`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.42.0/spec/play.md). People
-can make characters and walk through the world so far, see each other and the creatures in it, carry and wear things, and fight: the time of day is not there.
+can make characters and walk through the world so far, see each other and the creatures in it, carry and wear things, fight, talk and do quests: trade and the time of day are not there.
 It is offered only while developing, by an address given by hand ([README](../README.md#the-new-server)).
 
 | File | What it does |
@@ -92,6 +98,8 @@ It is offered only while developing, by an address given by hand ([README](../RE
 | `belongings.ts` | The `Inventory`: what the character carries and has open, and what the player asks for |
 | `own.ts` | How the character is: health, experience, skills, effects |
 | `combat.ts` | Whom to fight, and walking after them |
+| `talks.ts` | Talking: walking there, the text that is open and the answers to it |
+| `quests.ts` | The `Journal`: what the server tells of quests, put together, and what is new in it |
 | `facts.ts` | What the page says about an item, in plain words |
 | `way.ts` | `findWay`, the way to a place that was clicked, and `Way`, which walks it. A better search can take the place of `findWay` |
 | `steering.ts` | The `Moving`: where keys, the pointer and clicks lead |
@@ -141,7 +149,7 @@ content. The page knows of a creature only while it is in sight.
 
 **Things.** All that is carried comes after each arrival in the world, in parts that show together, and then what has changed. What is open is only
 what the server's messages say, in their order; a window that is closed goes at once, but the messages count until the
-answer. At most 15 requests wait, since the server allows 16 and one is for choosing a target, and six of those are for looking things up, which happens once for each thing that is
+answer. At most 14 requests wait, since the server allows 16, and one each is for choosing a target and for talking, and six of those are for looking things up, which happens once for each thing that is
 chosen. A refusal shows for six seconds where the player looks, and stays among the messages. Of the things on a tile the server tells only the newest and
 how many others there are; opening it shows all. A click on a thing walks there and takes or opens it once it is
 within 1.5 tiles with nothing solid between and the server has answered the last step, since a request may overtake steps, and G takes all that is, opening each heap unseen for a moment. Chests and furniture are listed only
@@ -153,6 +161,16 @@ until it is out of reach. A key or another click ends the walking, not the fight
 turns the player to whom they strike while that is within two tiles. `Fight` is for showing only: numbers rise where somebody was hit, and whoever strikes shows it for up to 0.75 seconds,
 with the pictures of a strike if the animation has 25 facings and those differ from standing, or else with a short jump forward. All that is known of the character comes again after each
 arrival at a new connection. Whoever dies sees two seconds of darkness and then the safe place.
+
+**Talks.** One request is on its way at a time. `Speech` shows at once and the answers to it count from its number, so none can answer another text, and a new text
+takes none for 0.4 seconds, since a second click was meant for the one before. Closing the window while a request is on its way ends the talk
+after the answer. `Arrived` and a new connection end every talk without a word; what is said after a trip comes as a new text. Whoever is clicked is followed until they are
+within 2.5 tiles and in sight; the server allows three. They may be out of sight on the way and get another number, so the page goes to where they were last and looks for the same name there.
+What others say aloud is among the chat and for a few seconds above their heads. Whoever can be talked to has a small sign there (`world/signs.ts`),
+and a click on it means them, also where a wall is before them. A click on the wall itself does not.
+
+**The journal.** All of it comes after each arrival at a new connection, perhaps in several messages of which only the first is marked. So nothing within two seconds of that one is
+news. After that each change is told in a line and marks the quest until the player opens the journal. After a cut, what is not as it was before is marked, too. A quest that begins again has another number.
 
 **Speed.** Whoever carries too much gets slower. The server names the first step with the new speed; `Walk` keeps the
 changes and makes the waiting steps again, each with its own speed, so nothing has to be corrected.

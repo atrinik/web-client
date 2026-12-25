@@ -191,6 +191,16 @@ test('health, targets and numbers are where people are drawn on a bridge, also b
   assert.deepEqual([scene.actor(5)!.height, scene.spot(3, 2, 0, 0).height, scene.spot(3, 2, 0, 1).height], [0, 0, 24], 'whoever is under the bridge has them there');
 });
 
+test('the sign of whoever can be talked to goes up and down with a bridge', () => {
+  const { scene, show } = start();
+  show(state(3, 7, { 0: bridge() }));
+  const heights = [2, 2.25, 2.75].map((y) => {
+    scene.frame(1000 + y * 1000, undefined, [{ key: 1, who: 9, canTalk: true, level: 0, x: 3, y, object: object(LIVING, 7) }]);
+    return [...scene.labels()].map(({ who, spot }) => [who, spot.height]);
+  });
+  assert.deepEqual(heights, [24, 26, 30].map((height) => [[9, height + 60 - 12]]));
+});
+
 test('whoever stands still goes over to the road when it becomes known, also where it is no higher', () => {
   const { scene, show, drawn } = start();
   // The front corner of the last row is at 0 on the road as well, so nothing else tells that they went over.
@@ -1665,6 +1675,14 @@ test('names go with the heads of those who have one', () => {
   assert.deepEqual([high.spot.x - low!.spot.x, high.spot.y - low!.spot.y, high.spot.height - low!.spot.height], [4, 0, 20], 'also up a step');
   scene.frame(6000, undefined, []);
   assert.deepEqual([...scene.labels()], []);
+});
+
+test('whoever can be talked to has a place for a sign, but is not found through what is before them', () => {
+  const { scene, show } = start();
+  show(state(1, 0, { 0: field(20) }));
+  scene.frame(1000, undefined, [{ key: 1, who: 9, canTalk: true, level: 0, x: 3, y: 0, object: wolf }, { key: 2, who: 10, level: 0, x: 5, y: 0, object: wolf }]);
+  assert.deepEqual([...scene.labels()].map(({ key, who, text, health }) => [key, who, text, health]), [[1, 9, undefined, undefined]]);
+  assert.equal([...scene.living()].length, 0);
 });
 
 test('health shows above heads, also without a name, and a figure is found by the number of its target', () => {

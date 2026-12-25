@@ -5,6 +5,7 @@
  *   npm run e2e:phone -- chromium|firefox|webkit [directory for screenshots]
  */
 import assert from 'node:assert/strict';
+import type { Play as ClassicPlay } from '../src/classic/play/play.ts';
 import { atMost, begin, BROWSERS, command, go, local, screenshots, where } from './local.ts';
 
 const name = (process.argv[2] ?? 'chromium') as keyof typeof BROWSERS;
@@ -208,8 +209,8 @@ try {
   }
   // During a conversation, with a page that opening the messages closes.
   await page.evaluate(() => {
-    const { talk } = window.atrinik.app.play.value!;
-    talk.dialogue.value = { title: 'Somebody', text: 'Hello.', answers: [], objects: new Map() } as unknown as NonNullable<typeof talk.dialogue.value>;
+    const { talk } = window.atrinik.app.play.value as unknown as ClassicPlay;
+    talk.dialogue.value = { title: 'Somebody', parts: [{ text: 'Hello.' }], answers: [] } as unknown as NonNullable<typeof talk.dialogue.value>;
     talk.page.value = { title: 'A page', text: 'Read.' } as NonNullable<typeof talk.page.value>;
   });
   await page.getByRole('region', { name: 'A page' }).waitFor();

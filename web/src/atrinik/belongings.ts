@@ -42,8 +42,8 @@ interface Load { readonly grams: number; readonly limitGrams: number }
 
 /** So many places are kept for what the player asks for; looking something up uses the others. */
 const MOST_STUDIES = 6;
-/** One place is for choosing a target, which the server counts together with these. */
-const MOST = MAXIMUM_ITEM_REQUESTS - 1;
+/** One place each is for choosing a target and for talking, which the server counts together with these. */
+const MOST = MAXIMUM_ITEM_REQUESTS - 2;
 
 const PLACES: readonly Place[] = ([
   [Slot.NECK, 'Amulet'], [Slot.HEAD, 'Helm'], [Slot.CLOAK, 'Cloak'],
