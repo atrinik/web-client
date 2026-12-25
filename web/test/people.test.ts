@@ -287,6 +287,36 @@ test('on the live server nobody runs for a single step, but whoever hurries on d
   }
 });
 
+test('a round of the run takes no longer than 0.7 seconds, and no less than 0.45', async () => {
+  const { go } = await walks();
+  await go(6, 60);
+  // At 4.9 tiles a second a round covers all of its 3.4 tiles for the first time.
+  for (const [pace, round] of [[3.2, 0.7], [4.5, 0.7], [4.9, 3.4 / 4.9], [6.8, 0.5], [7.5, 3.4 / 7.5], [12, 0.45]] as const) {
+    await go(pace, 60);
+    const seen = await go(pace, 210);
+    const due = (2.1 / round) * 12;
+    assert.ok(seen.every(([kind]) => kind === 'run') && Math.abs(seen.length - due) <= 1.5, `${seen.length} pictures and not ${due.toFixed(1)} at ${pace} tiles a second`);
+  }
+});
+
+test('whoever runs faster or slower, turns back or is suddenly elsewhere goes on with the next picture', async () => {
+  const { go } = await walks();
+  await go(6, 60);
+  let last = (await go(6, 10)).at(-1)!;
+  // With a pace below zero they go back. Every 6 tiles they are put back to the start, which is no way.
+  for (const pace of [2.5, 6.8, 2.5, 20, 3.2, 4.5, 3.2, -6.8, 6.8, -3.2]) {
+    for (const next of await go(pace, 40)) {
+      assert.equal(next[0], 'run');
+      assert.ok(next[1] === last[1] || next[1] === (last[1] + 1) % 12, `from ${last[1]} to ${next[1]} at ${pace} tiles a second`);
+      last = next;
+    }
+  }
+  assert.deepEqual(kinds(await go(0, 20)), ['run', 'idle']);
+  const again = await go(6, 60);
+  assert.deepEqual(kinds(again), ['walk', 'run'], 'and after standing they set out as before');
+  assert.ok(again.every(([, at]) => Number.isInteger(at)));
+});
+
 test('with a release that has no pictures to run everybody walks', async () => {
   const { go, scene, asked } = await walks(OLDER);
   const quick = await go(6.8, 160);

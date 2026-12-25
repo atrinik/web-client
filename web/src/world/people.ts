@@ -10,6 +10,8 @@ const BODIES: Readonly<Record<string, Body>> = { human_male: 'man', half_elf_mal
 const VIEWER = 4;
 /** How many tiles the feet go in one round, two steps, and how quick a round can be. Whoever is faster than that slides, but still has steps. */
 const GAITS = { walk: { stride: 0.8, round: 320 }, run: { stride: 3.4, round: 450 } } as const;
+/** How long a round of the run may take. At the paces of the live server the feet would otherwise move in slow motion, so the steps are shorter there. */
+const LONGEST_MS = 700;
 /** Whoever is faster than the first, in tiles a second, runs, until they are slower than the second. The pace is a mean over about so long. On the live server
  *  it goes up and down with each tile, so the two are far apart. */
 const [RUNS, WALKS, PACE_MS] = [3.2, 2.2, 120];
@@ -158,8 +160,11 @@ export class People {
       person.stood = person.way > 0 ? 0 : person.stood + passed;
       this.#hurry(person, clock);
       // The picture that shows says how far a step goes. In both gaits the same foot is in front at the same moment, so one goes over into the other.
-      const { stride, round } = GAITS[typeof person.shows === 'object' && person.shows.action === 'run' ? 'run' : 'walk'];
-      person.step = (person.step + Math.min(person.way / stride, passed / round)) % 1;
+      const runs = typeof person.shows === 'object' && person.shows.action === 'run';
+      const { stride, round } = GAITS[runs ? 'run' : 'walk'];
+      // Each frame adds its share of a round as long as it is now, so the feet go on from where they are when the pace changes.
+      const length = runs ? Math.min(stride, Math.max(GAITS.walk.stride, (person.pace * LONGEST_MS) / 1000)) : stride;
+      person.step = (person.step + Math.min(person.way / length, passed / round)) % 1;
       person.way = 0;
       const strip = this.#strip(person, clock);
       if (strip) this.#play(id, person, strip, clock);
