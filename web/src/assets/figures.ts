@@ -86,13 +86,17 @@ interface Wardrobe {
   readonly library: FigureLibrary;
   /** What there are pictures of. */
   readonly shapes: ReadonlySet<string>;
+  /** There are pictures to run. Older releases have none. */
+  readonly runs: boolean;
   /** Nobody in the world: it asks for pictures so that their sheets are there before somebody needs them. */
   readonly first: Figure;
   /** The pictures to stand and walk are there. */
   stands: boolean;
+  /** Those to run are there. */
+  ran: boolean;
   /** They cannot be loaded for now. */
   failed: boolean;
-  /** Those to strike are there, too. */
+  /** Those to run and to strike are there, too. */
   complete: boolean;
 }
 /** A look with the pictures that it is made of. */
@@ -129,7 +133,7 @@ export class Figures {
       });
       const first = library.figure(this.look(body, ''));
       if (!first) throw new Error(`no body of a ${body}`);
-      const wardrobe: Wardrobe = { library, shapes: new Set(Object.keys((file as { readonly shapes: object }).shapes)), first, stands: false, failed: false, complete: false };
+      const wardrobe: Wardrobe = { library, shapes: new Set(Object.keys((file as { readonly shapes: object }).shapes)), runs: library.actions.includes('run'), first, stands: false, ran: false, failed: false, complete: false };
       return wardrobe;
     }));
     this.#stills = each(BODIES, (body, at) => {
@@ -167,9 +171,10 @@ export class Figures {
     const both = Object.values(this.#wardrobes[size]);
     for (const wardrobe of both) {
       if (wardrobe.complete) continue;
-      // First what everybody needs, and then what the first strike would have to wait for.
-      const strip = wardrobe.first.strip(this.opened && wardrobe.stands ? 'strike' : 'idle', 4);
+      // First what everybody needs, and then what the first run and the first strike would have to wait for.
+      const strip = wardrobe.first.strip(!this.opened || !wardrobe.stands ? 'idle' : wardrobe.runs && !wardrobe.ran ? 'run' : 'strike', 4);
       if (strip) [wardrobe.stands, wardrobe.failed] = [true, false];
+      wardrobe.ran ||= strip?.action === 'run';
       wardrobe.complete = strip?.action === 'strike';
     }
     this.opened ||= both.every(({ stands, failed }) => stands || failed);
