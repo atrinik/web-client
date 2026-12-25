@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { Equipment, PLACES, type Change, type Place } from '../../play/equipment.ts';
+import { Equipment, PLACES, type Change, type Place } from './equipment.ts';
 import { Flag, type Item } from '../../play/items.ts';
 import type { Stats } from '../../play/stats.ts';
 import type { Items } from './items.ts';

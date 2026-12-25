@@ -5,8 +5,8 @@ import type { Chart } from '../world/chart.ts';
 import type { MapState } from '../world/map.ts';
 import type { WorldSource } from '../world/source.ts';
 import type { Effect } from './effects.ts';
-import type { Dressing } from './equipment.ts';
 import type { Exploration } from './exploration.ts';
+import type { Inventory } from './inventory.ts';
 import type { Item, Items } from './items.ts';
 import type { Party } from './party.ts';
 import type { Stats } from './stats.ts';
@@ -111,12 +111,14 @@ interface Abilities {
   readonly ranged: number;
   /** Shoots with it: at the target, or ahead without one. */
   shoot(): void;
+  /** What the player carries, wears and can reach, as the windows show it. */
+  readonly inventory: Inventory;
+  /** The same as Classic tells it, which the quick slots and the spells still need. */
   readonly items: Items;
   /** Uses what is in a quick slot. */
   quick(item: Item): void;
   /** Whether a press on a quick slot casts or shoots. */
   fires(item: Item): boolean;
-  readonly dressing: Dressing;
   readonly exploration: Exploration;
   readonly party: Party;
   readonly talk: Talk;

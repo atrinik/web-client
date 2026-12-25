@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PLACES } from '../../src/play/equipment.ts';
+import { PLACES } from '../../src/classic/play/equipment.ts';
 import { Flag, type Item } from '../../src/play/items.ts';
 import { Stat } from '../../src/play/stats.ts';
 import { Dressing } from '../../src/classic/play/dressing.ts';

@@ -87,7 +87,7 @@ export function HelpWindow({ play, more, close }: { play: Play; more: (() => voi
   const keys = [...KEYS.filter(([, , ...needs]) => has(play, ...needs)), ...windowKeys(play), ['Esc', 'close a window, or drop the target']] as const;
   return (
     <Window title="Help" close={close}>
-      <p>{byTouch() ? 'Tap' : 'Click'} where to go{has(play, 'combat') && ', whom to talk to or whom to attack'}.{has(play, 'items') && ` In the inventory, a second ${byTouch() ? 'tap' : 'click'} uses an item.`}</p>
+      <p>{byTouch() ? 'Tap' : 'Click'} where to go{has(play, 'combat') && ', whom to talk to or whom to attack'}.{has(play, 'inventory') && ` In the inventory, a second ${byTouch() ? 'tap' : 'click'} uses an item.`}</p>
       {byTouch() && <p>Hold a finger on the world to walk that way, and slide it to turn. Two fingers make the world larger or smaller. Tap a new message to see them all.</p>}
       {!byTouch() && play.moving.aim && <p>Hold the button of the mouse to walk towards it.</p>}
       <dl class="keys">{keys.map(([key, what]) => <div key={key}><dt>{key}</dt><dd>{what}</dd></div>)}</dl>

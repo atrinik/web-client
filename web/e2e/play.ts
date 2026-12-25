@@ -258,7 +258,7 @@ try {
   ok('the inventory is sorted by kind, and back');
   await page.getByRole('button', { name: 'Worn', exact: true }).click();
   const places = page.getByRole('group', { name: 'What you wear' });
-  const still = () => page.waitForFunction(() => !window.atrinik.app.play.value!.dressing.change.value);
+  const still = () => page.waitForFunction(() => !window.atrinik.app.play.value!.inventory.outfit.change.value);
   const wear = async (place: string, what: RegExp) => {
     await places.getByRole('button', { name: `${place}:` }).click();
     await page.getByRole('group', { name: `For ${place}` }).getByRole('button', { name: what }).first().click();
