@@ -102,9 +102,10 @@ export class Quests implements Journal {
     const { quests, news } = before;
     this.quests.value = quests.value;
     this.news.value = news.value;
-    // Cut again before the journal came, what was known before that still counts.
+    // Cut again before the whole journal came, what was known before that still counts.
     if (before.#started === -Infinity) return void (this.#last = before.#last);
+    const last = before.#desk.now() - before.#started > START_MS ? undefined : before.#last;
     const parts = [...before.#parts.values()].map((one) => stamp(before.#told.get(one.quest)!.name, one.state, one.name, one.need?.have));
-    this.#last = { known: new Set([...[...before.#told.values()].map(({ name, state }) => stamp(name, state)), ...parts]), unseen: new Set(quests.value.filter(({ id }) => news.value.has(id)).map(({ name }) => name)) };
+    this.#last = { known: new Set([...(last?.known ?? []), ...[...before.#told.values()].map(({ name, state }) => stamp(name, state)), ...parts]), unseen: new Set([...(last?.unseen ?? []), ...quests.value.filter(({ id }) => news.value.has(id)).map(({ name }) => name)]) };
   }
 }

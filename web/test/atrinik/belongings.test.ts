@@ -248,16 +248,16 @@ test('a corpse of others says so, and opens once the server lets it', () => {
 test('no more requests wait than the server allows', () => {
   const { own, act, asked, notes, done } = start();
   for (let i = 0; i < 20; i += 1) act('breads', 'Eat');
-  // One place each is left for choosing a target and for talking, and two for trading.
-  assert.deepEqual([asked.length, notes.length], [12, 8]);
+  // Some are left for a target, talking, trading, shots and quick slots.
+  assert.deepEqual([asked.length, notes.length], [9, 11]);
   done(1);
   act('breads', 'Eat');
-  assert.equal(asked.length, 13);
-  for (let request = 2; request <= 13; request += 1) done(request);
+  assert.equal(asked.length, 10);
+  for (let request = 2; request <= 10; request += 1) done(request);
   own.lying.value = Array.from({ length: 30 }, (_, at) => lies(100 + at));
   own.takeAll();
-  assert.ok(asked.length - 13 <= 12);
-  assert.deepEqual([notes.length, notes.at(-1)], [9, 'That is a lot at once. Take all again for the rest.']);
+  assert.ok(asked.length - 10 <= 9);
+  assert.deepEqual([notes.length, notes.at(-1)], [12, 'That is a lot at once. Take all again for the rest.']);
 });
 
 test('details are asked for once, and again when the thing has changed', () => {
