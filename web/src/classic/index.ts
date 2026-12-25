@@ -3,7 +3,7 @@
  * folder; `../servers.ts` loads it once the list has such a server to play on.
  */
 import { Library } from '../assets/library.ts';
-import { complaint } from '../assets/rules.ts';
+import { complaint, type Rules } from '../assets/rules.ts';
 import { plain } from '../play/markup.ts';
 import type { Connection, Events, Login, Message, Page, Part } from '../server.ts';
 import { AssetClient } from './assets.ts';
@@ -29,6 +29,7 @@ class ClassicConnection implements Connection {
   readonly #events: Events;
   #session: Session | undefined;
   #library: Promise<Library> | undefined;
+  #rules: Rules | undefined;
   #play: Play | undefined;
   /** What the server said against the last request. */
   #refusal = '';
@@ -51,7 +52,7 @@ class ClassicConnection implements Connection {
 
   enter(name: string): Play {
     const [session, library] = [this.#session!, this.#library!];
-    const play = new Play(session, name, () => library.then(({ client }) => client.text('hfiles')));
+    const play = new Play(session, name, () => library.then(({ client }) => client.text('hfiles')), this.#rules);
     session.play(name);
     return (this.#play = play);
   }
@@ -119,6 +120,7 @@ class ClassicConnection implements Connection {
     const { account, password, register } = this.#login;
     const rules = parseRules(await assets.text('settings'));
     if (this.#over || session.phase !== 'account') return;
+    this.#rules = rules;
     this.#events.rules(rules);
     const wrong = complaint('An account name', account, rules.account) || complaint('A password', password, rules.password);
     if (wrong) throw new Error(wrong);

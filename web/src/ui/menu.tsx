@@ -4,7 +4,7 @@ import { phone } from './phone.ts';
 
 /** Every window with its key, and with what a server must be able to do for it. */
 const WINDOWS = [
-  ['inventory', 'Inventory', 'i', 'inventory'], ['skills', 'Skills', 'k', 'items', 'firing', 'stats'], ['character', 'Character', 'v', 'stats'], ['map', 'Map', 'm'], ['party', 'Party', 'p', 'party'],
+  ['inventory', 'Inventory', 'i', 'inventory'], ['skills', 'Skills', 'k', 'items', 'firing', 'stats'], ['character', 'Character', 'v', 'condition'], ['map', 'Map', 'm'], ['party', 'Party', 'p', 'party'],
   ['quests', 'Quests', 'q', 'talk'], ['help', 'Help', 'h'], ['settings', 'Settings', ''],
 ] as const satisfies readonly (readonly [name: string, label: string, key: string, ...needs: Ability[]])[];
 export type WindowName = (typeof WINDOWS)[number][0];

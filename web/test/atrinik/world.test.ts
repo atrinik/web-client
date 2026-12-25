@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decodeServer, encodeServer, Thing_Body, Thing_Kind, Tile_Door, type Arrived, type Pieces as List, type Positions, type Sight } from '@atrinik/play-protocol';
+import { Act_Kind, decodeServer, Hit_Result, type Fight, encodeServer, Thing_Body, Thing_Kind, Tile_Door, type Arrived, type Pieces as List, type Positions, type Sight } from '@atrinik/play-protocol';
 import { floorOf } from '../../src/world/ground.ts';
 import { canReach } from '../../src/atrinik/found.ts';
 import type { Piece } from '@seraphinastudios/tilewright-pack/piece';
@@ -605,6 +605,68 @@ test('creatures have the pictures of their own, and are in nobody\'s way', () =>
   walk(1500);
   world.fill();
   assert.ok(world.state!.player.x > 14, 'the player walks through them');
+});
+
+// Fights.
+const strikes = (...all: number[]) => message<Fight>({ case: 'fight', value: { tick: 3, acts: all.map((thing) => ({ thing, kind: Act_Kind.STRIKE })) } });
+const comesTo = (id: number, x: number, y: number, animation = 'rat') =>
+  message<Sight>({ case: 'sight', value: { tick: 2, things: [{ id, kind: Thing_Kind.CREATURE, name: 'rat', animation, position: position(0, x, y), facing: 64, canBeAttacked: true, healthPercent: 80 }] } });
+
+test('whoever strikes shows it, with pictures of it or with a jump', () => {
+  const { world, around } = yard([0, 0]);
+  around.now = 1000;
+  world.see(comesTo(9, 8.5, 9.5));
+  world.see(comesTo(10, 8.5, 11.5, 'guard'));
+  const look = () => world.others(around.now).map(({ x, y, object }) => [x, y, object.animated!.flags]);
+  assert.deepEqual(look(), [[8, 9, 0], [8, 11, 0]]);
+  world.fight(strikes(9, 10, 99));
+  around.now += 125;
+  const [[x, y, flags], guard] = look() as [[number, number, number], number[]];
+  assert.ok(x > 8.25 && Math.abs(y - 9) < 0.01 && flags === 0, 'a rat has no pictures of a strike, and jumps to where it looks');
+  assert.deepEqual(guard, [8, 11, 2]);
+  around.now += 700;
+  assert.deepEqual(look(), [[8, 9, 0], [8, 11, 0]]);
+});
+
+test('numbers show where somebody was hit, and those on the player as their own', () => {
+  const { world } = yard([0, 0]);
+  world.see(comesTo(9, 8.5, 9.25));
+  const shown: object[] = [];
+  world.shows = ({ hits }) => void shown.push(...hits);
+  world.fight(message<Fight>({ case: 'fight', value: { tick: 3, hits: [
+    { by: 7, on: 9, result: Hit_Result.HIT, amount: 3 }, { by: 9, on: 7, result: Hit_Result.MISSED }, { by: 0, on: 7, result: Hit_Result.HIT, amount: 1, damage: 'poison' }, { by: 7, on: 99, result: Hit_Result.HIT, amount: 3 },
+  ] } }));
+  const at = { level: 0, subLayer: 0 };
+  assert.deepEqual(shown, [
+    { ...at, x: 8, y: 8.75, kind: 'damage', value: 3, isOwn: false }, { ...at, x: 10, y: 10, kind: 'miss', value: 0, isOwn: true }, { ...at, x: 10, y: 10, kind: 'damage', value: 1, isOwn: true },
+  ]);
+});
+
+test('the player looks at whom they strike, also while walking, but only from near', () => {
+  const { world, walk, around } = yard([1, 0]);
+  const own = () => tile(world, 0, world.state!.player.x, world.state!.player.y)!.objects.get(LayerKind.LIVING)!.animated!.direction;
+  Object.assign(world.player!, { foe: 9 });
+  walk(100);
+  const { x, y } = world.walk.spot;
+  world.see(comesTo(9, x / 1024 + 1, y / 1024 - 1));
+  world.own(around.now);
+  world.fill();
+  assert.equal(own(), 3, 'north-east, though they walk east');
+  walk(1500);
+  world.fill();
+  assert.equal(own(), 4, 'far away they look where they go');
+});
+
+test('health and names of those in sight are known, and a picture tells whose it is', () => {
+  const { world, around } = yard([0, 0]);
+  let told = 0;
+  Object.assign(world.player!, { saw: () => (told += 1) });
+  world.see(comesTo(9, 8.5, 9.5));
+  const { object } = world.others(around.now)[0]!;
+  assert.deepEqual([world.who(object), world.being(9)!.health, world.being(9)!.canBeAttacked, [...world.beings()].length], [9, 80, true, 1]);
+  world.see(message<Sight>({ case: 'sight', value: { tick: 3, health: [{ id: 9, percent: 5 }] } }));
+  assert.deepEqual([world.being(9)!.health, told], [5, 2]);
+  assert.equal(world.others(around.now)[0]!.object, object, 'health alone changes no picture');
 });
 
 test('whoever is gone is neither drawn nor known any more', () => {

@@ -13,6 +13,8 @@ export interface Found {
   readonly kind: Thing_Kind;
   readonly name: string;
   readonly count: number;
+  /** Whether this player may try to open it. A corpse is for those who fought, and only later for everybody. */
+  readonly opens: boolean;
   /** How many other stacks lie below it. */
   readonly others: number;
   readonly image: string;
@@ -60,11 +62,11 @@ export class Finds {
     for (const found of all) this.#put({ ...found, object: this.#look(found) });
   }
 
-  see({ id, kind, name, image, animation, position, count, others }: Thing): void {
+  see({ id, kind, name, image, animation, position, count, others, opens }: Thing): void {
     this.forget(id);
     const { level, x, y } = position!;
     const found = {
-      id, kind, name: name || NAMES[kind]!, count: kind === Thing_Kind.ITEM ? Math.max(1, count) : 1, others, image, animation, at: { level, x, y }, tile: tileOf({ x, y }), object: undefined,
+      id, kind, name: name || NAMES[kind]!, count: kind === Thing_Kind.ITEM ? Math.max(1, count) : 1, others, opens, image, animation, at: { level, x, y }, tile: tileOf({ x, y }), object: undefined,
     };
     this.#put({ ...found, object: this.#look(found) });
   }

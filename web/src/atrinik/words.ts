@@ -48,6 +48,10 @@ const DID_NOT: Readonly<Record<Errand, string>> = {
   takeOff: 'You cannot take that off.', bag: 'This bag cannot go there.', use: 'You cannot use that.', read: 'You cannot read that.', examine: 'There is nothing to learn about that.',
   open: 'You cannot open that.', close: '',
 };
+
+/** Why somebody cannot be the target. */
+export const targetRefusal = (reason: Reason): string => (reason === Reason.WRONG_TARGET ? 'You cannot attack them.' : reason === Reason.NO_TARGET ? 'There is nobody to attack.' : 'That is not possible right now.');
+
 /** Why something with an item is not possible. `what` is its name, or for a bag that of the group. */
 export function itemRefusal(errand: Errand, reason: Reason, what: string): string {
   switch (reason) {

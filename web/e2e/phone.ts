@@ -144,7 +144,7 @@ try {
   ok('a tap on a name writes to the player');
 
   // With a target there are more buttons; and any has to work while another finger walks.
-  await page.evaluate(() => (window.atrinik.app.play.value!.combat.target.value = { id: 1, name: 'Somebody', level: 1, color: 'ffff00', kind: 'neutral' }));
+  await page.evaluate(() => (window.atrinik.app.play.value!.combat.target.value = { id: 1, name: 'Somebody', about: '', color: 'ffff00', kind: 'neutral' }));
   await page.getByRole('button', { name: 'Attack', exact: true }).waitFor();
   await shot('target');
   assert.deepEqual(await covered(), [], 'with a target');

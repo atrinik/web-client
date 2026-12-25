@@ -52,6 +52,13 @@ export class Pack {
 
   animation(name: string): number | undefined { return this.#animations.get(name); }
 
+  /** How many pictures of a strike an animation has for each direction. */
+  strikes(name: string): number {
+    const entry = this.library.animations[this.animation(name) ?? 0];
+    // Only these tell a strike from standing and walking.
+    return entry?.facings === 25 ? entry.faces.length / entry.facings : 0;
+  }
+
   /** The first picture of an animation for a direction, 1 to 9 as `framesOf` counts them, or the last one. */
   still(name: string, direction: number, last = false): number | undefined {
     const animation = this.animation(name);

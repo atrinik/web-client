@@ -15,7 +15,14 @@ export interface Goal {
   meet(): void;
   /** There is no way to it. */
   fail(): void;
+  /** It may walk away. Then the player goes after it, until it is over or they want something else. Such a goal is never met. */
+  readonly follows?: true;
+  isOver?(): boolean;
+  /** Nobody goes after it any more. */
+  ended?(): void;
 }
+/** So many times in a row, looking for a way may lead no nearer to somebody who is followed. */
+const TRIES = 3;
 
 /** What steering takes from the game. */
 export interface Wheel {
@@ -45,18 +52,20 @@ export class Steering implements Moving {
   #thing: TileXY | undefined;
   /** Or to be taken or opened as soon as it can be reached. */
   #goal: Goal | undefined;
+  /** Where somebody who is followed was when the way was last looked for, and how often it has led nowhere. */
+  #sought: { readonly tile: TileXY; readonly tries: number } | undefined;
 
   constructor(wheel: Wheel) { this.#wheel = wheel; }
 
   /** Whether the player wants to go anywhere. */
-  get active(): boolean { return this.#aimed !== undefined || this.#way !== undefined || this.#pushed.some((part) => part !== 0); }
+  get active(): boolean { return this.#aimed !== undefined || this.#way !== undefined || this.#goal?.follows === true || this.#pushed.some((part) => part !== 0); }
 
   /** On the screen, up is north-west and right is north-east. */
   push(right: number, down: number): void {
     const [x, y] = [right + down, down - right];
     if (x === this.#pushed[0] && y === this.#pushed[1]) return;
     this.#pushed = [x, y];
-    if (x !== 0 || y !== 0) this.#way = undefined;
+    if (x !== 0 || y !== 0) this.#drop();
     this.#wheel.changed();
   }
 
@@ -64,7 +73,24 @@ export class Steering implements Moving {
   aim(right: number, down: number): void {
     const [across, along] = [right / TILE_WIDTH, down / TILE_HEIGHT];
     this.#aimed = right === 0 && down === 0 ? undefined : towards({ x: 0, y: 0 }, { x: across + along, y: along - across });
-    this.#way = undefined;
+    this.#drop();
+    this.#wheel.changed();
+  }
+
+  /** Whatever the player was on the way to does not count any more. */
+  #drop(): void {
+    this.#way = this.#sought = undefined;
+    const goal = this.#goal;
+    if (!goal?.follows) return;
+    this.#goal = undefined;
+    goal.ended?.();
+  }
+
+  /** Goes after somebody, or no more. */
+  follow(goal: Goal | undefined): void {
+    if (!goal && !this.#goal?.follows) return;
+    if (this.#goal !== goal) this.#drop();
+    [this.#goal, this.#thing] = [goal, undefined];
     this.#wheel.changed();
   }
 
@@ -72,7 +98,9 @@ export class Steering implements Moving {
     const { spot, walkable } = this.#wheel;
     if (!walkable) return;
     const { x, y } = tileOf(spot);
+    this.#drop();
     this.#goal = placed && this.#wheel.goal(placed);
+    if (this.#goal?.follows) return this.follow(this.#goal);
     if (this.#goal?.level === spot.level) {
       [this.#thing, this.#way] = [undefined, new Way(spot, this.#goal.tile, walkable)];
       this.#meet(spot);
@@ -108,11 +136,12 @@ export class Steering implements Moving {
   }
 
   /** The way that was being walked leads nowhere now. */
-  forget(): void { this.#way = undefined; }
+  forget(): void { this.#drop(); }
 
   /** The player looks away, so nothing held counts as held. */
   rest(): void {
-    [this.#pushed, this.#aimed, this.#way] = [[0, 0], undefined, undefined];
+    [this.#pushed, this.#aimed] = [[0, 0], undefined];
+    this.#drop();
     this.#wheel.changed();
   }
 
@@ -126,15 +155,40 @@ export class Steering implements Moving {
     return true;
   }
 
+  /** The next step after somebody who may walk, too. */
+  #after(goal: Goal, at: Spot, walkable: Walkable): Direction | undefined {
+    if (goal.isOver?.() || goal.level !== at.level) return void this.#drop();
+    if (goal.near(at)) {
+      this.#way = this.#sought = undefined;
+      return undefined;
+    }
+    const { tile } = goal;
+    if (!this.#way || this.#sought?.tile.x !== tile.x || this.#sought.tile.y !== tile.y) {
+      this.#way = new Way(at, tile, walkable);
+      this.#sought = { tile, tries: this.#sought?.tries ?? 0 };
+    }
+    const next = this.#way.next(at, walkable);
+    if (next) {
+      this.#sought = { tile, tries: 0 };
+      return next;
+    }
+    this.#way = undefined;
+    this.#sought = { tile, tries: this.#sought.tries + 1 };
+    if (this.#sought.tries < TRIES) return undefined;
+    this.#drop();
+    return void goal.fail();
+  }
+
   /** Where the next step goes. */
   want(at: Spot): Direction | undefined {
     const led = this.#aimed ?? (this.#pushed[0] !== 0 || this.#pushed[1] !== 0 ? this.#pushed : undefined);
     if (led) {
       // What was clicked meanwhile is behind the player when the key is let go.
-      this.#way = undefined;
+      this.#drop();
       return led;
     }
     const { walkable } = this.#wheel;
+    if (this.#goal?.follows) return walkable && this.#after(this.#goal, at, walkable);
     if (!this.#way || !walkable || this.#meet(at)) return undefined;
     const next = this.#way.next(at, walkable);
     if (next) return next;

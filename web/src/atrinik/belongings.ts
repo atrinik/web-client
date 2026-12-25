@@ -42,6 +42,8 @@ interface Load { readonly grams: number; readonly limitGrams: number }
 
 /** So many places are kept for what the player asks for; looking something up uses the others. */
 const MOST_STUDIES = 6;
+/** One place is for choosing a target, which the server counts together with these. */
+const MOST = MAXIMUM_ITEM_REQUESTS - 1;
 
 const PLACES: readonly Place[] = ([
   [Slot.NECK, 'Amulet'], [Slot.HEAD, 'Helm'], [Slot.CLOAK, 'Cloak'],
@@ -199,7 +201,7 @@ export class Belongings implements Inventory {
 
   // What the player wants.
 
-  get #isBusy(): boolean { return this.#waiting.size >= MAXIMUM_ITEM_REQUESTS; }
+  get #isBusy(): boolean { return this.#waiting.size >= MOST; }
 
   /** Returns whether it was asked. */
   #ask(asked: Asked, waiting: Waiting): boolean {
@@ -218,7 +220,8 @@ export class Belongings implements Inventory {
 
   /** Takes something from the ground, or shows what lies there if it is several things or a chest. */
   meet(found: Found): void {
-    if (found.kind === Thing_Kind.ITEM && found.others === 0) this.#takeUp(found, 0);
+    if (!found.opens) this.#tell(itemRefusal('open', Reason.NOT_YOURS, found.name));
+    else if (found.kind === Thing_Kind.ITEM && found.others === 0) this.#takeUp(found, 0);
     else this.#openUp(found);
   }
 
@@ -245,7 +248,7 @@ export class Belongings implements Inventory {
     const open = this.#shown;
     if (open) return this.#empty(open.thing);
     for (const found of this.lying.value) if (found.kind === Thing_Kind.ITEM && !this.#asked.has(found.id) && !this.#unseen.has(found.id)) {
-      if (this.#waiting.size + 3 > MAXIMUM_ITEM_REQUESTS) return this.#tell('That is a lot at once. Take all again for the rest.');
+      if (this.#waiting.size + 3 > MOST) return this.#tell('That is a lot at once. Take all again for the rest.');
       if (found.others === 0) {
         this.#takeUp(found, 0);
         continue;
@@ -321,14 +324,14 @@ export class Belongings implements Inventory {
   #hide(): void { if (this.#shown) this.#shut(this.#shown.thing); }
 
   #lies(found: Found): Thing {
-    const { id, name, count, others, kind, image, animation } = found;
+    const { id, name, count, others, kind, image, animation, opens } = found;
     const isItem = kind === Thing_Kind.ITEM;
     const see: Deed = { id: 'open', label: others > 0 ? `See all ${others + 1}` : 'Open', run: () => this.#openUp(found) };
     return {
       id, name, count, face: this.#holder.face({ image, animation }), called: count > 1 ? `${name} (${count})` : name,
       isUsed: false, isBad: false, curse: '', text: '',
-      facts: others > 0 ? [`and ${others} other ${others === 1 ? 'thing' : 'things'} below`] : [],
-      deeds: () => [...(!isItem || others > 0 ? [see] : []), ...(isItem ? [{ id: 'take', label: others > 0 ? 'Take the top one' : 'Take', counts: true, run: (count: number) => this.#takeUp(found, count) }] : [])],
+      facts: !opens ? ['Those who fought may open it first.'] : others > 0 ? [`and ${others} other ${others === 1 ? 'thing' : 'things'} below`] : [],
+      deeds: () => [...((!isItem && opens) || others > 0 ? [see] : []), ...(isItem ? [{ id: 'take', label: others > 0 ? 'Take the top one' : 'Take', counts: true, run: (count: number) => this.#takeUp(found, count) }] : [])],
     };
   }
 

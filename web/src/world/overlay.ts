@@ -31,15 +31,20 @@ export class Overlay {
 
   /** Shows the numbers of an update where those stand who were hurt, which may be below a deck. */
   hits({ hits, state: { player } }: MapUpdate, scene: Pick<Scene, 'shows' | 'spot'>, now: number): void {
-    for (const hit of hits) if (scene.shows(hit.level)) this.hit(hit, scene.spot(hit.x, hit.y, hit.level, hit.subLayer), hit.x === player.x && hit.y === player.y && hit.level === player.level, now);
+    for (const hit of hits) if (scene.shows(hit.level)) {
+      const { x, y, level } = hit;
+      // Whoever is between two tiles stands on the ground of the nearer one.
+      const { height } = scene.spot(Math.round(x), Math.round(y), level, hit.subLayer);
+      this.hit(hit, { x, y, height }, hit.isOwn ?? (x === player.x && y === player.y && level === player.level), now);
+    }
   }
 
   /** Shows a number where something was hurt. */
   hit(hit: Hit, spot: Spot, own: boolean, now: number): void {
     if (this.#numbers.length >= MOST) this.#numbers.shift()!.element.remove();
     const element = document.createElement('b');
-    element.textContent = String(hit.value);
-    element.className = hit.kind === 'kill' ? 'kill' : own ? 'own' : '';
+    element.textContent = hit.kind === 'miss' ? 'miss' : hit.kind === 'heal' ? `+${hit.value}` : String(hit.value);
+    element.className = hit.kind === 'damage' ? (own ? 'own' : '') : hit.kind;
     this.#numbers.push({ element, spot, start: now });
     this.element.append(element);
   }

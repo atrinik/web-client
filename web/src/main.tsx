@@ -6,7 +6,6 @@ import { Game, type GameOptions } from './game.ts';
 import { loadDirectory, type ServerEntry } from './net/directory.ts';
 import { loadPage, Version } from './net/version.ts';
 import { music } from './music.ts';
-import { Stat } from './play/stats.ts';
 import { NAMES, renderers, type Backend } from './renderer.ts';
 import { partFor } from './servers.ts';
 import { change, settings, type Settings } from './settings.ts';
@@ -57,7 +56,7 @@ const surroundings: Surroundings = {
       hover: (text) => (play.hover.value = text),
       target: () => {
         const target = play.combat?.target.value;
-        return target && { ...target, health: play.stats?.value.get(Stat.TARGET_HEALTH) };
+        return target && { ...target, health: play.combat!.health };
       },
       filled: () => (play.map.value = play.world.state),
       zoomed: (zoom) => change({ zoom: zoom as Settings['zoom'] }),

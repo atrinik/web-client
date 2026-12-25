@@ -1,10 +1,13 @@
 import { useSignal } from '@preact/signals';
 import { useEffect, useMemo } from 'preact/hooks';
 import type { Library } from '../assets/library.ts';
-import { brief, harmful, lasting, left } from '../play/effects.ts';
+import { brief, lasting, left } from '../play/effects.ts';
 import type { Cooldown, Having, Play } from '../play/play.ts';
 import { Icon } from './icon.tsx';
 import { keyOf } from './parts.tsx';
+
+/** For an effect without a picture of its own: a cracked heart. */
+const Ailing = () => <svg class="ailing" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20C5 15 3 11.5 3 8.4A4.4 4.4 0 0 1 12 6.6a4.4 4.4 0 0 1 9 1.8C21 11.5 19 15 12 20zM12 6.6l-2.4 4 4 2.2-2.4 4" /></svg>;
 
 /** What works on the player, with the time left. A click tells more. */
 export function EffectsBar({ play, library }: { play: Having<'effects'>; library: Library | undefined }) {
@@ -29,9 +32,9 @@ export function EffectsBar({ play, library }: { play: Having<'effects'>; library
         {effects.map((effect) => {
           const seconds = left(effect, time);
           return (
-            <button key={effect.key} class={harmful(effect) ? 'slot bad' : 'slot'} aria-pressed={shown === effect} title={effect.text ? `${effect.name}: ${effect.text}` : effect.name}
+            <button key={effect.key} class={effect.isHarmful ? 'slot bad' : 'slot'} aria-pressed={shown === effect} title={effect.text ? `${effect.name}: ${effect.text}` : effect.name}
               aria-label={effect.name} onClick={() => (chosen.value = shown === effect ? '' : effect.key)}>
-              <Icon library={library} face={effect.face} size={32} />
+              {effect.face === undefined ? <Ailing /> : <Icon library={library} face={effect.face} size={32} />}
               {seconds !== undefined && <b aria-hidden="true">{brief(seconds)}</b>}
             </button>
           );
