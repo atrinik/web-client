@@ -14,7 +14,7 @@ import { Mason } from '../src/world/walls.ts';
 const NAMES = ['', 'human_male', 'human_female', 'half_elf_male', 'half_elf_female', 'dwarf_male', 'dwarf_female', 'thelra_male', 'thelra_female', 'guard', 'constructor'];
 /** Every animation has one face for all: a hundred more than its number. */
 const ANIMATIONS: AnimationEntry[] = NAMES.map((name, at) => ({ name, facings: 25, faces: Array.from({ length: 25 }, () => 100 + at) }));
-const LIVING = 5;
+const [LIVING, EFFECT] = [5, 6];
 const [MOVES, STRIKES] = [1, 2];
 const somebody = (animation: string, { direction = 6, flags = 0, ...more }: Partial<MapObject> & { direction?: number } = {}): MapObject =>
   ({ layer: LIVING, face: NAMES.indexOf(animation), flags: 0, animated: { speed: 1, direction, flags, state: 0 }, ...more });
@@ -88,6 +88,17 @@ test('humans and half-elves are new people, and all others keep their pictures',
   assert.deepEqual(people().map(isNew), [true, true, true, true, false, false, false, false, false, false]);
   assert.deepEqual([101, 102, 103, 104].filter((face) => faces.has(face)), [], 'and nobody loads the old ones for nothing');
   assert.deepEqual(new Set(people().slice(0, 4).map(({ animation }) => Math.floor(animation.frames[0].texture.id / 1_000_000))), new Set([1, 2]), 'men and women');
+});
+
+test('what flies past people is a thing, whatever its pictures are called', async () => {
+  const { show, settle, world } = start();
+  const living = somebody('human_male');
+  const flying: MapObject = { ...living, layer: EFFECT };
+  show(place());
+  await settle([other(1, living), { ...other(2, flying, 3), flies: 24 }]);
+  const at = (x: number) => [...world.objects.values()].find(({ rank, tile }) => rank !== 0 && tile[0] === x)!;
+  assert.deepEqual([isNew(at(2)), isNew(at(3)), isOld(at(3))], [true, false, true]);
+  assert.deepEqual([at(3)['z'] - at(2)['z'], at(3)['alpha'] ?? 1], [24, 1], 'it is above the ground, and there at once');
 });
 
 test('without pictures of people everybody looks as before', () => {
