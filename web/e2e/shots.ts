@@ -6,7 +6,8 @@
  *   ATRINIK_INVITE_FILE=path ATRINIK_RESTART=command npm run e2e:shots -- [chromium|firefox|webkit] [directory for screenshots]
  *
  * The command starts the server again with the same state, after putting all characters beside rats in the sewers. It
- * gets one more word: `archers`, who have nothing but a short bow, 40 arrows, 3 throwing daggers, a wand of magic
+ * gets one more word: `archers`, who are strong enough to win and have nothing but a short bow, 40 arrows, 3 throwing
+ * daggers, a wand of magic
  * bullet with 2 charges, 2 scrolls of it, a potion of minor healing, and the spells cause light wounds, magic bullet
  * and minor healing; `again`, which changes nothing else; or `hurt`, with 9 health.
  */
@@ -45,10 +46,10 @@ const state = (page: Page) => page.evaluate(() => {
   const { combat, condition, hands, inventory, lines, world } = window.atrinik.app.play.value as unknown as Play;
   const { spot: { x, y } } = world.walk;
   return {
-    health: condition!.health.now, most: condition!.health.most, mana: condition!.mana.now, gained: condition!.growth.gained + 1e6 * condition!.level, target: combat!.target.value?.name,
+    health: condition!.health.now, most: condition!.health.most, mana: condition!.mana.now, target: combat!.target.value?.name,
     said: lines.value.map(({ text }) => text), items: Object.fromEntries(inventory!.carried().map(({ item, thing }) => [item.name, { id: thing.id, count: item.count, worn: item.worn }])),
     slots: Array.from({ length: 32 }, (_, slot) => hands!.in(slot)).map((one) => one && `${one.called}${one.problem && ` (${one.problem})`}`), busy: hands!.cooldown.value,
-    foes: [...world.beings()].filter((one) => one.canBeAttacked).map(({ id, at }) => ({ id, far: Math.hypot(at.x - x, at.y - y) / 1024 })).sort((a, b) => a.far - b.far),
+    foes: [...world.beings()].filter((one) => one.canBeAttacked).map(({ id, at, health }) => ({ id, health, far: Math.hypot(at.x - x, at.y - y) / 1024 })).sort((a, b) => a.far - b.far),
     flown: (window as unknown as { flown?: string[] }).flown ?? [],
   };
 });
@@ -153,14 +154,14 @@ try {
   await spells.getByRole('button', { name: 'Magic bullet' }).click();
   await shot('Ada', 'spells');
   await ada.keyboard.press('k');
-  await bo.getByRole('button', { name: 'Skills' }).tap();
+  await bo.getByRole('navigation', { name: 'Windows' }).getByRole('button', { name: 'Skills' }).tap();
   for (const [at, called] of ['Cause light wounds', 'Magic bullet', 'Minor healing'].entries()) {
     await bo.getByRole('region', { name: 'Skills and spells' }).getByRole('button', { name: called }).tap();
     await bo.getByRole('group', { name: 'Quick slot', exact: true }).getByRole('button', { name: `Quick slot ${at + 1}`, exact: true }).tap();
     await until(bo, `a spell in slot ${at + 1}`, ({ slots }) => slots[at] === called.toLowerCase(), 10);
   }
   await shot('Bo', 'spells');
-  await bo.getByRole('button', { name: 'Skills' }).tap();
+  await bo.getByRole('button', { name: 'Close Skills and spells' }).tap();
   ok('things and spells go into the quick slots, by dragging and by choosing');
 
   // The first press makes the bow ready, and the next ones shoot, ahead without a target.
@@ -189,17 +190,31 @@ try {
   assert.equal((await state(ada)).items['arrow']!.count, 37, 'three presses, two of them for the same shot');
   ok('an early press waits for its turn, and only once');
 
-  // Against rats, until each has learned something from it.
-  const before = await state(ada);
-  for (let tries = 0; (await state(ada)).gained === before.gained; tries += 1) {
-    assert.ok(tries < 40, 'arrows beat a rat');
+  // A scroll needs a target; without one it stays.
+  assert.equal((await state(ada)).target, undefined);
+  await rested(ada);
+  await ada.keyboard.press('5');
+  assert.ok((await until(ada, 'the reason', ({ said }) => said.some((line) => line.includes('without a target')), 10)).slots[4]!.startsWith('2 scrolls'));
+  for (let tries = 0; (await state(ada)).slots[4]!.startsWith('2 scrolls'); tries += 1) {
+    assert.ok(tries < 10, 'a scroll is read');
+    await aim(ada);
+    await rested(ada);
+    await ada.keyboard.press('5');
+    await ada.waitForTimeout(500);
+  }
+  ok('a scroll casts its spell at the target');
+
+  // Only a few rats are here, and at this level they teach nothing any more.
+  const { foes: [rat] } = await aim(ada);
+  for (let tries = 0; (await state(ada)).foes.some(({ id, health }) => id === rat!.id && health === 100); tries += 1) {
+    assert.ok(tries < 40, 'an arrow hits a rat');
     await aim(ada);
     await rested(ada);
     await ada.keyboard.press('1');
     if (tries === 0) await ada.waitForTimeout(120).then(() => shot('Ada', 'arrow'));
-    await ada.waitForTimeout(400);
+    await ada.waitForTimeout(700);
   }
-  ok('arrows beat a rat, and the archer learns from it');
+  ok('arrows hurt a rat');
   const full = await state(bo);
   for (const [slot, seen] of [[1, 'cause_wounds'], [2, 'bullet']] as const) {
     await rested(bo);
@@ -212,9 +227,9 @@ try {
   ok('spells fly with their own pictures, and take mana');
 
   // A wand until it is empty, and daggers until there are none left.
-  await aim(ada);
+  await rested(ada);
   await ada.keyboard.press('4');
-  await until(ada, 'the wand is ready', ({ items }) => items['wand']!.worn !== 0);
+  await until(ada, 'the wand is ready', ({ items }) => items['wand of magic bullet']!.worn !== 0);
   for (let tries = 0; !(await state(ada)).said.includes('There is nothing left to shoot with it.'); tries += 1) {
     assert.ok(tries < 5, 'two charges and no more');
     await rested(ada);
@@ -233,21 +248,6 @@ try {
   assert.ok(used.flown.includes('t_dagger') || used.flown.some((one) => one.startsWith('t_dagger')), `daggers fly: ${used.flown}`);
   await shot('Ada', 'none-left');
   ok('a wand works until it is empty, and daggers fly until there are none left');
-
-  // A scroll needs a target; without one it stays.
-  await ada.keyboard.press('Escape');
-  await until(ada, 'no target', ({ target }) => target === undefined);
-  await rested(ada);
-  await ada.keyboard.press('5');
-  assert.ok((await until(ada, 'the reason', ({ said }) => said.some((line) => line.includes('needs a target')), 10)).slots[4]!.startsWith('2 scrolls'));
-  for (let tries = 0; (await state(ada)).slots[4]!.startsWith('2 scrolls'); tries += 1) {
-    assert.ok(tries < 10, 'a scroll is read');
-    await aim(ada);
-    await rested(ada);
-    await ada.keyboard.press('5');
-    await ada.waitForTimeout(500);
-  }
-  ok('a scroll casts its spell at the target');
 
   // What is in the slots is kept through a cut and by the server.
   const kept = (await state(ada)).slots;

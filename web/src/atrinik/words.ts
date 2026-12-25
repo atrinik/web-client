@@ -114,8 +114,8 @@ export function itemRefusal(errand: Errand, reason: Reason, what: string): strin
     case Reason.NO_BAG_SLOT: return `There is no free place for a bag with your ${what}. Take the one there out first.`;
     case Reason.NOT_FOR_GROUP: return `This bag is not made for ${what}.`;
     // Of a scroll whose spell flies.
-    case Reason.NO_TARGET: return `The ${what} needs a target. Choose an enemy first.`;
-    case Reason.WRONG_TARGET: return `The ${what} does not work on them. Choose an enemy first.`;
+    case Reason.NO_TARGET: return `The ${what} cannot be used without a target. Choose an enemy first.`;
+    case Reason.WRONG_TARGET: return `The ${what} cannot be used on them. Choose an enemy first.`;
     case Reason.CANNOT_USE: return `The ${what} cannot be used like this yet.`;
     case Reason.LOCKED: return `The ${what} is locked, and you do not have the right key.`;
     case Reason.TRAPPED: return `There was a trap on the ${what}! It has gone off. You can open it now.`;
