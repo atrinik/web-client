@@ -193,8 +193,10 @@ test('health, targets and numbers are where people are drawn on a bridge, also b
 
 test('whoever stands still goes over to the road when it becomes known, also where it is no higher', () => {
   const { scene, show, drawn } = start();
-  const at = (now: number) => scene.frame(now, undefined, [{ key: 1, level: 0, x: 3, y: 0, object: wolf }]);
-  show(state(0, 0, { 0: field() }));
+  // The front corner of the last row is at 0 on the road as well, so nothing else tells that they went over.
+  const at = (now: number) => scene.frame(now, undefined, [{ key: 1, level: 0, x: 3, y: 14, object: wolf }]);
+  const water = Object.fromEntries(Object.entries(bridge()).map(([at, { objects }]) => [at, tile([objects.get(FLOOR)!])]));
+  show(state(0, 0, { 0: water }));
   at(0);
   assert.equal(drawn(7)[0]!['surface'], 0);
   show(state(0, 0, { 0: bridge() }), 10);
@@ -273,6 +275,27 @@ test('whoever stands still on a slope is lifted, with target and view, when the 
   const camera = scene.frame(2010)[0];
   assert.deepEqual([scene.actor(42)!.height, scene.stand(drawn(7)[0]!['id'])!.foot.height, scene.spot(3, 2, 0).height], [24, 24, 24]);
   assert.equal(camera, 3.5 - 24 / 24);
+});
+
+test('whoever steps off a bridge casts a shadow from the moment they are beside it', () => {
+  const { scene, show, drawn } = start();
+  const wolf = (layer: number) => object(layer, 7, { target: { id: 42, friend: false } });
+  show(state(0, 0, { 0: bridge({ '3,7': [wolf(LIVING + 7)] }) }), 0);
+  show(state(0, 0, { 0: bridge({ '4,7': [wolf(LIVING)] }) }), 5000);
+  const seen = new Set<string>();
+  for (let now = 5000; now <= 5600; now += 10) {
+    scene.frame(now);
+    const { surface, shadow } = drawn(7)[0]!;
+    seen.add(`${surface} ${shadow !== undefined}`);
+  }
+  assert.deepEqual([...seen], ['1 false', '0 true']);
+});
+
+test('walls on a bridge stand on the bridge', () => {
+  const { world, show } = start(new Set(), { 2: 'wall_stone1.d.111' });
+  show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), object(FLOOR + 7, 3, { height: 48 }), object(WALL + 7, 2)], { height: 48 }) } }));
+  const [shape] = [...world.objects.values()].filter((each) => each['shapes']);
+  assert.deepEqual([shape!['surface'], shape!['z']], [1, 0]);
 });
 
 test('boulders stand, although they are no taller than the ground', () => {

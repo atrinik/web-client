@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { frontOf, STRETCH } from '../src/world/ground.ts';
 
@@ -23,4 +24,9 @@ test('neighbours on a hillside meet, however steep it is across their corner', (
   assert.equal(frontOf(rows([0, 24], [0, 24]), 0, 0), 0);
   assert.equal(frontOf(rows([0, 14], [7, 14]), 0, 0), 14);
   assert.equal(frontOf(rows([0, undefined], [undefined, 6]), 0, 0), 0, 'and nothing joins over a corner alone');
+});
+
+test('the game has Tilewright bend the ground as the heights of things here expect it', () => {
+  // A game needs a browser, so this reads what it asks for.
+  assert.match(readFileSync(new URL('../src/game.ts', import.meta.url), 'utf8'), /\bstretch: STRETCH\b/);
 });
