@@ -91,15 +91,15 @@ yet; only the build for play.atrinik.com has it ([docs/DEPLOYMENT.md](docs/DEPLO
 ### The new server
 
 Atrinik's new server ([`atrinik/server`](https://github.com/atrinik/server)) has its own protocol and world.
-So far people can log in, walk through the world, and see each other and the creatures in it. It answers on its own computer
+So far people can make an account with an invite code and up to 16 characters, walk through the world, and see each other and the creatures in it. It answers on its own computer
 only, and the page offers it only while developing and when the address names it.
 
 ```sh
 # In content, at the release whose art is packed below: make the world
 python3 -m tools.world_conversion --output build/world --tilewright path/to/tilewright
 
-# In server: make an account and start; both use the same state directory
-go run ./cmd/atrinik-server account add someone
+# In server: make an invite code and start; both use the same state directory
+go run ./cmd/atrinik-server invite add -accounts 2
 go run ./cmd/atrinik-server serve -pack path/to/build/world/pack/*.twpack -art-release v1.46.0 -allow-origin http://127.0.0.1:5173
 
 # In web/: pack the art of the same content release, once, and serve the page
@@ -108,7 +108,7 @@ npm run dev -- --host 127.0.0.1
 ```
 
 Open <http://127.0.0.1:5173/?server=ws://127.0.0.1:13327/v1/play> and choose "New test server".
-For two players, make two accounts and open the page in two browsers, or in one and its private window.
+"New account" takes the invite code. For two players, open the page in two browsers, or in one and its private window.
 To be chased, look for the rats in the sewers of Brynknot. `-art-release` lets the page warn when its pictures are from another release. A
 picture that is missing shows as a grey block, and the messages say how many are.
 
@@ -147,9 +147,11 @@ and the gateway, and a page built with `npm run build:site`, which it serves
 itself. It takes the old version's files away, cuts the connection, and expects
 the game to come back and to offer the new version.
 
-`npm run e2e:new -- chromium` walks about on the new server of the section above:
-it logs in, walks with keys and the mouse, meets a second player, opens the windows, cuts the connection and expects to be back without
-the password. `ATRINIK_NAME` and `ATRINIK_OTHER_NAME` name two accounts and `ATRINIK_PASSWORD_FILE` a file with the
+`npm run e2e:new -- chromium` plays on the new server of the section above:
+it makes two accounts and characters, one of them with the keyboard alone, walks with keys and the mouse, meets the other player and reads
+their name, opens the windows, cuts the connection, expects to be back without the password, and changes characters.
+`ATRINIK_INVITE_FILE` names a file with an invite code for at least two accounts. On a server without a list of characters,
+`ATRINIK_NAME` and `ATRINIK_OTHER_NAME` name two accounts instead and `ATRINIK_PASSWORD_FILE` a file with the
 password of both. Nobody else may be near. It tells how long the town took to show, how much was loaded and how long frames take
 while walking, and fails if the server has to correct a step. Where the browser and the server have WebTransport, it starts with that and
 comes back over a WebSocket as well.

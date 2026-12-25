@@ -9,6 +9,7 @@ import type { Drawn, Stand } from './finds.ts';
 import { fogAround, HIDDEN, WATER } from './look.ts';
 import { Lighting } from './light.ts';
 import type { SkyTime } from './sky.ts';
+import type { Label } from './names.ts';
 import type { Figure, Live } from './source.ts';
 import { Grid, Sent, STOREY, TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
 import { heightOfRoof, isRoof, Roofer, roofOf, type Fall, type Roof } from './roofs.ts';
@@ -90,6 +91,8 @@ interface Drawing {
   at: number;
   /** The picture is of an earlier look, since the one for this is on its way. */
   readonly waits: boolean;
+  /** How high the picture of this face is, in art pixels. */
+  readonly tall: { readonly face: number; readonly height: number } | undefined;
 }
 
 /** A wall that is drawn as a shape and not as its picture. */
@@ -124,6 +127,11 @@ interface Rocky {
 const AROUND = [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] as const;
 
 const MIDDLE: Off = [0, 0];
+/** In the pictures of people, the body is so many art pixels to the right of the middle. */
+const ASIDE = 7;
+/** The key of the player's own name; those of figures count up from 1. */
+const OWN = 0;
+
 /** The art pixels, right and down, of so many tiles along x and y. */
 const onScreen = (x: number, y: number): readonly [number, number] => [(x - y) * (TILE_WIDTH / 2), (x + y) * (TILE_HEIGHT / 2)];
 
@@ -213,6 +221,24 @@ export class Scene implements Drawn {
   actor(target: number): Spot | undefined {
     const actor = this.#actors.get(`${target}`);
     return actor && this.#at(actor, performance.now());
+  }
+
+  /** The faces that show one after the other. */
+  #framesOf({ animated, face }: MapObject): readonly number[] { return animated ? framesOf(this.#animations[face], animated.direction, animated.flags) : [face]; }
+
+  /** The names of the figures and of the player, above their heads. */
+  *labels(): Generator<Label> {
+    const aside = ASIDE / TILE_WIDTH;
+    // A picture stands on the near corner of its tile, not on the middle.
+    const over = (key: number, text: string, { x, y, height }: Point3, tall: Drawing['tall']): Label => ({ key, text, spot: { x: x + aside, y: y - aside, height: height + (tall?.height ?? 0) - TILE_HEIGHT / 2 } });
+    for (const [key, { figure, height, tall }] of this.#figures) if (figure.label) yield over(key, figure.label, { ...figure, height }, tall);
+    const [own, live] = [this.#own?.object, this.#live];
+    if (!own || !live?.label || !this.#actors.has('self')) return;
+    if (this.#ownTall?.face !== own.face) {
+      const sprites = this.#framesOf(own).map((face) => this.#art.get(face));
+      if (sprites.length > 0 && sprites.every((sprite) => sprite !== undefined)) this.#ownTall = { face: own.face, height: Math.max(...sprites.map(({ frame }) => frame.height)) };
+    }
+    if (this.#ownTall) yield over(OWN, live.label, live, this.#ownTall);
   }
 
   /** The ground of a tile. */
@@ -356,6 +382,7 @@ export class Scene implements Drawn {
   }
 
   /** Where the player is drawn, for a source that says so for each frame, and at which height. */
+  #ownTall: Drawing['tall'];
   #live: (Live & { height: number; readonly at: number }) | undefined;
 
   /** Draws the player's character where it is right now. The ground goes up and down from tile to tile, but nobody jumps there. */
@@ -369,10 +396,17 @@ export class Scene implements Drawn {
     if (own) {
       own.from = own.to = { x, y, height };
       own.settled = true;
-      const [right, down] = onScreen(x - tile[0], y - tile[1]);
-      this.#world.update(own.id, { tile, level, subLayer: depthOf(live, tile), z: height - level * STOREY - this.#terrain(level, key), offset: [right + own.align, down] });
+      this.#world.update(own.id, { tile, level, subLayer: depthOf(live, tile), ...this.#stands(live, tile, height, own.align) });
     }
     return { x, y, height };
+  }
+
+  /** Where somebody is drawn who may be between tiles and between heights. Tilewright takes only whole heights, so the offset has the rest. */
+  #stands({ level, x, y }: Omit<Live, 'jump'>, tile: readonly [number, number], height: number, align: number): { z: number; offset: readonly [number, number] } {
+    const up = height - level * STOREY - this.#terrain(level, tileKey(...tile));
+    const z = Math.round(up);
+    const [right, down] = onScreen(x - tile[0], y - tile[1]);
+    return { z, offset: [right + align, down - (up - z)] };
   }
 
   #climb(height: number, before: { readonly height: number; readonly at: number } | undefined, now: number): number {
@@ -395,7 +429,7 @@ export class Scene implements Drawn {
       if (isKnown === undefined || (!known && !isKnown)) continue;
       gone.delete(key);
       const height = this.#climb(isKnown ? this.#height(level, at) + level * STOREY : known!.height, known, now);
-      const z = height - level * STOREY - this.#terrain(level, at);
+      const { z, offset } = this.#stands(figure, tile, height, object.align ?? 0);
       const before = known?.figure;
       const looks = known !== undefined && before!.object === object && !known.waits;
       // The ground may also change under somebody who stands still.
@@ -404,14 +438,15 @@ export class Scene implements Drawn {
         continue;
       }
       const id = known?.id ?? this.#next++;
-      const [right, down] = onScreen(x - tile[0], y - tile[1]);
-      const place = { tile, level, z, subLayer: depthOf(figure, tile), offset: [right + (object.align ?? 0), down] as const };
-      let waits = false;
+      const place = { tile, level, z, subLayer: depthOf(figure, tile), offset };
+      let [waits, tall] = [false, known?.tall];
       if (!looks) {
-        const frames = object.animated ? framesOf(this.#animations[object.face], object.animated.direction, object.animated.flags) : [object.face];
+        const frames = this.#framesOf(object);
         const sprites = frames.flatMap((face) => this.#art.get(face) ?? []);
         waits = sprites.length === 0 || sprites.length < frames.length;
         if (!waits) {
+          // It stays the same while they walk, or the name above would nod.
+          if (tall?.face !== object.face) tall = { face: object.face, height: Math.max(...sprites.map(({ frame }) => frame.height)) };
           const input = this.#input(level, ...tile, z, object, frames, sprites, undefined, at, id);
           // A pack of them does not march in step: neighbours are far apart in rounds of 1, 1.5 and 2 seconds.
           const { animation } = input;
@@ -419,7 +454,7 @@ export class Scene implements Drawn {
         } else if (!known) continue;
       }
       if (looks || waits) this.#world.update(id, place);
-      this.#figures.set(key, { id, figure, height, z, at: now, waits });
+      this.#figures.set(key, { id, figure, height, z, at: now, waits, tall });
       const placed = this.#placed.get(id);
       if (placed?.x !== tile[0] || placed.y !== tile[1] || placed.object !== object) this.#placed.set(id, { id, level, x: tile[0], y: tile[1], object });
     }

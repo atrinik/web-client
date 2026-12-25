@@ -510,6 +510,29 @@ test('others are drawn apart from the tiles, turned and walking as they are, and
   assert.equal(world.fill(), undefined, 'and no tile changes with them');
 });
 
+test('players have the pictures and names of their characters, and creatures no name above the head', () => {
+  const { world, around } = yard([0, 0]);
+  const animals = pack();
+  const player = (id: number, more: { readonly name?: string; readonly image?: string; readonly animation?: string }) => ({ id, kind: Thing_Kind.PLAYER, position: position(0, 9.5 + (id - 7) / 8, 10.5), facing: 64, ...more });
+  world.see(message<Sight>({ case: 'sight', value: { tick: 2, things: [
+    player(7, { name: 'Mira', animation: 'rat' }), player(8, { name: 'Tom Tailor', image: 'rat.1', animation: 'rat' }), player(9, {}), { ...player(10, { name: 'big rat', animation: 'rat' }), kind: Thing_Kind.CREATURE },
+  ] } }));
+  world.fill();
+  const others = world.others(around.now);
+  assert.deepEqual(others.map(({ label }) => label), ['Tom Tailor', undefined, undefined]);
+  const [rat, person] = [animals.animation('rat'), animals.animation('human_male')];
+  assert.deepEqual(others.map(({ object }) => object.face), [rat, person ?? others[1]!.object.face, rat]);
+  assert.notEqual(others[1]!.object.face, rat, 'whoever has no picture looks like anybody');
+  assert.equal(others[0]!.object.animated!.speed, 1, 'and players move their feet faster than creatures');
+  const own = () => tile(world, 0, world.state!.player.x, world.state!.player.y)!.objects.get(LayerKind.LIVING)!.face;
+  assert.equal(own(), rat);
+  assert.equal(world.own(around.now)!.label, 'Mira', 'as others see the player');
+  // A new look shows with the next picture.
+  world.see(message<Sight>({ case: 'sight', value: { tick: 3, things: [player(7, { name: 'Mira', image: 'slime.1' })] } }));
+  world.fill();
+  assert.equal(own(), animals.face('slime.1', false));
+});
+
 test('creatures have the pictures of their own, and are in nobody\'s way', () => {
   const { world, around, walk } = yard([1, 0]);
   const animals = pack();

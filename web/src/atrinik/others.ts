@@ -54,8 +54,8 @@ interface Sample extends Spot {
   /** Another one means that they were taken here and did not walk. */
   readonly key: number;
 }
-/** What somebody looks like. Players have only a name, creatures the names of their pictures as well. */
-export interface Look { readonly name: string; readonly creature: { readonly image: string; readonly animation: string } | undefined }
+/** What somebody looks like, with the names of their pictures. */
+export interface Look { readonly name: string; readonly image: string; readonly animation: string; readonly isCreature: boolean }
 interface Person {
   look: Look;
   /** How far a creature walked in the last two ticks that it was seen to walk in, in tiles. The last step before it stands may be short. */
@@ -112,7 +112,7 @@ export class Others {
   /** Somebody comes into sight, or looks different now. */
   see(tick: number, { id, kind, name, image, animation, position, facing }: Pick<Thing, 'id' | 'kind' | 'name' | 'image' | 'animation' | 'position' | 'facing'>, now: number): void {
     const known = this.#people.get(id);
-    const look: Look = { name, creature: kind === Thing_Kind.CREATURE ? { image, animation } : undefined };
+    const look: Look = { name, image, animation, isCreature: kind === Thing_Kind.CREATURE };
     if (known) known.look = look;
     else this.#people.set(id, { look, paces: [0, 0], samples: [], glide: STILL, drawn: -Infinity, walked: -Infinity });
     this.move(tick, { id, position, facing }, now, true);
@@ -128,7 +128,7 @@ export class Others {
     const before = last && this.#between(person, at);
     const key = last && !this.#isTaken(last, spot, tick, put) ? last.key : this.#keys += 1;
     const sample = { ...spot, tick, facing, key };
-    if (person.look.creature && last?.tick === tick - 1 && last.key === key && isWalk(last, sample)) person.paces = [person.paces[1], apart(last, spot)];
+    if (person.look.isCreature && last?.tick === tick - 1 && last.key === key && isWalk(last, sample)) person.paces = [person.paces[1], apart(last, spot)];
     if (last?.tick === tick && person.samples.length > 1) person.samples.pop();
     person.samples.push(sample);
     // The next frame may be of a moment before this one. Pages in the background draw nothing for hours, and still must not pile this up.
@@ -153,7 +153,7 @@ export class Others {
 
   #left({ glide }: Person, now: number): number { return Math.max(0, Math.min(1, 1 - (now - glide.since) / GLIDE_MS)); }
 
-  #between({ samples, look: { creature }, paces }: Person, at: number): Sample & { readonly moving: boolean } {
+  #between({ samples, look: { isCreature }, paces }: Person, at: number): Sample & { readonly moving: boolean } {
     const next = samples.findIndex(({ tick }) => tick > at);
     const [from, to] = [samples[next < 0 ? samples.length - 1 : Math.max(0, next - 1)]!, samples[next]];
     if (!to || to === from || to.key !== from.key) return { ...from, moving: false };
@@ -161,7 +161,7 @@ export class Others {
     const took = Math.min(to.tick - from.tick, Math.max(1, Math.ceil(apart(from, to) / (Math.max(...paces) || this.speed) - 0.01)));
     const part = 1 - (to.tick - at) / took;
     if (part <= 0) return { ...from, moving: false };
-    return { ...to, x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part, moving: creature ? isWalk(from, to) : to.x !== from.x || to.y !== from.y };
+    return { ...to, x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part, moving: isCreature ? isWalk(from, to) : to.x !== from.x || to.y !== from.y };
   }
 
   /** Everybody as they are to be drawn now. */
@@ -172,7 +172,7 @@ export class Others {
       const left = this.#left(person, now);
       person.drawn = now;
       if (moving) person.walked = at;
-      return { key, level, x: x + person.glide.x * left, y: y + person.glide.y * left, facing, look: person.look, moving: moving || (left > 0 && !person.look.creature) || at - person.walked < LINGER };
+      return { key, level, x: x + person.glide.x * left, y: y + person.glide.y * left, facing, look: person.look, moving: moving || (left > 0 && !person.look.isCreature) || at - person.walked < LINGER };
     });
   }
 }

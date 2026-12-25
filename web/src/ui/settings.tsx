@@ -1,6 +1,5 @@
 import type { App } from '../app.ts';
 import { adjustable, music } from '../music.ts';
-import { isOpen } from '../servers.ts';
 import { change, settings, ZOOMS, type Settings } from '../settings.ts';
 import { News } from './news.tsx';
 import { Window } from './parts.tsx';
@@ -52,7 +51,8 @@ export function SettingsWindow({ app, close }: { app: App; close: () => void }) 
         <Choice name="drawing" label="Drawing (from the next time you enter)" options={DRAWING} />
         <MusicChoice />
         <label class="check"><input type="checkbox" checked={reconnect} onChange={(event) => change({ reconnect: event.currentTarget.checked })} /> Reconnect by itself</label>
-        {isOpen(app.server.value?.protocol) && <button onClick={() => void app.changeCharacter()}>Change character</button>}
+        {/* Leaving may take a while, and on a phone this window would cover the way back. */}
+        {app.lists && <button onClick={() => { close(); void app.changeCharacter(); }}>Change character</button>}
         <button onClick={() => app.leave()}>Log out</button>
         <News />
       </div>

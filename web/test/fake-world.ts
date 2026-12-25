@@ -2,13 +2,26 @@ import assert from 'node:assert/strict';
 
 export type Any = Record<string, any>;
 
+/** Fails for numbers that Tilewright refuses. */
+function check(object: Any): void {
+  for (const name of ['id', 'level', 'rank', 'subLayer', 'z']) assert.ok(Number.isInteger(object[name] ?? 0), `${name} must be an integer: ${object[name]}`);
+  for (const name of ['tile', 'footprint']) for (const each of object[name] ?? []) assert.ok(Number.isInteger(each), `${name} must be integers: ${object[name]}`);
+  for (const name of ['offset', 'scale']) for (const each of object[name] ?? []) assert.ok(Number.isFinite(each), `${name} must be finite: ${object[name]}`);
+  for (const name of ['alpha', 'rotation', 'showThrough', 'grayscale']) assert.ok(Number.isFinite(object[name] ?? 0), `${name} must be finite: ${object[name]}`);
+}
+
+function checkHeights({ elevation = 0, heights, values = heights?.values ?? [] }: Any): void {
+  for (const height of [elevation, ...values]) assert.ok(height === null || Number.isInteger(height), `heights must be integers: ${height}`);
+}
+
 /** Keeps what a scene sent to Tilewright. */
 export class FakeWorld {
   readonly objects = new Map<number, Any>();
   readonly set: Record<string, Map<unknown, any>> = {};
-  put(object: Any) { this.objects.set(object['id'], object); return this; }
+  put(object: Any) { check(object); this.objects.set(object['id'], object); return this; }
   update(id: number, changes: Any) {
     assert.ok(this.objects.has(id), 'an update of an object that is not there');
+    check(changes);
     this.objects.set(id, { ...this.objects.get(id)!, ...changes });
     return this;
   }
@@ -18,6 +31,7 @@ export class FakeWorld {
 }
 for (const name of ['setLevel', 'setFog', 'setWalls', 'setAmbient', 'setLight']) {
   (FakeWorld.prototype as Any)[name] = function (this: FakeWorld, key: unknown, value: unknown) {
+    if (name === 'setLevel' && value !== null) checkHeights(value as Any);
     const map = (this.set[name] ??= new Map());
     if (value === null) map.delete(key);
     else map.set(key, value);
@@ -26,6 +40,7 @@ for (const name of ['setLevel', 'setFog', 'setWalls', 'setAmbient', 'setLight'])
 }
 for (const name of ['setHeights', 'setLighting', 'setBloom', 'setRoundFog', 'setGrade', 'setSlopeLight', 'setSky', 'setCutaway']) {
   (FakeWorld.prototype as Any)[name] = function (this: FakeWorld, value: unknown) {
+    if (name === 'setHeights') checkHeights(value as Any);
     (this.set[name] ??= new Map()).set('', value);
     return this;
   };

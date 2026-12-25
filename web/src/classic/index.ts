@@ -45,6 +45,7 @@ class ClassicConnection implements Connection {
   }
 
   get ready(): boolean { return this.#session?.phase === 'characters'; }
+  readonly lists = true;
 
   create(name: string, archetype: string): void { this.#session!.createCharacter(name, archetype); }
 
@@ -78,7 +79,7 @@ class ClassicConnection implements Connection {
         characters: (account, characters) => {
           if (this.#over) return;
           this.#refusal = '';
-          this.#events.characters(account, characters);
+          this.#events.characters(account, characters.map((character) => ({ ...character, id: character.name })));
         },
         loginFailed: () => this.#refused(this.#refusal || 'The server refused the login.'),
         playing: (self) => {

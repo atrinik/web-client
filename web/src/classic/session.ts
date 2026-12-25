@@ -15,12 +15,14 @@ const MAP_PIECES = 4;
 export const VIEW_SIZE = 25;
 const KEEPALIVE_MS = 30_000;
 
+/** A character as the server lists it. Its name is all that names it. */
+type Listed = Omit<Character, 'id'> & { readonly archetype: string };
 /** Where the connection stands. Each phase accepts only its own packets. */
 export type Phase = 'version' | 'policy' | 'access' | 'setup' | 'account' | 'characters' | 'entering' | 'playing' | 'closed';
 
 export interface SessionEvents {
   phase(phase: Phase): void;
-  characters(account: string, characters: readonly Character[]): void;
+  characters(account: string, characters: readonly Listed[]): void;
   loginFailed(): void;
   playing(self: Self): void;
   message(message: Message): void;
@@ -238,7 +240,7 @@ export class Session {
     reader.string(); // connection ID
     reader.string(); // previous connection ID
     reader.u64(); // previous connection time
-    const characters: Character[] = [];
+    const characters: Listed[] = [];
     while (reader.remaining > 0) {
       characters.push({
         archetype: reader.string(),

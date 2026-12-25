@@ -1071,6 +1071,78 @@ test('figures move with every frame, and stand on the ground there', () => {
   assert.equal(world.objects.get(id), before, 'nothing is told of who stands still');
 });
 
+test('whoever goes up or down a step is drawn at whole heights, but rises smoothly together with the name', () => {
+  for (const [from, to] of [[3, 5], [5, 3]] as const) {
+    const { scene, show, drawn } = start();
+    const HERO = 9;
+    const tiles = { ...field(20), [`${from},0`]: tile([object(FLOOR, 1, { height: from >= 4 ? 20 : 0 }), object(LIVING, HERO)], { height: from >= 4 ? 20 : 0 }) };
+    show(state(from, 0, { 0: tiles }));
+    const shown: number[][] = [];
+    for (let now = 0; now <= 1000; now += 4) {
+      const x = from + (to - from) * Math.min(1, now / 500);
+      scene.frame(now, { level: 0, x, y: 0, jump: 1, label: 'Mira' }, [{ key: 1, level: 0, x, y: 0, object: wolf, label: 'Rat' }]);
+      const names = [...scene.labels()];
+      shown.push([HERO, 7].map((face, index) => {
+        const [{ tile: [column], z, offset }] = drawn(face) as [{ tile: number[]; z: number; offset: number[] }];
+        assert.ok(Number.isInteger(z) && Math.abs(offset[1]! - (x - column!) * 12) <= 0.5 + 1e-9, 'the offset has only what is left');
+        const height = (column! >= 4 ? 20 : 0) + z - (offset[1]! - (x - column!) * 12);
+        const name = names.find(({ text }) => text === ['Mira', 'Rat'][index])!;
+        assert.ok(Math.abs(name.spot.height - height - 60 + 12) < 1e-9, `the name is at ${name.spot.height}, the feet at ${height}`);
+        return height;
+      }));
+    }
+    const way = Math.sign(to - from);
+    shown.slice(1).forEach((heights, index) => heights.forEach((height, who) => {
+      const change = (height - shown[index]![who]!) * way;
+      assert.ok(change >= -1e-9 && change < 1.5, `a jump of ${change}`);
+    }));
+    assert.deepEqual([shown[0], shown.at(-1)], way > 0 ? [[0, 0], [20, 20]] : [[20, 20], [0, 0]]);
+  }
+});
+
+test('names go with the heads of those who have one', () => {
+  const { scene, show } = start();
+  show(state(0, 0, { 0: field(20) }));
+  const at = (x: number) => {
+    scene.frame(x * 1000, undefined, [{ key: 1, level: 0, x, y: 0, object: wolf, label: 'Mira' }, { key: 2, level: 0, x: 2, y: 0, object: wolf }]);
+    return [...scene.labels()];
+  };
+  const [low, ...more] = at(1);
+  assert.deepEqual([low!.key, low!.text, more], [1, 'Mira', []]);
+  const high = at(5)[0]!;
+  assert.deepEqual([high.spot.x - low!.spot.x, high.spot.y - low!.spot.y, high.spot.height - low!.spot.height], [4, 0, 20], 'also up a step');
+  scene.frame(6000, undefined, []);
+  assert.deepEqual([...scene.labels()], []);
+});
+
+test('the player has a name above the head if the source gives one, and it goes with every frame', () => {
+  const { scene, show } = start();
+  const tiles = { ...field(20), '1,0': tile([object(FLOOR, 1), { ...wolf, name: 'Mira' }]) };
+  show(state(1, 0, { 0: tiles }));
+  const at = (x: number, label?: string) => {
+    scene.frame(x * 1000, { level: 0, x, y: 0, jump: 1, ...(label && { label }) });
+    return [...scene.labels()];
+  };
+  assert.deepEqual(at(1), []);
+  const [one, two] = [at(1.1, 'Mira'), at(1.3, 'Mira')];
+  assert.deepEqual([one.length, one[0]!.text, two[0]!.key], [1, 'Mira', one[0]!.key]);
+  assert.ok(Math.abs(two[0]!.spot.x - one[0]!.spot.x - 0.2) < 1e-9);
+});
+
+test('a name is as high as the new look once its picture is there', () => {
+  const missing = new Set([8]);
+  const { scene, show } = start(missing);
+  show(state(0, 0, { 0: field() }));
+  const at = (now: number, face: number) => {
+    scene.frame(now, undefined, [{ key: 1, level: 0, x: 1, y: 0, object: object(LIVING, face), label: 'Mira' }]);
+    return [...scene.labels()][0]!.spot.height;
+  };
+  const before = at(0, 1);
+  assert.equal(at(16, 8), before, 'the old picture still shows');
+  missing.clear();
+  assert.equal(at(32, 8), before + 60 - 23);
+});
+
 test('figures that come later fade in, and fade out where they were', () => {
   const { scene, show, drawn, world } = start();
   show(state(0, 0, { 0: field() }));

@@ -11,7 +11,7 @@ Everything else is shared: drawing, sky, light, sound, controls and windows.
 | File in `web/src/` | What it says |
 |---|---|
 | `servers.ts` | Which kinds there are. Each is loaded only when the list of servers has one of them that can be played |
-| `server.ts` | `Part` connects and logs in; `Connection` makes characters and takes one into the game; `Events` is what it tells |
+| `server.ts` | `Part` connects and logs in; `Connection` makes and names characters, takes one into the game, and out of it again; `Events` is what it tells |
 | `play/play.ts` | `Play`, a character in the game: what every server has, and the abilities that only some have |
 | `world/source.ts`, `world/map.ts` | `WorldSource`, what there is to draw |
 | `controls.ts` | `Moving`, what walks where the player pushes and clicks; with `aim`, a held mouse button or finger points in any direction |
@@ -19,13 +19,17 @@ Everything else is shared: drawing, sky, light, sound, controls and windows.
 
 An entry in the list of servers (`net/directory.ts`) names its `protocol`.
 
-**Accounts.** `isOpen` in `servers.ts` says where players make accounts and characters
-from the page. Elsewhere the login leads straight into the game, with the account's
-one character.
+**Accounts.** `signUp` in `servers.ts` says where players make accounts from the page, and
+whether that takes an invite code. `lists` of a `Connection` says whether an account has a list of
+characters. Without one the login leads straight into the game, with the account's one character. What a
+new character can be comes with `rules` or, on a server without those, with `making`.
+
+**Leaving.** With `leave` a character goes back to the list on the same connection. That may take a while, and `waiting`
+says how long, until `stay` ends it, the list comes, or the character has entered; without `leave` the page connects again.
 
 **Ends.** `closed` tells how a connection ended. After `cut` the character still waits in the
 game, so the page comes back at once, and with growing pauses if that fails. After
-`lost` it always pauses first. After the others it waits for the player.
+`lost` it always pauses first. At the list it also comes back after `cut`, but `lost` leads to the login. After the others it waits for the player.
 
 **A steady start.** A `WorldSource` with a promise `ready` shows nothing until that is
 kept and the pictures of the first view are there, for at most 15 seconds.
@@ -43,6 +47,10 @@ objects of each kind, one for each sub-layer. A source with `others` gives every
 apart from the tiles, so the world is not composed anew when somebody walks. A `key` that is new fades in, and
 one that is missing fades out where it was.
 
+**Names.** A figure of `others` with a `label` has it above its head, and so has the player if `own` gives one. `world/names.ts` writes them as text of the page, not into the picture, so they
+are sharp and as large as the player chose. Five times a second it moves those that would cover each other up by up to four lines, the nearest to the player last; one without room
+waits. In between they only follow their heads.
+
 **One tile, several frames.** A frame at a new tile has the most to do. A source with `rest` says that `fill`
 left some of it for the next frame: the new server's far edge of the world follows the player like that. An
 update that is `far` changes only what is well off the screen, and the scene works out its light with the
@@ -54,13 +62,14 @@ server's folder, types included. Only `servers.ts` may, with `import()`.
 
 ## The new server
 
-`web/src/atrinik/` follows [`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.37.0/spec/play.md). People
-can walk through the world so far, and see each other and the creatures in it: the time of day is not there.
+`web/src/atrinik/` follows [`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.41.0/spec/play.md). People
+can make characters and walk through the world so far, and see each other and the creatures in it: the time of day is not there.
 It is offered only while developing, by an address given by hand ([README](../README.md#the-new-server)).
 
 | File | What it does |
 |---|---|
-| `index.ts` | One connection: the login, signs of life, coming back with the token, and why it ended |
+| `index.ts` | One connection: the login, the characters, signs of life, coming back with the token, and why it ended |
+| `words.ts` | What the server refuses, in plain words |
 | `transport.ts` | WebTransport in the form of a `WebSocket`: one stream, and datagrams for steps and positions |
 | `pieces.ts` | Fetches the listed pieces of the world, near ones first, and checks each against its name. The browser's ordinary cache keeps them |
 | `atlas.ts` | Lays the pieces side by side and turns what is on each tile into `Tile` and `MapObject` |
@@ -79,6 +88,12 @@ Without an answer to the question or then from WebTransport within three seconds
 until it is loaded again. The messages are the same, and coming back works from one way to the other. Over
 WebTransport a lost message holds up no newer position. No step is sent while the last message has not left: each holds
 the last five, and older ones come too late anyway.
+
+**Characters.** The page asks for one thing at a time (`#wish`), and only the answer with its number ends that; a list that comes in between only replaces the
+list. After the list a new `World` begins, whose steps are counted on from those of the last one, so a late answer cannot be
+taken for one of its own. A character that has left meanwhile enters again after a cut. If the line breaks before the
+answer to a new account, the next try logs in first, since the account may exist by then. A server without the feature `FEATURE_CHARACTERS` lets
+the account's one character in, and the page has nothing to choose.
 
 **What shows.** Everything under the open sky and the walls beside it, near or far; the rest only
 once it was in sight. What is out of sight is darker on the small map; the view fades by distance only, as in Classic. Tiles below the player show only where
@@ -99,8 +114,8 @@ the new place is still loading, until its pictures are there, too.
 **Others.** They are drawn 0.1 seconds after the quickest messages of the last second or two, so one that is lost or that much late does
 not show. One that comes later makes them glide for 150 ms, but on another level, or put more than two tiles
 away, they fade out and in. With `gone` or `Arrived` all that was known is forgotten at once; only the
-picture that fades remains, for a quarter of a second. The server gives players no names yet, and they all have the same picture.
-A name would show under the pointer. Whoever is seen also makes the ground under them known.
+picture that fades remains, for a quarter of a second. Their pictures and names come from the server.
+Ones without a name, as on a server without the list, all look the same. The names of creatures show only under the pointer. Whoever is seen also makes the ground under them known.
 
 **Creatures.** They are kept and drawn like other players, but with the picture and the name that the server gives them, and
 they stop nobody. They are slower, so the page learns the pace of each from its positions. Those that stand close
