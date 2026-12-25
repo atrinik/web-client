@@ -73,8 +73,12 @@ export class Play implements AnyPlay {
         const found = world.finds.of(object);
         const { inventory } = this;
         return found && inventory && {
-          tile: found.tile, level: found.at.level, near: (at) => canReach(at, found, world.walkable?.groundNow),
-          meet: () => (world.finds.get(found.id) ? inventory.meet(found) : this.note('It is not there any more.')),
+          tile: found.tile, level: found.at.level, near: (at) => canReach(at, world.finds.get(found.id) ?? found, world.walkable?.groundNow),
+          meet: () => {
+            const now = world.finds.get(found.id);
+            if (now) inventory.meet(now);
+            else this.note('It is not there any more.');
+          },
           fail: () => this.note(`You cannot get to the ${found.name} from here.`),
         };
       },

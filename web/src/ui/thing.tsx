@@ -79,8 +79,8 @@ export function About({ thing, children }: { thing: Thing; children?: ComponentC
   const deeds = thing.deeds();
   useEffect(() => thing.study?.());
   // A button stays the same when its label changes, or it would lose the focus.
-  const button = ({ label, title, pressed, run }: Deed, amount = 0, wrong = false) => (
-    <button class={label === deeds[0]!.label && !deeds[0]!.isRash ? 'primary' : undefined} title={title} aria-pressed={pressed} disabled={wrong} onClick={() => run(amount)}>{label}</button>
+  const button = ({ id, label, title, pressed, run }: Deed, amount = 0, wrong = false) => (
+    <button key={id ?? label} class={label === deeds[0]!.label && !deeds[0]!.isRash ? 'primary' : undefined} title={title} aria-pressed={pressed} disabled={wrong} onClick={() => run(amount)}>{label}</button>
   );
   const counted = deeds.filter(({ counts }) => counts);
   // What is done most comes first, wherever that is.

@@ -101,6 +101,8 @@ export class World implements WorldSource {
   #met: ReadonlyMap<number, { readonly look: Look; readonly direction: number; readonly moving: boolean; readonly object: MapObject }> = new Map();
   /** What can be taken or opened. */
   readonly finds = new Finds();
+  /** Counts the changes of doors and of other things that can be in the way. */
+  #solids = 0;
   /** What is within reach, and where the player and how the things were when that was found out. */
   #reached: { readonly found: readonly Found[]; readonly version: string; readonly at: Spot } | undefined;
   /** What else stops people, by its number. */
@@ -258,6 +260,7 @@ export class World implements WorldSource {
       bodies = this.#bodies.delete(id) || bodies;
     }
     if (bodies) this.#atlas.bodies = this.#bodies.values();
+    if (bodies || tiles.length > 0) this.#solids += 1;
     if (this.finds.version !== lay) this.#dirty = true;
     this.walk.saw(tick, own, now);
     this.#follow();
@@ -361,8 +364,7 @@ export class World implements WorldSource {
 
   /** Finds out what is within reach. */
   #reach(): void {
-    // Doors open and close as well.
-    const [version, at, last] = [`${this.finds.version} ${this.#atlas.version}`, this.walk.spot, this.#reached];
+    const [version, at, last] = [`${this.finds.version} ${this.#atlas.version} ${this.#solids}`, this.walk.spot, this.#reached];
     if (last?.version === version && last.at.level === at.level && last.at.x === at.x && last.at.y === at.y) return;
     const found = this.finds.near(at, this.walkable?.groundNow);
     const isSame = last?.found.length === found.length && found.every((one, index) => one === last.found[index]);

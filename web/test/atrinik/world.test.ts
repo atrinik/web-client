@@ -650,6 +650,17 @@ test('the page hears what is within reach, on the same level', () => {
   assert.equal(world.finds.get(32), undefined, 'things do not follow to another plane');
 });
 
+test('what is within reach changes with a door, also for somebody who stands', () => {
+  const { world, walk } = yard([0, 0]);
+  const near = () => { walk(50); return world.within.map(({ id }) => id); };
+  see(world, { tick: 2, things: [loose(33, 10.5, 12)], tiles: [{ level: 0, x: 10, y: 11, door: Tile_Door.OPEN }] });
+  assert.deepEqual(near(), [33]);
+  see(world, { tick: 3, tiles: [{ level: 0, x: 10, y: 11, door: Tile_Door.CLOSED, blocked: true }] });
+  assert.deepEqual(near(), []);
+  see(world, { tick: 4, tiles: [{ level: 0, x: 10, y: 11, door: Tile_Door.OPEN }] });
+  assert.deepEqual(near(), [33]);
+});
+
 test('nothing can be reached past something solid', () => {
   const at = (x: number, y: number) => ({ level: 0, x: x * 1024, y: y * 1024 });
   const wall = (x: number) => ({ solid: x === 5, height: 0, radius: 0 });

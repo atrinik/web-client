@@ -382,7 +382,7 @@ export class Belongings implements Inventory {
     else if (bag?.onlyFor && !isUnusable) deeds.push(this.#bagging(item, bag.onlyFor));
     // What is held to be lit has that already.
     if (use !== ItemUse.UNSPECIFIED && (use !== ItemUse.LIGHT || deeds.length === 0) && !isUnusable) {
-      deeds.push({ label: USES[use] ?? 'Use', run: () => this.#ask({ case: 'useItem', value: { item: id } }, { errand: use === ItemUse.READ ? 'read' : 'use', what }) });
+      deeds.push({ id: 'use', label: use === ItemUse.LIGHT && item.isLit ? 'Put out' : USES[use] ?? 'Use', run: () => this.#ask({ case: 'useItem', value: { item: id } }, { errand: use === ItemUse.READ ? 'read' : 'use', what }) });
     }
     if (open) deeds.push({ label: `Put into ${open.found?.kind === Thing_Kind.ITEM ? 'the heap' : open.title}`, counts: true, run: (count) => this.#ask({ case: 'put', value: { item: id, count, thing: open.thing } }, { errand: 'put', what }) });
     if (!item.cannotBeDropped) deeds.push({ label: 'Drop', title: 'Whatever you drop is gone after 10 minutes, and anybody can take it', counts: true, isRash: true, run: (count) => this.#ask({ case: 'drop', value: { item: id, count } }, { errand: 'drop', what }) });
@@ -396,7 +396,7 @@ export class Belongings implements Inventory {
     const label = use === ItemUse.LIGHT && isOn === isLit ? (isOn ? 'Put out' : 'Light') : isOn ? (isHeld ? 'Put away' : 'Take off') : isHeld ? 'Ready' : 'Wear';
     const into = place && fits(item, place.id) ? place.id as Slot : Slot.UNSPECIFIED;
     return [{
-      label,
+      id: 'wear', label,
       run: () => {
         if (this.#change.value !== undefined || this.#isBusy) return;
         this.#landed.value = undefined;

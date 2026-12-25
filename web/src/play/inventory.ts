@@ -4,6 +4,8 @@ import type { Page } from './talk.ts';
 /** Something that can be done with a thing, or in a window. */
 export interface Deed {
   readonly label: string;
+  /** The same while the label changes, as from on to off. */
+  readonly id?: string;
   /** Why one would, or how else it can be done. */
   readonly title?: string;
   /** For what is on or off: whether it is on. */

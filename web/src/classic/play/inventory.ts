@@ -94,10 +94,10 @@ export class Inventory implements Shown {
     const items = this.#items;
     const [open, isLocked, isMarked] = [items.open, (item.flags & Flag.LOCKED) !== 0, items.marked.value === item.id];
     return [
-      { label: verb(item, open?.id === item.id), run: () => items.use(item) },
+      { id: 'use', label: verb(item, open?.id === item.id), run: () => items.use(item) },
       this.#examine(item),
-      { label: isLocked ? 'Unlock' : 'Lock', title: 'A locked item cannot be dropped by mistake', pressed: isLocked, run: () => items.lock(item) },
-      { label: isMarked ? 'Unmark' : 'Mark', title: 'Some scrolls and tools work on the marked item', pressed: isMarked, run: () => items.mark(item) },
+      { id: 'lock', label: isLocked ? 'Unlock' : 'Lock', title: 'A locked item cannot be dropped by mistake', pressed: isLocked, run: () => items.lock(item) },
+      { id: 'mark', label: isMarked ? 'Unmark' : 'Mark', title: 'Some scrolls and tools work on the marked item', pressed: isMarked, run: () => items.mark(item) },
       { label: 'Drop', counts: true, run: (count) => items.move(item, GROUND, count) },
       ...(open && open.id !== item.id ? [{ label: `Put into ${open.name}`, counts: true, run: (count: number) => items.move(item, open.id, count) }] : []),
     ];
@@ -107,7 +107,7 @@ export class Inventory implements Shown {
     const items = this.#items;
     return [
       { label: 'Take', counts: true, run: (count) => items.take(item, count) },
-      ...(item.place === GROUND ? [{ label: items.open?.id === item.id ? 'Close' : 'Use', run: () => items.use(item) }] : []),
+      ...(item.place === GROUND ? [{ id: 'use', label: items.open?.id === item.id ? 'Close' : 'Use', run: () => items.use(item) }] : []),
       this.#examine(item),
     ];
   }
