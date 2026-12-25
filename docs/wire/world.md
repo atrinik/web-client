@@ -224,7 +224,7 @@ Sources: `socket/request.c`, `libatrinik/socket.h`, `include/object.h`.
 |---|---|---|
 | 1 | u8 | alpha. Absent = opaque |
 | 2 | i16 | rotation, degrees |
-| 4 | u16, u16 | zoom x, y in percent; 0 or 100 = none |
+| 4 | i16, i16 | zoom x, y in percent; 0 or 100 = none, below 0 = mirrored along that axis |
 | 8 | u32, u8 | target id; 1 = friendly. On every living-layer object **except the viewer's own** |
 | 16 | u8 | HP percent (min 1); only on the viewer's current target |
 | 32 | none | priority; defined, never set by the server |
@@ -277,7 +277,7 @@ Sources: `include/object.h`, `server/move.c`, `server/object.c`, `doc/SPATIAL_3D
 |---|---|
 | Unit | pixels, positive = higher on screen |
 | What is sent | each object's **own** z. The server never adds the floor's z |
-| Relative or absolute? | **Add the floor's z of the same cell and sub-layer to the object's z.** [inf, high]: on raised floors, 12,094 of 12,558 authored walls and 5,047 of 5,053 floor masks have z 0 |
+| Relative or absolute? | **Add the floor's z of the same cell and sub-layer to the object's z.** [inf, high]: on raised floors, 12,094 of 12,558 authored walls and 5,047 of 5,053 floor masks have z 0. A sub-layer without a floor counts from 0, whatever floors the others have: the maps have 302 such things over a raised floor |
 | Floor z | height of the tile itself; neighbouring floors with different z make slopes. Stretching rule: [OBS] |
 | Max step | 12 z |
 | Linked levels | a story and a tile count as the same length in the server's 3D geometry (sight, light). No pixel distance is stated |
@@ -530,6 +530,9 @@ What this client does, from looking at the art and at a running server. Nothing 
 |---|---|
 | Image anchor | bottom centre, at the front corner of the tile or of the whole footprint |
 | Sloped floors | Tilewright stretches them; neighbours more than 26 pixels apart are a cliff |
+| Where things stand | on the floor of their own sub-layer, at 0 without one, plus their own z. Marks, damage numbers and people of the new server are on the highest floor of the tile |
+| Storeys | stand on the open ground below them, tile by tile, wherever the player is. So they keep their distances when the player goes upstairs, unlike with a base at the player's depth 0. Cellars and caves lift nothing. Which level is the ground follows from the map path: `world_6_44_1` is one level above it. Where the ground does not show, the map piece has its height |
+| Mirrored pictures | at their size, turned over. With rotation, glow, several frames or tiles they are at their size but not turned over |
 | Pixel distance between levels | 50: a full wall stands 50 pixels above its floor, and a floor that is missing counts 50 height units |
 | Map height flag | not used; heights always count |
 | Second copy of "double" | 24 pixels higher: a 38-pixel half wall then ends where the 62-pixel walls with windows do |
