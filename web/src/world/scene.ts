@@ -86,7 +86,7 @@ interface Actor {
 /** Somebody who is drawn apart from the tiles, as they were drawn last. */
 interface Drawing {
   readonly id: number;
-  readonly figure: Figure;
+  figure: Figure;
   readonly height: number;
   /** Its height above the ground that the renderer knows there. */
   readonly z: number;
@@ -471,7 +471,8 @@ export class Scene implements Drawn {
       const looks = known !== undefined && before!.object === object && !known.waits;
       // The ground may also change under somebody who stands still.
       if (looks && before!.x === x && before!.y === y && known.height === height && known.z === z) {
-        known.at = now;
+        // Their health may be another.
+        [known.at, known.figure] = [now, figure];
         continue;
       }
       const id = known?.id ?? this.#next++;
