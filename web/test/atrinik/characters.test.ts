@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { ItemGroup, Feature, Goodbye_Reason, Line_Kind, Look_Gender, LoginRefused_Reason, Refused_Reason, Thing_Danger, Thing_Kind } from '@atrinik/play-protocol';
+import { ItemGroup, ItemLook_Takes, Slot, Feature, Goodbye_Reason, Line_Kind, Look_Gender, LoginRefused_Reason, Refused_Reason, Thing_Danger, Thing_Kind } from '@atrinik/play-protocol';
 import type { Play } from '../../src/atrinik/play.ts';
 import { refusal } from '../../src/atrinik/words.ts';
 import { change } from '../../src/settings.ts';
@@ -644,6 +644,34 @@ test('things reach the game that they belong to, and refusals whoever asked', as
   server.instead = undefined;
   await enter();
   assert.deepEqual(food(), [], 'the next character has its own');
+});
+
+test('a dye reaches the window, and a server without dyes has no such window', async (t) => {
+  const pot = { id: 1, name: 'pot', group: ItemGroup.MATERIALS, count: 1, grams: 100, identified: true, dye: { name: 'woad', colour: 0x01203060 } };
+  const cloak = { id: 2, name: 'cloak', group: ItemGroup.CLOTHING, count: 1, grams: 100, identified: true, fits: Slot.CLOAK };
+  const { app, lines, server, enter, settle, pass } = await atList(t, (one) => (one.features = [...one.features, Feature.ITEMS, Feature.FIGURES, Feature.DYES]));
+  server.instead = () => {
+    server.arrive('Mira');
+    server.line.say({ case: 'inventory', value: { isStart: true, items: [pot, cloak], money: { copper: 0n, grams: 0 }, load: { grams: 1, limitGrams: 9 } } });
+  };
+  await enter();
+  const play = () => app.play.value as unknown as Play;
+  const dyeing = () => play().dyeing!;
+  server.instead = (request) => server.line.say({ case: 'itemDetails', value: { request, item: 2, description: '', copper: 1n, look: { parts: [{ slot: Slot.CLOAK, name: 'cape', colours: [0x01808080], numbers: [1] }], takes: [ItemLook_Takes.DYE] } } });
+  play().inventory!.shelves().flatMap(({ things }) => things).find(({ name }) => name === 'pot')!.deeds()[0]!.run(0);
+  dyeing().useItem(2);
+  dyeing().study();
+  await settle();
+  server.instead = (request) => server.line.say({ case: 'dyed', value: { request, item: 2 } });
+  await pass(1000);
+  dyeing().deal.run!();
+  await settle();
+  assert.deepEqual([dyeing().news.value, dyeing().item?.thing.name], [{ text: 'The cloak is dyed with woad.', isBad: false }, 'cloak']);
+
+  const without = await atList(t, (one) => (one.features = [...one.features, Feature.ITEMS, Feature.FIGURES]));
+  await without.enter();
+  assert.equal((without.app.play.value as unknown as Play).dyeing, undefined);
+  assert.equal(lines.length, 1);
 });
 
 test('a fight reaches the game that it belongs to, and only its own requests', async (t) => {
