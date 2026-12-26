@@ -59,6 +59,7 @@ function Mirror({ play, shown }: { play: Around['play']; shown: Area | undefined
 /** The parts of the thing. The one under the pointer or in focus stands out on the figure. */
 function Areas({ play, areas, show }: { play: Around['play']; areas: readonly Area[]; show: (number: number | undefined, moment?: boolean) => void }) {
   const { dyeing } = play;
+  const byFinger = useRef(false);
   return (
     <ul class="areas" role="group" aria-label="Which part">
       {areas.map(({ number, tint, why }) => (
@@ -66,8 +67,9 @@ function Areas({ play, areas, show }: { play: Around['play']; areas: readonly Ar
           <button aria-pressed={dyeing.area?.number === number} aria-disabled={why !== ''}
             onPointerEnter={(event) => { if (event.pointerType !== 'touch') show(number); }} onPointerLeave={(event) => { if (event.pointerType !== 'touch') show(undefined); }}
             onFocus={() => show(number)} onBlur={() => show(undefined)}
+            onPointerDown={({ pointerType }) => (byFinger.current = pointerType === 'touch')} onKeyDown={() => (byFinger.current = false)}
             onClick={() => {
-              show(number, true);
+              show(number, byFinger.current);
               if (why === '') dyeing.useArea(number);
             }}>
             <Spot color={tint.color} /><span>Part {number}<small>{tint.name}{why && `, ${why}`}</small></span>

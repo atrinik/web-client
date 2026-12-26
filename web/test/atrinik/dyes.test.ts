@@ -182,6 +182,34 @@ test('a refusal says why in the window, and leaves everything as it was', () => 
   }
 });
 
+test('an answer leaves alone what was opened since', () => {
+  const { own, dyes, asked, answer, dyed, around, notes } = start();
+  const ask = () => {
+    dyes.start({ pot: 12 });
+    dyes.useItem(1);
+    answer();
+    dyes.deal.run!();
+    assert.equal(dyes.waits.value, true);
+  };
+  ask();
+  dyes.close();
+  dyes.start({ item: 2 });
+  answer();
+  dyes.usePot(11);
+  dyes.useArea(2);
+  assert.deepEqual([dyes.pot!.thing.id, dyes.area!.number, dyes.deal.note, dyes.deal.run], [11, 2, 'The last dye is not done yet. One moment…', undefined], 'it can be chosen from, but not dyed yet');
+  dyed(1);
+  assert.deepEqual([dyes.item!.thing.id, dyes.pot!.thing.id, dyes.areas!.length, dyes.news.value, notes.at(-1)], [2, 11, 4, undefined, 'The cloak is dyed with madder.']);
+  assert.ok(dyes.deal.run);
+
+  ask();
+  dyes.close();
+  around.now += 1000;
+  own.denied(asked.length, Reason.TOO_MANY_ITEMS);
+  assert.match(notes.at(-1)!, /too many different things/, 'nobody sees the window any more');
+  assert.deepEqual([dyes.waits.value, dyes.news.value], [false, undefined]);
+});
+
 test('the last pot leaves the choice of another', () => {
   const { dyes, answer, tell, dyed } = start();
   dyes.start({ pot: 12 });

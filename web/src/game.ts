@@ -37,7 +37,7 @@ const LOOK_MS = 250;
 
 /** The size of a picture of somebody in a window, where the feet are in it, and what is behind them: neither dark nor bright things get lost on it. */
 const POSE = { width: 80, height: 104, feet: [40, 90], behind: [0.33, 0.36, 0.38, 1] } as const;
-interface Sitter { readonly canvas: HTMLCanvasElement; readonly model: Model; readonly facing: number; dressed?: Dressed; version?: number }
+interface Sitter { readonly canvas: HTMLCanvasElement; readonly model: Model; readonly facing: number; dressed?: Dressed; version?: number; /** What could be shown when it was drawn. */ drawn?: number }
 
 export interface GameOptions {
   /** A time of day to stay at, instead of the server's. */
@@ -333,6 +333,7 @@ export class Game implements WorldView {
   #sit(renderer: TilewrightRenderer, figures: Figures): void {
     if (renderer.width < POSE.width || renderer.height < POSE.height) return;
     for (const sitter of this.#sitters) {
+      if (sitter.drawn === figures.version) continue;
       const { canvas, model: { body, name, gear, shoots }, facing } = sitter;
       try {
         // Other things can be shown than before.
@@ -351,7 +352,7 @@ export class Game implements WorldView {
         // The game goes on without it.
         console.warn('no picture for a window:', error);
       }
-      this.#sitters.delete(sitter);
+      sitter.drawn = figures.version;
       return;
     }
   }

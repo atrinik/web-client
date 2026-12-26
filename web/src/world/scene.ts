@@ -1587,10 +1587,10 @@ function firstTile(key: number, { part }: MapObject): readonly [number, number] 
   if (!shape) return [tileX(key), tileY(key)];
   return [tileX(key) - ((part! & 15) % shape[0]), tileY(key) - Math.floor((part! & 15) / shape[0])];
 }
-/** The picture of an object, or the first of several. */
 /** How much larger something is than its picture. Below 0 it is mirrored, which Tilewright cannot do yet, so only the size counts. */
 const sizeOf = (zoom: MapObject['zoom']): readonly [number, number] | undefined =>
   zoom?.map((percent) => (percent === 0 ? 1 : Math.min(MAXIMUM_SCALE, Math.abs(percent) / 100))) as [number, number] | undefined;
+/** The picture of an object, or the first of several. */
 const pictureOf = ({ frame, pivot, animation }: WorldObjectInput) => (frame ? { frame, pivot } : animation?.frames[0]);
 const spotOf = (level: number, key: number, object: MapObject) => `${level} ${firstTile(key, object)}`;
 

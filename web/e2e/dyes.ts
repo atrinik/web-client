@@ -128,6 +128,8 @@ try {
   const [now, then] = await drawn(ada, 2);
   assert.notEqual(now, then, 'the preview shows the dye');
   await dyeing.locator('canvas.lit').waitFor();
+  await ada.waitForTimeout(3500);
+  assert.equal(await dyeing.locator('canvas.lit').count(), 1, 'a part stands out for as long as the pointer is on it');
   await shot('Ada', 'preview');
   await dyeing.getByRole('button', { name: 'Turn left' }).click();
   for (let tries = 0; (await drawn(ada, 2))[1] === then; tries += 1) {

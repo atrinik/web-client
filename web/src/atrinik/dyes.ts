@@ -55,9 +55,11 @@ function whyNot({ item }: Own, look: ItemLook | undefined, isKnown: boolean, kin
 /** The window for dyeing. `spec/play.md` has the rules under "Dyes". */
 export class Dyes implements Dyeing {
   readonly open: ReadonlySignal<number | undefined> = computed(() => this.#open.value);
-  readonly waits = signal(false);
+  readonly waits: ReadonlySignal<boolean> = computed(() => this.#asking.value !== undefined);
   readonly news: Dyeing['news'] = signal(undefined);
   readonly #open = signal<number | undefined>(undefined);
+  /** The window that waits for an answer. Another one may have been opened since. */
+  readonly #asking = signal<number | undefined>(undefined);
   readonly #chosen = signal<Chosen>({});
   readonly #vat: Vat;
   /** What was known last about the chosen item, for as long as the server has not told anew. */
@@ -135,8 +137,8 @@ export class Dyes implements Dyeing {
   useArea(number: number): void { this.#choose({ number }); }
 
   #choose(chosen: Chosen): void {
-    // What is under way is about what was chosen then.
-    if (this.waits.value) return;
+    // What is under way is about what was chosen in this window.
+    if (this.waits.value && this.#asking.value === this.#open.value) return;
     batch(() => {
       this.news.value = undefined;
       this.#chosen.value = { ...this.#chosen.value, ...chosen };
@@ -193,27 +195,32 @@ export class Dyes implements Dyeing {
     const note = [
       'This uses up one pot.', ...(item.count > 1 ? [`It dyes one of your ${calledOf(item)}.`] : []), ...(before ? [`The ${dyeName(before)} that is there now will be gone.`] : []),
     ].join(' ');
+    if (this.waits.value && this.#asking.value !== this.#open.value) return { label, note: 'The last dye is not done yet. One moment…' };
     // Until the server has told what it is like now.
     if (!found?.isNow) return { label, note };
     return { label, note, run: () => this.#dye(pot, own, area.number) };
   }
 
   #dye(pot: Own & Pot, own: Own, number: number): void {
-    if (this.waits.value || this.#vat.now() - this.#since < HASTE_MS) return;
+    const asking = this.#open.value;
+    if (asking === undefined || this.waits.value || this.#vat.now() - this.#since < HASTE_MS) return;
     const what = nameOf(onePiece(own.item));
-    const over = (text: string, isBad: boolean) => {
-      this.waits.value = false;
+    /** Returns whether the player still looks at what they dyed. */
+    const over = (text: string, isBad: boolean): boolean => {
+      this.#asking.value = undefined;
       this.#since = this.#vat.now();
-      if (this.#open.value !== undefined) this.news.value = { text, isBad };
+      const isHere = this.#open.value === asking;
+      if (isHere) this.news.value = { text, isBad };
+      if (!isHere || !isBad) this.#vat.note(text);
+      return isHere;
     };
     this.news.value = undefined;
-    this.waits.value = this.#vat.dye(pot.item, own.item, number, (id) => {
-      const text = `The ${what} is dyed with ${pot.tint.name}.`;
-      over(text, false);
-      this.#vat.note(text);
+    const isAsked = this.#vat.dye(pot.item, own.item, number, (id) => {
+      if (!over(`The ${what} is dyed with ${pot.tint.name}.`, false)) return;
       // It may have another number, and then nobody has to look for it. The rest of a stack is not it.
       if (id !== undefined && this.#known) this.#known = { ...this.#known, id };
       this.#chosen.value = { ...this.#chosen.value, item: id };
     }, (why) => over(why, true));
+    if (isAsked) this.#asking.value = asking;
   }
 }
