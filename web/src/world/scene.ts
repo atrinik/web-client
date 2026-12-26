@@ -455,7 +455,7 @@ export class Scene implements Drawn {
     const right = (point: number) => point / TILE_WIDTH;
     const under = [Math.round(x + right(root.x)), Math.round(y - right(root.x))] as const;
     // The renderer counts from the floor of the same surface there, or from 0 without one, as beside a bridge.
-    const floor = (x: number, y: number) => this.#floor(level, feet.surface, tileKey(x, y)) ?? 0;
+    const floor = (x: number, y: number) => frontOf((column, row) => this.#floor(level, feet.surface, tileKey(column, row)), x, y);
     const step = floor(tile[0], tile[1]) - floor(...under);
     const spot = (point: { readonly x: number; readonly y: number }) => {
       const height = up + step - point.y;

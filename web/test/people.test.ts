@@ -1154,6 +1154,10 @@ test('what burns in a hand is where the picture of this moment has the weapon, a
   const step = await atEdge();
   assert.ok(step.body > flat.body, 'the body is a little higher there');
   for (const end of ['height', 'tip'] as const) assert.ok(Math.abs(step[end] + 10 - step.body - (flat[end] - flat.body)) < 1e-6, `the ${end} stays at the body`);
+  // Where the ground rises gently, the renderer joins the two floors at their edge, so both ends count from the same height.
+  land(0, [3, 2], floors(8));
+  const slope = await atEdge();
+  for (const end of ['height', 'tip'] as const) assert.ok(Math.abs(slope[end] - flat[end]) < 1e-6, `the ${end} does not fall on a slope: ${slope[end]}`);
   // Below a bridge that is as high as the bank, the ground of the bank's surface is at 0.
   const [floor] = tile().objects.values();
   land(20, [3, 2], { ...floors(0, { ...floor!, layer: 7, height: 20 }), height: 20 });
