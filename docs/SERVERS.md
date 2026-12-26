@@ -182,7 +182,7 @@ half a second. For three seconds after a shot people hold what they shoot with. 
 the server answers about each thing (`ItemDetails.look`). The look of a thing has numbered colours, and one pot is for one of them: nothing on the page says which
 part of a body that is, or from which side it shows. One request is under way at a time, and a click right after an answer does not count. A dyed thing can have another number,
 which the choice follows. The figures in the window are drawn by the renderer of the world, just before a frame, and copied from its canvas (`pose` of the `WorldView`), each only once
-until something about it changes or a picture that was missing can be loaded.
+until something about it changes or a picture of something worn, which was missing, can be loaded.
 
 **Pictures of items.** `assets/items.ts` has the new ones, which take the place of older ones with the same name. They have two pixels for each of the world's and a file of half
 the size. A plant has another picture in the bag (`inBag`) than where it grows.
