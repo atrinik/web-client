@@ -41,18 +41,26 @@ export function numberOf(name: string): number {
   return number;
 }
 
-/** The pose at a tick, the one before, how far the change between them is, from 0 to 1, and which quarter of a breath it is. */
-export function poseAt(build: Build, { name, began, seated, tick }: Posture): { readonly is: number; readonly from: number; readonly turning: number | undefined; readonly breath: number } {
-  const [{ first, next }, seed, now] = [POSES[build], mix(mix(numberOf(name)) ^ (began >>> 0)), Math.max(seated, Math.floor(tick))];
-  const draw = (at: number) => mix((seed + at) >>> 0);
-  let is = first[draw(0) % first.length]!;
-  let [from, since] = [is, seated];
-  for (let change = 1; ; change += 1) {
-    const then = since + WAIT + (draw(2 * change - 1) % (MORE + 1));
-    if (then > now) break;
-    const ways = next[is]!;
-    [from, is, since] = [is, ways[draw(2 * change) % ways.length]!, then];
+/** How far the changes of somebody have been worked out, so that a long rest is not counted from its beginning each time. An empty one is right for everybody. */
+export interface Course { of?: readonly [Build, name: string, began: number, seated: number]; seed: number; change: number; is: number; from: number; since: number }
+export const newCourse = (): Course => ({ seed: 0, change: 0, is: 0, from: 0, since: 0 });
+
+/** The pose at a tick, the one before, how far the change between them is, from 0 to 1, and which quarter of a breath it is. `course` goes on from the last call for this person. */
+export function poseAt(build: Build, { name, began, seated, tick }: Posture, course = newCourse()): { readonly is: number; readonly from: number; readonly turning: number | undefined; readonly breath: number } {
+  const [{ first, next }, now] = [POSES[build], Math.max(seated, Math.floor(tick))];
+  const draw = (at: number) => mix((course.seed + at) >>> 0);
+  const { of } = course;
+  if (!of || of[0] !== build || of[1] !== name || of[2] !== began || of[3] !== seated || course.since > now) {
+    Object.assign(course, { of: [build, name, began, seated], seed: mix(mix(numberOf(name)) ^ (began >>> 0)), change: 1, since: seated });
+    course.is = course.from = first[draw(0) % first.length]!;
   }
+  for (; ; course.change += 1) {
+    const then = course.since + WAIT + (draw(2 * course.change - 1) % (MORE + 1));
+    if (then > now) break;
+    const ways = next[course.is]!;
+    [course.from, course.is, course.since] = [course.is, ways[draw(2 * course.change) % ways.length]!, then];
+  }
+  const { is, from, since } = course;
   const long = build === 'man' && from + is === 5 ? LONG : TURN;
   return { is, from, turning: since > seated && now - since < long ? (now - since) / long : undefined, breath: Math.floor((((now - seated) % BREATH) * 4) / BREATH) };
 }
@@ -66,8 +74,8 @@ export function wayTo(build: Build, pose: number, have: Having): readonly Shot[]
 }
 
 /** What somebody shows who is down. */
-export function restAt(build: Build, posture: Posture, have: Having): Shot {
-  const { is, from, turning, breath } = poseAt(build, posture);
+export function restAt(build: Build, posture: Posture, have: Having, course?: Course): Shot {
+  const { is, from, turning, breath } = poseAt(build, posture, course);
   const rest = have(`rest_${is}`) ? `rest_${is}` : 'rest';
   if (turning !== undefined && rest !== 'rest') {
     const [there, back] = [`turn_${from}_${is}`, `turn_${is}_${from}`];

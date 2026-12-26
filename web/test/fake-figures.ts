@@ -17,6 +17,7 @@ const SITTING_ACTIONS = {
   man: { sit_1: 8, sit_1_3: 3, sit_2: 8, turn_1_3: 4, turn_3_2: 6, rest_1: 4, rest_2: 4, rest_3: 4, sit: 8, rest: 4 },
   woman: { sit_2: 8, turn_2_4: 4, turn_2_5: 4, turn_4_6: 4, rest_2: 4, rest_4: 4, rest_5: 4, rest_6: 4, sit: 8, rest: 4 },
 } as const;
+export const WOMAN_SITS: Readonly<Record<string, number>> = SITTING_ACTIONS.woman;
 /** The feet of the made-up figures in their box, and how wide a picture is with its line and a clear pixel on both sides. */
 export const [FEET_AT, WIDTH] = [40, 14];
 

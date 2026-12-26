@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import type { World } from '@seraphinastudios/tilewright-render';
-import { COLOURS, fakeFigures, FEET_AT, FILES, LOOKS_FILE, OLDER, OUTFITS, SITTING } from './fake-figures.ts';
+import { COLOURS, fakeFigures, FEET_AT, FILES, LOOKS_FILE, OLDER, OUTFITS, SITTING, WIDTH, WOMAN_SITS } from './fake-figures.ts';
 import { FakeWorld, type Any } from './fake-world.ts';
 import { figureFiles, lookOf } from '../src/assets/figures.ts';
 import { partsOf, type Gear } from '../src/assets/looks.ts';
@@ -10,7 +10,7 @@ import type { AnimationEntry } from '../src/assets/animations.ts';
 import { Cover } from '../src/world/cover.ts';
 import { tileKey, type MapObject, type MapState, type Tile } from '../src/world/map.ts';
 import { Scene } from '../src/world/scene.ts';
-import type { Posture } from '../src/world/poses.ts';
+import { restAt, type Posture } from '../src/world/poses.ts';
 import { OWN_SIGN } from '../src/world/signs.ts';
 import type { Figure, Live } from '../src/world/source.ts';
 import { Mason } from '../src/world/walls.ts';
@@ -1227,11 +1227,12 @@ test('a crowd that changes clothes all the time does not fill the memory with lo
   assert.notEqual(figures.dressed('fine', plain, dyed(1), false), second, 'and the rest is forgotten');
 });
 
-/** Somebody who sits down at tick 1000, seen for so many ticks. Anna first sits on the heels, and changes after 34.55 seconds. */
+/** Somebody who sits down at tick 1000, seen for so many ticks. */
 const sitting = (ticks: number, name = 'Anna'): Posture => ({ name, began: 1000, seated: 1030, tick: 1000 + ticks });
 /** The library that a picture is from: 1 to 4 for those who stand, 5 to 8 for those who sit. */
 const libraryOf = ({ animation }: Any): number => Math.floor(animation.frames[0].texture.id / 1_000_000);
-const frameOf = ({ animation }: Any): number => animation.frames[0].frame.y;
+/** The strip a picture is on, and where. */
+const frameOf = ({ animation }: Any): readonly [id: number, x: number] => [animation.frames[0].texture.id, animation.frames[0].frame.x];
 
 test('whoever sits down goes there picture by picture, and stands up the same way', async () => {
   const stage = start(undefined, SITTING);
@@ -1248,13 +1249,16 @@ test('whoever sits down goes there picture by picture, and stands up the same wa
   own.seats = new Map([[7, sitting(1)]]);
   await settle([anna]);
   assert.equal(libraryOf(drawn()), 5);
-  const seen = [];
+  const seen: (readonly [number, number])[] = [];
   for (let ticks = 1; ticks <= 34; ticks += 1) {
     own.seats = new Map([[7, sitting(ticks)]]);
     frame([anna], { passed: 50 });
-    seen.push(drawn().animation.frames.length);
+    assert.equal(drawn().animation.frames.length, 1);
+    if (seen.at(-1)?.join() !== frameOf(drawn()).join()) seen.push(frameOf(drawn()));
   }
-  assert.deepEqual(new Set(seen), new Set([1]), 'one picture at a time');
+  // Five from one strip and three from another, from left to right, and then comes the first of the rest.
+  const strips = [...new Set(seen.map(([id]) => id))];
+  assert.deepEqual(seen.map(([id, x]) => [strips.indexOf(id), x / WIDTH]), [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4], [1, 0], [1, 1], [1, 2], [2, 0]]);
   assert.equal(high - head(), 11, 'the name comes down');
   // Standing up shows for less than half a second.
   own.seats = undefined;
@@ -1330,14 +1334,50 @@ test('the own character sits as well, with what it wears, near and far, and chan
   assert.equal(libraryOf(drawn()), 6);
   await settle(undefined, { live, zoom: 1 });
   assert.equal(libraryOf(drawn()), 8, 'the small pictures');
-  // Every moment of a minute has its picture, with no other in between.
-  const rows = new Set<number>();
-  for (let ticks = 100; ticks < 1300; ticks += 4) {
+  // Every moment of a minute and more has its picture, with no other in between: she changes between poses with longer and shorter ways down.
+  for (let left = 30; left > 0; left -= 1) frame(undefined, { live, zoom: 1, passed: 50 });
+  const shown = new Map<string, string>();
+  for (let ticks = 100; ticks < 2300; ticks += 4) {
     own.seats = new Map([[OWN_SIGN, sitting(ticks)]]);
     frame(undefined, { live, zoom: 1, passed: 200 });
     if (ticks % 40 === 0) await pause();
     assert.equal(libraryOf(drawn()), 8, `tick ${ticks}`);
-    rows.add(frameOf(drawn()));
+    const [action, at] = restAt('woman', sitting(ticks), (name) => WOMAN_SITS[name]);
+    const [id, x] = frameOf(drawn());
+    const key = `${id} ${x}`;
+    const wanted = `${action} ${at}`;
+    assert.equal(shown.get(key) ?? wanted, wanted, `tick ${ticks}`);
+    shown.set(key, wanted);
   }
-  assert.ok(rows.size >= 1);
+  assert.equal(new Set(shown.values()).size, shown.size, 'and each has only one');
+  assert.ok(['rest_2', 'turn_2_4', 'rest_4', 'rest_6'].every((action) => [...shown.values()].some((one) => one.startsWith(action))), [...shown.values()].join());
+});
+
+test('somebody who becomes another body while standing up just stands', async () => {
+  const { show, frame, settle, own, people } = start(undefined, SITTING);
+  const [woman, man] = ['human_female', 'human_male'].map((kind, at) => [other(7, somebody(kind, { name: 'Anna' })), other(8 + at, somebody(kind, { name: 'Bo' }), 4)] as const) as unknown as [Any, Any];
+  show(place());
+  // Both files are there, and she sits to the side, for which a man has no pictures.
+  own.seats = new Map([[7, sitting(800)], [8, sitting(800, 'Bo')], [9, sitting(800, 'Bo')]]);
+  await settle([man[0], man[1]]);
+  await settle([woman[0], man[1]]);
+  for (let left = 30; left > 0; left -= 1) frame([woman[0], man[1]], { passed: 50 });
+  own.seats = new Map([[9, sitting(800, 'Bo')]]);
+  frame([woman[0], man[1]], { passed: 50 });
+  assert.equal(libraryOf(people().find(({ tile }) => tile[0] === 2)!), 6, 'on the way up');
+  frame([man[0], man[1]], { passed: 50 });
+  assert.ok(libraryOf(people().find(({ tile }) => tile[0] === 2)!) < 5);
+});
+
+test('a thing that has no pictures for those who sit does not keep its wearer from sitting', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  const { rules, wear, show, settle, own, world } = start(undefined, SITTING);
+  const live: Live = { level: 0, x: 0, y: 0, jump: 0, label: 'Anna' };
+  show(place({ '0,0': somebody('human_female', { name: 'Anna' }) }));
+  wear(['weapon', 'axe.1']);
+  rules.fails = (name) => name.includes('axe.sit');
+  await settle(undefined, { live });
+  own.seats = new Map([[OWN_SIGN, sitting(100)]]);
+  await settle(undefined, { live, passed: 50 });
+  assert.equal(libraryOf([...world.objects.values()].find(({ tile, rank }) => rank === LIVING && tile[0] === 0)!), 6);
 });

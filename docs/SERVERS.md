@@ -197,8 +197,7 @@ the size. A plant has another picture in the bag (`inBag`) than where it grows.
 
 **Resting.** With `FEATURE_RESTING` the character sits down with Z or the button, and stands up the same way or by walking. The page first ends whatever would make it stand up again at
 once, and names its last step. Whether somebody sits is only what `sitting` says, not the answer to the request, which comes before. A small sign above the head shows it, faint until
-they are down. If a hit and
-standing up come with the same tick, the page says that the character does not strike back by itself.
+they are down. If a hit and standing up come with the same tick, the page says that the character does not strike back by itself.
 
 **Sitting.** People who rest are drawn sitting. `world/poses.ts` says which action and picture, only from the name, the two ticks in `sitting` and the tick of now: a pose that is drawn by
 chance, another one every 20 to 40 seconds, and the way between. So every page shows the same, and whoever comes later, too; other clients of this world count the same way. A source tells who

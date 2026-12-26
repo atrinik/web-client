@@ -254,7 +254,9 @@ export class Figures {
   dressed(size: Size, plain: Look, gear: Gear, shoots: boolean): Look {
     if (!this.#looks) return plain;
     const { places, sheets } = this.#wardrobes[size][plain.body];
-    const pieces = piecesOf(this.#looks, plain.body, gear, (shape) => (sheets.get(shape)?.some((address) => this.#lost.has(address)) ? undefined : places.get(shape)), shoots);
+    // Those of people who sit count as well, or the wearer would never be seen to.
+    const isLost = (shape: string) => [sheets, this.#chairs[size][plain.body].stock?.sheets].some((each) => each?.get(shape)?.some((address) => this.#lost.has(address)));
+    const pieces = piecesOf(this.#looks, plain.body, gear, (shape) => (isLost(shape) ? undefined : places.get(shape)), shoots);
     if (pieces.length === 0) return plain;
     const taken = new Set(pieces.map(({ shape }) => places.get(shape)));
     const look: Look = { ...plain, parts: [...plain.parts!.filter(({ shape }) => !taken.has(places.get(shape))), ...pieces] };
@@ -330,6 +332,10 @@ export class Figures {
       if (this.#ended) return;
       const firstId = FIRST * (1 + 4 + SIZES.indexOf(size) * 2 + BODIES.indexOf(body));
       const stock = this.#open(body, file, { firstId, maximumBytes: Math.min(this.#bytes, SEAT_BYTES), onError: (error) => console.warn(`pictures of a ${body} who sits:`, error) });
+      if (!stock.library.figure(this.look(body, ''))) {
+        stock.library.destroy();
+        throw new Error(`no body of a ${body}`);
+      }
       Object.assign(chair, { stock: { ...stock, pictures: new Map(Object.entries(file.actions).map(([name, { millis }]) => [name, millis.length])) }, missing: undefined });
     } catch (error) {
       chair.missing = performance.now();

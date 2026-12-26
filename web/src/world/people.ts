@@ -4,7 +4,7 @@ import type { Sprite } from '../assets/art.ts';
 import { FEET, type Body, type Figures, type Look, type Seated, type Size, type Trying, type Worn } from '../assets/figures.ts';
 import type { Gear } from '../assets/looks.ts';
 import { LayerKind, type MapObject } from './map.ts';
-import { doneOf, poseAt, restAt, wayTo, type Posture, type Shot } from './poses.ts';
+import { type Course, doneOf, newCourse, poseAt, type Posture, restAt, type Shot, wayTo } from './poses.ts';
 
 /** Who is drawn as one of the new people, by the name of the animation. All others keep their pictures. */
 const BODIES: Readonly<Record<string, Body>> = { human_male: 'man', half_elf_male: 'man', human_female: 'woman', half_elf_female: 'woman' };
@@ -55,6 +55,7 @@ interface Seat {
   /** How many pictures of the way down are behind them, and that way. */
   down: number;
   way: readonly Shot[];
+  readonly course: Course;
 }
 
 interface Person {
@@ -322,7 +323,10 @@ export class People {
     const { look, size, facing } = person;
     // A step or a blow ends it at once: nobody slides over the ground half sitting.
     if (person.strikes || clock < person.until || person.stood < STOP_MS || (!posture && !person.seat)) return (person.seat = undefined);
+    // The other body has other ways.
+    if (person.seat && person.seat.worn.look.body !== look.body) person.seat = undefined;
     let { seat } = person;
+    if (!posture && !seat) return undefined;
     if (!seat || seat.worn.look !== look || seat.worn.size !== size) {
       const worn = this.#figures.seat(size, look, seat?.worn);
       if (!worn && !seat) return undefined;
@@ -330,20 +334,22 @@ export class People {
         const [ahead, soon] = [this.#figures.seat(size, look)!, { at: NaN, actions: [] }];
         // The library itself keeps the last picture, unless it is of another size.
         if (seat) Object.assign(seat, { worn, ahead, soon, before: seat.worn.size === size ? seat.before : seat.before ?? seat.worn });
-        else person.seat = seat = { worn, ahead, soon, before: undefined, down: 0, way: [] };
+        else person.seat = seat = { worn, ahead, soon, before: undefined, down: 0, way: [], course: newCourse() };
       }
     }
     const { worn, ahead } = seat!;
     const have = (action: string) => worn.pictures.get(action);
     let shot: Shot;
     if (posture) {
-      const way = wayTo(look.body, poseAt(look.body, posture).is, have);
+      const way = wayTo(look.body, poseAt(look.body, posture, seat!.course).is, have);
       if (!way) return (person.seat = undefined);
+      // Who is down stays down, although another pose has a longer way.
+      if (seat!.way.length > 0 && seat!.down >= seat!.way.length) seat!.down = way.length;
       seat!.way = way;
       this.#ask(seat!, ahead, look.body, posture, facing, have);
       // Who comes into sight sitting has not just sat down.
       const down = person.shows === 'nothing' && posture.tick >= posture.seated ? way.length : Math.min(doneOf(posture, way.length), Math.max(seat!.down, 0) + passed / LEAST_MS);
-      shot = down >= way.length ? restAt(look.body, posture, have) : way[Math.floor(down)]!;
+      shot = down >= way.length ? restAt(look.body, posture, have, seat!.course) : way[Math.floor(down)]!;
       const strip = worn.figure.strip(shot[0], facing);
       const isThere = strip?.action === shot[0] && strip.facing === facing;
       if (isThere) [seat!.down, seat!.before] = [down, undefined];
@@ -373,7 +379,8 @@ export class People {
   #ask(seat: Seat, { figure }: Seated, body: Body, posture: Posture, facing: number, have: (action: string) => number | undefined): void {
     const at = Math.floor(posture.tick / LOOK);
     if (seat.soon.at !== at) {
-      const later = Array.from({ length: AHEAD / LOOK }, (_, step) => restAt(body, { ...posture, tick: Math.max(posture.seated, posture.tick) + (step + 1) * LOOK }, have)[0]);
+      const course = { ...seat.course };
+      const later = Array.from({ length: AHEAD / LOOK }, (_, step) => restAt(body, { ...posture, tick: Math.max(posture.seated, posture.tick) + (step + 1) * LOOK }, have, course)[0]);
       seat.soon = { at, actions: [...new Set([...(posture.tick < posture.seated ? seat.way.map(([action]) => action) : []), ...later])] };
     }
     // One figure can only wait for one picture.
