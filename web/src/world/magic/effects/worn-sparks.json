@@ -1,0 +1,6 @@
+{
+  "format": "tilewright.effect/1", "name": "worn-sparks", "still": 300,
+  "emitters": [
+    {"name": "arcs", "births": {"per_second": 8}, "life": [90, 190], "from": {"disc": 0.26}, "height": 20, "out": [0.5, 1.6], "rise": [-70, 80], "shape": {"streak": 14}, "size": [[0, 3.2], [1, 1.6]], "color": [[0, "#ffffffff"], [0.3, "#a0d2ffff"], [1, "#1e5aff00"]], "shine": [[0, 0.5]], "carried": true}
+  ]
+}

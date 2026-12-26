@@ -57,7 +57,7 @@ const over = (stops: number, holes: readonly (readonly [number, number])[] = [])
   skies: new Map(), levels: [{ depth: 0, cells: Array.from({ length: 17 * 17 }, (_, at) => [at % 17, Math.floor(at / 17)] as const)
     .map(([x, y]) => ({ x, y, stops: holes.some(([left, top]) => left === x && top === y) ? 0 : stops })) }],
 });
-const FLOOR = 0, ITEM = 2, WALL = 4, LIVING = 5, EFFECT = 6;
+const FLOOR = 0, ITEM = 2, ITEM2 = 3, WALL = 4, LIVING = 5, EFFECT = 6;
 const me = object(LIVING, 9);
 
 test('floors lie on the ground, and what is on a raised floor stands on it', () => {
@@ -2077,6 +2077,20 @@ test('effects take the place of the pictures of spells, and the pictures come ba
   assert.equal(drawn(30).length, 0);
   scene.enchant('off', 0);
   assert.equal(drawn(30).length, 1);
+});
+
+test('a spell that flies between tiles is an effect too, and an arrow or a thing to pick up keeps its picture', () => {
+  const { scene, show, drawn } = enchanted();
+  show(state(0, 0, { 0: { ...field(), '3,3': tile([object(FLOOR, 1), object(ITEM2, 30, { name: 'a cannon ball' })]), '4,4': tile([object(FLOOR, 1), object(ITEM2, 30)]) } }));
+  const flying = (face: number, key: number) => ({ key, level: 0, x: 1.3 + key, y: 0.2, object: object(EFFECT, face), flies: 20 });
+  let now = 0;
+  /** After whatever fades is gone. */
+  const seen = () => { for (const passed of [0, 900]) scene.frame(now += passed, undefined, [flying(30, 1), flying(33, 2)]); return [drawn(30).length, drawn(33).length]; };
+  assert.deepEqual(seen(), [3, 1]);
+  scene.enchant('all', now);
+  assert.deepEqual(seen(), [1, 1], 'only what lies there is left');
+  scene.enchant('off', now);
+  assert.deepEqual(seen(), [3, 1], 'and it comes back');
 });
 
 test('an effect is where its tile or its creature is drawn, and nowhere if that is not', () => {

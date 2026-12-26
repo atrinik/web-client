@@ -1,0 +1,6 @@
+{
+  "format": "tilewright.effect/1", "name": "worn-frost", "still": 700,
+  "emitters": [
+    {"name": "crystals", "births": {"per_second": 7}, "life": [700, 1200], "from": {"ring": 0.28}, "height": 30, "rise": [-22, -12], "size": [[0, 1.5], [0.3, 3], [1, 1]], "color": [[0, "#f0faff00"], [0.2, "#f0faffd9"], [1, "#96c8ff00"]], "shine": [[0, 0.8]], "carried": true}
+  ]
+}

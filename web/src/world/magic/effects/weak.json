@@ -1,0 +1,6 @@
+{
+  "format": "tilewright.effect/1", "name": "weak", "still": 1200,
+  "emitters": [
+    {"name": "drips", "births": {"per_second": 5}, "life": [900, 1400], "from": {"disc": 0.22}, "height": 26, "rise": [-20, -12], "size": [[0, 3], [0.3, 6], [1, 3]], "color": [[0, "#a09b9600"], [0.25, "#a09b96a6"], [1, "#6e696400"]], "shine": [[0, 0]], "carried": true}
+  ]
+}

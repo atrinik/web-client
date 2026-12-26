@@ -28,6 +28,8 @@ export interface Ground {
   readonly subLayer?: number;
   /** How high the head is above the feet, if it is somebody. */
   readonly tall?: number;
+  /** The other end, if it is as long as a blade. Its height counts from the same ground as `up`. */
+  readonly to?: { readonly x: number; readonly y: number; readonly up: number };
 }
 
 /** What effects need of the world. */
@@ -120,13 +122,19 @@ export class Stage {
 
   #height({ up, tall = 0 }: Ground, look: Look): number { return Math.max(0, Math.min(HIGHEST, up + (LOOKS[look].from === 'head' ? tall : 0))); }
 
+  /** The other end, for the renderer. Once told it stays, so without one it is where the effect is. */
+  #tip({ x, y, to }: Ground, height: number): { readonly position: readonly [number, number]; readonly height: number } {
+    return to ? { position: [to.x + 0.5, to.y + 0.5], height: Math.max(0, Math.min(HIGHEST, to.up)) } : { position: [x + 0.5, y + 0.5], height };
+  }
+
   #start(look: Look, ground: Ground, clock: number): number | undefined {
     const effect = this.#effects.get(look);
     if (!effect || this.#burning.size + this.#ending.length >= MOST) return undefined;
     const id = this.#next++;
     const { x, y, level, surface } = ground;
+    const height = this.#height(ground, look);
     this.#world.setEffect(id, {
-      effect, position: [x + 0.5, y + 0.5], height: this.#height(ground, look), level, surface, startMillis: clock,
+      effect, position: [x + 0.5, y + 0.5], height, level, surface, startMillis: clock, ...(ground.to && { to: this.#tip(ground, height) }),
       ...(LOOKS[look].order === 'around' ? { rank: PEOPLE, subLayer: ground.subLayer ?? 0 } : { rank: FRONT }),
     });
     return id;
@@ -135,10 +143,10 @@ export class Stage {
   #move(burning: Burning, to: Ground): void {
     const { id, look, at } = burning;
     const [before, height] = [this.#height(at, look), this.#height(to, look)];
-    if (at.x === to.x && at.y === to.y && at.level === to.level && at.surface === to.surface && before === height && at.subLayer === to.subLayer) return;
+    if (at.x === to.x && at.y === to.y && at.level === to.level && at.surface === to.surface && before === height && at.subLayer === to.subLayer && at.to?.x === to.to?.x && at.to?.y === to.to?.y && at.to?.up === to.to?.up) return;
     burning.at = to;
     this.#world.moveEffect(id, {
-      position: [to.x + 0.5, to.y + 0.5], height, level: to.level, surface: to.surface,
+      position: [to.x + 0.5, to.y + 0.5], height, level: to.level, surface: to.surface, ...((at.to ?? to.to) && { to: this.#tip(to, height) }),
       ...(LOOKS[look].order === 'around' && { subLayer: to.subLayer ?? 0 }),
       ...(Math.max(Math.abs(at.x - to.x), Math.abs(at.y - to.y)) > JUMP && { jump: true }),
     });

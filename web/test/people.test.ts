@@ -12,6 +12,8 @@ import { tileKey, type MapObject, type MapState, type Tile } from '../src/world/
 import { Scene } from '../src/world/scene.ts';
 import type { Figure, Live } from '../src/world/source.ts';
 import { Mason } from '../src/world/walls.ts';
+import type { At, Magic } from '../src/world/magic/magic.ts';
+import { Stage } from '../src/world/magic/stage.ts';
 
 const NAMES = ['', 'human_male', 'human_female', 'half_elf_male', 'half_elf_female', 'dwarf_male', 'dwarf_female', 'thelra_male', 'thelra_female', 'guard', 'constructor'];
 /** Every animation has one face for all: a hundred more than its number. */
@@ -1077,6 +1079,32 @@ test('others hold the bow while they have just shot, and keep their clothes at a
   assert.deepEqual(await look(40, wearing(AXE_AND_BOW, { shoots: true })), ['wood', 'brown']);
   assert.deepEqual(await look(20, wearing(AXE_AND_BOW)), ['wood']);
   assert.deepEqual(await look(40, wearing(AXE_AND_BOW), { zoom: 1 }), ['wood']);
+});
+
+test('what burns in a hand is where the picture of this moment has the weapon, and nowhere while another thing is in it', async () => {
+  const scene = await crowd(wearing(undefined));
+  const asked: At[] = [{ who: '7', on: 'weapon' }, { who: '7', on: 'bow' }];
+  const magic: Magic = { told() {}, lasting: () => asked.map((at) => ({ key: 'on' in at ? `${at.on}` : '', look: 'blade-fire', at })), happened: () => [] };
+  scene.scene.stage = new Stage(scene.world as unknown as World, (file) => ({ file, lengthMillis: 100, longestLifeMillis: 100 }) as never, magic);
+  scene.scene.enchant('all', 0);
+  const person = (more: Partial<MapObject> = {}): Figure => ({ ...wearing(AXE_AND_BOW, more), who: 7 });
+  let clock = 0;
+  const burning = async (figure: Figure, count = 40) => {
+    await scene.look(count, figure);
+    scene.scene.cast(clock += 1000, clock);
+    return [...scene.world.effects.values()].filter(({ end }) => end === undefined).map((one) => one as unknown as { position: [number, number]; height: number; subLayer: number; to: { position: [number, number]; height: number } });
+  };
+  const [axe, ...more] = await burning(person());
+  assert.ok(axe && more.length === 0, 'the bow is on the back');
+  // From the feet, which are in the middle of tile (2, 2): right and up on the screen.
+  const right = ([x, y]: readonly [number, number]) => (x - y) * 24;
+  assert.ok(right(axe.to.position) > right(axe.position) && right(axe.position) > 0, 'to the right of the feet');
+  assert.ok(axe.to.height > axe.height && axe.height > 0, 'and up');
+  assert.equal(axe.position[0] + axe.position[1], 5, 'at the depth of the feet');
+  const [behind] = await burning(person({ animated: { speed: 1, direction: 1, flags: 0, state: 0 } }));
+  assert.notEqual(behind!.subLayer, undefined);
+  const [bow, ...rest] = await burning(person({ shoots: true }));
+  assert.ok(bow && rest.length === 0, 'now only the bow');
 });
 
 test('names that the pictures do not have, magic and conditions change nothing', async () => {

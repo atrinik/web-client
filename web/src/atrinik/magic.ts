@@ -1,4 +1,4 @@
-import { Condition, FigurePart_Magic, UNITS_PER_TILE, type Shot } from '@atrinik/play-protocol';
+import { Condition, FigurePart_Magic, UNITS_PER_TILE } from '@atrinik/play-protocol';
 import type { Gear } from '../assets/looks.ts';
 import type { Look } from '../world/magic/looks.ts';
 import type { At, Lasting, Magic, Moment } from '../world/magic/magic.ts';
@@ -92,7 +92,7 @@ export class AtrinikMagic implements Magic {
   saw(): void { this.#looked = -Infinity; }
 
   /** Something flies. `name` is that of the picture that it would have. */
-  flies({ from, to, ticks }: Pick<Shot, 'from' | 'to' | 'ticks'>, name: string, now: number): void {
+  flies({ from, to, ticks }: { readonly from?: Spot | undefined; readonly to?: Spot | undefined; readonly ticks: number }, name: string, now: number): void {
     const spell = spellNamed(name);
     this.#land(now);
     if (!from || !to || spell?.kind !== 'flies' || this.#flights.length >= MOST) return;

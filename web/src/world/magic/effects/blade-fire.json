@@ -1,0 +1,7 @@
+{
+  "format": "tilewright.effect/1", "name": "blade-fire", "still": 500,
+  "emitters": [
+    {"name": "flames", "births": {"per_second": 60}, "life": [240, 440], "from": "between", "rise": [16, 34], "sway": {"tiles": 0.02, "per_second": 2}, "size": [[0, 3], [0.25, 5.5], [1, 1.5]], "color": [[0, "#ffb43c00"], [0.12, "#ffb43ccc"], [0.5, "#ff5a14bf"], [1, "#96140500"]], "shine": [[0, 0.55], [1, 0.35]], "carried": true},
+    {"name": "embers", "births": {"per_second": 6}, "life": [400, 800], "from": "between", "rise": [30, 55], "sway": {"tiles": 0.08, "per_second": 1.4}, "size": [[0, 2.2], [1, 1]], "color": [[0, "#ffc850ff"], [1, "#ff4b0a00"]], "shine": [[0, 0.6]]}
+  ]
+}
