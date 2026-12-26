@@ -5,6 +5,7 @@ import { letter, takesKeys } from '../controls.ts';
 import { pressBeside } from '../fingers.ts';
 import type { Version } from '../net/version.ts';
 import { has, type Having, type Play } from '../play/play.ts';
+import { DyeingWindow } from './dyeing.tsx';
 import { CharacterWindow, Companions, Me } from './character.tsx';
 import { Cooling, EffectsBar } from './effects.tsx';
 import { QUICK_ROWS, QUICK_SLOTS } from '../play/quick.ts';
@@ -108,8 +109,11 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
   const input = useRef<HTMLInputElement>(null);
   const { talk, reading, items, combat, shooting, slots, party, inventory } = play;
   const [page, dialogue, stall] = [reading?.page.value ?? inventory?.page?.value, talk?.dialogue.value, play.trade?.stall.value];
+  /** The window for dyeing waits in the same way, and takes the place of a trade. */
+  const dyes = play.dyeing?.open.value;
   /** The trade waits behind another window in its place. */
-  const trades = stall !== undefined && !page && ['', 'map', 'chat', 'more'].includes(open.value);
+  const isFree = !page && ['', 'map', 'chat', 'more'].includes(open.value);
+  const trades = stall !== undefined && dyes === undefined && isFree;
   const putAway = () => {
     reading?.closePage();
     if (inventory?.page) inventory.page.value = undefined;
@@ -123,6 +127,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
     const opens = stall !== undefined && stall.key !== key;
     before.current = { dialogue, key: stall?.key, since: opens ? performance.now() : since };
     if (opens) {
+      play.dyeing?.close();
       putAway();
       close();
       raised.value = true;
@@ -130,6 +135,12 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
     // What is said as a trade opens belongs to it, and lies behind it. It comes with the next message.
     else if (dialogue !== said && (stall === undefined || performance.now() - since > TOGETHER_MS)) raised.value = false;
   }, [dialogue, stall?.key]);
+  useEffect(() => {
+    if (dyes === undefined) return;
+    putAway();
+    close();
+    raised.value = true;
+  }, [dyes]);
   const closeChat = () => { if (open.value === 'chat') close(); };
   /** The line for typing is to have the focus as soon as it shows. */
   const typing = useRef(false);
@@ -218,6 +229,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
         else if (talk?.dialogue.value) talk.close();
         else if (reading?.page.value || inventory?.page?.value || open.value === 'quests') closePage();
         else if (open.value) close();
+        else if (play.dyeing?.open.value !== undefined) play.dyeing.close();
         else if (play.trade?.stall.value) play.trade.close();
         else if (combat && (combat.target.value || combat.chasing)) combat.clear();
       } else {
@@ -281,7 +293,8 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
         {page ? <PageWindow key={keyOf(page)} page={page} context={context} close={closePage} />
           : open.value === 'help' && <HelpWindow play={play} more={reading && (() => void reading.help())} close={close} />}
         {trades && has(play, 'trade') && <TradeWindow key={stall.key} play={play} library={library} stall={stall} />}
-        {open.value === '' && !page && !trades && <MiniMap play={play} library={library} open={() => toggle('map')} />}
+        {dyes !== undefined && isFree && has(play, 'dyeing') && <DyeingWindow key={dyes} play={play} library={library} />}
+        {open.value === '' && !page && !trades && dyes === undefined && <MiniMap play={play} library={library} open={() => toggle('map')} />}
         {has(play, 'inventory') && <Nearby key={keyOf(play)} play={play} library={library} all={open.value === 'inventory'} />}
       </div>
       <Waiting app={app} />

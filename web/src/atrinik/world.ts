@@ -77,6 +77,8 @@ export interface Player {
   locked(level: number, x: number, y: number): void;
   /** The player was taken to another place. */
   jumped(): void;
+  /** The player looks different. */
+  looks?(): void;
   /** Other things than before are within reach. */
   reaches(found: readonly Found[]): void;
   /** Those in sight are others now, or look different. */
@@ -217,12 +219,14 @@ export class World implements WorldSource {
   }
 
   /** What the player looks like. */
+  get ownLook(): Look { return this.#ownLook; }
   set ownLook({ name, image, animation, gear }: Omit<Look, 'isCreature'>) {
     const look = { ...NOBODY, name, image, animation, gear };
     if (isSameLook(look, this.#ownLook)) return;
     this.#ownLook = look;
     this.#own = undefined;
     this.#dirty = true;
+    this.player?.looks?.();
   }
 
   /** Goes on from the connection before: what was seen is still known. */

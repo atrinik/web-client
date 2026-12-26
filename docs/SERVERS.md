@@ -103,8 +103,8 @@ server's folder, types included. Only `servers.ts` may, with `import()`.
 
 ## The new server
 
-`web/src/atrinik/` follows [`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.43.0/spec/play.md). People
-can make characters and walk through the world so far, see each other and the creatures in it, carry and wear things, fight, shoot, cast spells, talk, do quests and trade: the time of day is not there.
+`web/src/atrinik/` follows [`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.45.0/spec/play.md). People
+can make characters and walk through the world so far, see each other and the creatures in it, carry and wear things, fight, shoot, cast spells, talk, do quests, trade and dye things: the time of day is not there.
 It is offered only while developing, by an address given by hand ([README](../README.md#the-new-server)).
 
 | File | What it does |
@@ -124,6 +124,7 @@ It is offered only while developing, by an address given by hand ([README](../RE
 | `combat.ts` | Whom to fight, and walking after them |
 | `talks.ts` | Talking: walking there, the text that is open and the answers to it |
 | `trades.ts` | Buying, selling and services: the open window, put together from its messages, and the requests for it |
+| `dyes.ts` | The `Dyeing`: which pot, thing and part are chosen, what that would look like, and why something cannot be dyed |
 | `quests.ts` | The `Journal`: what the server tells of quests, put together, and what is new in it |
 | `facts.ts` | What the page says about an item, in plain words |
 | `way.ts` | `findWay`, the way to a place that was clicked, and `Way`, which walks it. A better search can take the place of `findWay` |
@@ -176,6 +177,15 @@ content. The page knows of a creature only while it is in sight.
 with the `MapObject`, the same object for as long as nothing changes, and `world/people.ts` draws it. Of the own character that counts instead of the inventory, so everybody sees the same. Without the feature
 others wear plain clothes, and the own character what the inventory says. Whoever comes into sight shows plain clothes if the pictures of the rest take longer than
 half a second. For three seconds after a shot people hold what they shoot with. Magic and conditions are kept, but not drawn yet.
+
+**Dyes.** `play/dyeing.ts` is what the window needs, `ui/dyeing.tsx` the window, and `atrinik/dyes.ts` says what is in it, from the inventory and from what
+the server answers about each thing (`ItemDetails.look`). The look of a thing has numbered colours, and one pot is for one of them: nothing on the page says which
+part of a body that is, or from which side it shows. One request is under way at a time, and a click right after an answer does not count. A dyed thing can have another number,
+which the choice follows. The figures in the window are drawn by the renderer of the world, just before a frame, and copied from its canvas (`pose` of the `WorldView`), each only once
+until something about it changes.
+
+**Pictures of items.** `assets/items.ts` has the new ones, which take the place of older ones with the same name. They have two pixels for each of the world's and a file of half
+the size. A plant has another picture in the bag (`inBag`) than where it grows.
 
 **Things.** All that is carried comes after each arrival in the world, in parts that show together, and then what has changed. What is open is only
 what the server's messages say, in their order; a window that is closed goes at once, but the messages count until the

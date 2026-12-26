@@ -2,10 +2,11 @@ import type { TextureHandle } from '@seraphinastudios/tilewright-render';
 import type { Colors } from './colors.ts';
 import { assetCrc } from './crc.ts';
 import { outline, points } from './outline.ts';
+import { ITEMS, type ItemFile, type ItemPicture } from './items.ts';
 import { cut, type Part, type Piece } from './pieces.ts';
 
 /** A face of the server's own list. Numbers differ between servers. */
-export interface FaceEntry { readonly name: string; readonly size: number; readonly crc: number }
+export interface FaceEntry { readonly name: string; readonly size: number; readonly crc: number; /** One of the new pictures of items. */ readonly item?: ItemPicture }
 
 /** Reads the server's `bmaps`: a line per face, its size and checksum in hexadecimal and its name. */
 export function parseFaces(text: string): FaceEntry[] {
@@ -39,6 +40,10 @@ export function packedPlace(index: ArtIndex, entry: FaceEntry) {
 export interface Sprite {
   readonly texture: TextureHandle;
   readonly frame: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  /** The new pictures of items are finer than the world: so many of their pixels for each of its own, and where they stand or lie in them. */
+  readonly fine?: { readonly detail: number; readonly foot: readonly [number, number] };
+  /** The same for a zoom that would skip every second pixel. */
+  readonly half?: Sprite;
 }
 
 /** Pieces of a larger picture, with nothing for tiles over which it has nothing. */
@@ -54,6 +59,8 @@ export interface ArtSource {
   /** A face's file from the server. */
   face(number: number): Promise<Uint8Array>;
   decode(png: Uint8Array): Promise<Pixels>;
+  /** One of the new pictures of items, where there are any. */
+  item?(file: string): Promise<Pixels>;
   upload(id: number, pixels: Pixels): TextureHandle;
   /** Learns the colours of what is loaded. */
   readonly colors?: Colors;
@@ -67,6 +74,8 @@ type Entry = Sprite | 'loading' | 'missing';
 const OUTLINES = 200_000;
 /** The textures of larger pictures cut into pieces, likewise. */
 const PIECES = 300_000;
+/** Those of the new pictures of items, and of the same at half the size. */
+const [FINE, HALF] = [600_000, 700_000] as const;
 
 /**
  * Finds the art of the server's faces: in the packed atlases if they hold the
@@ -137,6 +146,15 @@ export class Art {
   }
 
   async #load(face: number, entry: FaceEntry): Promise<Sprite> {
+    if (entry.item) {
+      const { full, half } = entry.item;
+      const load = async (id: number, { file, foot }: ItemFile, detail: number) => {
+        const pixels = await this.#source.item!(ITEMS + file);
+        return { texture: this.#source.upload(id + face, pixels), frame: { x: 0, y: 0, width: pixels.width, height: pixels.height }, fine: { detail, foot } };
+      };
+      const [fine, small] = await Promise.all([load(FINE, full, 2), load(HALF, half, 1)]);
+      return { ...fine, half: small };
+    }
     const packed = packedPlace(this.#index, entry);
     if (packed !== undefined) {
       const [, atlas, x, y, width, height] = packed;
@@ -158,7 +176,8 @@ export class Art {
     const entry = this.#faces[face];
     if (this.#outlines.has(face) || !entry) return this.#outlines.get(face);
     this.#outlines.set(face, undefined);
-    this.#file(face, entry).then((pixels) => {
+    // Around the smaller one of the new pictures the line is as wide as around all others.
+    (entry.item ? this.#source.item!(ITEMS + entry.item.half.file) : this.#file(face, entry)).then((pixels) => {
       const line = outline(pixels);
       const texture = this.#source.upload(OUTLINES + face, line);
       this.#outlines.set(face, { sprite: { texture, frame: { x: 0, y: 0, width: line.width, height: line.height } }, points: points(pixels) });
@@ -189,6 +208,7 @@ export class Art {
   }
 
   async #file(face: number, entry: FaceEntry): Promise<Pixels> {
+    if (entry.item) return this.#source.item!(ITEMS + entry.item.full.file);
     const packed = entry.size === 0 && packedPlace(this.#index, entry);
     if (packed && this.#source.cut) {
       const [, atlas, ...place] = packed;

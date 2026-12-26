@@ -1,4 +1,4 @@
-import { signal } from '@preact/signals';
+import { signal, type Signal } from '@preact/signals';
 import { Line_Kind, type ClientMessage, type Line as Said, type Place } from '@atrinik/play-protocol';
 import { colorOf, plain } from '../play/markup.ts';
 import type { Line, Play as AnyPlay, WorldView } from '../play/play.ts';
@@ -8,8 +8,10 @@ import { Chart } from '../world/chart.ts';
 import type { MapState } from '../world/map.ts';
 import { Belongings, type Asked } from './belongings.ts';
 import { Combat } from './combat.ts';
-import { canReach, faceOf } from './found.ts';
+import { bagFaceOf, canReach } from './found.ts';
+import { Dyes } from './dyes.ts';
 import { Hands, type Handled } from './hands.ts';
+import type { Look } from './others.ts';
 import { Own } from './own.ts';
 import type { Pack } from './pack.ts';
 import { Quests } from './quests.ts';
@@ -44,6 +46,8 @@ export interface Link {
   use(arrival: number, at: Spot): void;
   /** Asks for something with items; missing if the server has none. Returns the number of the request. */
   ask?: ((asked: Asked) => number) | undefined;
+  /** The server knows dyeing. */
+  readonly dyes?: boolean | undefined;
   /** Asks for a target; missing if the server knows no fighting. Returns the number of the request. */
   target?: ((thing: number, attack: boolean) => number) | undefined;
   /** Sends a request of a talk, which gets its number; missing if the server knows no talking. Returns the number. */
@@ -83,9 +87,12 @@ export class Play implements AnyPlay {
   readonly talk?: Talks;
   readonly trade?: Trades;
   readonly journal?: Quests;
+  readonly dyeing?: Dyes;
   /** Talks to the target, or to whoever is near. */
   readonly greet?: () => void;
   readonly notice = signal<Notice | undefined>(undefined);
+  /** What the character looks like to others. */
+  readonly #look: Signal<Look>;
   readonly #pack = signal<Pack | undefined>(undefined);
   chart = new Chart();
   view: WorldView | undefined;
@@ -99,11 +106,20 @@ export class Play implements AnyPlay {
     this.character = character;
     this.world = world;
     this.#link = link;
+    this.#look = signal(world.ownLook);
+    const look = this.#look;
     const { ask, target, talk: speak, trade: deal, act } = link;
     if (ask) {
-      const inventory = this.inventory = new Belongings({ ask, face: (item) => this.#pack.value && faceOf(this.#pack.value, item), note: (text) => this.note(text) });
+      const inventory = this.inventory = new Belongings({ ask, face: (item) => this.#pack.value && bagFaceOf(this.#pack.value, item), note: (text) => this.note(text), dyes: link.dyes ? (chosen) => this.dyeing!.start(chosen) : undefined });
       inventory.lying.value = world.within;
       this.takeAll = () => inventory.takeAll();
+    }
+    const own = this.inventory;
+    if (link.dyes && own) {
+      this.dyeing = new Dyes({
+        now: link.now, carried: () => own.carried(), details: (item) => own.details(item), dye: (...asked) => own.dye(...asked),
+        get look() { return look.value; }, note: (text) => this.note(text),
+      });
     }
     if (target) {
       this.condition = this.effects = new Own({
@@ -126,7 +142,7 @@ export class Play implements AnyPlay {
           const number = pack.animation(look.animation);
           return number === undefined ? { face: pack.face(look.image || look.animation, false) } : { animation: { number } };
         },
-        face: (item) => this.#pack.value && faceOf(this.#pack.value, item), follow: (goal) => this.moving.follow(goal), note: (text) => this.note(text),
+        face: (item) => this.#pack.value && bagFaceOf(this.#pack.value, item), follow: (goal) => this.moving.follow(goal), note: (text) => this.note(text),
       });
       this.journal = new Quests({ now: link.now, face: (image) => this.#pack.value?.face(image, false), tell: (text) => this.#write({ kind: 0, color: 'f0c274', text }) });
       this.greet = () => {
@@ -183,7 +199,7 @@ export class Play implements AnyPlay {
     const { combat, condition } = this;
     world.player = {
       get foe() { return combat?.foe; }, get health() { return condition?.percent; }, saw: () => combat?.saw(),
-      want: (at) => this.moving.want(at), locked: (level, x, y) => this.#refuse(`${level} ${x} ${y}`), jumped: () => this.moving.forget(),
+      want: (at) => this.moving.want(at), locked: (level, x, y) => this.#refuse(`${level} ${x} ${y}`), jumped: () => this.moving.forget(), looks: () => (this.#look.value = world.ownLook),
       reaches: (found) => { if (this.inventory) this.inventory.lying.value = found; },
     };
     world.changed = (state) => {
@@ -268,6 +284,7 @@ export class Play implements AnyPlay {
     this.#next = before.#next;
     if (before.journal) this.journal?.resume(before.journal);
     if (this.slots && before.slots) this.slots.row.value = before.slots.row.value;
+    if (before.dyeing?.waits.value) this.note('The connection was lost before the server answered. Your things show whether the last one was dyed.');
     if (before.trade?.doubt) this.note(before.trade.doubt);
   }
 

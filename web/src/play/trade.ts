@@ -9,6 +9,8 @@ export interface Deal {
   readonly after: string;
   /** What else the player gives, in words. */
   readonly gives: string;
+  /** What comes of it, in a sentence, where the button and the name do not say it. */
+  readonly comes?: string;
   /** Why it will not work; empty if nothing is known. */
   readonly problem: string;
   /** Missing if there is no sense in trying. */
@@ -16,7 +18,7 @@ export interface Deal {
 }
 
 /** Something to buy, to sell or to have done. */
-export interface Ware extends Pick<Thing, 'face' | 'name' | 'facts' | 'text' | 'study'> {
+export interface Ware extends Pick<Thing, 'face' | 'name' | 'facts' | 'text' | 'study' | 'spots'> {
   /** The same as long as the window is open. */
   readonly id: string;
   /** For one. */

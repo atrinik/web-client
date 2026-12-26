@@ -160,3 +160,6 @@ export class Finds {
 /** The number of the picture of a thing: of the first one, if it is animated. */
 export const faceOf = (pack: Pack, { image, animation }: { readonly image: string; readonly animation: string }): number =>
   (image === '' && animation !== '' ? pack.still(animation, 1) : undefined) ?? pack.face(image || animation, false);
+
+/** The same for something that is carried, or shown in a window. */
+export const bagFaceOf = (pack: Pack, thing: Parameters<typeof faceOf>[1]): number => pack.inBag(faceOf(pack, thing));

@@ -103,10 +103,13 @@ Humans and half-elves are put together in the browser from pictures of a body,
 hair, clothes and gear. `npm run fetch-figures` gets those into `web/public/figures/`,
 which is not in Git either. Without them these people have the old pictures.
 
+The pots of dye, and the plants and other things that dyes are made from, are pictures of their own. `npm run fetch-items` gets
+those into `web/public/items/`, which is not in Git either. Only the new server has such things.
+
 ### The new server
 
 Atrinik's new server ([`atrinik/server`](https://github.com/atrinik/server)) has its own protocol and world.
-So far people can make an account with an invite code and up to 16 characters, walk through the world, see each other and the creatures in it, carry and wear things, fight, shoot, throw and cast, talk to people who have quests for them, and trade. It answers on its own computer
+So far people can make an account with an invite code and up to 16 characters, walk through the world, see each other and the creatures in it, carry and wear things, fight, shoot, throw and cast, talk to people who have quests for them, trade, and dye what they wear. It answers on its own computer
 only, and the page offers it only while developing and when the address names it.
 
 ```sh
@@ -197,6 +200,10 @@ a wand and spells, throw daggers, read a scroll, drink a potion and heal each ot
 
 `npm run e2e:gear -- chromium` dresses two people on the new server, who see each other in it, change clothes, shoot and come back after a cut. The server's world needs looks,
 and the page `npm run fetch-figures`. It needs the same two variables, and the head of `e2e/gear.ts` says what the command is to put on whom.
+
+`npm run e2e:dyes -- chromium` dyes things on the new server: two people, one of them on a small screen with a finger and with keys, look at a dye on
+themselves, dye a cloak and see it on each other. The server's world needs dyes, and the page `npm run fetch-figures` and `npm run fetch-items`. It needs the same two
+variables, and the head of `e2e/dyes.ts` says what the command is to give everybody.
 
 The gateway's `-record DIRECTORY` keeps what a local server sends, for decoder
 tests. Use it with throwaway accounts only.
