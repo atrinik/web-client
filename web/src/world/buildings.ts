@@ -4,7 +4,7 @@ import { STOREY } from './grid.ts';
 import type { Kind } from './kinds.ts';
 import { LayerKind, SUB_LAYERS, tileKey, type MapObject, type Tile } from './map.ts';
 import { isRoof } from './roofs.ts';
-import { heightOf, isBare, isPlain, isShut, LINTEL, pieceOf, solidOf, type Above, type Ends, type Mason, type Piece, type Solid } from './walls.ts';
+import { heightOf, isBare, isMasonry, isShut, LINTEL, pieceOf, solidOf, type Above, type Ends, type Mason, type Piece, type Solid } from './walls.ts';
 
 const LAYER_KINDS = 7;
 /** Art pixels by which what stands on a wall may miss its top, where the ground is uneven. */
@@ -92,7 +92,7 @@ export class Buildings {
       return moved && this.#mason.makes(moved.make) ? { ...moved, shift: object.align } : undefined;
     }
     // The tops of towers are blocks that belong to a roof.
-    if (!isPlain(object) && !isRoof(object)) return undefined;
+    if (!(isBare(object) && isMasonry(object)) && !isRoof(object)) return undefined;
     const kind = this.kind(object);
     const what = (object.roof ? undefined : pieceOf(kind)) ?? solidOf(kind);
     return what && this.#mason.makes(what.make) ? what : undefined;

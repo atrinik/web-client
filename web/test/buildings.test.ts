@@ -223,3 +223,11 @@ test('a wall that rises through a road over its tile is drawn once more from the
   it.show(none, new Map([at(0, { '0,0': tileOf() })]));
   assert.equal(walls(0, 0).length, 0);
 });
+
+test('walls and blocks that a map calls items are shapes as well, but nothing with a name', () => {
+  const ITEM = 3;
+  const { on } = look(SETS, {
+    '0,0': tileOf(one(SOUTH, { layer: ITEM, double: true })), '2,0': tileOf(one('fwall_stone.d.101', { layer: ITEM })), '4,0': tileOf(one(SOUTH, { layer: ITEM, name: 'A model of a wall' })), '6,0': tileOf(one(SOUTH, { layer: 6 })),
+  });
+  assert.deepEqual([0, 2, 4, 6].map((x) => on(x, 0).some((each) => each['shapes'] || each['faces'])), [true, true, false, false]);
+});

@@ -81,10 +81,13 @@ export const solidOf = (kind: Kind | undefined): Solid | undefined => (kind?.sha
 
 /** Whether an object is nothing but a wall. Whatever else it is or does has to show as the server sent it. */
 export const isPlain = (object: MapObject): boolean => object.layer % 7 === LayerKind.WALL && !object.align && isBare(object);
-/** The same wherever it is on its tile: maps move walls to its back edges, and may call those items. */
+/** The same on any layer and wherever it is on its tile: maps move walls to its back edges, and call some of them items. */
 export const isBare = (object: MapObject): boolean => object.flags === 0
   && !(object.animated || object.part !== undefined || object.name || object.alpha !== undefined || object.rotate || object.zoom
     || object.target || object.glow || object.roof || object.door || object.exit || object.emitter);
+
+/** The layers on which maps have walls and blocks: some of those are items to them. */
+export const isMasonry = ({ layer }: MapObject): boolean => [LayerKind.ITEM, LayerKind.ITEM2, LayerKind.WALL].some((kind) => kind === layer % 7);
 
 /** Whether a face is a door in a wall. The server calls other things doors too, such as the flap of a bar. */
 export const isDoor = (face: string): boolean => /^(?:door_wood|door_lock|gate_lock|curtain)\d/.test(face);
