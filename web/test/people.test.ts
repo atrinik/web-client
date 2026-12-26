@@ -1091,7 +1091,8 @@ test('what burns in a hand is where the picture of this moment has the weapon, a
   let clock = 0;
   const burning = async (figure: Figure, count = 40) => {
     await scene.look(count, figure);
-    scene.scene.cast(clock += 1000, clock);
+    // Always at the same of the four pictures of standing.
+    scene.scene.cast(clock += 1200, clock);
     return [...scene.world.effects.values()].filter(({ end }) => end === undefined).map((one) => one as unknown as { position: [number, number]; height: number; subLayer: number; to: { position: [number, number]; height: number } });
   };
   const [axe, ...more] = await burning(person());
@@ -1101,8 +1102,22 @@ test('what burns in a hand is where the picture of this moment has the weapon, a
   assert.ok(right(axe.to.position) > right(axe.position) && right(axe.position) > 0, 'to the right of the feet');
   assert.ok(axe.to.height > axe.height && axe.height > 0, 'and up');
   assert.equal(axe.position[0] + axe.position[1], 5, 'at the depth of the feet');
-  const [behind] = await burning(person({ animated: { speed: 1, direction: 1, flags: 0, state: 0 } }));
-  assert.notEqual(behind!.subLayer, undefined);
+  const facing = async (direction: number) => (await burning(person({ animated: { speed: 1, direction, flags: 0, state: 0 } })))[0]!.subLayer;
+  const orders = [await facing(1), await facing(2), await facing(3), await facing(4), await facing(5), await facing(6), await facing(7), await facing(8)];
+  assert.equal(new Set(orders).size, 2, 'before the body, and behind it when somebody looks away');
+  // The renderer counts heights from the ground under the hand, which may be another than that under the feet.
+  const atEdge = async () => {
+    const [{ height, to }] = await burning({ ...person(), x: 2.48 }) as [Awaited<ReturnType<typeof burning>>[number]];
+    return { height, tip: to.height, body: [...scene.scene.labels()].find(({ who }) => who === 7)!.spot.height };
+  };
+  const flat = await atEdge();
+  const stepped = place(INGO());
+  const raised = tile();
+  (stepped.levels.get(0) as Map<number, Tile>).set(tileKey(3, 2), { ...raised, height: 10, objects: new Map([...raised.objects].map(([layer, one]) => [layer, { ...one, height: 10 }])) });
+  scene.show(stepped);
+  const step = await atEdge();
+  assert.ok(step.body > flat.body, 'the body is a little higher there');
+  for (const end of ['height', 'tip'] as const) assert.ok(Math.abs(step[end] + 10 - step.body - (flat[end] - flat.body)) < 1e-6, `the ${end} stays at the body`);
   const [bow, ...rest] = await burning(person({ shoots: true }));
   assert.ok(bow && rest.length === 0, 'now only the bow');
 });
