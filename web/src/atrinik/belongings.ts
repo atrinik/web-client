@@ -234,9 +234,11 @@ export class Belongings implements Inventory {
 
   /** The world tells the player something. What came of using or taking a thing also shows where they look: on a phone the inventory covers the messages. */
   told(text: string): void {
-    const meant = [...this.#waiting.values()].filter(({ errand }) => errand === 'use' || errand === 'take' || errand === 'takeAll');
-    for (const waiting of meant) waiting.isTold = true;
-    if (meant.length > 0) this.refused.value = { text };
+    // The server answers in order, and says this right before.
+    const meant = [...this.#waiting.values()].find(({ errand }) => errand === 'use' || errand === 'take' || errand === 'takeAll');
+    if (!meant) return;
+    meant.isTold = true;
+    this.refused.value = { text };
   }
 
   #tell(text: string): void {

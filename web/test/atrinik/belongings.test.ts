@@ -239,6 +239,22 @@ test('what the world says about taking something shows over the window, and no o
   assert.deepEqual([own.refused.value, notes.length], [{ text: 'You have enough of them.' }, before]);
 });
 
+test('what the world says about one heap is no reason for the next one', () => {
+  const { own, notes, open, done } = start();
+  own.lying.value = [lies(20, { others: 1 }), lies(21, { others: 1 })];
+  own.takeAll();
+  open(20, [SWORD]);
+  done(1);
+  own.told('You have enough of them.');
+  done(2);
+  done(3);
+  assert.equal(notes.length, 0);
+  open(21, [LAMP]);
+  done(4);
+  done(5);
+  assert.match(notes.at(-1)!, /too heavy/);
+});
+
 test('what is left after taking all is told about', () => {
   const { own, notes, open, done } = start();
   own.meet(lies(20, { others: 2 }));
