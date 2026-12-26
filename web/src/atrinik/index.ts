@@ -323,7 +323,7 @@ class AtrinikConnection implements Connection {
     socket.binaryType = 'arraybuffer';
     socket.onopen = () => {
       opened?.();
-      this.#send({ case: 'hello', value: { features: [Feature.WORLD, Feature.WALKING, Feature.CORRECTIONS, Feature.CHARACTERS, Feature.ITEMS, Feature.FIGHTING, Feature.SPEED, Feature.TALKING, Feature.TRADE] } });
+      this.#send({ case: 'hello', value: { features: [Feature.WORLD, Feature.WALKING, Feature.CORRECTIONS, Feature.CHARACTERS, Feature.ITEMS, Feature.FIGHTING, Feature.SPEED, Feature.TALKING, Feature.TRADE, Feature.FIGURES] } });
     };
     socket.onmessage = ({ data }) => this.#receive(data);
     socket.onclose = () => this.#end(this.#reached ? 'the connection was cut' : 'the server cannot be reached', 'cut');

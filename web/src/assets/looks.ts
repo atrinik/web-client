@@ -29,6 +29,8 @@ export interface Looks {
   readonly roles: Readonly<Record<Body, ReadonlyMap<string, readonly { readonly shape: string; readonly areas: readonly number[] }[]>>>;
 }
 
+/** How long people hold what they shoot with after a shot. */
+export const BOW_MS = 3000;
 /** Nobody is told more. */
 const MOST_PARTS = 20;
 const MOST_COLOURS = 4;
