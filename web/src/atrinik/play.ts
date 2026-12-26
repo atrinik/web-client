@@ -128,7 +128,10 @@ export class Play implements AnyPlay {
     }
     if (target) {
       this.condition = this.effects = new Own({
-        now: link.now, face: (image) => this.#pack.value?.face(image, false), note: (text) => this.note(text), announce: (text) => (this.announcement.value = { text, color: 'ffe066' }),
+        now: link.now, face: (image) => this.#pack.value?.face(image, false), note: (text) => this.note(text), announce: (text) => {
+          this.announcement.value = { text, color: 'ffe066' };
+          world.magic.rises(link.now());
+        },
       });
       this.combat = new Combat({
         now: link.now, ask: (thing, attack) => {
