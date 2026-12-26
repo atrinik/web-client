@@ -59,7 +59,8 @@ test('blocks and walls are told apart, and both can be of a storey', () => {
   assert.equal(solidOf(KINDS.of('wall_round.104'))?.round, true);
   const object = { layer: LayerKind.WALL, face: 1, flags: 0 };
   assert.deepEqual([heightOf(solidOf(block)!, object), heightOf(solidOf(block)!, { ...object, double: true })], [24, 50]);
-  assert.equal(pieceOf(KINDS.of('wall_high.111')), undefined, 'battlements stay pictures');
+  assert.equal(pieceOf(KINDS.of('wall_high.111'))?.battlements, true);
+  assert.equal(pieceOf(KINDS.of('wall_spiked.111')), undefined, 'what has something unknown on top stays a picture');
 });
 
 test('what has no picture yet stays as it was, but for the stone that the page draws itself', () => {

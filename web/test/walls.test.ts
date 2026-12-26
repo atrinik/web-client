@@ -20,7 +20,7 @@ test('the names of the pieces say what stands on which side', () => {
 });
 
 test('every other piece stays a picture', () => {
-  for (const name of ['', 'x', 'wall_stone_fence.111', 'doorway_stone1.111', 'wall_spiked.111', 'wall_stone4.d.121', 'wall_stone4.111', 'wall_wood1.d.111', 'wall_stone4_w3.111', 'xwall_stone4.d.111', 'wall_high.111', 'fwall_stone.d.101', 'roof_brick.111']) {
+  for (const name of ['', 'x', 'wall_stone_fence.111', 'doorway_stone1.111', 'wall_spiked.111', 'wall_stone4.d.121', 'wall_stone4.111', 'wall_wood1.d.111', 'wall_stone4_w3.111', 'xwall_stone4.d.111', 'fwall_stone.d.101', 'roof_brick.111']) {
     assert.equal(pieceOf(name), undefined, name);
   }
   assert.deepEqual(['door_wood1.111', 'gate_lock1.111', 'curtain1.111', 'door_bar1.111', 'secret_door1.111'].map(isDoor), [true, true, true, false, false]);

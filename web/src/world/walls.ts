@@ -24,6 +24,8 @@ const CAP = { high: 2.5, out: 0.04 } as const;
 const SLAB = { tiles: 4, margin: 0.25 } as const;
 /** The upright edge of a cap shows this much of the picture, in tiles. */
 const EDGE = 0.18;
+/** The battlements of a wall: how far below and above its height they start and end, and what part of a tile is between two. */
+const BATTLEMENTS = { low: 3, high: 5, gap: [0.3, 0.7] } as const;
 /** Art pixels of the soft shade below a cap and below a roof, and how dark it is. */
 const UNDER = { nothing: { high: 4, dark: 0.26 }, roof: { high: 8, dark: 0.42 } } as const;
 
@@ -52,6 +54,9 @@ export interface Piece {
   readonly height: number;
   /** Tiles. */
   readonly thickness: number;
+  readonly battlements?: true;
+  /** Art pixels to the right by which it is moved from its place, mostly to the back edge of its tile. */
+  readonly shift?: number;
 }
 /** Masonry that fills its tile, or all but a corner of it. */
 export interface Solid extends Form {
@@ -64,23 +69,28 @@ const makeOf = ({ name, material, dye, planned, cap }: Kind): Make => {
   return { material, cap, ...(dye && { dye }), ...(drawn !== undefined && Object.hasOwn(DRAWN, drawn) && { drawn }) };
 };
 
-/** The wall that a picture shows, or nothing for all others. Battlements stay pictures. */
+/** The wall that a picture shows, or nothing for all others, such as one with something unknown on top. */
 export const pieceOf = (kind: Kind | undefined): Piece | undefined => {
-  if (kind?.shape !== 'wall' || kind.top !== undefined) return undefined;
+  if (kind?.shape !== 'wall' || (kind.top !== undefined && kind.top !== 'battlements')) return undefined;
   const what = kind.opening ?? 'wall';
-  return { make: makeOf(kind), south: kind.south ? what : undefined, east: kind.east ? what : undefined, height: kind.height, thickness: kind.thickness };
+  return { make: makeOf(kind), south: kind.south ? what : undefined, east: kind.east ? what : undefined, height: kind.height, thickness: kind.thickness, ...(kind.top && { battlements: true }) };
 };
 /** The block that a picture shows. */
 export const solidOf = (kind: Kind | undefined): Solid | undefined => (kind?.shape === 'block' ? { make: makeOf(kind), height: kind.height }
   : kind?.shape === 'cut' || kind?.shape === 'round' ? { make: makeOf(kind), height: kind.height, without: kind.without, round: kind.shape === 'round' } : undefined);
 
 /** Whether an object is nothing but a wall. Whatever else it is or does has to show as the server sent it. */
-export const isPlain = (object: MapObject): boolean => object.layer % 7 === LayerKind.WALL && object.flags === 0
-  && !(object.animated || object.part !== undefined || object.name || object.align || object.alpha !== undefined || object.rotate || object.zoom
+export const isPlain = (object: MapObject): boolean => object.layer % 7 === LayerKind.WALL && !object.align && isBare(object);
+/** The same wherever it is on its tile: maps move walls to its back edges, and may call those items. */
+export const isBare = (object: MapObject): boolean => object.flags === 0
+  && !(object.animated || object.part !== undefined || object.name || object.alpha !== undefined || object.rotate || object.zoom
     || object.target || object.glow || object.roof || object.door || object.exit || object.emitter);
 
 /** Whether a face is a door in a wall. The server calls other things doors too, such as the flap of a bar. */
 export const isDoor = (face: string): boolean => /^(?:door_wood|door_lock|gate_lock|curtain)\d/.test(face);
+
+/** Whether it is one that nobody sees through: shut, and without bars. */
+export const isShut = (face: string): boolean => /^door_(?:wood|lock)\d+\.1\d1$/.test(face);
 
 /** How high above its foot the wall goes on over a door. */
 export const LINTEL = 45;
@@ -127,6 +137,8 @@ export interface Ends {
   readonly right: boolean;
   readonly far: boolean;
   readonly near: boolean;
+  /** Whether it goes on round a corner only, at the front end of its one side. */
+  readonly turns?: boolean;
   /** Which sides of the wall have the sky only behind them, as over a room before them. Then the top shows the light from there. */
   readonly behind?: { readonly south: boolean; readonly east: boolean };
 }
@@ -165,26 +177,28 @@ export class Mason {
     return [...(drawn === undefined ? [material] : []), ...(cap === 'own' || cap === 'none' ? [] : [cap])].map((name) => this.materials?.get(name)).every((found) => found !== undefined);
   }
 
-  /** `foot` is how high the wall starts above the ground of the map, so that its pattern runs on from below. */
-  wall({ make, south, east, thickness }: Piece, height: number, foot: number, joins: Joins, above: Above, ends: Ends, at: Spot): { readonly shapes: readonly [WallShapeInput]; readonly faces: readonly FaceInput[] } {
+  /** `foot` is how high the wall starts above the ground of the map, so that its pattern runs on from below; it is darker at its foot only if it `stands` there. */
+  wall({ make, south, east, thickness, battlements }: Piece, height: number, foot: number, joins: Joins, above: Above, ends: Ends, at: Spot, stands = true): { readonly shapes: readonly [WallShapeInput]; readonly faces: readonly FaceInput[] } {
     const side = (what: Side, joined: boolean) => (what === undefined ? joined ? 'joined' : 'open' : what === 'wall' ? 'solid' : this.#hole(what, make));
-    const capped = above === 'nothing' && make.cap !== 'none';
-    const high = capped ? height - CAP.high : height;
+    const crowned = above === 'nothing' && battlements;
+    const capped = above === 'nothing' && !battlements && make.cap !== 'none';
+    const high = crowned ? height - BATTLEMENTS.low : capped ? height - CAP.high : height;
     const faces: FaceInput[] = [];
-    if (above !== 'wall') this.#under(south !== undefined, east !== undefined, high, UNDER[above], faces);
+    if (above !== 'wall' && !crowned) this.#under(south !== undefined, east !== undefined, high, UNDER[above], faces);
+    if (crowned) this.#crown(make, south !== undefined, east !== undefined, high, foot, thickness, at, faces);
     if (capped) this.#cap(make, south !== undefined, east !== undefined, high, thickness, joins, ends, at, faces);
     return {
       shapes: [{
-        kind: 'wall', south: side(south, joins.south), east: side(east, joins.east), height: high, thickness, material: this.#stone(make), soften: height < LOW ? 0 : SOFTEN, base: over(foot, REPEAT.rise),
+        kind: 'wall', south: side(south, joins.south), east: side(east, joins.east), height: high, thickness, material: this.#stone(make), soften: height < LOW || !stands ? 0 : SOFTEN, base: over(foot, REPEAT.rise),
       }],
       faces,
     };
   }
 
   /** A block, without what the blocks before it hide. Its top shows the light of the tile `light`, from its own. */
-  block(solid: Solid, height: number, foot: number, hidden: Hidden, at: Spot, light: Spot = [0, 0]): readonly FaceInput[] {
+  block(solid: Solid, height: number, foot: number, hidden: Hidden, at: Spot, light: Spot = [0, 0], stands = true): readonly FaceInput[] {
     const { make } = solid;
-    const sides = { south: this.#side(make, UPRIGHT.south), east: this.#side(make, UPRIGHT.east), tiles: REPEAT.tiles, rise: REPEAT.rise, bright: UPRIGHT, soften: height < LOW ? 0 : SOFTEN };
+    const sides = { south: this.#side(make, UPRIGHT.south), east: this.#side(make, UPRIGHT.east), tiles: REPEAT.tiles, rise: REPEAT.rise, bright: UPRIGHT, soften: height < LOW || !stands ? 0 : SOFTEN };
     return block(solid, height, over(foot, REPEAT.rise), hidden, sides, { texture: this.#slab(make, false), uv: (x, y) => slabUv(at, x, y), lightTile: light }, at);
   }
 
@@ -217,8 +231,10 @@ export class Mason {
         normal: way === 'south' ? [0, 1, 0] : [1, 0, 0], shade: [light, light, light, light], lightTile: way === 'south' ? [0, 1] : [1, 0],
       });
     };
-    const [start, end] = [ends.west ? 0 : -CAP.out, ends.right ? 1 : front];
-    const [far, near] = [ends.far ? 0 : -CAP.out, ends.near ? 1 : front];
+    const [start, end] = [ends.west ? 0 : -CAP.out, ends.right && !ends.turns ? 1 : front];
+    const [far, near] = [ends.far ? 0 : -CAP.out, ends.near && !ends.turns ? 1 : front];
+    // The next wall has the rest of the edge.
+    const round = ends.turns ? 1 : front;
     if (south && east) {
       level(start, back, front, front, true, toSouth);
       level(back, far, front, back, false, toEast);
@@ -227,16 +243,55 @@ export class Mason {
     } else if (south) {
       level(start, back, end, front, true, toSouth);
       upright('south', start, end);
-      if (!ends.right) upright('east', back, front);
+      if (!ends.right || ends.turns) upright('east', back, round);
     } else if (east) {
       level(back, far, front, near, false, toEast);
       upright('east', far, near);
-      if (!ends.near) upright('south', back, front);
+      if (!ends.near || ends.turns) upright('south', back, round);
     } else {
       level(back, back, front, front, true, toSouth);
       if (!joins.south) upright('south', back, front);
       if (!joins.east) upright('east', back, front);
     }
+  }
+
+  /** The bare top of the wall over a door, which shows once the roof on it is away. The tile of a door has the light from outside, so it takes that of the room. */
+  lid({ make, south, thickness }: Piece, height: number): FaceInput {
+    const [x, y] = south === undefined ? [1 - thickness, 0] : [0, 1 - thickness];
+    const [along, across] = [1 / REPEAT.tiles, (thickness * 48) / (2 * REPEAT.rise)];
+    return {
+      texture: this.#side(make, make.cap === 'own' ? 1 : 1.1), corners: [[x, y, height], [1, y, height], [1, 1, height], [x, 1, height]], normal: [0, 0, 1], wallTop: true,
+      uvs: south === undefined ? [[0, 0], [0, across], [along, across], [along, 0]] : [[0, 0], [along, 0], [along, across], [0, across]], lightTile: south === undefined ? [-1, 0] : [0, -1],
+    };
+  }
+
+  /** What rises from a wall with battlements: at both ends of each side, so that those of two tiles are one. */
+  #crown(make: Make, south: boolean, east: boolean, low: number, foot: number, thickness: number, [x, y]: Spot, out: FaceInput[]): void {
+    const high = low + BATTLEMENTS.low + BATTLEMENTS.high;
+    const [back, [from, to]] = [1 - thickness, BATTLEMENTS.gap];
+    const { tiles, rise } = REPEAT;
+    const [into, tall] = [Math.min(over(foot + low, rise), rise - high + low), high - low];
+    const [v0, v1] = [1 - (into + tall) / rise, 1 - into / rise];
+    const box = (x0: number, y0: number, x1: number, y1: number, front: Spot, gap = false) => {
+      const stone = { south: this.#side(make, UPRIGHT.south), east: this.#side(make, UPRIGHT.east), top: this.#side(make, 1.1) };
+      const [left, right] = [(over(x, tiles) + x0) / tiles, (over(x, tiles) + x1) / tiles];
+      const [near, far] = [(over(-y - 1, tiles) + 1 - y1) / tiles, (over(-y - 1, tiles) + 1 - y0) / tiles];
+      const flat = (z: number) => out.push({ texture: stone.top, corners: [[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]], uvs: [[left, v0], [right, v0], [right, v1], [left, v1]], normal: [0, 0, 1], wallTop: true, lightTile: front });
+      if (gap) return flat(low);
+      flat(high);
+      out.push(
+        { texture: stone.south, corners: [[x0, y1, high], [x1, y1, high], [x1, y1, low], [x0, y1, low]], uvs: [[left, v0], [right, v0], [right, v1], [left, v1]], normal: [0, 1, 0], lightTile: front },
+        { texture: stone.east, corners: [[x1, y1, high], [x1, y0, high], [x1, y0, low], [x1, y1, low]], uvs: [[near, v0], [far, v0], [far, v1], [near, v1]], normal: [1, 0, 0], lightTile: front },
+      );
+    };
+    if (south) box(0, back, from, 1, [0, 1]);
+    if (east) box(back, 0, 1, from, [1, 0]);
+    // What is between them has the light from the same side.
+    if (south) box(from, back, to, 1, [0, 1], true);
+    if (east) box(back, from, 1, to, [1, 0], true);
+    if (south) box(to, back, 1, 1, [0, 1]);
+    if (east) box(back, to, 1, 1, [1, 0]);
+    if (!south && !east) box(back, back, 1, 1, [0, 1]);
   }
 
   /** What was made under a name, or makes it. */

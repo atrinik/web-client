@@ -22,10 +22,10 @@ const stateOf = (levels: Levels): MapState => ({
   generation: 1, info: { name: '', music: '', weather: '', region: '', regionId: '', path: '' }, width: 17, height: 17,
   player: { x: 4, y: 4, level: 0, subLayer: 0 }, position: [4, 4], levels: new Map([...levels].map(([level, tiles]) => [level, new Map(tiles)])),
 });
-function start(walls: Mason = mason()) {
+function start(walls: Mason = mason(), faces: readonly string[] = FACES) {
   const world = new FakeWorld();
   const art: Sprites = {
-    get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 60 } }), loading: () => false, outline: () => undefined, pieces: () => undefined, name: (face) => FACES[face] ?? '',
+    get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 60 } }), loading: () => false, outline: () => undefined, pieces: () => undefined, name: (face) => faces[face] ?? '',
   };
   const scene = new Scene(world as unknown as World, art, [] as AnimationEntry[], new Cover({ whole: true, version: 1, stops: () => 0, height: () => 0 }), walls);
   let now = 0;
@@ -175,4 +175,52 @@ test('light reaches all of the top of a tower', () => {
   assert.deepEqual(buildings.pieces(tileOf(roof('fwall_stone.d.101'))), []);
   assert.equal(buildings.pieces(tileOf(thing('fwall_stone.d.101'))), undefined);
   assert.equal(buildings.pieces(tileOf(thing('wall_stone4.d.111')))?.length, 1);
+});
+
+const at = (level: number, tiles: Record<string, Tile>) => [level, new Map(Object.entries(tiles).map(([spot, tile]) => [tileKey(...spot.split(',').map(Number) as [number, number]), tile] as const))] as const;
+const look = (faces: string[], tiles: Record<string, Tile>, upstairs: Record<string, Tile> = {}) => {
+  const it = start(mason(), faces);
+  const all = new Map([at(0, tiles), at(1, upstairs)]);
+  it.show(all, all, true);
+  return { ...it, on: (x: number, y: number, level = 0) => [...it.world.objects.values()].filter((each) => each['tile'][0] === x && each['tile'][1] === y && each['level'] === level) };
+};
+const SOUTH = 'wall_stone4.d.111';
+const SETS = ['', 'wall_stone4.d.111', 'wall_stone4.d.131', 'door_wood1.111', 'door_wood1.112', 'wall_high.111', 'wall_high.131', 'fwall_stone.d.101'];
+const one = (face: string, more: Partial<MapObject> = {}): MapObject => ({ layer: WALL, face: SETS.indexOf(face), flags: 0, ...more });
+const south = () => tileOf(one(SOUTH, { double: true }));
+
+
+test('a shut door shows nothing of itself behind the next wall, and all of itself again without that', () => {
+  const door = tileOf(one('door_wood1.111', { door: true }));
+  const { on, show } = look(SETS, { '0,0': south(), '1,0': door, '2,0': south() });
+  const width = () => on(1, 0).find((each) => !each['shapes'])!['frame'].width;
+  assert.equal(width(), 24);
+  const less = new Map([at(0, { '0,0': south(), '1,0': door })]);
+  show(less, new Map([at(0, { '2,0': tileOf() })]));
+  assert.equal(width(), 48);
+  const open = look(SETS, { '0,0': south(), '1,0': tileOf(one('door_wood1.112', { door: true })), '2,0': south() });
+  assert.deepEqual(open.on(1, 0).map((each) => each['shapes'] ? each['z'] : each['frame'].width).sort(), [45, 48], 'one sees through an open one');
+});
+
+test('stone is darker at its foot only where it stands on the ground', () => {
+  const { on } = look(SETS, { '0,0': south(), '3,3': tileOf(one('fwall_stone.d.101', { double: true })) }, { '0,0': south(), '1,0': south(), '3,3': tileOf(one('fwall_stone.d.101', { double: true })) });
+  const soft = (x: number, y: number, level: number) => on(x, y, level)[0]!['shapes'][0].soften > 0;
+  assert.deepEqual([soft(0, 0, 0), soft(0, 0, 1), soft(1, 0, 1)], [true, false, true]);
+  const shade = (level: number) => on(3, 3, level)[0]!['faces'].find((face: { shade?: number[] }) => face.shade)!.shade;
+  assert.deepEqual([shade(0)[2] < 1, shade(1)], [true, [1, 1, 1, 1]]);
+});
+
+test('battlements rise at both ends of a side, unless something is on the wall', () => {
+  const { on } = look(SETS, { '0,0': tileOf(one('wall_high.131')) });
+  const [wall] = on(0, 0);
+  assert.equal(wall!['shapes'][0].height, 63);
+  const tops = wall!['faces'].filter((face: { wallTop?: true }) => face.wallTop).map(({ corners }: { corners: number[][] }) => [corners[0]![0], corners[1]![0], corners[0]![2]]);
+  assert.deepEqual(tops, [[0, 0.3, 71], [0.3, 0.7, 63], [0.7, 1, 71]]);
+});
+
+test('a wall that is moved on its tile is drawn there, and goes on only into others that are', () => {
+  const moved = () => tileOf(one('wall_stone4.d.111', { align: 18, height: 9 }));
+  const { on } = look(SETS, { '0,0': moved(), '1,0': moved(), '2,0': tileOf(one('wall_stone4.d.111')) });
+  assert.deepEqual(on(0, 0).map(({ offset, z }) => [offset, z]), [[[18, 0], 9]]);
+  assert.deepEqual([0, 1].map((x) => on(x, 0)[0]!['shapes'][0].east), ['joined', 'open']);
 });

@@ -1322,15 +1322,16 @@ test('walls that are or do anything else stay the pictures that the server sent'
   }
 });
 
-test('the wall goes on over a door, which stays its own picture', () => {
+test('the wall goes on behind a shut door, which stays its own picture', () => {
   const { show, on, scene } = masonry();
   const beside = { '0,0': tile([wall(SOUTH)]), '2,0': tile([wall(SOUTH)]) };
   const door = object(WALL, DOOR, { door: true });
   show(state(0, 0, { 0: { ...beside, '1,0': tile([door]) } }));
-  const [picture, lintel] = [on(1, 0).find((each) => !each['shapes'])!, on(1, 0).find((each) => each['shapes'])!];
+  const [picture, behind] = [on(1, 0).find((each) => !each['shapes'])!, on(1, 0).find((each) => each['shapes'])!];
   assert.equal(picture['showThrough'], HIDDEN.door);
   assert.equal(scene.find(picture['id'])?.object.face, DOOR);
-  assert.deepEqual([lintel['z'], lintel['shapes'][0].height, lintel['shapes'][0].south, lintel['pickable']], [45, 2.5, 'solid', false]);
+  assert.deepEqual([behind['z'], behind['shapes'][0].height, behind['shapes'][0].south, behind['pickable']], [0, 47.5, 'solid', false]);
+  assert.ok(behind['rank'] < picture['rank'], 'a shut door is before all of it');
   show(state(0, 0, { 0: { ...beside } }));
   assert.equal(on(1, 0).length, 0, 'the lintel goes with the door');
   show(state(0, 0, { 0: { ...beside, '1,0': tile([object(WALL, FLAP, { door: true })]) } }));

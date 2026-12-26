@@ -20,7 +20,7 @@ import { heightOfRoof, isRoof, Roofer, roofOf, type Fall, type Roof } from './ro
 import { Quarry, rockOf, type Rock } from './rocks.ts';
 import { People } from './people.ts';
 import { pivotOf } from './pivot.ts';
-import { hang, isDoor, isPlain, type Mason, type Piece } from './walls.ts';
+import { hang, heightOf, isDoor, isPlain, type Mason, type Piece } from './walls.ts';
 import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Off, type Tile } from './map.ts';
 
 export { TILE_HEIGHT, TILE_WIDTH };
@@ -780,7 +780,7 @@ export class Scene implements Drawn {
           const actor = who === undefined ? undefined : this.#actors.get(who);
           if (actor?.id === id) loose.set(who!, { actor, object: placed.object });
           // What is cut into pieces goes at once: they would show through each other.
-          else if (isItem(placed.object) && !this.#upper.has(id)) lost.push({ id, spot: spotOf(level, key, placed.object), object: placed.object });
+          else if (isItem(placed.object) && !this.#upper.has(id) && !this.#buildings.has(id)) lost.push({ id, spot: spotOf(level, key, placed.object), object: placed.object });
           else this.#remove(id);
         }
         if (drawn?.get(key)?.size === 0) drawn.delete(key);
@@ -856,12 +856,21 @@ export class Scene implements Drawn {
     const foot = this.#rest(level, key) + floorOf(tile, subLayer) + (object.height ?? 0) + level * STOREY;
     const { surface, lift } = this.#footingOf(level, key, tile, object);
     const id = this.#next++;
-    const rest: WorldObjectInput = { id, level, surface, tile: [tileX(key), tileY(key)], anchor: 'standing', rank: LayerKind.WALL, subLayer: subLayer * 2, z: lift };
+    const rest: WorldObjectInput = {
+      id, level, surface, tile: [tileX(key), tileY(key)], anchor: 'standing', rank: object.layer % LAYER_KINDS, subLayer: subLayer * 2, z: lift, ...(object.align && { offset: [object.align, 0] }),
+    };
+    const up = shape && 'thickness' in shape ? this.#roadOver(level, tile, key, surface, lift) : Infinity;
+    const over = up < (shape ? heightOf(shape, object) : 0) ? { id: this.#next++, up } : undefined;
     // What stands below ends along the front edges of a tile, but the cut front of a tower ends before them, and it would show inside.
-    if (shape) this.#buildings.add(id, shape, object, foot, { ...rest, ...(object.roof && !('without' in shape && shape.without === 'front') && { overhead: true }) });
+    if (shape) this.#buildings.add(id, shape, object, foot, { ...rest, ...(object.roof && !('without' in shape && shape.without === 'front') && { overhead: true }) }, over);
     else if (rock) this.#rocky.set(id, { rock, foot, rest });
     else this.#roofed.set(id, { roof: roof!, foot, rest: { ...rest, overhead: true } });
-    this.#placed.set(id, { id, level, x: tileX(key), y: tileY(key), object });
+    const placed = { id, level, x: tileX(key), y: tileY(key), object };
+    this.#placed.set(id, placed);
+    if (over) {
+      this.#placed.set(over.id, placed);
+      this.#upper.set(id, [over.id]);
+    }
     const layers = this.#tiles.get(level) ?? new Map<number, Map<number, number>>();
     this.#tiles.set(level, layers);
     layers.set(key, (layers.get(key) ?? new Map<number, number>()).set(object.layer, id));
@@ -909,12 +918,16 @@ export class Scene implements Drawn {
 
   /** Draws the walls and roofs on these tiles, and those that end there. */
   #join(changed: ReadonlyMap<number, ReadonlySet<number>>): void {
-    // A wall also looks as what stands on it lets it.
+    // A wall also looks as what stands on it lets it, and is darker at its foot if it stands on none.
     const all = new Map<number, Set<number>>();
-    for (const [level, keys] of changed) for (const below of [level, level - 1]) {
-      const around = all.get(below) ?? new Set<number>();
-      all.set(below, around);
-      for (const key of keys) for (const [dx, dy] of AROUND) around.add(tileKey(tileX(key) + dx, tileY(key) + dy));
+    const on = (level: number) => {
+      const around = all.get(level) ?? new Set<number>();
+      all.set(level, around);
+      return around;
+    };
+    for (const [level, keys] of changed) for (const key of keys) {
+      on(level + 1).add(key);
+      for (const around of [on(level), on(level - 1)]) for (const [dx, dy] of AROUND) around.add(tileKey(tileX(key) + dx, tileY(key) + dy));
     }
     for (const [level, around] of all) {
       for (const key of around) {
@@ -926,7 +939,7 @@ export class Scene implements Drawn {
           const rocky = this.#rocky.get(id);
           if (rocky) this.#carve(rocky, level, x, y);
           const { object } = this.#placed.get(id)!;
-          if (object.door && isDoor(this.#name(object))) this.#buildings.frame(id, level, x, y);
+          if (object.door && isDoor(this.#name(object))) this.#buildings.frame(id, this.#name(object), level, x, y);
           const hung = this.#hung.get(id);
           if (hung) this.#hang(hung, this.#buildings.pieces(this.#state!.levels.get(level)!.get(key)!) ?? []);
         }
@@ -1135,13 +1148,18 @@ export class Scene implements Drawn {
    */
   #parapet(input: WorldObjectInput, level: number, tile: Tile, key: number, id: number): WorldObjectInput | undefined {
     const { surface = 0, z = 0, frame, pivot } = input;
-    if (input.anchor !== 'standing' || !frame || !pivot || input.scale || input.rotation || input.alpha !== undefined || input.glow || !isOver(tile, surface)) return undefined;
-    const foot = (this.#floor(level, surface, key) ?? 0) + z;
-    const above = floorsOf(tile).flatMap((_, at) => (at > surface ? this.#floor(level, at, key) ?? [] : [])).filter((road) => road > foot);
-    const up = Math.min(...above) - foot;
+    if (input.anchor !== 'standing' || !frame || !pivot || input.scale || input.rotation || input.alpha !== undefined || input.glow) return undefined;
+    const up = this.#roadOver(level, tile, key, surface, z);
     const height = pivot[1] - up;
     if (!(height > 0)) return undefined;
     return { ...input, id, z: z + up, frame: { ...frame, height: Math.min(frame.height, height) }, pivot: [pivot[0], height] };
+  }
+
+  /** How far above the foot of what stands on a surface the next road over its own tile is. */
+  #roadOver(level: number, tile: Tile, key: number, surface: number, z: number): number {
+    if (!isOver(tile, surface)) return Infinity;
+    const foot = (this.#floor(level, surface, key) ?? 0) + z;
+    return Math.min(...floorsOf(tile).flatMap((_, at) => (at > surface ? this.#floor(level, at, key) ?? [] : [])).filter((road) => road > foot)) - foot;
   }
 
   /** What an object stands on. A floor is a surface itself. */
