@@ -214,7 +214,9 @@ dyes for sale on themselves. It needs the same as `e2e:dyes`, and the head of `e
 The server has to know resting. It needs the same two variables, and the command puts everybody beside rats in the sewers.
 
 `npm run e2e:island -- chromium` lets two people on the new server play the island where new characters begin, from waking up on the ship to Brynknot, one with mouse and keys
-and one with a finger, except that the test itself chooses where they walk. The server needs a world with triggers and `-start=deserted_tutorial_island.ship_lower_deck,0,1,2`. It takes some minutes, and needs `ATRINIK_INVITE_FILE` only.
+and one with a finger, except that the test itself chooses where they walk. The server needs a world with triggers. Since its version 1.55 new characters begin there by themselves; an
+older one needs `-start=deserted_tutorial_island.ship_lower_deck,0,1,2`. It takes some minutes, and needs `ATRINIK_INVITE_FILE` only. All the other runs on the new server begin in Brynknot,
+for which a newer server needs `-start=overworld,0,36,1651`.
 
 The gateway's `-record DIRECTORY` keeps what a local server sends, for decoder
 tests. Use it with throwaway accounts only.
