@@ -2,7 +2,7 @@ import { Slot, type Condition, type Figure } from '@atrinik/play-protocol';
 import type { Gear, GearPart } from '../assets/looks.ts';
 
 /** What the page calls the places where something is worn. */
-const SLOTS: { readonly [One in Slot]?: string } = {
+export const PLACES: { readonly [One in Slot]?: string } = {
   [Slot.NECK]: 'neck', [Slot.HEAD]: 'head', [Slot.CLOAK]: 'cloak', [Slot.WEAPON]: 'weapon', [Slot.BODY]: 'body', [Slot.SHIELD]: 'shield', [Slot.BRACERS]: 'bracers',
   [Slot.BELT]: 'belt', [Slot.HANDS]: 'hands', [Slot.RIGHT_RING]: 'right_ring', [Slot.LEGS]: 'legs', [Slot.LEFT_RING]: 'left_ring', [Slot.RANGED]: 'ranged', [Slot.FEET]: 'feet',
   [Slot.AMMUNITION]: 'ammunition', [Slot.LIGHT]: 'light', [Slot.TOOL]: 'tool', [Slot.TALISMAN]: 'talisman',
@@ -10,7 +10,7 @@ const SLOTS: { readonly [One in Slot]?: string } = {
 
 /** The parts of somebody's figure, without those worn at places that the page does not know. */
 const partsOf = ({ parts }: Pick<Figure, 'parts'>): readonly GearPart[] => parts.flatMap(({ slot, name, colours, magic }) => {
-  const place = SLOTS[slot];
+  const place = PLACES[slot];
   return place === undefined ? [] : [{ slot: place, name, colours: [...colours], magic }];
 });
 const isSameList = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((each, at) => each === b[at]);

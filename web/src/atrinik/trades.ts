@@ -1,9 +1,9 @@
 import { batch, computed, signal, type ReadonlySignal } from '@preact/signals';
-import { MAXIMUM_ACCEPTED, Refused_Reason as Reason, type Item, type Offer, type Price, type Trade as Told } from '@atrinik/play-protocol';
+import { MAXIMUM_ACCEPTED, Refused_Reason as Reason, Service_Kind, type Item, type Offer, type Price, type Trade as Told } from '@atrinik/play-protocol';
 import { plain } from '../play/markup.ts';
 import type { Thing } from '../play/inventory.ts';
 import type { Counter, Deal, Stall, Trade, Ware } from '../play/trade.ts';
-import { calledOf, coins, priceOf, spellFacts } from './facts.ts';
+import { calledOf, coins, dyesOf, listed, priceOf, spellFacts } from './facts.ts';
 import { dealRefusal, type Bargain } from './words.ts';
 
 /** A new window, another price and the answer to the last request take no click for so long: it was meant for what showed before. */
@@ -219,12 +219,14 @@ export class Trades implements Trade {
     }
     if (gets.case !== 'item') return [];
     const item = gets.value;
-    const { face, called, facts, text, study } = this.#market.show(item);
+    const { face, called, facts, text, study, spots } = this.#market.show(item);
     return [{
-      ...terms, name: called, face, facts, text, ...(study && { study }),
+      ...terms, name: called, face, facts, text, ...(study && { study }), ...(spots && { spots }),
       deal: (count) => {
         const what = calledOf({ ...item, count: item.count * count });
-        return none ?? this.#deal('buy', 'Buy', price, count, costs, what, `You buy ${what} for {sum}.`, () => this.#market.accept(id, count, price, 0));
+        const deal = none ?? this.#deal('buy', 'Buy', price, count, costs, what, `You buy ${what} for {sum}.`, () => this.#market.accept(id, count, price, 0));
+        // The number that the player chooses counts purchases, and one of them can give several.
+        return item.count > 1 && !none ? { ...deal, comes: `You get ${what}.` } : deal;
       },
     }];
   }
@@ -232,7 +234,7 @@ export class Trades implements Trade {
   #service(offer: Offer, carried: ReturnType<Market['carried']>, prices: Window['prices']): Ware[] {
     const { id, gets, price, costs } = offer;
     if (gets.case !== 'service') return [];
-    const { name, description, image, forItem } = gets.value;
+    const { name, description, image, forItem, kind } = gets.value;
     const terms = this.#terms(offer);
     const none: Deal | undefined = terms.most === 0 ? { label: 'Have it done', after: '', gives: '', problem: 'Not to be had any more.' } : undefined;
     const ware = { ...terms, name: signed(plain(name)), face: image === '' ? undefined : this.#market.face(image), facts: [], text: plain(description) };
@@ -252,15 +254,16 @@ export class Trades implements Trade {
         // As many of the stack as there are, unless the player wants fewer.
         const some = Math.min(count, one.item.count);
         const its = calledOf({ ...one.item, count: some });
-        return this.#deal('serve', 'Have it done', one.price, some, costs, `${what}, ${its}`, `${signed(what)}: done with ${its} for {sum}.`, () => this.#market.accept(id, some, one.price, one.item.id));
+        const deal = this.#deal('serve', 'Have it done', one.price, some, costs, `${what}, ${its}`, `${signed(what)}: done with ${its} for {sum}.`, () => this.#market.accept(id, some, one.price, one.item.id));
+        return kind === Service_Kind.WASH ? { ...deal, comes: `All its dyes will be gone: ${listed(dyesOf(one.item))}.` } : deal;
       },
     }];
   }
 
   #sold(keeper: number, item: Item, thing: Thing, price: bigint): Ware {
-    const { called, face, facts, text, study } = thing;
+    const { called, face, facts, text, study, spots } = thing;
     return {
-      id: `item ${item.id}`, name: called, face, facts, text, ...(study && { study }), price: `${priceOf(price)}${item.count > 1 ? ' each' : ''}`, note: '', most: item.count, hasAll: item.count > 1,
+      id: `item ${item.id}`, name: called, face, facts, text, ...(study && { study }), ...(spots && { spots }), price: `${priceOf(price)}${item.count > 1 ? ' each' : ''}`, note: '', most: item.count, hasAll: item.count > 1,
       deal: (count) => {
         const what = calledOf({ ...item, count });
         return this.#deal('sell', 'Sell', price, count, [], what, `You sell ${what} for {sum}.`, () => this.#market.sell(keeper, item.id, count, price));

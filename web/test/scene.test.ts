@@ -7,8 +7,8 @@ import { Cover, type Structure, type Structured } from '../src/world/cover.ts';
 import { HIDDEN, lamp, LIGHTING, serverLight } from '../src/world/look.ts';
 import { tileKey, type MapObject, type MapState, type MapUpdate, type Tile } from '../src/world/map.ts';
 import { Scene, type Sprites } from '../src/world/scene.ts';
-import type { Pieces } from '../src/assets/art.ts';
-import { asShape, mason } from './kinds-table.ts';
+import type { Outline, Pieces, Sprite } from '../src/assets/art.ts';
+import { asShape, mason, MATERIALS } from './kinds-table.ts';
 import { Grid } from '../src/world/grid.ts';
 import { fixed } from '../src/world/sky.ts';
 import { Stage } from '../src/world/magic/stage.ts';
@@ -2141,4 +2141,29 @@ test('only what lies on the layers of spells loses its picture, and a trap or a 
     assert.equal(drawn(30).length, kind === EFFECT ? 0 : 1, `layer ${kind}`);
   }
   assert.equal(cast(100, { level: 0, x: 1, y: 0, height: 5000 })[0]!['height'], 4096, 'as high as the renderer takes');
+});
+
+test('a new picture of an item stands on its foot, in the size for the zoom and with an outline as wide as others', () => {
+  const file = (id: number, detail: number, foot: readonly [number, number]) => ({ texture: { id } as never, frame: { x: 0, y: 0, width: 20 * detail, height: 25 * detail }, fine: { detail, foot } });
+  const sprite: Sprite = { ...file(90, 2, [18, 40]), half: file(91, 1, [9, 20]) };
+  const old = { texture: { id: 1 } as never, frame: { x: 0, y: 0, width: 48, height: 23 } };
+  const line: Outline = { sprite: { texture: { id: 92 } as never, frame: { x: 0, y: 0, width: 24, height: 29 } }, points: [] };
+  const art: Sprites = { get: (face) => (face === 5 ? sprite : old), loading: () => false, outline: () => line, pieces: () => undefined, name: () => 'x' };
+  const world = new FakeWorld();
+  const materials = { ...MATERIALS, fine: false } as { fine: boolean };
+  const scene = new Scene(world as unknown as World, art, [], new Cover(), mason(materials as never));
+  scene.apply({ state: state(0, 0, { 0: { '3,4': tile([object(FLOOR, 1), object(ITEM, 5)]), '4,4': tile([object(FLOOR, 1), object(ITEM, 5, { zoom: [200, 200] })]) } }), reset: true, changed: new Map(), hits: [] }, new Set(), 0);
+  const looks = (x: number) => [...world.objects.values()].filter(({ texture, tile: at }) => texture.id >= 90 && at[0] === x).map(({ texture, pivot, scale }) => [texture.id, pivot, scale]);
+  // The foot is on the middle of the tile, half a tile above its front corner.
+  assert.deepEqual([looks(3), looks(4)], [[[91, [9, 32], [1, 1]]], [[91, [9, 26], [2, 2]]]]);
+  materials.fine = true;
+  scene.refresh(20);
+  world.submit();
+  assert.deepEqual([looks(3), looks(4)], [[[90, [18, 64], [0.5, 0.5]]], [[90, [18, 52], [1, 1]]]], 'at once, with everything loaded');
+  for (const { id } of [...scene.lying()]) scene.reveal(id, { outline: scene.outline(id) });
+  assert.deepEqual([looks(3)[1], looks(4)[1]], [[92, [11, 34], [1, 1]], [92, [11, 28], [2, 2]]]);
+  materials.fine = false;
+  scene.refresh(40);
+  world.submit();
+  assert.deepEqual([looks(3), looks(4)], [[[91, [9, 32], [1, 1]]], [[91, [9, 26], [2, 2]]]], 'and without the old outlines');
 });

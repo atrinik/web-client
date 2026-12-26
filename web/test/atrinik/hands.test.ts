@@ -188,6 +188,6 @@ test('the window has the spells and skills by name', () => {
 });
 
 test('all kinds of requests together are never more than the server allows', () => {
-  // Things, and shots and slots; a target, a talk and two of a trade.
-  assert.ok(MOST > 6 && MOST + HAND_REQUESTS + 4 <= MAXIMUM_ITEM_REQUESTS);
+  // Things, and shots and slots; a target, sitting down, a talk and two of a trade.
+  assert.ok(MOST > 6 && MOST + HAND_REQUESTS + 5 <= MAXIMUM_ITEM_REQUESTS);
 });

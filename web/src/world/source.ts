@@ -52,7 +52,7 @@ export interface WorldSource {
   shot?: number;
   /** Who else is there, asked for each frame after `own`. Without it they are objects on the tiles. */
   others?(now: number): readonly Figure[];
-  /** Who has something else above the head, by `who`, asked for each frame after `others`. */
+  /** Who has something else above the head, by `who`, and by `OWN_SIGN` for the player's character. Asked for each frame after `others`. */
   signs?(now: number): ReadonlyMap<number, Sign>;
   /** What there is of magic, hits and conditions. Without it spells keep their pictures. */
   readonly magic?: Magic;

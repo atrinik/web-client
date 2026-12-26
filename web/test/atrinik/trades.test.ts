@@ -245,3 +245,23 @@ test('an answer that comes after the end is told among the messages', () => {
 test('prices are exact', () => {
   assert.deepEqual([350_000n, 1_234_567n, 400n, 100_500n, 12_000_000n, 20n].map(priceOf), ['3 silver, 50 copper', '12 silver, 34.567 copper', '0.4 copper', '1 silver, 0.5 copper', '1 gold, 20 silver', '0.02 copper']);
 });
+
+test('a purchase can give several, for things as well as for money', () => {
+  const { open, ware, asked } = start();
+  open([{ id: 5, price: 20_000n, costs: [goods(70, 'chalk', { count: 2 })], gets: { case: 'item', value: goods(505, 'pot', { count: 3 }) } }]);
+  const one = ware('buy', '3 pots').deal(2);
+  assert.deepEqual([one.label, one.comes, one.gives], ['Buy for 40 copper', 'You get 6 pots.', '4 chalks']);
+  one.run!();
+  assert.deepEqual(asked.at(-1)!.slice(0, 3), ['accept', 5, 2], 'the number counts purchases');
+});
+
+test('washing names the thing and the dyes that go', () => {
+  const { open, ware, asked } = start([goods(1, 'cloak', { dyes: ['woad', '', 'dark_madder'], dyeColours: [0x01203060, 0, 0x01a03020] }), goods(2, 'ring')]);
+  open([service(8, 'washing', 0n, { kind: Service_Kind.WASH, forItem: true })], { prices: [{ item: 1, offer: 8, price: 0n }] });
+  const wash = ware('services', 'Washing');
+  assert.deepEqual([wash.things!.map(({ name }) => name), wash.price, wash.deal(1).run], [['cloak'], 'free', undefined]);
+  const deal = wash.deal(1, 1);
+  assert.deepEqual([deal.label, deal.comes], ['Have it done for free', 'All its dyes will be gone: woad and dark madder.']);
+  deal.run!();
+  assert.deepEqual(asked.at(-1), ['accept', 8, 1, 0n, 1]);
+});

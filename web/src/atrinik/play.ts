@@ -1,4 +1,4 @@
-import { signal } from '@preact/signals';
+import { signal, type Signal } from '@preact/signals';
 import { Line_Kind, type ClientMessage, type Line as Said, type Place } from '@atrinik/play-protocol';
 import { colorOf, plain } from '../play/markup.ts';
 import type { Line, Play as AnyPlay, WorldView } from '../play/play.ts';
@@ -8,11 +8,14 @@ import { Chart } from '../world/chart.ts';
 import type { MapState } from '../world/map.ts';
 import { Belongings, type Asked } from './belongings.ts';
 import { Combat } from './combat.ts';
-import { canReach, faceOf } from './found.ts';
+import { bagFaceOf, canReach } from './found.ts';
+import { Dyes } from './dyes.ts';
 import { Hands, type Handled } from './hands.ts';
+import type { Look } from './others.ts';
 import { Own } from './own.ts';
 import type { Pack } from './pack.ts';
 import { Quests } from './quests.ts';
+import { Rest } from './rest.ts';
 import { Steering } from './steering.ts';
 import { Talks } from './talks.ts';
 import { Trades } from './trades.ts';
@@ -44,6 +47,8 @@ export interface Link {
   use(arrival: number, at: Spot): void;
   /** Asks for something with items; missing if the server has none. Returns the number of the request. */
   ask?: ((asked: Asked) => number) | undefined;
+  /** The server knows dyeing. */
+  readonly dyes?: boolean | undefined;
   /** Asks for a target; missing if the server knows no fighting. Returns the number of the request. */
   target?: ((thing: number, attack: boolean) => number) | undefined;
   /** Sends a request of a talk, which gets its number; missing if the server knows no talking. Returns the number. */
@@ -52,6 +57,8 @@ export interface Link {
   trade?: ((message: (request: number) => Traded) => number) | undefined;
   /** Sends a shot, a spell or a change of a quick slot; missing if the server knows no fighting. Returns the number of the request. */
   act?: ((asked: Handled) => number) | undefined;
+  /** Asks to sit down or to stand up; missing if the server knows no resting. Returns the number of the request. */
+  sit?: ((down: boolean) => number) | undefined;
 }
 
 /** A character on the new server. What it cannot do yet is left out. */
@@ -72,6 +79,7 @@ export class Play implements AnyPlay {
   /** Takes what is open or within reach. */
   readonly takeAll?: () => void;
   readonly combat?: Combat;
+  readonly resting?: Rest;
   /** All of these are the same. */
   readonly hands?: Hands;
   readonly shooting?: Hands;
@@ -83,9 +91,12 @@ export class Play implements AnyPlay {
   readonly talk?: Talks;
   readonly trade?: Trades;
   readonly journal?: Quests;
+  readonly dyeing?: Dyes;
   /** Talks to the target, or to whoever is near. */
   readonly greet?: () => void;
   readonly notice = signal<Notice | undefined>(undefined);
+  /** What the character looks like to others. */
+  readonly #look: Signal<Look>;
   readonly #pack = signal<Pack | undefined>(undefined);
   chart = new Chart();
   view: WorldView | undefined;
@@ -99,11 +110,20 @@ export class Play implements AnyPlay {
     this.character = character;
     this.world = world;
     this.#link = link;
-    const { ask, target, talk: speak, trade: deal, act } = link;
+    this.#look = signal(world.ownLook);
+    const look = this.#look;
+    const { ask, target, talk: speak, trade: deal, act, sit } = link;
     if (ask) {
-      const inventory = this.inventory = new Belongings({ ask, face: (item) => this.#pack.value && faceOf(this.#pack.value, item), note: (text) => this.note(text) });
+      const inventory = this.inventory = new Belongings({ ask, face: (item) => this.#pack.value && bagFaceOf(this.#pack.value, item), note: (text) => this.note(text), dyes: link.dyes ? (chosen) => this.dyeing!.start(chosen) : undefined });
       inventory.lying.value = world.within;
       this.takeAll = () => inventory.takeAll();
+    }
+    const own = this.inventory;
+    if (link.dyes && own) {
+      this.dyeing = new Dyes({
+        now: link.now, carried: () => own.carried(), details: (item) => own.details(item), dye: (...asked) => own.dye(...asked),
+        get look() { return look.value; }, note: (text) => this.note(text),
+      });
     }
     if (target) {
       this.condition = this.effects = new Own({
@@ -113,7 +133,10 @@ export class Play implements AnyPlay {
         },
       });
       this.combat = new Combat({
-        now: link.now, ask: target, get: (id) => world.being(id), all: () => world.beings(), follow: (goal) => this.moving.follow(goal), note: (text) => this.note(text),
+        now: link.now, ask: (thing, attack) => {
+          if (attack) this.resting?.acts();
+          return target(thing, attack);
+        }, get: (id) => world.being(id), all: () => world.beings(), follow: (goal) => this.moving.follow(goal), note: (text) => this.note(text),
         get spot() { return world.walk.spot; }, get ground() { return world.walkable?.groundNow; }, get own() { return world.id; },
       });
     }
@@ -129,7 +152,7 @@ export class Play implements AnyPlay {
           const number = pack.animation(look.animation);
           return number === undefined ? { face: pack.face(look.image || look.animation, false) } : { animation: { number } };
         },
-        face: (item) => this.#pack.value && faceOf(this.#pack.value, item), follow: (goal) => this.moving.follow(goal), note: (text) => this.note(text),
+        face: (item) => this.#pack.value && bagFaceOf(this.#pack.value, item), follow: (goal) => this.moving.follow(goal), note: (text) => this.note(text),
       });
       this.journal = new Quests({ now: link.now, face: (image) => this.#pack.value?.face(image, false), tell: (text) => this.#write({ kind: 0, color: 'f0c274', text }) });
       this.greet = () => {
@@ -141,10 +164,25 @@ export class Play implements AnyPlay {
     const { combat: fight, condition: state } = this;
     if (act && things && fight && state) {
       this.hands = this.shooting = this.slots = this.crafts = new Hands({
-        now: link.now, ask: act, get enemy() { return fight.enemy; }, get facing() { return world.facing; }, get mana() { return state.mana.now; }, get skills() { return state.skills; },
+        now: link.now, ask: (asked) => {
+          if (asked.case !== 'setQuickSlot') this.resting?.acts();
+          return act(asked);
+        }, get enemy() { return fight.enemy; }, get facing() { return world.facing; }, get mana() { return state.mana.now; }, get skills() { return state.skills; },
         carried: (id) => things.get(id), worn: (slot) => things.worn(slot), face: (image) => this.#pack.value?.face(image, false), refuse: (text) => things.refuse(text),
       });
       this.cooldown = this.hands.cooldown;
+    }
+    if (sit) {
+      this.resting = new Rest({
+        now: link.now, ask: sit,
+        settle: () => {
+          this.moving.sit();
+          fight?.rest();
+          this.hands?.rest();
+        },
+      });
+      // Whoever comes back into the world may have been sitting all the time.
+      this.resting.saw(world.sits);
     }
     if (deal && things) {
       this.trade = new Trades({
@@ -185,8 +223,16 @@ export class Play implements AnyPlay {
     });
     const { combat, condition } = this;
     world.player = {
-      get foe() { return combat?.foe; }, get health() { return condition?.percent; }, saw: () => combat?.saw(),
-      want: (at) => this.moving.want(at), locked: (level, x, y) => this.#refuse(`${level} ${x} ${y}`), jumped: () => this.moving.forget(),
+      get foe() { return combat?.foe; }, get health() { return condition?.percent; }, knocked: () => this.inventory?.refuse('A hit made you stand up. To strike back, attack again (C).'),
+      saw: () => {
+        combat?.saw();
+        this.resting?.saw(world.sits);
+      },
+      want: (at) => {
+        const direction = this.moving.want(at);
+        if (direction) this.resting?.walks();
+        return direction;
+      }, locked: (level, x, y) => this.#refuse(`${level} ${x} ${y}`), jumped: () => this.moving.forget(), looks: () => (this.#look.value = world.ownLook),
       reaches: (found) => { if (this.inventory) this.inventory.lying.value = found; },
     };
     world.changed = (state) => {
@@ -210,6 +256,7 @@ export class Play implements AnyPlay {
 
   /** The character has died, and is at its safe place by now. */
   died(by: string): void {
+    this.world.died();
     this.moving.forget();
     this.note(`${by === '' ? 'You have died.' : `You have been killed by ${by}.`} You wake up at a safe place, and are weak for a while.`);
     this.announcement.value = { text: 'You have died', color: 'ff6b5e', dark: by === '' ? '' : `Killed by ${by}` };
@@ -271,6 +318,7 @@ export class Play implements AnyPlay {
     this.#next = before.#next;
     if (before.journal) this.journal?.resume(before.journal);
     if (this.slots && before.slots) this.slots.row.value = before.slots.row.value;
+    if (before.dyeing?.waits.value) this.note('The connection was lost before the server answered. Your things show whether the last one was dyed.');
     if (before.trade?.doubt) this.note(before.trade.doubt);
   }
 
