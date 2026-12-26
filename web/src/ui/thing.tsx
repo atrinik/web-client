@@ -84,7 +84,7 @@ export function Settled({ thing, children }: { thing: Pick<Thing, 'isComing'>; c
     return () => clearTimeout(timer);
   }, []);
   if (!thing.isComing || isLate.value) isThere.current = true;
-  return <div class={isThere.current ? 'settled' : 'settled waits'}>{children}</div>;
+  return <div class={isThere.current ? 'answered' : 'answered waits'}>{children}</div>;
 }
 
 /** A thing with all that can be done with it. */

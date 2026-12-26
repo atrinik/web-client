@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import type { World } from '@seraphinastudios/tilewright-render';
-import { COLOURS, fakeFigures, FEET_AT, FILES, LOOKS_FILE, OLDER, OUTFITS } from './fake-figures.ts';
+import { COLOURS, fakeFigures, FEET_AT, FILES, LOOKS_FILE, OLD_AND_NEW, OLDER, OUTFITS, SITTING, WIDTH, WOMAN_SITS } from './fake-figures.ts';
 import { FakeWorld, type Any } from './fake-world.ts';
 import { figureFiles, lookOf } from '../src/assets/figures.ts';
 import { partsOf, type Gear } from '../src/assets/looks.ts';
@@ -10,6 +10,8 @@ import type { AnimationEntry } from '../src/assets/animations.ts';
 import { Cover } from '../src/world/cover.ts';
 import { tileKey, type MapObject, type MapState, type Tile } from '../src/world/map.ts';
 import { Scene } from '../src/world/scene.ts';
+import { restAt, type Posture } from '../src/world/poses.ts';
+import { OWN_SIGN } from '../src/world/signs.ts';
 import type { Figure, Live } from '../src/world/source.ts';
 import { Mason } from '../src/world/walls.ts';
 import type { At, Magic } from '../src/world/magic/magic.ts';
@@ -67,12 +69,12 @@ function start(bytes?: number, files = FILES, patience?: number) {
   let clock = 0;
   const show = (state: MapState, reset = false) => scene.apply({ state, reset: reset || scene.state === undefined, changed: new Map([...state.levels].map(([level, tiles]) => [level, new Set(tiles.keys())])), hits: [] }, new Set(), clock);
   /** What the own character wears, as [slot, picture]. */
-  const own = { gear: undefined as Gear | undefined, shoots: false };
+  const own = { gear: undefined as Gear | undefined, shoots: false, seats: undefined as ReadonlyMap<number, Posture> | undefined };
   const wear = (...worn: (readonly [slot: string, picture: string])[]) => (own.gear = { parts: worn.flatMap(([slot, picture]) => partsOf(files.looks!, slot, picture)), conditions: [] });
   const frame = (others?: readonly Figure[], { passed = 16, zoom = 2, live = undefined as Live | undefined } = {}) => {
     clock += passed;
     scene.frame(clock, live, others);
-    scene.dress(clock, zoom, own.gear, own.shoots);
+    scene.dress(clock, zoom, own.gear, own.shoots, own.seats);
     world.submit();
     for (const { id, texture, animation } of world.objects.values()) for (const each of animation?.frames ?? [{ texture }]) {
       if (each.texture?.id >= 900_000) assert.ok(store.textures.has(each.texture.id), `object ${id} shows texture ${each.texture.id}, which is gone`);
@@ -690,14 +692,25 @@ test('no picture that shows is ever gone, with hardly any room and many who come
 
 test('the files of the people are taken whole or not at all', async (context) => {
   const answers: Record<string, unknown> = { man: FILES.files.fine.man, woman: FILES.files.fine.woman, 'man.half': FILES.files.half.man, 'woman.half': FILES.files.half.woman, outfits: OUTFITS, looks: LOOKS_FILE };
+  const asked: string[] = [];
   context.mock.method(console, 'warn', () => {});
   context.mock.method(globalThis, 'fetch', async (url: string) => {
+    asked.push(url);
     const found = answers[/figures\/(.*)\.json$/.exec(url)![1]!];
     // A site without them answers with its page.
     return found ? Response.json(found) : new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } });
   });
   // Never `deepEqual` for whole files: to tell how two of them differ takes all memory.
-  assert.ok(isDeepStrictEqual(await figureFiles('https://play.test/x?y'), { ...FILES, base: 'https://play.test/figures/' }), 'the files as they are');
+  const files = async (address = 'https://play.test/') => {
+    const { sitting, ...rest } = (await figureFiles(address))!;
+    return { sitting: sitting!, rest };
+  };
+  const { sitting, rest: first } = await files('https://play.test/x?y');
+  assert.ok(isDeepStrictEqual(first, { ...FILES, base: 'https://play.test/figures/' }), 'the files as they are');
+  assert.equal(asked.some((name) => name.includes('sit')), false, 'those of people who sit come when somebody does');
+  await assert.rejects(sitting('fine', 'man'), /no man\.sit/);
+  answers['woman.sit.half'] = { small: true };
+  assert.deepEqual(await sitting('half', 'woman'), { small: true });
   answers['outfits'] = { ...OUTFITS, version: 2 };
   assert.ok(await figureFiles('https://play.test/') === undefined, 'a new form of the lists');
   answers['outfits'] = OUTFITS;
@@ -705,7 +718,7 @@ test('the files of the people are taken whole or not at all', async (context) =>
   for (const looks of [{ ...LOOKS_FILE, version: 2 }, { ...LOOKS_FILE, items: { axe: [['axe', 'no such colour']] } }, undefined]) {
     answers['looks'] = looks;
     const { looks: _, ...rest } = FILES;
-    assert.ok(isDeepStrictEqual(await figureFiles('https://play.test/'), { ...rest, base: 'https://play.test/figures/' }), 'without the list of items there are people all the same');
+    assert.ok(isDeepStrictEqual((await files()).rest, { ...rest, base: 'https://play.test/figures/' }), 'without the list of items there are people all the same');
   }
   delete answers['woman'];
   assert.ok(await figureFiles('https://play.test/') === undefined, 'the files of one body are missing');
@@ -1212,4 +1225,190 @@ test('a crowd that changes clothes all the time does not fill the memory with lo
     assert.equal(figures.dressed('fine', plain, dyed(0), false), first, 'what is asked for again stays');
   }
   assert.notEqual(figures.dressed('fine', plain, dyed(1), false), second, 'and the rest is forgotten');
+});
+
+/** Somebody who sits down at tick 1000, seen for so many ticks. */
+const sitting = (ticks: number, name = 'Anna'): Posture => ({ name, began: 1000, seated: 1030, tick: 1000 + ticks });
+/** The library that a picture is from: 1 to 4 for those who stand, 5 to 8 for those who sit. */
+const libraryOf = ({ animation }: Any): number => Math.floor(animation.frames[0].texture.id / 1_000_000);
+/** The strip a picture is on, and where. */
+const frameOf = ({ animation }: Any): readonly [id: number, x: number] => [animation.frames[0].texture.id, animation.frames[0].frame.x];
+
+test('whoever sits down goes there picture by picture, and stands up the same way', async () => {
+  const stage = start(undefined, SITTING);
+  const { show, frame, settle, own, scene, world } = stage;
+  const anna = other(7, somebody('human_male', { name: 'Anna' }));
+  const drawn = () => [...world.objects.values()].find(({ tile, rank }) => rank === LIVING && tile[0] === 2)!;
+  const head = () => [...scene.labels()].find(({ who }) => who === 7)!.spot.height;
+  show(place());
+  await settle([anna]);
+  const high = head();
+  assert.equal(libraryOf(drawn()), 1);
+  assert.ok(!stage.asked.some((name) => name.includes('sit')), 'nothing is loaded for it before');
+  // The first time everything has to come first, and nobody jumps for it.
+  own.seats = new Map([[7, sitting(1)]]);
+  await settle([anna]);
+  assert.equal(libraryOf(drawn()), 5);
+  const seen: (readonly [number, number])[] = [];
+  for (let ticks = 1; ticks <= 34; ticks += 1) {
+    own.seats = new Map([[7, sitting(ticks)]]);
+    frame([anna], { passed: 50 });
+    assert.equal(drawn().animation.frames.length, 1);
+    if (seen.at(-1)?.join() !== frameOf(drawn()).join()) seen.push(frameOf(drawn()));
+  }
+  // Five from one strip and three from another, from left to right, and then comes the first of the rest.
+  const strips = [...new Set(seen.map(([id]) => id))];
+  assert.deepEqual(seen.map(([id, x]) => [strips.indexOf(id), x / WIDTH]), [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4], [1, 0], [1, 1], [1, 2], [2, 0]]);
+  assert.equal(high - head(), 11, 'the name comes down');
+  // Standing up shows for less than half a second.
+  own.seats = undefined;
+  let up = 0;
+  for (; up < 20; up += 1) {
+    frame([anna], { passed: 50 });
+    if (libraryOf(drawn()) === 1) break;
+    assert.ok(head() < high);
+  }
+  assert.ok(up >= 5 && up <= 8, `${up} frames`);
+  assert.equal(head(), high);
+});
+
+test('a step or a blow ends sitting at once', async () => {
+  for (const flags of [MOVES, STRIKES]) {
+    const { show, frame, settle, own, world } = start(undefined, SITTING);
+    const [still, does] = [other(7, somebody('human_male', { name: 'Anna' })), other(7, somebody('human_male', { name: 'Anna', flags }), flags === MOVES ? 2.1 : 2)];
+    const drawn = () => [...world.objects.values()].find(({ tile, rank }) => rank === LIVING && tile[0] === 2)!;
+    show(place());
+    own.seats = new Map([[7, sitting(40)]]);
+    await settle([still]);
+    assert.equal(libraryOf(drawn()), 5);
+    own.seats = undefined;
+    frame([does], { passed: 50 });
+    assert.equal(libraryOf(drawn()), 1);
+  }
+});
+
+test('whoever is seen to sit already does not stand first', async () => {
+  const { show, frame, settle, own, people, scene } = start(undefined, SITTING);
+  const [anna, bo] = [other(7, somebody('human_male', { name: 'Anna' })), other(8, somebody('human_male', { name: 'Bo' }), 4)];
+  show(place());
+  own.seats = new Map([[7, sitting(200)]]);
+  await settle([anna]);
+  own.seats = new Map([[7, sitting(200)], [8, sitting(200, 'Bo')]]);
+  const seen = new Set<string>();
+  for (let left = 60; left > 0; left -= 1) {
+    frame([anna, bo], { passed: 16 });
+    await pause();
+    const who = people().find(({ tile }) => tile[0] === 4);
+    if (who && who.animation.frames[0].texture.id >= 1_000_000) seen.add(`${libraryOf(who)}`);
+  }
+  assert.deepEqual([...seen], ['5']);
+  assert.equal(scene.pending, 0);
+});
+
+test('without files for it, or while they are missing, whoever rests stands', async () => {
+  for (const files of [FILES, { ...FILES, sitting: () => Promise.reject(new Error('not in this test')) }]) {
+    const { show, settle, own, people } = start(undefined, files);
+    show(place());
+    own.seats = new Map([[7, sitting(200)]]);
+    await settle([other(7, somebody('human_female', { name: 'Anna' }))]);
+    assert.deepEqual(people().map(libraryOf), [2]);
+  }
+});
+
+test('the own character sits as well, with what it wears, near and far, and changes its pose', async () => {
+  const { show, frame, settle, own, wear, scene, world, composed } = start(undefined, SITTING);
+  const state = place({ '0,0': somebody('human_female', { name: 'Anna' }) });
+  const live: Live = { level: 0, x: 0, y: 0, jump: 0, label: 'Anna' };
+  const drawn = () => [...world.objects.values()].find(({ tile, rank }) => rank === LIVING && tile[0] === 0)!;
+  show(state);
+  wear(['weapon', 'axe.1']);
+  await settle(undefined, { live });
+  own.seats = new Map([[OWN_SIGN, sitting(100)]]);
+  await settle(undefined, { live, passed: 50 });
+  assert.equal(libraryOf(drawn()), 6);
+  assert.ok(scene.labels().next().value);
+  const before = composed.length;
+  wear(['weapon', 'spear.1']);
+  await settle(undefined, { live });
+  assert.ok(composed.length > before);
+  assert.equal(libraryOf(drawn()), 6);
+  await settle(undefined, { live, zoom: 1 });
+  assert.equal(libraryOf(drawn()), 8, 'the small pictures');
+  // Every moment of a minute and more has its picture, with no other in between: she changes between poses with longer and shorter ways down.
+  for (let left = 30; left > 0; left -= 1) frame(undefined, { live, zoom: 1, passed: 50 });
+  const shown = new Map<string, string>();
+  for (let ticks = 100; ticks < 2300; ticks += 4) {
+    own.seats = new Map([[OWN_SIGN, sitting(ticks)]]);
+    frame(undefined, { live, zoom: 1, passed: 200 });
+    if (ticks % 40 === 0) await pause();
+    assert.equal(libraryOf(drawn()), 8, `tick ${ticks}`);
+    const [action, at] = restAt('woman', sitting(ticks), (name) => WOMAN_SITS[name]);
+    const [id, x] = frameOf(drawn());
+    const key = `${id} ${x}`;
+    const wanted = `${action} ${at}`;
+    assert.equal(shown.get(key) ?? wanted, wanted, `tick ${ticks}`);
+    shown.set(key, wanted);
+  }
+  assert.equal(new Set(shown.values()).size, shown.size, 'and each has only one');
+  assert.ok(['rest_2', 'turn_2_4', 'rest_4', 'rest_6'].every((action) => [...shown.values()].some((one) => one.startsWith(action))), [...shown.values()].join());
+});
+
+test('somebody who becomes another body while standing up just stands', async () => {
+  const { show, frame, settle, own, people } = start(undefined, SITTING);
+  const [woman, man] = ['human_female', 'human_male'].map((kind, at) => [other(7, somebody(kind, { name: 'Anna' })), other(8 + at, somebody(kind, { name: 'Bo' }), 4)] as const) as unknown as [Any, Any];
+  show(place());
+  // Both files are there, and she sits to the side, for which a man has no pictures.
+  own.seats = new Map([[7, sitting(800)], [8, sitting(800, 'Bo')], [9, sitting(800, 'Bo')]]);
+  await settle([man[0], man[1]]);
+  await settle([woman[0], man[1]]);
+  for (let left = 30; left > 0; left -= 1) frame([woman[0], man[1]], { passed: 50 });
+  own.seats = new Map([[9, sitting(800, 'Bo')]]);
+  frame([woman[0], man[1]], { passed: 50 });
+  assert.equal(libraryOf(people().find(({ tile }) => tile[0] === 2)!), 6, 'on the way up');
+  frame([man[0], man[1]], { passed: 50 });
+  assert.ok(libraryOf(people().find(({ tile }) => tile[0] === 2)!) < 5);
+});
+
+test('a thing that has no pictures for those who sit does not keep its wearer from sitting', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  const { rules, wear, show, settle, own, world } = start(undefined, SITTING);
+  const live: Live = { level: 0, x: 0, y: 0, jump: 0, label: 'Anna' };
+  show(place({ '0,0': somebody('human_female', { name: 'Anna' }) }));
+  wear(['weapon', 'axe.1']);
+  rules.fails = (name) => name.includes('axe.sit');
+  await settle(undefined, { live });
+  own.seats = new Map([[OWN_SIGN, sitting(100)]]);
+  await settle(undefined, { live, passed: 50 });
+  assert.equal(libraryOf([...world.objects.values()].find(({ tile, rank }) => rank === LIVING && tile[0] === 0)!), 6);
+});
+
+test('files of two releases can meet, of which one knows fewer poses', async () => {
+  for (const [from, to] of [[1, 2], [2, 1]] as const) for (const rises of [false, true]) {
+    const { rules, show, frame, settle, own, people } = start(undefined, OLD_AND_NEW);
+    const anna = other(7, somebody('human_female', { name: 'Anna' }));
+    const sits = () => libraryOf(people()[0]!) > 4;
+    show(place());
+    own.seats = new Map([[7, sitting(100)]]);
+    // The pictures of the other size take longer than their file.
+    rules.waits = (name) => name === `woman.${to}.sit.png`;
+    await settle([anna], { zoom: from, passed: 50 });
+    for (let left = 30; left > 0; left -= 1) {
+      frame([anna], { zoom: from, passed: 50 });
+      await pause();
+    }
+    assert.ok(sits());
+    for (let left = 5; left > 0; left -= 1) {
+      frame([anna], { zoom: to });
+      await pause();
+      if (rises) own.seats = undefined;
+    }
+    if (rises) continue;
+    rules.waits = () => false;
+    for (let left = 10; left > 0; left -= 1) {
+      frame([anna], { zoom: to });
+      await pause();
+    }
+    await settle([anna], { zoom: to });
+    assert.ok(sits());
+  }
 });

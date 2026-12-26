@@ -20,6 +20,8 @@ import type { Amount, Ground, Stage } from './magic/stage.ts';
 import type { Land, Weather } from './magic/weather.ts';
 import type { SkyTime } from './sky.ts';
 import type { Label } from './names.ts';
+import type { Posture } from './poses.ts';
+import { OWN_SIGN } from './signs.ts';
 import type { Figure, Live } from './source.ts';
 import { Grid, KEPT, Sent, STOREY, TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
 import { heightOfRoof, isRoof, Roofer, roofOf, type Fall, type Roof } from './roofs.ts';
@@ -307,7 +309,27 @@ export class Scene implements Drawn {
   }
 
   /** Gives the new people their pictures; see `People.frame`. */
-  dress(clock: number, zoom: number, gear?: Gear, shoots?: boolean): void { this.#people?.frame(clock, zoom, (id) => this.#fades.hold(id), gear, shoots); }
+  dress(clock: number, zoom: number, gear?: Gear, shoots?: boolean, seats?: ReadonlyMap<number, Posture>): void {
+    this.#people?.frame(clock, zoom, (id) => this.#fades.hold(id), gear, shoots, seats && seats.size > 0 ? this.#seated(seats) : undefined);
+  }
+
+  /** The same by the numbers of what is drawn. */
+  #seated(seats: ReadonlyMap<number, Posture>): ReadonlyMap<number, Posture> {
+    const drawn = new Map<number, Posture>();
+    const [self, own] = [this.#actors.get('self'), seats.get(OWN_SIGN)];
+    if (self && own) drawn.set(self.id, own);
+    for (const { id, figure: { who } } of this.#figures.values()) {
+      const posture = who === undefined ? undefined : seats.get(who);
+      if (posture) drawn.set(id, posture);
+    }
+    return drawn;
+  }
+
+  /** The point above a head, which is lower while somebody sits. */
+  #overHead(id: number, at: Spot, tall: Drawing['tall']): Spot {
+    const head = headOf(at, tall);
+    return { ...head, height: head.height - (this.#people?.lower(id) ?? 0) };
+  }
 
   /** Pictures of what the player's character wears are on their way. */
   get dressing(): boolean { return this.#people?.dressing ?? false; }
@@ -317,14 +339,14 @@ export class Scene implements Drawn {
 
   /** The names and the health of the figures and of the player, above their heads. */
   *labels(): Generator<Label> {
-    for (const [key, { figure, height, tall, moves }] of this.#figures) if (figure.label || figure.health !== undefined || figure.canTalk) yield { key, who: figure.who, text: figure.label, health: figure.health, spot: headOf(this.#along({ ...figure, height }, moves), tall) };
-    const [own, live] = [this.#own?.object, this.#live];
-    if (!own || !live || (!live.label && live.health === undefined) || !this.#actors.has('self')) return;
+    for (const [key, { id, figure, height, tall, moves }] of this.#figures) if (figure.label || figure.health !== undefined || figure.canTalk) yield { key, who: figure.who, text: figure.label, health: figure.health, spot: this.#overHead(id, this.#along({ ...figure, height }, moves), tall) };
+    const [own, live, self] = [this.#own?.object, this.#live, this.#actors.get('self')];
+    if (!own || !live || (!live.label && live.health === undefined) || !self) return;
     if (this.#ownTall?.face !== own.face) {
       const sprites = this.#picturesOf(own);
       if (sprites.length > 0 && sprites.every((sprite) => sprite !== undefined)) this.#ownTall = { face: own.face, height: Math.max(...sprites.map(({ frame }) => frame.height)) };
     }
-    if (this.#ownTall) yield { key: OWN, text: live.label, health: live.health, spot: headOf(this.#along(live), this.#ownTall) };
+    if (this.#ownTall) yield { key: OWN, text: live.label, health: live.health, spot: this.#overHead(self.id, this.#along(live), this.#ownTall) };
   }
 
   /** Where people stand on a tile, or between tiles, or where things of one of its sub-layers do, such as below a deck. */
@@ -463,7 +485,7 @@ export class Scene implements Drawn {
       const { x, y } = actor ? this.#along(this.#at(actor, now), at.who === 'self' || !actor.settled) : this.#along(figure!.figure, figure!.moves);
       const { level = 0, surface = 0, subLayer = 0, z = 0 } = drawn;
       const feet = { level, surface, x, y, up: z, subLayer };
-      return at.on ? this.#held(feet, drawn, id!, at.on, clock) : { ...feet, tall: this.#head(placed.object), inSight: true };
+      return at.on ? this.#held(feet, drawn, id!, at.on, clock) : { ...feet, tall: this.#head(placed.object) - (this.#people?.lower(id!) ?? 0), inSight: true };
     }
     const tile: readonly [number, number] = [Math.round(at.x), Math.round(at.y)];
     const here = this.#shown(at.level)?.get(tileKey(...tile));

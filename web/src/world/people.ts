@@ -1,9 +1,10 @@
 import type { AnimationInput, FigurePoint, FigureStrip, World, WorldObjectInput } from '@seraphinastudios/tilewright-render';
 import { Flag, type AnimationEntry } from '../assets/animations.ts';
 import type { Sprite } from '../assets/art.ts';
-import { FEET, type Body, type Figures, type Look, type Size, type Trying, type Worn } from '../assets/figures.ts';
+import { FEET, type Body, type Figures, type Look, type Seated, type Size, type Trying, type Worn } from '../assets/figures.ts';
 import type { Gear } from '../assets/looks.ts';
 import { LayerKind, type MapObject } from './map.ts';
+import { type Course, doneOf, newCourse, poseAt, type Posture, restAt, type Shot, wayTo } from './poses.ts';
 
 /** Who is drawn as one of the new people, by the name of the animation. All others keep their pictures. */
 const BODIES: Readonly<Record<string, Body>> = { human_male: 'man', half_elf_male: 'man', human_female: 'woman', half_elf_female: 'woman' };
@@ -32,8 +33,30 @@ const LATE_MS = 150;
 const JUMP = 3;
 /** What the live server puts behind the names of some, which are still the same people. */
 const MARKS = /( \[(OP|AFK)\])+$/;
+/** Sitting down shows no picture for less than this, also for whoever is late, because the pictures were: it is never a jump. Standing up takes so long, and only shows. */
+const [LEAST_MS, RISE_MS] = [60, 400];
+/** Whoever comes into sight sitting does not stand first, unless the pictures take longer than this. */
+const SEAT_MS = 1000;
+/** So many ticks before a picture shows it is asked for, and how often to look. */
+const [AHEAD, LOOK] = [40, 5];
+/** How much lower the heads of those are who sit, in art pixels, whichever way they sit: as for the highest pose, so that nothing above them moves or hides them. */
+const LOWER = { man: 11, woman: 10 } as const;
 /** Time without frames, as in a background tab, does not count. */
 const FRAME_MS = 100;
+
+/** Somebody who sits, is on the way down, or on the way up again. */
+interface Seat {
+  worn: Seated;
+  /** What they sat in before, while there is no picture of that yet. */
+  before: Seated | undefined;
+  /** Nobody in the world: it asks for the pictures that come next. */
+  ahead: Seated;
+  soon: { readonly at: number; readonly actions: readonly string[] };
+  /** How many pictures of the way down are behind them, and that way. */
+  down: number;
+  way: readonly Shot[];
+  readonly course: Course;
+}
 
 interface Person {
   /** What their name gives them, and that with what they wear. */
@@ -75,6 +98,7 @@ interface Person {
   jumps: boolean;
   /** When the strike that shows ends. */
   until: number;
+  seat: Seat | undefined;
   waited: number;
   /** What the world shows of them: a strip at one of its moments, the old picture, or nothing. */
   shows: FigureStrip | 'old' | 'nothing';
@@ -144,10 +168,10 @@ export class People {
       const look = isOwn || !now.gear ? plain : this.#figures.dressed(size, plain, now.gear, now.shoots);
       person = {
         ...now, plain, look, size, worn: this.#figures.wear(size, look), before: undefined, spare: undefined, late: 0, known: undefined, changing: 0, tries: [], x: NaN, y: NaN, way: 0, step: (input.id * 0.618) % 1, stood: Infinity,
-        pace: 0, moved: 0, come: 0, runs: false, jumps: false, until: 0, waited: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(plain),
+        pace: 0, moved: 0, come: 0, runs: false, jumps: false, until: 0, seat: undefined, waited: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(plain),
       };
       // It goes on with what it had on, also if it was just changing.
-      if (own) Object.assign(person, { look: own.look, size: own.size, tries: own.tries, worn: this.#again(own.worn), before: own.before && this.#again(own.before) });
+      if (own) Object.assign(person, { look: own.look, size: own.size, tries: own.tries, worn: this.#again(own.worn), before: own.before && this.#again(own.before), seat: own.seat });
       this.#all.set(input.id, person);
     } else {
       Object.assign(person, now, { plain });
@@ -235,9 +259,9 @@ export class People {
   /**
    * Asks for the picture of everybody and shows it. Call it just before the frame is drawn, with the same clock: the renderer takes no
    * picture that nobody asked for since the last frame. `hold` is told of all who cannot show yet, so that they do not appear meanwhile.
-   * `gear` is what the own character wears, the same object while that does not change, and `shoots` whether it has just shot.
+   * `gear` is what the own character wears, the same object while that does not change, and `shoots` whether it has just shot. `seats` has those who sit.
    */
-  frame(clock: number, zoom: number, hold: (id: number) => void, gear?: Gear, shoots = false): void {
+  frame(clock: number, zoom: number, hold: (id: number) => void, gear?: Gear, shoots = false, seats?: ReadonlyMap<number, Posture>): void {
     const passed = Math.max(0, Math.min(FRAME_MS, clock - this.#clock));
     this.#clock = clock;
     this.#size = zoom <= 1 ? 'half' : 'fine';
@@ -270,13 +294,101 @@ export class People {
       person.way = 0;
       const strip = this.#strip(person, clock, passed);
       if (person !== this.#own) this.#help(person, passed, strip !== undefined);
-      if (strip) this.#play(id, person, strip, clock);
+      const posture = seats?.get(id);
+      const sits = this.#sit(person, posture, clock, passed);
+      if (sits) this.#play(id, person, sits.strip, clock, sits.at);
+      else if (strip && !(posture && this.#isSeatComing(person, posture, passed))) this.#play(id, person, strip, clock);
       else if (!this.#wait(id, person, passed)) {
         this.pending += 1;
         hold(id);
       }
     }
     if (!this.#figures.opened) this.pending += 1;
+  }
+
+  /** How much lower the head of somebody is who sits, in art pixels. */
+  lower(id: number): number {
+    const { seat, look, zoom } = this.#all.get(id) ?? {};
+    return seat && seat.way.length > 0 ? LOWER[look!.body] * Math.min(1, seat.down / seat.way.length) * zoom![1] : 0;
+  }
+
+  /** Whether somebody who has just come into sight sits already, and shows as soon as there are pictures of that. */
+  #isSeatComing(person: Person, { seated, tick }: Posture, passed: number): boolean {
+    if (person.isOwn || person.shows !== 'nothing' || tick < seated || person.waited + passed >= SEAT_MS) return false;
+    return this.#figures.seats(person.size, person.look);
+  }
+
+  /** The picture of somebody who sits, is on the way down or on the way up; nothing for whoever stands, or as long as there is none. */
+  #sit(person: Person, posture: Posture | undefined, clock: number, passed: number): { readonly strip: FigureStrip; readonly at: number } | undefined {
+    const { look, size, facing } = person;
+    // A step or a blow ends it at once: nobody slides over the ground half sitting.
+    if (person.strikes || clock < person.until || person.stood < STOP_MS || (!posture && !person.seat)) return (person.seat = undefined);
+    // The other body has other ways.
+    if (person.seat && person.seat.worn.look.body !== look.body) person.seat = undefined;
+    let { seat } = person;
+    if (!posture && !seat) return undefined;
+    if (!seat || seat.worn.look !== look || seat.worn.size !== size) {
+      const worn = this.#figures.seat(size, look, seat?.worn);
+      if (!worn && !seat) return undefined;
+      if (worn) {
+        const [ahead, soon] = [this.#figures.seat(size, look)!, { at: NaN, actions: [] }];
+        // The library itself keeps the last picture, unless it is of another size.
+        if (seat) Object.assign(seat, { worn, ahead, soon, before: seat.worn.size === size ? seat.before : seat.before ?? seat.worn });
+        else person.seat = seat = { worn, ahead, soon, before: undefined, down: 0, way: [], course: newCourse() };
+      }
+    }
+    const { worn, ahead } = seat!;
+    const have = (action: string) => worn.pictures.get(action);
+    let shot: Shot;
+    if (posture) {
+      const way = wayTo(look.body, poseAt(look.body, posture, seat!.course).is, have);
+      if (!way) return (person.seat = undefined);
+      // Who is down stays down, although another pose has a longer way.
+      if (seat!.way.length > 0 && seat!.down >= seat!.way.length) seat!.down = way.length;
+      seat!.way = way;
+      this.#ask(seat!, ahead, look.body, posture, facing, have);
+      // Who comes into sight sitting has not just sat down.
+      const down = person.shows === 'nothing' && posture.tick >= posture.seated ? way.length : Math.min(doneOf(posture, way.length), Math.max(seat!.down, 0) + passed / LEAST_MS);
+      shot = down >= way.length ? restAt(look.body, posture, have, seat!.course) : way[Math.floor(down)]!;
+      const strip = worn.figure.strip(shot[0], facing);
+      const isThere = strip?.action === shot[0] && strip.facing === facing;
+      if (isThere) [seat!.down, seat!.before] = [down, undefined];
+      if (isThere || !strip) return isThere ? { strip, at: shot[1] } : this.#last(person, seat!, shot[0]);
+      return this.#still(person, strip);
+    }
+    seat!.down -= (passed * seat!.way.length) / RISE_MS;
+    if (seat!.down <= 0) return (person.seat = undefined);
+    shot = seat!.way[Math.min(seat!.way.length - 1, Math.floor(seat!.down))]!;
+    if ((worn.pictures.get(shot[0]) ?? 0) <= shot[1]) return (person.seat = undefined);
+    const strip = worn.figure.strip(shot[0], facing);
+    if (!strip) return this.#last(person, seat!, shot[0]);
+    return strip.action === shot[0] && strip.facing === facing ? { strip, at: shot[1] } : this.#still(person, strip);
+  }
+
+  /** The last picture there was, of what somebody sat in before. Its file may be of an older release, which does not know every pose. */
+  #last(person: Person, { before }: Seat, action: string): { readonly strip: FigureStrip; readonly at: number } | undefined {
+    const strip = before?.pictures.has(action) ? before.figure.strip(action, person.facing) : undefined;
+    return strip && this.#still(person, strip);
+  }
+
+  /** Stays as it is until the right picture is there. */
+  #still(person: Person, strip: FigureStrip): { readonly strip: FigureStrip; readonly at: number } {
+    return { strip, at: Math.min(strip.animation.frames.length - 1, person.shows === strip ? person.moment : typeof person.shows === 'object' && person.shows.action === strip.action ? person.moment : Infinity) };
+  }
+
+  /** Sees to it that the pictures of the next moments are there in time. */
+  #ask(seat: Seat, { figure }: Seated, body: Body, posture: Posture, facing: number, have: (action: string) => number | undefined): void {
+    const at = Math.floor(posture.tick / LOOK);
+    if (seat.soon.at !== at) {
+      const course = { ...seat.course };
+      const later = Array.from({ length: AHEAD / LOOK }, (_, step) => restAt(body, { ...posture, tick: Math.max(posture.seated, posture.tick) + (step + 1) * LOOK }, have, course)[0]);
+      seat.soon = { at, actions: [...new Set([...(posture.tick < posture.seated ? seat.way.map(([action]) => action) : []), ...later])] };
+    }
+    // One figure can only wait for one picture.
+    for (const action of seat.soon.actions) {
+      const strip = figure.strip(action, facing);
+      if (strip?.action !== action || strip.facing !== facing) return;
+    }
   }
 
   /** Sees to it that others do not wait too long for what they wear. */
@@ -364,13 +476,15 @@ export class People {
     return person.spare.figure.strip(person.stood >= STOP_MS ? 'idle' : 'walk', facing) ?? strip;
   }
 
-  #play(id: number, person: Person, strip: FigureStrip, clock: number): void {
+  /** Shows a strip as it goes, or one picture of it. */
+  #play(id: number, person: Person, strip: FigureStrip, clock: number, only?: number): void {
     const { frames } = strip.animation;
     const count = frames.length;
     person.waited = 0;
     let moment = 0;
     const steps = strip.action === 'walk' || strip.action === 'run';
-    if (steps) moment = Math.floor(person.step * count);
+    if (only !== undefined) moment = only;
+    else if (steps) moment = Math.floor(person.step * count);
     else if (strip.action === 'strike') {
       // Its pictures may have come after the blow began, and each blow shows from the first one on.
       if (clock >= person.until) person.until = clock + count * STRIKE_MS;
@@ -381,7 +495,7 @@ export class People {
     const stand = ({ pivot, ...frame }: (typeof frames)[number], millis: number) => ({ ...frame, millis, pivot: [pivot![0], pivot![1] + FEET / high] as const });
     let animation: AnimationInput;
     // Steps go with the way, so that they are as quick as whoever makes them.
-    if (steps) animation = { frames: [stand(frames[moment]!, 1)] };
+    if (steps || only !== undefined) animation = { frames: [stand(frames[moment]!, 1)] };
     // The renderer's own way to play something once begins with the page. A round that starts now is the same for as long as it lasts.
     else if (strip.action === 'strike') animation = { frames: frames.map((frame) => stand(frame, STRIKE_MS)), phaseMillis: until(moment, count * STRIKE_MS) };
     else animation = { frames: frames.map((frame) => stand(frame, frame.millis!)), phaseMillis: (id * 618) % 10_000 };

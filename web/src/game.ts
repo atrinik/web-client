@@ -328,7 +328,7 @@ export class Game implements WorldView {
   #dress(now: number): void {
     const worn = this.#events.worn?.();
     if (this.#partsOf && worn !== this.#worn) [this.#worn, this.#gear] = [worn, worn && { parts: worn.flatMap(this.#partsOf), conditions: [] }];
-    this.#scene!.dress(Math.floor(now), this.#zoom, this.#gear, performance.now() - (this.#source.shot ?? -Infinity) < BOW_MS);
+    this.#scene!.dress(Math.floor(now), this.#zoom, this.#gear, performance.now() - (this.#source.shot ?? -Infinity) < BOW_MS, this.#source.seats?.(now));
   }
 
   /** Draws one of those who wait for it, by way of the canvas of the world, which shows that next. */

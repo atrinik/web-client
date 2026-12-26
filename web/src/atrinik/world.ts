@@ -5,6 +5,7 @@ import { STOREY, TILE_HEIGHT, TILE_WIDTH } from '../world/grid.ts';
 import { LayerKind, MAXIMUM_DEPTH, tileKey, type Level, type MapInfo, type MapObject, type Hit, type MapState, type MapUpdate, type Tile } from '../world/map.ts';
 import { fixed } from '../world/sky.ts';
 import { OWN_SIGN, type Sign } from '../world/signs.ts';
+import type { Posture } from '../world/poses.ts';
 import type { Figure, Live, WorldSource } from '../world/source.ts';
 import { Atlas, showsFrom, type Cell } from './atlas.ts';
 import { Flights } from './flights.ts';
@@ -553,6 +554,15 @@ export class World implements WorldSource {
   says(id: number, text: string): void {
     const words = text.length > SAID_LETTERS ? `${text.slice(0, SAID_LETTERS).trimEnd()}…` : text;
     this.#said.set(id, { words, until: this.#link.now() + SAID_MS + words.length * LETTER_MS });
+  }
+
+  /** Everybody who sits, as of the moment that is drawn. */
+  seats(now: number): ReadonlyMap<number, Posture> {
+    const [seats, tick] = [new Map<number, Posture>(), this.#others.tick(now)];
+    const add = (id: number, name: string, { from, seated }: Sitting) => seats.set(id, { name, began: from, seated, tick });
+    for (const [id, sitting] of this.#others.sitting()) add(id, this.#others.look(id)!.name, sitting);
+    if (this.#sitting) add(OWN_SIGN, this.#ownLook.name, this.#sitting);
+    return seats;
   }
 
   signs(now: number): ReadonlyMap<number, Sign> {

@@ -6,8 +6,7 @@ import type { Resting } from '../play/play.ts';
 export type Sitting = Pick<Told, 'from' | 'seated'>;
 
 /**
- * How far down somebody is at a tick, from 0 to 1. There are no pictures of it yet, only a sign above the head. Once there
- * are, this says which to play: those of sitting down until it is 1, and then those of somebody who sits.
+ * How far down somebody is at a tick, from 0 to 1, for the sign above the head. Which picture shows is in `world/poses.ts`.
  */
 export const poseOf = ({ from, seated }: Sitting, tick: number): number => (seated <= from ? 1 : Math.max(0, Math.min(1, (tick - from) / (seated - from))));
 

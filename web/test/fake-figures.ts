@@ -12,13 +12,19 @@ const WORN = {
 };
 /** The actions with the number of their pictures, and the sheet they are on. */
 const ACTIONS = { idle: [4, 'move'], walk: [8, 'move'], run: [12, 'run'], strike: [8, 'fight'] } as const;
+/** The same of those who sit: all on one sheet. */
+const SITTING_ACTIONS = {
+  man: { sit_1: 8, sit_1_3: 3, sit_2: 8, turn_1_3: 4, turn_3_2: 6, rest_1: 4, rest_2: 4, rest_3: 4, sit: 8, rest: 4 },
+  woman: { sit_2: 8, turn_2_4: 4, turn_2_5: 4, turn_4_6: 4, rest_2: 4, rest_4: 4, rest_5: 4, rest_6: 4, sit: 8, rest: 4 },
+} as const;
+export const WOMAN_SITS: Readonly<Record<string, number>> = SITTING_ACTIONS.woman;
 /** The feet of the made-up figures in their box, and how wide a picture is with its line and a clear pixel on both sides. */
 export const [FEET_AT, WIDTH] = [40, 14];
 
 /** A figure file with a small box for each piece. Like the real ones, it has one sheet for what everybody needs, one for fights and, in the newer ones, one to run; and the same for each thing that is only worn. */
-function file(body: string, pixels: number, runs: boolean) {
-  const actions = Object.entries(ACTIONS).filter(([action]) => runs || action !== 'run');
-  const sheets = ['move', 'fight', ...(runs ? ['run'] : [])];
+function file(body: string, pixels: number, runs: boolean, sits?: Readonly<Record<string, number>>) {
+  const actions: (readonly [string, readonly [count: number, sheet: string]])[] = sits ? Object.entries(sits).map(([action, count]) => [action, [count, 'sit']]) : Object.entries(ACTIONS).filter(([action]) => runs || action !== 'run');
+  const sheets = sits ? ['sit'] : ['move', 'fight', ...(runs ? ['run'] : [])];
   const all = ['', ...Object.keys(WORN).map((name) => `${name}.`)].flatMap((owner) => sheets.map((name) => owner + name));
   /** Where the axe and the bow are, to the right of the feet and up, in half pixels of the world. Behind the body when somebody looks away; nowhere in the last picture of a blow. */
   const held = ([x, y]: readonly [number, number]) => Object.fromEntries(actions.map(([action, [count]]) => [action, Array.from({ length: 8 }, (_, facing) =>
@@ -32,7 +38,7 @@ function file(body: string, pixels: number, runs: boolean) {
     format: 'tilewright.figure/1', pixels, frame: [40, 50], feet: [20, FEET_AT],
     sheets: all.map((name) => ({ size: [10, 4], color: `${body}.${pixels}.${name}.png` })),
     actions: Object.fromEntries(actions.map(([action, [count]]) => [action, { millis: Array.from({ length: count }, () => 100), mode: action === 'strike' ? 'once' : 'loop' }])),
-    rest: 'idle', places: [...SHAPES.map((name) => ({ name, plain: name })), ...[...new Set(Object.values(WORN).map(({ place }) => place))].map((name) => ({ name }))],
+    rest: sits ? 'rest' : 'idle', places: [...SHAPES.map((name) => ({ name, plain: name })), ...[...new Set(Object.values(WORN).map(({ place }) => place))].map((name) => ({ name }))],
     bodies: { [body]: { build: 'person', areas: ['leather'], art: art(0) } },
     shapes: Object.fromEntries([
       ...SHAPES.map((name, at) => [name, { place: name, areas: ['cloth', 'cloth'], art: { person: art(at) } }]),
@@ -70,6 +76,10 @@ const release = (runs: boolean): FigureFiles => ({
 });
 /** `OLDER` is a release without pictures to run. */
 export const [FILES, OLDER] = [release(true), release(false)];
+/** With files for those who sit. */
+export const SITTING: FigureFiles = { ...FILES, sitting: async (size, body) => file(body, size === 'fine' ? 2 : 1, true, SITTING_ACTIONS[body]) };
+/** The same, but the small ones know only one pose. */
+export const OLD_AND_NEW: FigureFiles = { ...FILES, sitting: async (size, body) => file(body, size === 'fine' ? 2 : 1, true, size === 'fine' ? SITTING_ACTIONS[body] : { sit: 8, rest: 4 }) };
 
 const png = new PNG({ width: 10, height: 4 });
 png.data.fill(255);

@@ -4,7 +4,7 @@
  *
  *   ATRINIK_INVITE_FILE=path npm run e2e:island -- [chromium|firefox|webkit] [directory for screenshots]
  *
- * The server needs a world with triggers, and `-start=deserted_tutorial_island.ship_lower_deck,0,1,2`. It takes about five minutes.
+ * The server needs a world with triggers, and before its version 1.55 `-start=deserted_tutorial_island.ship_lower_deck,0,1,2`. It takes about five minutes.
  */
 import assert from 'node:assert/strict';
 import { randomBytes, randomInt } from 'node:crypto';
