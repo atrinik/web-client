@@ -12,8 +12,8 @@ import { Kinds } from '../src/world/kinds.ts';
 import { credit } from './credits.mjs';
 import { archiveOf } from './release.mjs';
 
-const VERSION = '1.63.0';
-const SHA256 = '7bb4bfeae214b79028bd18615c282287676eaed518b3439e6b9776da5fbd4196';
+const VERSION = '1.65.0';
+const SHA256 = 'a41deb27ed751440fa62066380226815ef0baa1b34218fe41511140cb9de3986';
 const name = `atrinik-content-${VERSION}-materials`;
 const out = join(import.meta.dirname, '../public/materials');
 /** What the page draws of it. Ground and rock are not yet. */
