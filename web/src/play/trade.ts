@@ -1,4 +1,5 @@
 import type { ReadonlySignal, Signal } from '@preact/signals';
+import type { Dyeing, Model } from './dyeing.ts';
 import type { Thing } from './inventory.ts';
 
 /** What would happen now, for the price that shows. */
@@ -17,6 +18,21 @@ export interface Deal {
   run?(): void;
 }
 
+/** What an offer would look like on the player, before anything is paid. */
+export interface Trial {
+  /** What stands under the second figure. */
+  readonly caption: string;
+  /** What the player should know about it; empty if nothing. */
+  readonly note: string;
+  /** The player now, without what would cover it, and with it. */
+  readonly now: Model | undefined;
+  readonly then: Model | undefined;
+  /** For a dye: the player's things to see it on, and the parts of the chosen one. */
+  readonly dyes?: Pick<Dyeing, 'items' | 'item' | 'useItem' | 'areas' | 'area' | 'useArea' | 'lit'>;
+  /** Finds out what it needs. Call it whenever something has changed while it shows. */
+  study(): void;
+}
+
 /** Something to buy, to sell or to have done. */
 export interface Ware extends Pick<Thing, 'face' | 'name' | 'facts' | 'text' | 'study' | 'spots'> {
   /** The same as long as the window is open. */
@@ -31,6 +47,8 @@ export interface Ware extends Pick<Thing, 'face' | 'name' | 'facts' | 'text' | '
   readonly hasAll: boolean;
   /** It is done to one of these things, which the player has to choose. */
   readonly things?: readonly Thing[];
+  /** Missing if there is nothing to see on the player. */
+  readonly trial?: Trial;
   /** `thing` is the number of one of `things`; `undefined` means that none is chosen. */
   deal(count: number, thing?: number): Deal;
 }

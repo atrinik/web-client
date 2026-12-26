@@ -125,6 +125,8 @@ It is offered only while developing, by an address given by hand ([README](../RE
 | `talks.ts` | Talking: walking there, the text that is open and the answers to it |
 | `trades.ts` | Buying, selling and services: the open window, put together from its messages, and the requests for it |
 | `dyes.ts` | The `Dyeing`: which pot, thing and part are chosen, what that would look like, and why something cannot be dyed |
+| `fitting.ts` | The `Trial` of something for sale: what it would look like on the player |
+| `models.ts` | The figure that a window shows: the character with a thing on, without what would cover it |
 | `quests.ts` | The `Journal`: what the server tells of quests, put together, and what is new in it |
 | `facts.ts` | What the page says about an item, in plain words |
 | `way.ts` | `findWay`, the way to a place that was clicked, and `Way`, which walks it. A better search can take the place of `findWay` |
@@ -183,6 +185,11 @@ the server answers about each thing (`ItemDetails.look`). The look of a thing ha
 part of a body that is, or from which side it shows. One request is under way at a time, and a click right after an answer does not count. A dyed thing can have another number,
 which the choice follows. The figures in the window are drawn by the renderer of the world, just before a frame, and copied from its canvas (`pose` of the `WorldView`), each only once
 until something about it changes or a picture of something worn, which was missing, can be loaded.
+
+**Trying on.** "See it on you" in the trade window shows what somebody offers on the player's own figure before anything is paid. `atrinik/fitting.ts` makes a `Trial` of each offered
+item whose look the server has told: clothes take the place of what is worn there, and a dye is tried on the player's own things, with a `Dyes` of its own that can use up nothing.
+It asks only `Examine`, and it draws only the `look` in the answer. For a thing that is not identified that is the look of its plain kind, so the figure tells no more than the picture
+of the item does, and the window says that it may look different. The figures themselves are in `ui/mirror.tsx`, for this window and the one for dyeing.
 
 **Pictures of items.** `assets/items.ts` has the new ones, which take the place of older ones with the same name. They have two pixels for each of the world's and a file of half
 the size. A plant has another picture in the bag (`inBag`) than where it grows.
