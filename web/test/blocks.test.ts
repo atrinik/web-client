@@ -53,7 +53,16 @@ test('every side goes from the viewer\'s left to the right, and no point is lost
     }
   }
   // The stones go on from storey to storey: the art starts anew within this one.
-  assert.deepEqual(of(faces({}, { base: 60 }), 'south').map(({ corners }) => [corners[3][2], corners[0][2]]), [[0, 40], [40, 50]]);
+  assert.deepEqual(of(faces({}, { base: 60 }), 'south').map(({ corners }) => [corners[3][2], corners[0][2]]), [[-1, 40], [40, 50]]);
+});
+
+test('every side that starts at the foot of a block covers the edge of the floor there, which else shows as dots', () => {
+  const lowest = (form: Form, hidden = NONE) => faces(form, { hidden }).filter(({ wallTop }) => !wallTop).map(({ corners }) => Math.min(...corners.map(([, , up]) => up)));
+  for (const without of [undefined, 'back', 'right', 'front', 'left'] as const) for (const round of [false, true]) {
+    const all = lowest({ ...(without && { without }), round });
+    assert.deepEqual(all, Array(all.length).fill(-1), `${without} ${round}`);
+  }
+  assert.deepEqual(lowest({}, { south: 24, east: 0 }), [24, -1], 'but not one that starts over another block');
 });
 
 test('blocks and walls are told apart, and both can be of a storey', () => {

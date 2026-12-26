@@ -15,8 +15,6 @@ const UPRIGHT = { south: 1.3, east: 1.75 } as const;
 /** How much darker a wall is at its foot. A mere edge is too low for that. */
 const SOFTEN = 0.14;
 const LOW = 24;
-/** Art pixels by which a wall goes on into the ground, as the shapes of Tilewright do. */
-const INTO = 1;
 /** Above the numbers of the faces and of what is made from them. */
 const TEXTURES = 400_000;
 
@@ -201,8 +199,8 @@ export class Mason {
     if (capped && [south, east].every((what) => what === undefined || what === 'wall')) {
       const sides = this.#sides(make, soften), end = 1 - thickness;
       const stand = (way: 'south' | 'east', whole: boolean) => faces.unshift(...upright(sides, high, base, way === 'south'
-        ? { from: [whole ? 0 : end, 1], to: [1, 1], along: at[0] + (whole ? 0 : end), low: 0, way, normals: [[0, 1], [0, 1]], lights: [1, 1], lightTile: [0, 1], into: INTO }
-        : { from: [1, 1], to: [1, whole ? 0 : end], along: -at[1] - 1, low: 0, way, normals: [[1, 0], [1, 0]], lights: [1, 1], lightTile: [1, 0], into: INTO }));
+        ? { from: [whole ? 0 : end, 1], to: [1, 1], along: at[0] + (whole ? 0 : end), low: 0, way, normals: [[0, 1], [0, 1]], lights: [1, 1], lightTile: [0, 1] }
+        : { from: [1, 1], to: [1, whole ? 0 : end], along: -at[1] - 1, low: 0, way, normals: [[1, 0], [1, 0]], lights: [1, 1], lightTile: [1, 0] }));
       if (east || !joins.east) stand('east', east !== undefined);
       if (south || !joins.south) stand('south', south !== undefined);
       return { faces };
