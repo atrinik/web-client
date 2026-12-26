@@ -223,6 +223,38 @@ test('a heap shows once, and all of what lies around is taken without showing it
   assert.equal(own.near(false).length, 1, 'opened only to empty it');
 });
 
+test('what the world says about taking something shows over the window, and no other reason is made up', () => {
+  const { own, notes, open, done } = start();
+  own.meet(lies(30));
+  own.told('Leave it.');
+  assert.deepEqual(own.refused.value, { text: 'Leave it.' });
+  done();
+  own.meet(lies(20, { others: 2 }));
+  open(20, [SWORD]);
+  done();
+  const before = notes.length;
+  own.takeAll();
+  own.told('You have enough of them.');
+  done();
+  assert.deepEqual([own.refused.value, notes.length], [{ text: 'You have enough of them.' }, before]);
+});
+
+test('what the world says about one heap is no reason for the next one', () => {
+  const { own, notes, open, done } = start();
+  own.lying.value = [lies(20, { others: 1 }), lies(21, { others: 1 })];
+  own.takeAll();
+  open(20, [SWORD]);
+  done(1);
+  own.told('You have enough of them.');
+  done(2);
+  done(3);
+  assert.equal(notes.length, 0);
+  open(21, [LAMP]);
+  done(4);
+  done(5);
+  assert.match(notes.at(-1)!, /too heavy/);
+});
+
 test('what is left after taking all is told about', () => {
   const { own, notes, open, done } = start();
   own.meet(lies(20, { others: 2 }));
@@ -264,6 +296,7 @@ test('no more requests wait than the server allows', () => {
 test('details are asked for once, and again when the thing has changed', () => {
   const { own, asked, tell, shelf } = start();
   const sword = () => shelf('Weapons')!.things.find(({ name }) => name === 'sword')!;
+  assert.equal(sword().isComing, true, 'the buttons wait for that');
   sword().study!();
   sword().study!();
   assert.deepEqual(asked, [{ case: 'examine', value: { item: 1 } }]);
@@ -279,9 +312,14 @@ test('details are asked for once, and again when the thing has changed', () => {
   own.answered(1, details);
   assert.deepEqual([sword().text, sword().facts], ['It hums.', ['1 kg', 'quality 80', 'condition 70', 'damage 12.5', 'needs the skill slash weapons', 'strength -1', 'protects from fire 10 %', 'worth 2 silver, 50 copper']]);
   tell({ items: [{ ...SWORD, conditionPercent: 60 }] });
-  assert.equal(sword().text, '');
+  assert.deepEqual([sword().text, sword().facts[2], sword().isComing], ['It hums.', 'condition 60', false], 'what was told stays until the new comes, so that nothing moves');
   sword().study!();
   assert.equal(asked.length, 2);
+  own.answered(2, message<ItemDetails>({ case: 'itemDetails', value: { request: 2, item: 1, description: 'It is silent.' } }));
+  assert.equal(sword().text, 'It is silent.');
+  own.arrived();
+  tell({ isStart: true, items: [SWORD] });
+  assert.deepEqual([sword().text, sword().isComing], ['', true]);
 });
 
 test('a text to read comes in parts and shows when it is complete', () => {
@@ -323,4 +361,25 @@ test('what others can see is told by its places, and changes with the inventory'
   assert.equal(told(), 'cloak 10,body 9,legs 8,feet 7,neck 6,head 5,hands 4,shield 3,weapon 2,ranged 1');
   tell({ gone: [2, 3, 4, 5, 6, 7, 8, 9], items: [{ ...on(10, Slot.CLOAK), worn: Slot.UNSPECIFIED }] });
   assert.equal(told(), 'ranged 1');
+});
+
+test('what may be of use on something nearby can be tried, and nothing else', () => {
+  const SAW = item(20, 'saw', ItemGroup.KEYS);
+  const { own, notes, does, act, done, refuse, open } = start([SAW, item(21, 'barrel', ItemGroup.MATERIALS), item(22, 'shovel', ItemGroup.TOOLS, { isUnusable: true }), SACK, SWORD, OIL, item(23, 'gem', ItemGroup.VALUABLES), item(24, 'pot', ItemGroup.MATERIALS, { dye: { name: 'dark_red', colour: 0x01801010 } })]);
+  assert.deepEqual(['saw', 'barrel', 'shovel', 'sack', 'sword', 'gem', 'pot'].map((name) => does(name).includes('Use')), [true, true, false, false, false, false, false]);
+  assert.equal(does('oil').filter((label) => label === 'Use').length, 1);
+  assert.equal(does('saw')[0], 'Use', 'a second click does that');
+  assert.deepEqual(act('saw', 'Use'), { case: 'useItem', value: { item: 20 } });
+  assert.equal(refuse(Reason.CANNOT_USE), 'Nothing comes of using the saw now.');
+  assert.deepEqual(notes.length, 1);
+  own.refused.value = undefined;
+  act('saw', 'Use');
+  own.told('You cut ten branches.');
+  assert.deepEqual([own.refused.value, notes.length], [{ text: 'You cut ten branches.' }, 1], 'what comes of it shows over the window, and is a message already');
+  done();
+  own.refused.value = undefined;
+  own.told('It gets dark.');
+  assert.equal(own.refused.value, undefined, 'and nothing else that is told');
+  open(50, []);
+  assert.match(does('saw')[0]!, /^Put into/, 'unless something is open');
 });

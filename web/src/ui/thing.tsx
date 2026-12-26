@@ -1,6 +1,6 @@
 import { useSignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
-import { useEffect } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import type { Library } from '../assets/library.ts';
 import type { Deed, Thing } from '../play/inventory.ts';
 import { Icon } from './icon.tsx';
@@ -74,6 +74,19 @@ export function Details({ name, facts, text, children }: { name: string; facts: 
   );
 }
 
+/** So long buttons wait at most. */
+const WAIT_MS = 500;
+/** Buttons that show together with what is still looked up, which would push them from under the pointer. They have their room from the start, and once there, they stay. */
+export function Settled({ thing, children }: { thing: Pick<Thing, 'isComing'>; children: ComponentChildren }) {
+  const [isThere, isLate] = [useRef(false), useSignal(false)];
+  useEffect(() => {
+    const timer = setTimeout(() => (isLate.value = true), WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  if (!thing.isComing || isLate.value) isThere.current = true;
+  return <div class={isThere.current ? 'settled' : 'settled waits'}>{children}</div>;
+}
+
 /** A thing with all that can be done with it. */
 export function About({ thing, children }: { thing: Thing; children?: ComponentChildren }) {
   const { called, facts, text, count, choice } = thing;
@@ -87,7 +100,7 @@ export function About({ thing, children }: { thing: Thing; children?: ComponentC
   // What is done most comes first, wherever that is.
   const [first, second] = deeds[0]?.counts ? [[], deeds] : [deeds.filter(({ counts }) => !counts), counted];
   return (
-    <Details name={called} facts={facts} text={text}>
+    <Details name={called} facts={facts} text={text}><Settled thing={thing}>
       {first.length > 0 && <div class="row">{first.map((deed) => button(deed))}</div>}
       {second.length > 0 && <Amount of={count}>{(amount, wrong) => second.map((deed) => button(deed, amount, wrong && deed.counts))}</Amount>}
       {choice && (
@@ -101,6 +114,6 @@ export function About({ thing, children }: { thing: Thing; children?: ComponentC
         </div>
       )}
       {children}
-    </Details>
+    </Settled></Details>
   );
 }

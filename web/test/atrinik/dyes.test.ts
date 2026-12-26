@@ -74,11 +74,13 @@ function start(items: readonly One[] = [CLOAK, COATS, MAIL, RING, RIDDLE, ...POT
 const names = (things: readonly { readonly thing: { readonly name: string } }[]) => things.map(({ thing }) => thing.name);
 
 test('dyeing begins at a pot, and at everything that takes a dye', () => {
-  const { own, dyes, answer, deeds } = start();
+  const { own, dyes, answer, deeds, tell } = start();
   assert.deepEqual([deeds(11)[0], deeds(1).includes('Dye…')], ['Dye…', false], 'nobody knows yet what the cloak takes');
   answer();
   assert.deepEqual([1, 2, 3, 4, 5].map((id) => deeds(id).includes('Dye…')), [true, true, true, false, false]);
   assert.deepEqual(own.outfit.deeds(own.get(1)!.thing, undefined).map(({ label }) => label), ['Wear', 'Dye…']);
+  tell({ items: [{ ...CLOAK, conditionPercent: 50 }] });
+  assert.ok(deeds(1).includes('Dye…'), 'the button stays while a changed thing is looked up again');
   own.get(11)!.thing.deeds()[0]!.run(0);
   assert.deepEqual([dyes.open.value, dyes.pot?.tint, dyes.item], [1, { name: 'woad', color: '#203060' }, undefined]);
   own.get(1)!.thing.deeds().find(({ label }) => label === 'Dye…')!.run(0);

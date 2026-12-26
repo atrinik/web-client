@@ -33,6 +33,8 @@ interface Waiting {
   readonly what: string;
   /** Nobody is told if it is refused for one of these reasons. */
   readonly quiet?: readonly Reason[];
+  /** The world has said itself what came of it. */
+  isTold?: boolean;
   done?(details?: ItemDetails): void;
   /** The item is dyed, and has this number now; without one nobody knows which it is. */
   dyed?(item: number | undefined): void;
@@ -52,6 +54,12 @@ interface Load { readonly grams: number; readonly limitGrams: number }
 const MOST_STUDIES = 6;
 /** One place each is for choosing a target, for sitting down and for talking, two for trading, and some for shots and quick slots, which the server counts together with these. */
 export const MOST = MAXIMUM_ITEM_REQUESTS - 5 - HAND_REQUESTS;
+
+/**
+ * What may be of use on something beside the player, such as a saw on a tree. The server does not tell for which things
+ * that is so, only that the others have no use by themselves.
+ */
+const TRIED: readonly ItemGroup[] = [ItemGroup.TOOLS, ItemGroup.MATERIALS, ItemGroup.KEYS];
 
 /** What others can see. */
 const SEEN: { readonly [One in Slot]?: NonNullable<Place['slot']> } = {
@@ -96,6 +104,8 @@ export class Belongings implements Inventory {
   /** What the server said about single items. An item that changes is another object. */
   readonly #details = signal<ReadonlyMap<Item, ItemDetails>>(new Map());
   readonly #studied = new WeakSet<Item>();
+  /** What was told last of the item with a number, until there is something newer: it changes little when some of a stack are used up. */
+  readonly #older = new Map<number, ItemDetails>();
   readonly #change = signal<number | undefined>(undefined);
   readonly #landed = signal<Place | undefined>(undefined);
   /** What somebody offers now. It can be looked up like the player's own. */
@@ -183,7 +193,10 @@ export class Belongings implements Inventory {
   }
 
   /** The player is somewhere else, which closes everything. */
-  arrived(): void { [this.#coming, this.#open.value] = [undefined, undefined]; }
+  arrived(): void {
+    this.#older.clear();
+    [this.#coming, this.#open.value] = [undefined, undefined];
+  }
 
   reading({ request, title, text }: Reading): void {
     const waiting = this.#waiting.get(request);
@@ -232,6 +245,15 @@ export class Belongings implements Inventory {
 
   /** Tells the player why something did not work, where they see it. */
   refuse(text: string): void { this.#tell(text); }
+
+  /** The world tells the player something. What came of using or taking a thing also shows where they look: on a phone the inventory covers the messages. */
+  told(text: string): void {
+    // The server answers in order, and says this right before.
+    const meant = [...this.#waiting.values()].find(({ errand }) => errand === 'use' || errand === 'take' || errand === 'takeAll');
+    if (!meant) return;
+    meant.isTold = true;
+    this.refused.value = { text };
+  }
 
   #tell(text: string): void {
     this.refused.value = { text };
@@ -282,10 +304,11 @@ export class Belongings implements Inventory {
   }
 
   #empty(thing: number, quiet: readonly Reason[] = []): void {
-    this.#ask({ case: 'takeAll', value: { thing } }, {
+    const waiting: Waiting = {
       errand: 'takeAll', what: this.#open.value?.found?.kind === Thing_Kind.CHEST ? 'chest' : 'heap', quiet,
-      done: () => { if (this.#open.value?.thing === thing && this.#open.value.items.size > 0) this.#tell('The rest is too heavy for you, or cannot be taken.'); },
-    });
+      done: () => { if (!waiting.isTold && this.#open.value?.thing === thing && this.#open.value.items.size > 0) this.#tell('The rest is too heavy for you, or cannot be taken.'); },
+    };
+    this.#ask({ case: 'takeAll', value: { thing } }, waiting);
   }
 
   get #shown(): Opened | undefined { return this.#open.value?.isHidden === false ? this.#open.value : undefined; }
@@ -409,22 +432,29 @@ export class Belongings implements Inventory {
 
   #thing(item: Item, deeds: () => readonly Deed[]): Thing {
     const { id, count, worn, bag, isLit, curse } = item;
-    const details = this.#details.value.get(item);
+    const details = this.#told(item);
     return {
       id, count, deeds, name: nameOf(item), called: calledOf(item), face: this.#holder.face(item), facts: factsOf(item, details), text: details?.description.trim() ?? '',
       isUsed: worn !== Slot.UNSPECIFIED || isLit || (bag?.usedFor ?? 0) !== 0, isBad: curse !== Item_Curse.UNSPECIFIED,
       ...(spotsOf(item).length > 0 && { spots: spotsOf(item) }),
       curse: curse === Item_Curse.DAMNED ? 'damned' : curse === Item_Curse.CURSED ? 'cursed' : '',
-      study: () => this.#study(item),
+      isComing: !details && item.copper === 0n, study: () => this.#study(item),
     };
   }
+
+  /** What is known of an item, or was before it changed. */
+  #told(item: Item): ItemDetails | undefined { return this.#details.value.get(item) ?? this.#older.get(item.id); }
 
   #study(item: Item): void {
     if (this.#studied.has(item) || this.#waiting.size >= MOST_STUDIES || item.copper > 0n) return;
     this.#studied.add(item);
     this.#ask({ case: 'examine', value: { item: item.id } }, {
       errand: 'examine', what: nameOf(item), quiet: [Reason.GONE],
-      done: (details) => { if (details) this.#details.value = new Map([...this.#details.value, [item, details]]); },
+      done: (details) => {
+        if (!details) return;
+        this.#older.set(item.id, details);
+        this.#details.value = new Map([...this.#details.value, [item, details]]);
+      },
     });
   }
 
@@ -448,6 +478,8 @@ export class Belongings implements Inventory {
       deeds.push({ id: 'use', label: use === ItemUse.LIGHT && item.isLit ? 'Put out' : USES[use] ?? 'Use', run: () => this.#ask({ case: 'useItem', value: { item: id } }, { errand: use === ItemUse.READ ? 'read' : 'use', what }) });
     }
     if (open) deeds.push({ id: 'put', label: `Put into ${open.found?.kind === Thing_Kind.ITEM ? 'the heap' : open.title}`, counts: true, run: (count) => this.#ask({ case: 'put', value: { item: id, count, thing: open.thing } }, { errand: 'put', what }) });
+    // After that, which is what a second click means while something is open.
+    if (use === ItemUse.UNSPECIFIED && !bag && !item.dye && !isUnusable && TRIED.includes(groupOf(item))) deeds.push({ id: 'use', label: 'Use', title: 'On what is right beside you', run: () => this.#ask({ case: 'useItem', value: { item: id } }, { errand: 'use', what }) });
     if (!item.cannotBeDropped) deeds.push({ label: 'Drop', title: 'Whatever you drop is gone after 10 minutes, and anybody can take it', counts: true, isRash: true, run: (count) => this.#ask({ case: 'drop', value: { item: id, count } }, { errand: 'drop', what }) });
     return deeds;
   }
@@ -475,7 +507,7 @@ export class Belongings implements Inventory {
   /** For what can be dyed, as soon as the server has told that. */
   #dyeing(item: Item): readonly Deed[] {
     const { dyes } = this.#holder;
-    return dyes && takesDye(this.#details.value.get(item)) ? [{ id: 'dye', label: 'Dye…', title: 'Choose a dye and see how it looks', run: () => dyes({ item: item.id }) }] : [];
+    return dyes && takesDye(this.#told(item)) ? [{ id: 'dye', label: 'Dye…', title: 'Choose a dye and see how it looks', run: () => dyes({ item: item.id }) }] : [];
   }
 
   #bagging(item: Item, group: ItemGroup): Deed {
