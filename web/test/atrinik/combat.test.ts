@@ -173,6 +173,7 @@ test('sitting down ends the attack at once, also one that waits to be sent', () 
   combat.attack(5);
   agree();
   combat.rest();
+  combat.rest();
   assert.equal(combat.chasing, false);
   combat.next(false);
   assert.deepEqual(asked.at(-1), [6, false], 'the server has not said yet that the attack is over');

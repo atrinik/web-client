@@ -200,7 +200,7 @@ export class Combat implements AnyCombat {
   /** The character sits down, which ends the attack. One that waits to be sent would make it stand up again. */
   rest(): void {
     this.stop();
-    this.#rests = this.#aim.attacks;
+    this.#rests ||= this.#aim.attacks;
     if (this.#next) this.#next = { ...this.#next, attacks: false };
   }
 

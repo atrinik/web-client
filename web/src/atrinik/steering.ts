@@ -71,7 +71,8 @@ export class Steering implements Moving {
   /** On the screen, up is north-west and right is north-east. */
   push(right: number, down: number): void {
     const [x, y, far] = [right + down, down - right, Math.abs(right) + Math.abs(down)];
-    // Less than before means that one of the keys was let go of, and more that another one was pressed.
+    // Less than before means that one of the keys was let go of, and more that another one was pressed. Only for two
+    // keys that point against each other that is not so.
     const isMuted = far > 0 && far < this.#muted.keys;
     this.#muted.keys = isMuted ? far : 0;
     if (isMuted) return;
