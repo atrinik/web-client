@@ -76,6 +76,7 @@ stays too slow without smooth edges, there are fewer particles.
 | C | fight or stop fighting |
 | X, Y | target the nearest enemy or friend; again for the next |
 | R | shoot |
+| Z | sit down to rest, or stand up, where the server knows resting |
 | F | use what you stand on |
 | G | take everything that lies here |
 | 1 to 8 | use what is in a quick slot; too early, it waits until you can act (Escape takes it back) |
@@ -204,6 +205,9 @@ and the page `npm run fetch-figures`. It needs the same two variables, and the h
 `npm run e2e:dyes -- chromium` dyes things on the new server: two people, one of them on a small screen with a finger and with keys, look at a dye on
 themselves, dye a cloak and see it on each other. The server's world needs dyes, and the page `npm run fetch-figures` and `npm run fetch-items`. It needs the same two
 variables, and the head of `e2e/dyes.ts` says what the command is to give everybody.
+
+`npm run e2e:rest -- chromium` lets two people on the new server sit down and stand up again, by the key, the button, a walk and a hit, and over a cut.
+The server has to know resting. It needs the same two variables, and the command puts everybody beside rats in the sewers.
 
 The gateway's `-record DIRECTORY` keeps what a local server sends, for decoder
 tests. Use it with throwaway accounts only.
