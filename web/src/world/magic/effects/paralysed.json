@@ -1,0 +1,7 @@
+{
+  "format": "tilewright.effect/1", "name": "paralysed", "still": 1200,
+  "emitters": [
+    { "name": "stars", "births": {"per_second": 9}, "life": [1000, 1000], "from": {"ring": 0.26}, "height": 5, "spin": [0, 0], "size": [[0, 1], [0.2, 4], [0.8, 4], [1, 1]], "color": [[0, "#a0dcff00"], [0.2, "#a0dcfff2"], [0.8, "#a0dcfff2"], [1, "#a0dcff00"]], "shine": [[0, 0.8]], "carried": true },
+    { "name": "crackle", "births": {"per_second": 9}, "life": [70, 130], "from": {"disc": 0.2}, "height": 0, "out": [0.2, 0.8], "rise": [-40, 20], "shape": {"streak": 5}, "size": [[0, 10], [1, 6]], "color": [[0, "#e6f6ffe6"], [1, "#78b4ff00"]], "shine": [[0, 1]], "carried": true }
+  ]
+}

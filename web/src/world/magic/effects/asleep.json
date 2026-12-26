@@ -1,0 +1,6 @@
+{
+  "format": "tilewright.effect/1", "name": "asleep", "still": 1600,
+  "emitters": [
+    { "name": "breath", "births": {"per_second": 1.4}, "life": [1600, 2000], "height": 4, "rise": [10, 14], "sway": {"tiles": 0.08, "per_second": 0.6}, "shape": "ring", "size": [[0, 2], [1, 8]], "color": [[0, "#dce6ff00"], [0.2, "#dce6ffcc"], [0.8, "#c8d2ffb3"], [1, "#c8d2ff00"]], "shine": [[0, 0.2]], "carried": true }
+  ]
+}

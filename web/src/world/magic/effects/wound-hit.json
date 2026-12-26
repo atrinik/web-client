@@ -1,0 +1,8 @@
+{
+  "format": "tilewright.effect/1", "name": "wound-hit", "still": 120,
+  "emitters": [
+    { "name": "flash", "births": {"burst": 1}, "life": [130, 130], "height": 14, "size": [[0, 8], [0.4, 20], [1, 24]], "color": [[0, "#fff0b499"], [1, "#ffb45000"]], "shine": [[0, 0.95]] },
+    { "name": "sparks", "births": {"burst": 7}, "life": [180, 400], "from": {"disc": 0.04}, "height": 14, "out": [0.8, 2.6], "rise": [10, 80], "pull": 300, "drag": 2, "ground": "stay", "size": [[0, 3.5], [1, 1]], "color": [[0, "#fff0b4ff"], [0.5, "#ffb450cc"], [1, "#b4460a00"]], "shine": [[0, 0.95]] },
+    { "name": "drops", "births": {"burst": 8}, "life": [380, 700], "height": 14, "out": [0.3, 1.2], "rise": [0, 60], "pull": 320, "ground": "stay", "size": [[0, 3.5], [1, 2]], "color": [[0, "#c01c1cf2"], [1, "#5a0a0a00"]], "lit": true }
+  ]
+}

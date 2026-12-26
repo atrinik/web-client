@@ -1,0 +1,8 @@
+{
+  "format": "tilewright.effect/1", "name": "dark-hit", "still": 120,
+  "emitters": [
+    { "name": "shroud", "births": {"burst": 16}, "life": [400, 700], "from": {"ring": 0.6}, "height": 12, "out": [-1, -0.5], "rise": [-4, 10], "size": [[0, 9], [1, 4]], "color": [[0, "#32145a00"], [0.2, "#32145ab3"], [1, "#140a2800"]] },
+    { "name": "flash", "births": {"burst": 1}, "life": [130, 130], "height": 14, "size": [[0, 8], [0.4, 20], [1, 24]], "color": [[0, "#d2b4ff99"], [1, "#8c46e600"]], "shine": [[0, 0.8]] },
+    { "name": "sparks", "births": {"burst": 8}, "life": [180, 400], "from": {"disc": 0.04}, "height": 14, "out": [0.8, 2.6], "rise": [10, 80], "pull": 300, "drag": 2, "ground": "stay", "size": [[0, 3.5], [1, 1]], "color": [[0, "#d2b4ffff"], [0.5, "#8c46e6cc"], [1, "#320f6400"]], "shine": [[0, 0.8]] }
+  ]
+}

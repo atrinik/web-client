@@ -1,0 +1,7 @@
+{
+  "format": "tilewright.effect/1", "name": "fire-trail", "still": 200,
+  "emitters": [
+    { "name": "trail", "births": {"per_second": 80}, "life": [220, 460], "from": {"disc": 0.45}, "out": [0, 0.22], "rise": [-6, 14], "size": [[0, 8], [1, 2]], "color": [[0, "#ffe196d9"], [0.4, "#ff781e99"], [1, "#82140800"]], "shine": [[0, 1], [1, 0.9]] },
+    { "name": "embers", "births": {"per_second": 11}, "life": [350, 700], "out": [0.1, 0.6], "rise": [-10, 40], "pull": 120, "size": [[0, 2.5], [1, 1]], "color": [[0, "#ffe6a0ff"], [1, "#ff500a00"]], "shine": [[0, 1]], "from": {"disc": 0.45} }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "format": "tilewright.effect/1", "name": "frost", "still": 600,
+  "emitters": [
+    { "name": "mist", "births": {"per_second": 13}, "life": [900, 1400], "from": {"disc": 0.4}, "height": 4, "out": [0.1, 0.35], "size": [[0, 10], [1, 26]], "color": [[0, "#96bee600"], [0.3, "#a0c8f04d"], [1, "#8caadc00"]], "shine": [[0, 0.3]] },
+    { "name": "crystals", "births": {"per_second": 80}, "life": [600, 1200], "from": {"disc": 0.45}, "height": 26, "pull": 60, "drag": 1.5, "sway": {"tiles": 0.12, "per_second": 0.9}, "ground": "stay", "size": [[0, 2.5], [0.3, 6], [1, 2.5]], "color": [[0, "#e1f5ff00"], [0.2, "#c3e8ffe0"], [1, "#5a8cff00"]], "shine": [[0, 0.7]] }
+  ]
+}

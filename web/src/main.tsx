@@ -2,6 +2,7 @@ import './style.css';
 import { computed, effect, signal } from '@preact/signals';
 import { render } from 'preact';
 import { App, type Surroundings } from './app.ts';
+import { effects } from './calm.ts';
 import { Game, type GameOptions } from './game.ts';
 import { loadDirectory, type ServerEntry } from './net/directory.ts';
 import { loadPage, Version } from './net/version.ts';
@@ -73,6 +74,7 @@ const surroundings: Surroundings = {
     });
     game.zoom = settings.value.zoom;
     game.smooth = smooth.value;
+    game.effects = effects.value;
     const wanted = options().backend;
     game.start(library).then(() => {
       play.loading.value = '';
@@ -108,6 +110,10 @@ effect(() => {
 effect(() => {
   const view = app.play.value?.view;
   if (view) view.smooth = smooth.value;
+});
+effect(() => {
+  const view = app.play.value?.view;
+  if (view) view.effects = effects.value;
 });
 
 /** Nobody wants to look for the tab that plays. */

@@ -1,0 +1,8 @@
+{
+  "format": "tilewright.effect/1", "name": "blast", "still": 160,
+  "emitters": [
+    { "name": "smoke", "births": {"burst": 20}, "life": [800, 1400], "from": {"disc": 0.3}, "height": 10, "out": [0.3, 1.2], "rise": [14, 34], "drag": 2, "size": [[0, 12], [1, 36]], "color": [[0, "#463e3a00"], [0.35, "#403c3a5c"], [1, "#32323400"]], "lit": true },
+    { "name": "flames", "births": {"burst": 52}, "life": [300, 720], "from": {"disc": 0.12}, "height": 10, "out": [0.8, 3.4], "rise": [0, 80], "drag": 4, "size": [[0, 9], [0.3, 17], [1, 5]], "color": [[0, "#ffc86e61"], [0.3, "#ff782257"], [1, "#78140800"]], "shine": [[0, 1], [1, 0.7]] },
+    { "name": "embers", "births": {"burst": 30}, "life": [450, 1000], "from": {"disc": 0.05}, "height": 10, "out": [0.8, 3.2], "rise": [40, 150], "pull": 260, "drag": 0.6, "ground": "stay", "size": [[0, 3], [1, 1]], "color": [[0, "#ffe6a0ff"], [1, "#ff500a00"]], "shine": [[0, 1]] }
+  ]
+}

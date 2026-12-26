@@ -1,0 +1,7 @@
+{
+  "format": "tilewright.effect/1", "name": "hit-sparks", "still": 90,
+  "emitters": [
+    { "name": "flash", "births": {"burst": 1}, "life": [130, 130], "height": 14, "size": [[0, 8], [0.4, 20], [1, 24]], "color": [[0, "#fffae199"], [1, "#ffd27800"]], "shine": [[0, 0.95]] },
+    { "name": "sparks", "births": {"burst": 12}, "life": [180, 400], "from": {"disc": 0.04}, "height": 14, "out": [0.8, 2.6], "rise": [10, 80], "pull": 300, "drag": 2, "ground": "stay", "size": [[0, 3.5], [1, 1]], "color": [[0, "#fffae1ff"], [0.5, "#ffd278cc"], [1, "#ff8c2800"]], "shine": [[0, 0.95]] }
+  ]
+}

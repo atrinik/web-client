@@ -1,0 +1,7 @@
+{
+  "format": "tilewright.effect/1", "name": "magic-bolt", "still": 200,
+  "emitters": [
+    { "name": "trail", "births": {"per_second": 110}, "life": [220, 460], "from": {"disc": 0.05}, "out": [0, 0.22], "rise": [-6, 14], "size": [[0, 5], [1, 2]], "color": [[0, "#dce6ffd9"], [0.4, "#7886ff99"], [1, "#4060ff00"]], "shine": [[0, 1], [1, 0.9]] },
+    { "name": "head", "births": {"per_second": 40}, "life": [30, 40], "size": [[0, 11]], "color": [[0, "#dce6ffd9"], [1, "#7886ffd9"]], "shine": [[0, 1]], "carried": true }
+  ]
+}

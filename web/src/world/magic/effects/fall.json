@@ -1,0 +1,6 @@
+{
+  "format": "tilewright.effect/1", "name": "fall", "still": 300,
+  "emitters": [
+    { "name": "dust", "births": {"burst": 20}, "life": [600, 1200], "from": {"disc": 0.33}, "height": 2, "out": [0.2, 0.8], "rise": [4, 16], "drag": 1.5, "size": [[0, 8], [1, 19]], "color": [[0, "#8c827600"], [0.2, "#8c827661"], [1, "#5a565200"]], "lit": true }
+  ]
+}

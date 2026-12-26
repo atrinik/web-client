@@ -1,0 +1,6 @@
+{
+  "format": "tilewright.effect/1", "name": "slowed", "still": 1200,
+  "emitters": [
+    { "name": "weight", "births": {"per_second": 14}, "life": [900, 1400], "from": {"ring": 0.3}, "height": 28, "rise": [-22, -14], "size": [[0, 3], [0.3, 7], [1, 4]], "color": [[0, "#8cb4ff00"], [0.2, "#a0c8ffd9"], [1, "#5a82d200"]], "shine": [[0, 0.5]], "carried": true }
+  ]
+}

@@ -103,3 +103,10 @@ test('who turns smooth edges on by hand has them back, and the judging begins an
   assert.deepEqual(run(5800, 60, 5), []);
   assert.deepEqual(run(400, 60, 5), ['smooth']);
 });
+
+test('if drawing is still too slow without smooth edges, there are fewer effects, and nothing after that', () => {
+  const { run } = start();
+  assert.deepEqual(run(6300, 60, 5), ['smooth']);
+  assert.deepEqual(run(6300, 60, 5), ['smooth', 'effects']);
+  assert.deepEqual(run(60_000, 60, 5), ['smooth', 'effects']);
+});
