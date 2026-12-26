@@ -224,3 +224,14 @@ test('a wall that is moved on its tile is drawn there, and goes on only into oth
   assert.deepEqual(on(0, 0).map(({ offset, z }) => [offset, z]), [[[18, 0], 9]]);
   assert.deepEqual([0, 1].map((x) => on(x, 0)[0]!['shapes'][0].east), ['joined', 'open']);
 });
+
+test('a wall that rises through a road over its tile is drawn once more from there, and goes as one', () => {
+  const at0 = { layer: 0, face: 1, flags: 0 }, road = { layer: 7, face: 1, flags: 0, height: 48 };
+  const it = look(SETS, { '0,0': tileOf(at0, road, one('wall_high.131')), '3,3': tileOf(at0, one('wall_high.131')) });
+  const walls = (x: number, y: number) => it.on(x, y).filter((each) => each['shapes']);
+  assert.deepEqual(walls(0, 0).map(({ z, shapes }) => [z, shapes[0].height, shapes[0].base]), [[0, 63, 0], [48, 15, 48]]);
+  assert.equal(walls(3, 3).length, 1);
+  const none = new Map([at(0, {})]);
+  it.show(none, new Map([at(0, { '0,0': tileOf() })]));
+  assert.equal(walls(0, 0).length, 0);
+});
