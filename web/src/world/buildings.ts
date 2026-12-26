@@ -26,6 +26,9 @@ interface Built {
   readonly over?: { readonly id: number; readonly up: number };
 }
 
+/** A floor that ends with the wall below it, and at which of its sides; at neither for a post in a corner. */
+interface Edge { readonly surface: number; readonly south: boolean; readonly east: boolean }
+
 /** What walls need to know of the scene they stand in. */
 export interface Site {
   /** A number for another object of the world. */
@@ -40,6 +43,10 @@ export interface Site {
   roofs(level: number, x: number, y: number): readonly number[];
   /** Whether a floor or a roof is over a tile, a level above it. */
   covered(level: number, x: number, y: number): boolean;
+  /** Which surface of a tile is a floor that shows, at a height above the ground of the map. */
+  floorAt(level: number, x: number, y: number, height: number): number | undefined;
+  /** Whether a wall, a fence or the like stands on a tile, drawn as whatever it is. */
+  walled(level: number, x: number, y: number): boolean;
   /** The height that the renderer knows of a tile's floor. */
   floor(level: number, surface: number, key: number): number | undefined;
 }
@@ -62,6 +69,9 @@ export class Buildings {
   /** The walls over doors, by the doors. */
   readonly #frames = new Map<number, { readonly id: number; text: string }>();
 
+  /** The rims on the floors above, by the walls and doors that they belong to. */
+  readonly #rims = new Map<number, number>();
+
   constructor(world: World, mason: Mason, site: Site) {
     this.#world = world;
     this.#mason = mason;
@@ -74,11 +84,13 @@ export class Buildings {
   clear(): void {
     this.#built.clear();
     this.#frames.clear();
+    this.#rims.clear();
   }
 
   /** Forgets what an object was, and takes the wall over it away if it was a door. */
   remove(id: number): void {
     this.#built.delete(id);
+    this.#unrim(id);
     this.unframe(id);
   }
 
@@ -159,9 +171,11 @@ export class Buildings {
         const runsOn = (dx: number, dy: number, side: 'south' | 'east') => this.#walls(level, x + dx, y + dy, what.shift).some((next) => next.what[side] !== undefined && next.foot <= foot && next.top >= top);
         const joins = { south: runsOn(0, 1, 'east'), east: runsOn(1, 0, 'south') };
         const [above, ends] = [this.#above(what, top, level, x, y), { ...this.#ends(what, top, level, x, y), behind: this.#behind(top, level, x, y) }];
-        const around = JSON.stringify([joins, above, ends, stands]);
+        const edge = above === 'nothing' && !what.shift ? this.#edge(what, top, level, x, y) : undefined;
+        const around = JSON.stringify([joins, above, ends, stands, edge]);
         if (built.around === around) continue;
         built.around = around;
+        this.#rim(id, what, edge, ends, level, x, y);
         this.#world.put({ ...rest, ...this.#mason.wall(what, top - foot, foot, joins, above, ends, [x, y], stands) });
         if (over) this.#world.put({ ...rest, id: over.id, z: rest.z! + over.up, ...this.#mason.wall(what, top - foot - over.up, foot + over.up, joins, above, ends, [x, y], false) });
       } else {
@@ -198,6 +212,42 @@ export class Buildings {
   #behind(top: number, level: number, x: number, y: number): { readonly south: boolean; readonly east: boolean } {
     const open = top >= (level + 1) * STOREY - UNEVEN && !this.#site.covered(level, x, y);
     return { south: open && this.#site.covered(level, x, y + 1), east: open && this.#site.covered(level, x + 1, y) };
+  }
+
+  /**
+   * The floor above that ends with a wall, and at which of its sides. Such a floor covers the slab on the wall, as it fills its tile.
+   * It is one that starts where the wall ends, with nothing on it that goes on from there.
+   */
+  #edge({ make, south, east, battlements }: Piece, top: number, level: number, x: number, y: number): Edge | undefined {
+    if (battlements || make.cap === 'none' || this.#site.walled(level + 1, x, y)) return undefined;
+    const surface = this.#site.floorAt(level + 1, x, y, top);
+    if (surface === undefined) return undefined;
+    const open = (dx: number, dy: number) => this.#site.floorAt(level + 1, x + dx, y + dy, top) === undefined;
+    if (south === undefined && east === undefined) return open(1, 1) ? { surface, south: false, east: false } : undefined;
+    const sides = { south: south !== undefined && open(0, 1), east: east !== undefined && open(1, 0) };
+    return sides.south || sides.east ? { surface, ...sides } : undefined;
+  }
+
+  /** Lays the slab of a wall or of the wall over a door on the floor above, or takes it away. */
+  #rim(owner: number, what: Piece, edge: Edge | undefined, ends: Ends, level: number, x: number, y: number): void {
+    if (!edge) {
+      this.#unrim(owner);
+      return;
+    }
+    const id = this.#rims.get(owner) ?? this.#site.next();
+    this.#rims.set(owner, id);
+    const { surface } = edge;
+    this.#world.put({
+      id, level: level + 1, surface, tile: [x, y], anchor: 'standing', rank: LayerKind.FLOOR, subLayer: surface * 2, z: 0, pickable: false,
+      faces: this.#mason.rim({ ...what, south: edge.south ? what.south : undefined, east: edge.east ? what.east : undefined }, ends, [x, y]),
+    });
+  }
+
+  #unrim(owner: number): void {
+    const id = this.#rims.get(owner);
+    if (id === undefined) return;
+    this.#world.remove(id);
+    this.#rims.delete(owner);
   }
 
   /** Where the light on top of a block comes from: its own front, or the nearest tile without one if there are blocks before it. */
@@ -242,12 +292,15 @@ export class Buildings {
     const from = shut ? 0 : LINTEL;
     const above = this.#above(wall.what, wall.top, level, x, y);
     const behind = this.#behind(wall.top, level, x, y);
-    const text = JSON.stringify([from, side, wall.what, wall.foot, walls[0] !== undefined, ends, above, behind]);
+    const edge = above === 'nothing' ? this.#edge(piece, wall.top, level, x, y) : undefined;
+    const text = JSON.stringify([from, side, wall.what, wall.foot, walls[0] !== undefined, ends, above, behind, edge]);
     const known = this.#frames.get(door);
     if (known?.text === text) return holds;
     const id = known?.id ?? this.#site.next();
     this.#frames.set(door, { id, text });
-    const made = this.#mason.wall(piece, STOREY - from, wall.foot + from, { south: ends, east: ends }, above, { behind, west: walls[0] !== undefined, far: walls[0] !== undefined, right: ends, near: ends }, [x, y]);
+    const on = { behind, west: walls[0] !== undefined, far: walls[0] !== undefined, right: ends, near: ends };
+    const made = this.#mason.wall(piece, STOREY - from, wall.foot + from, { south: ends, east: ends }, above, on, [x, y]);
+    this.#rim(door, piece, edge, on, level, x, y);
     this.#world.put({
       ...wall.rest, id, tile: [x, y], rank: shut ? LayerKind.ITEM2 : LayerKind.LIVING, subLayer: SUB_LAYERS * 2, z: wall.foot + from - level * STOREY - (this.#site.floor(level, wall.rest.surface!, tileKey(x, y)) ?? 0), pickable: false,
       ...made, ...(above === 'roof' && { faces: [...made.faces, this.#mason.lid(piece, STOREY - from)] }),
@@ -256,6 +309,7 @@ export class Buildings {
   }
 
   unframe(door: number): void {
+    this.#unrim(door);
     const frame = this.#frames.get(door);
     if (frame) this.#world.remove(frame.id);
     this.#frames.delete(door);

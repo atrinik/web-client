@@ -12,7 +12,7 @@ import { Mason } from '../src/world/walls.ts';
 import { FakeWorld } from './fake-world.ts';
 import { KINDS, mason, PICTURES } from './kinds-table.ts';
 
-const FACES = ['', 'wall_stone4.d.111', 'wall_stone4.d.131', 'wall_stone4.d.141', 'wall_stone4.d.181', 'wall_stone4_w.111', 'wall_marble1.d.111-01', 'fwall_stone.d.101', 'fwall_stone2.d.101', 'wall_round.104', 'door_wood1.111', 'roof_brick.111', 'roof_brick.181', 'roof_thatch.111'];
+const FACES = ['', 'wall_stone4.d.111', 'wall_stone4.d.131', 'wall_stone4.d.141', 'wall_stone4.d.181', 'wall_stone4_w.111', 'wall_marble1.d.111-01', 'fwall_stone.d.101', 'fwall_stone2.d.101', 'wall_round.104', 'door_wood1.111', 'roof_brick.111', 'roof_brick.181', 'roof_thatch.111', 'floor.101', 'trans.101'];
 const WALL = 4;
 const thing = (face: string, more: Partial<MapObject> = {}): MapObject => ({ layer: WALL, face: FACES.indexOf(face), flags: 0, double: true, ...more });
 const roof = (face: string): MapObject => ({ layer: WALL, face: FACES.indexOf(face), flags: 0, roof: true });
@@ -42,12 +42,15 @@ const random = (seed: number) => () => ((seed = (seed * 48271) % 2147483647) / 2
 
 test('tiles may come in any order, and what is there in the end looks the same', () => {
   const next = random(7);
+  let rims = 0;
   for (let round = 0; round < 25; round += 1) {
     const all: [number, number, Tile][] = [];
     for (const level of [0, 1]) for (let y = 0; y < 8; y += 1) for (let x = 0; x < 8; x += 1) {
       if (next() < 0.35) continue;
-      const face = FACES[1 + Math.floor(next() * (FACES.length - 1))]!;
+      const face = FACES[1 + Math.floor(next() * (FACES.length - 3))]!;
       all.push([level, tileKey(x, y), tileOf(face.startsWith('roof') ? roof(face) : thing(face, { double: next() < 0.8, ...(face.startsWith('door') && { door: true }) }))]);
+      // Not over the player, who would see nothing of that level.
+      if (level === 1 && !(x === 4 && y === 4) && next() < 0.7) all[all.length - 1]![2] = tileOf({ layer: 0, face: FACES.indexOf(next() < 0.8 ? 'floor.101' : 'trans.101'), flags: 0 }, ...(next() < 0.2 ? all[all.length - 1]![2].objects.values() : []));
     }
     const whole = new Map([0, 1].map((level) => [level, new Map(all.filter(([on]) => on === level).map(([, key, tile]) => [key, tile] as const))]));
     const walls = mason();
@@ -66,8 +69,19 @@ test('tiles may come in any order, and what is there in the end looks the same',
       bit.show(now, come);
     }
     assert.deepEqual(bit.drawn(), once.drawn(), `round ${round}`);
-    assert.ok(once.drawn().length >= all.length, 'both levels are drawn');
+    // Upper floors go and come alone, as when a door below is opened, and leave nothing behind.
+    const some = new Map([[1, new Map([...whole.get(1)!].filter(() => next() < 0.5))]]);
+    const less = new Map([[0, whole.get(0)!], [1, new Map([...whole.get(1)!].filter(([key]) => !some.get(1)!.has(key)))]]);
+    bit.show(less, some);
+    const fresh = start(walls);
+    fresh.show(less, less, true);
+    assert.deepEqual(bit.drawn(), fresh.drawn(), `round ${round}, less`);
+    bit.show(whole, some);
+    assert.deepEqual(bit.drawn(), once.drawn(), `round ${round}, again`);
+    rims += once.drawn().filter((each) => each.includes('"rank":0') && each.includes('"faces"')).length;
+    assert.ok(once.drawn().length >= all.length * 0.8, 'both levels are drawn');
   }
+  assert.ok(rims > 50, 'walls have rims on the floors above');
 });
 
 /** A scene whose pictures arrive when the test says so. */
@@ -185,7 +199,7 @@ const look = (faces: string[], tiles: Record<string, Tile>, upstairs: Record<str
   return { ...it, on: (x: number, y: number, level = 0) => [...it.world.objects.values()].filter((each) => each['tile'][0] === x && each['tile'][1] === y && each['level'] === level) };
 };
 const SOUTH = 'wall_stone4.d.111';
-const SETS = ['', 'wall_stone4.d.111', 'wall_stone4.d.131', 'door_wood1.111', 'door_wood1.112', 'wall_high.111', 'wall_high.131', 'fwall_stone.d.101', 'wall_high_c.131'];
+const SETS = ['', 'wall_stone4.d.111', 'wall_stone4.d.131', 'door_wood1.111', 'door_wood1.112', 'wall_high.111', 'wall_high.131', 'fwall_stone.d.101', 'wall_high_c.131', 'wall_stone4.d.181', 'floor.101', 'trans.101', 'fence.111', 'roof_brick.111'];
 const one = (face: string, more: Partial<MapObject> = {}): MapObject => ({ layer: WALL, face: SETS.indexOf(face), flags: 0, ...more });
 const south = () => tileOf(one(SOUTH, { double: true }));
 
@@ -239,4 +253,75 @@ test('the upper end of a wall begins above its foot, and stands on a road there 
   const { on } = look(SETS, { '0,0': tileOf(upper()), '2,0': tileOf(at0, road, upper()), '4,0': tileOf(at0, road, below, upper({ layer: 25, height: 2 })), '6,0': tileOf(upper({ double: true })) });
   const walls = (x: number) => on(x, 0).filter((each) => each['shapes']).map(({ surface, z, shapes }) => [surface, z, shapes[0].height, shapes[0].base]);
   assert.deepEqual([0, 2, 4, 6].map(walls), [[[0, 48, 15, 48]], [[1, -2, 15, 48]], [[1, -26, 24, 24], [1, 0, 15, 50]], []], 'a doubled one stays a picture');
+});
+
+const floor = (face = 'floor.101', more: Partial<MapObject> = {}): MapObject => ({ layer: 0, face: SETS.indexOf(face), flags: 0, ...more });
+/** The rims on a tile upstairs: how far each reaches, as `x0,y0,x1,y1`. */
+const rims = (it: ReturnType<typeof look>, x: number, y: number) => it.on(x, y, 1).filter((each) => each['faces'] && each['rank'] === 0)
+  .flatMap((each) => each['faces'].map(({ corners }: { corners: number[][] }) => [...corners[0]!.slice(0, 2), ...corners[2]!.slice(0, 2)].map((value) => Math.round(value * 100) / 100).join()));
+
+test('the slab of a wall lies on a floor that ends with it', () => {
+  const EAST = 'wall_stone4.d.131';
+  const both = { '0,0': south(), '1,0': south(), '4,0': tileOf(one(EAST, { double: true })) };
+  const it = look(SETS, both, { '0,0': tileOf(floor()), '1,0': tileOf(floor()), '4,0': tileOf(floor()) });
+  assert.deepEqual([0, 1, 4].map((x) => rims(it, x, 0)), [['-0.04,0.71,1,1.04'], ['0,0.71,1.04,1.04'], ['0.71,-0.04,1.04,1.04']]);
+  const [rim] = it.on(0, 0, 1).filter((each) => each['faces']);
+  assert.deepEqual([rim!['pickable'], rim!['z'], rim!['faces'][0].lightTile, rim!['faces'][0].corners[0][2]], [false, 0, [0, 0], 0], 'flush with the floor, in its light, and nothing to click');
+});
+
+test('it does so only where the floor ends, at the height of the wall, and nothing goes on from there', () => {
+  const none = (what: string, tiles: Record<string, Tile>, upstairs: Record<string, Tile>) => assert.deepEqual(rims(look(SETS, tiles, upstairs), 0, 0), [], what);
+  const here = { '0,0': south() };
+  assert.equal(rims(look(SETS, here, { '0,0': tileOf(floor()) }), 0, 0).length, 1);
+  assert.equal(rims(look(SETS, here, { '0,0': tileOf(floor()), '0,1': tileOf(floor('trans.101')) }), 0, 0).length, 1, 'nobody sees the floor before it');
+  none('the floor goes on', here, { '0,0': tileOf(floor()), '0,1': tileOf(floor()) });
+  none('no floor', here, {});
+  none('one that nobody sees', here, { '0,0': tileOf(floor('trans.101')) });
+  none('a higher one', here, { '0,0': tileOf(floor('floor.101', { height: 5 })) });
+  none('a low wall', { '0,0': tileOf(one(SOUTH)) }, { '0,0': tileOf(floor()) });
+  none('a wall on it', here, { '0,0': tileOf(floor(), one(SOUTH)) });
+  none('a fence on it', here, { '0,0': tileOf(floor(), one('fence.111')) });
+  none('a roof', here, { '0,0': tileOf({ ...floor('roof_brick.111'), layer: WALL, roof: true }) });
+});
+
+test('a post fills the corner of two rims, and the wall over a door has one too', () => {
+  const it = look(SETS, { '0,0': tileOf(one('wall_stone4.d.181', { double: true })) }, { '0,0': tileOf(floor()), '1,0': tileOf(floor()), '0,1': tileOf(floor()) });
+  assert.deepEqual(rims(it, 0, 0), ['0.71,0.71,1.04,1.04']);
+  it.show(new Map([...HALL].map(([level, tiles]) => [level, new Map(tiles)])), HALL, true);
+  assert.deepEqual([0, 1, 2].map((x) => rims(it, x, 0)), [['-0.04,0.71,1,1.04'], ['0,0.71,1,1.04'], ['0,0.71,1.04,1.04']]);
+  const shut = new Map([at(0, { '1,0': tileOf() })]);
+  it.show(new Map([[0, new Map([...HALL.get(0)!, ...shut.get(0)!])], [1, HALL.get(1)!]]), shut);
+  assert.equal(rims(it, 1, 0).length, 0, 'it goes with the door');
+});
+const HALL: Levels = new Map([
+  at(0, { '0,0': south(), '1,0': tileOf(one('door_wood1.111', { door: true })), '2,0': south() }), at(1, { '0,0': tileOf(floor()), '1,0': tileOf(floor()), '2,0': tileOf(floor()) }),
+]);
+
+test('rims go with an upper storey that opens over the player, and take the finer pictures with the walls', async () => {
+  const it = start(mason(), SETS);
+  const up = HALL.get(1)!;
+  const closed: Levels = new Map([[0, HALL.get(0)!], [1, new Map([...up, [tileKey(4, 4), tileOf(floor())]])]]);
+  const over: Levels = new Map([[1, new Map([[tileKey(4, 4), tileOf()]])]]);
+  const count = () => [...it.world.objects.values()].filter(({ level, rank, faces }) => level === 1 && rank === 0 && faces).length;
+  it.show(HALL, HALL, true);
+  const before = it.drawn();
+  assert.equal(count(), 3);
+  it.show(closed, over);
+  assert.equal(count(), 0, 'the player is under it, so it is not drawn');
+  it.show(HALL, over);
+  assert.deepEqual(it.drawn(), before);
+
+  const far = late();
+  far.materials.fine = false;
+  const house: Levels = new Map([at(0, { '3,3': tileOf(thing(SOUTH)) }), at(1, { '3,3': tileOf({ layer: 0, face: FACES.indexOf('floor.101'), flags: 0 }) })]);
+  const slab = () => [...far.world.objects.values()].find(({ level, faces }) => level === 1 && faces)?.faces![0]!.texture;
+  far.show(house, house, true);
+  assert.equal(slab(), undefined, 'none before the wall is there');
+  for (const name of ['stone', 'coping']) await far.come(name, 1);
+  const coarse = slab();
+  far.materials.fine = true;
+  far.scene.refresh(1e6);
+  for (const name of ['stone', 'coping']) await far.come(name);
+  assert.ok(coarse && slab());
+  assert.notDeepEqual(slab(), coarse);
 });

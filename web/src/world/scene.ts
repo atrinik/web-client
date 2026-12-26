@@ -240,6 +240,8 @@ export class Scene implements Drawn {
       }),
       roofs: (level, x, y) => [...this.#on(level, x, y)].flatMap((id) => this.#roofed.get(id)?.foot ?? []),
       covered: (level, x, y) => ((this.#state?.levels.get(level + 1)?.get(tileKey(x, y))?.occluder.bits ?? 0) & COVERS) !== 0,
+      floorAt: (level, x, y, height) => this.#floorAt(level, tileKey(x, y), height),
+      walled: (level, x, y) => [...(this.#shown(level)?.get(tileKey(x, y))?.objects.values() ?? [])].some(({ layer }) => layer % LAYER_KINDS === LayerKind.WALL),
     });
     this.#mason = mason;
     this.#roofer = new Roofer((name, make) => mason.texture(name, make), (material) => mason.materials?.get(material));
@@ -651,6 +653,17 @@ export class Scene implements Drawn {
     return floor === undefined ? undefined : this.#rest(level, key) + floor;
   }
 
+  /** The surface of a tile that is a floor with a picture, at a height above the ground of the map. */
+  #floorAt(level: number, key: number, height: number): number | undefined {
+    const tile = this.#shown(level)?.get(key);
+    const found = tile ? floorsOf(tile).findIndex((floor, sub) => floor !== undefined && Math.abs(this.#rest(level, key) + floor + level * STOREY - height) < 1
+      && !this.#isEmpty(tile.objects.get(sub * LAYER_KINDS + LayerKind.FLOOR)!)) : -1;
+    return found < 0 ? undefined : found;
+  }
+
+  /** Whether an object is a floor with an empty picture. */
+  #isEmpty({ layer, face }: MapObject): boolean { return layer % LAYER_KINDS === LayerKind.FLOOR && /^trans\./.test(this.#art.name(face)); }
+
   /** Whatever the height of a tile's objects depends on besides themselves. */
   #footing(level: number, key: number): string | undefined {
     const tile = this.#shown(level)?.get(key);
@@ -745,6 +758,8 @@ export class Scene implements Drawn {
     const redraw: [number, number, Tile | undefined][] = [];
     /** Where something came or went that others go on from. */
     const joins = new Map([...dirty.keys()].map((level) => [level, new Set<number>()]));
+    /** Where a floor did, which the walls below may end at. */
+    const floors = new Map([...dirty.keys()].map((level) => [level, new Set<number>()]));
     for (const [level, keys] of dirty) {
       const tiles = this.#shown(level);
       if (level !== 0 && state.levels.has(level) && !this.#levels.has(level)) this.#world.setLevel(level, { elevation: level * STOREY });
@@ -754,12 +769,14 @@ export class Scene implements Drawn {
         const tile = tiles?.get(key);
         const ground = this.#footing(level, key);
         const moved = this.#ground.get(level)?.get(key) !== ground;
+        if (moved) floors.get(level)!.add(key);
         for (const [layer, id] of drawn?.get(key) ?? []) {
           const object = tile?.objects.get(layer);
           const placed = this.#placed.get(id)!;
           if (object === placed.object && !moved && !again && !(lifted.get(level)!.has(key) && (object.part !== undefined || this.#isSunk(level, key, tile!, object)))) continue;
           drawn!.get(key)!.delete(layer);
           if (this.#isJoined(id, placed.object)) joins.get(level)!.add(key);
+          if (layer % LAYER_KINDS === LayerKind.FLOOR) floors.get(level)!.add(key);
           this.#placed.delete(id);
           this.#lying.delete(id);
           this.#conceal(id);
@@ -784,6 +801,7 @@ export class Scene implements Drawn {
         this.#put(level, key, tile!, object, loose, lost, now, atOnce);
         const id = this.#tiles.get(level)?.get(key)?.get(object.layer);
         if (id !== undefined && this.#isJoined(id, object)) joins.get(level)!.add(key);
+        if (object.layer % LAYER_KINDS === LayerKind.FLOOR) floors.get(level)!.add(key);
       }
       // What hangs there goes by all of the tile's walls, also those that have no picture.
       for (const id of this.#tiles.get(level)?.get(key)?.values() ?? []) if (this.#hung.has(id)) joins.get(level)!.add(key);
@@ -794,7 +812,7 @@ export class Scene implements Drawn {
       else this.#fades.leave(who, actor.id, now);
       if (this.#actors.get(who) === actor) this.#actors.delete(who);
     }
-    this.#join(joins);
+    this.#join(joins, floors);
     for (const level of dirty.keys()) {
       if (state.levels.has(level)) continue;
       this.#tiles.delete(level);
@@ -905,8 +923,8 @@ export class Scene implements Drawn {
     this.#join(all);
   }
 
-  /** Draws the walls and roofs on these tiles, and those that end there. */
-  #join(changed: ReadonlyMap<number, ReadonlySet<number>>): void {
+  /** Draws the walls and roofs on these tiles, those that end there, and those below these floors. */
+  #join(changed: ReadonlyMap<number, ReadonlySet<number>>, floors: ReadonlyMap<number, ReadonlySet<number>> = new Map()): void {
     // A wall also looks as what stands on it lets it, and is darker at its foot if it stands on none.
     const all = new Map<number, Set<number>>();
     const on = (level: number) => {
@@ -917,6 +935,9 @@ export class Scene implements Drawn {
     for (const [level, keys] of changed) for (const key of keys) {
       on(level + 1).add(key);
       for (const around of [on(level), on(level - 1)]) for (const [dx, dy] of AROUND) around.add(tileKey(tileX(key) + dx, tileY(key) + dy));
+    }
+    for (const [level, keys] of floors) if (this.#tiles.has(level - 1)) for (const key of keys) {
+      for (const [dx, dy] of AROUND) on(level - 1).add(tileKey(tileX(key) + dx, tileY(key) + dy));
     }
     for (const [level, around] of all) {
       for (const key of around) {
@@ -980,7 +1001,7 @@ export class Scene implements Drawn {
   #put(level: number, key: number, tile: Tile, object: MapObject, loose: Loose, lost: Lost[], now: number, atOnce: boolean): void {
     if (object.face === 0) return; // Another part carries the picture.
     // An empty picture that marks a floor nobody sees. What stands below would end at it.
-    if (object.layer % LAYER_KINDS === LayerKind.FLOOR && /^trans\./.test(this.#art.name(object.face))) return;
+    if (this.#isEmpty(object)) return;
     if (this.#build(level, key, tile, object)) return;
     const frames = object.animated
       ? framesOf(this.#animations[object.face], object.animated.direction, object.animated.flags) : [object.face];

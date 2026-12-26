@@ -208,6 +208,13 @@ export class Mason {
     return block(solid, height, over(foot, REPEAT.rise), hidden, sides, { texture: this.#slab(make, false), uv: (x, y) => slabUv(at, x, y), lightTile: light }, at);
   }
 
+  /** The top of a wall's slab, at height 0, to lie on a floor at whose edge the wall ends. It has the light of that floor. */
+  rim({ make, south, east, thickness }: Piece, ends: Ends, at: Spot): readonly FaceInput[] {
+    const faces: FaceInput[] = [];
+    this.#cap(make, south !== undefined, east !== undefined, -CAP.high, thickness, { south: true, east: true }, { ...ends, behind: { south: true, east: true } }, at, faces);
+    return faces.filter(({ wallTop }) => wallTop);
+  }
+
   /** The soft shade that a cap or a roof throws on the wall below it. */
   #under(south: boolean, east: boolean, top: number, { high, dark }: { readonly high: number; readonly dark: number }, out: FaceInput[]): void {
     const texture = this.texture(`under ${dark}`, () => shadeDown(dark));
