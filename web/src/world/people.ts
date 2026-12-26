@@ -359,7 +359,7 @@ export class People {
     seat!.down -= (passed * seat!.way.length) / RISE_MS;
     if (seat!.down <= 0) return (person.seat = undefined);
     shot = seat!.way[Math.min(seat!.way.length - 1, Math.floor(seat!.down))]!;
-    if (!worn.pictures.has(shot[0])) return (person.seat = undefined);
+    if ((worn.pictures.get(shot[0]) ?? 0) <= shot[1]) return (person.seat = undefined);
     const strip = worn.figure.strip(shot[0], facing);
     if (!strip) return this.#last(person, seat!, shot[0]);
     return strip.action === shot[0] && strip.facing === facing ? { strip, at: shot[1] } : this.#still(person, strip);
