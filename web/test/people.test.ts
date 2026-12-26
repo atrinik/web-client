@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { World } from '@seraphinastudios/tilewright-render';
 import { COLOURS, fakeFigures, FEET_AT, FILES, LOOKS_FILE, OLDER, OUTFITS } from './fake-figures.ts';
 import { FakeWorld, type Any } from './fake-world.ts';
-import { figureFiles, lookOf, type Figures } from '../src/assets/figures.ts';
+import { figureFiles, lookOf } from '../src/assets/figures.ts';
 import { partsOf, type Gear } from '../src/assets/looks.ts';
 import type { AnimationEntry } from '../src/assets/animations.ts';
 import { Cover } from '../src/world/cover.ts';
@@ -12,6 +12,8 @@ import { tileKey, type MapObject, type MapState, type Tile } from '../src/world/
 import { Scene } from '../src/world/scene.ts';
 import type { Figure, Live } from '../src/world/source.ts';
 import { Mason } from '../src/world/walls.ts';
+import type { At, Magic } from '../src/world/magic/magic.ts';
+import { Stage } from '../src/world/magic/stage.ts';
 
 const NAMES = ['', 'human_male', 'human_female', 'half_elf_male', 'half_elf_female', 'dwarf_male', 'dwarf_female', 'thelra_male', 'thelra_female', 'guard', 'constructor'];
 /** Every animation has one face for all: a hundred more than its number. */
@@ -39,13 +41,22 @@ const gearOf = (...worn: (readonly [slot: string, picture: string])[]): Gear => 
 const SETS = [gearOf(['body', 'plate_mail.1']), gearOf(['weapon', 'axe.1'], ['ranged', 'bow.1']), gearOf(['cloak', 'robe_midnight.1'], ['head', 'helm.1']), gearOf()];
 
 /** What goes on loading would keep a test that has failed from ending. */
-const begun: Figures[] = [];
-afterEach(() => { for (const figures of begun.splice(0)) figures.destroy(); });
+const begun: ReturnType<typeof fakeFigures>[] = [];
+afterEach(() => { for (const { figures } of begun.splice(0)) figures.destroy(); });
+/** Lets happen what can between two frames. What has arrived is unpacked then, however busy the computer is. */
+async function pause(): Promise<void> {
+  const from = performance.now();
+  do {
+    await new Promise((done) => setTimeout(done, 1));
+    // Far more than the slowest computer needs. Only a sheet that cannot be unpacked at all gets here.
+    assert.ok(performance.now() - from < 20_000, 'a sheet that has arrived is never there');
+  } while (begun.some(({ isUnpacking }) => isUnpacking()));
+}
 
 /** A scene with people. A frame asks for their pictures and then checks that every one that shows is there, as the renderer does. */
 function start(bytes?: number, files = FILES, patience?: number) {
   const store = fakeFigures(bytes, files, patience);
-  begun.push(store.figures);
+  begun.push(store);
   const world = new FakeWorld();
   const missing = new Set<number>();
   const faces = new Set<number>();
@@ -67,12 +78,16 @@ function start(bytes?: number, files = FILES, patience?: number) {
       if (each.texture?.id >= 900_000) assert.ok(store.textures.has(each.texture.id), `object ${id} shows texture ${each.texture.id}, which is gone`);
     }
   };
+  /** Whether somebody shows something else than they are to, since the picture of that is not there yet. Nobody waits for what is withheld. */
+  const isWaiting = () => !store.asked.some((name) => store.rules.waits(name) || store.rules.fails(name))
+    && Object.values(store.figures.state()).some((bodies) => Object.values(bodies).some(({ waiting, waitingForRoom }) => waiting > waitingForRoom));
   /** Draws until nothing is on its way. */
   const settle = async (others?: readonly Figure[], options: { passed?: number; zoom?: number; live?: Live } = {}) => {
-    for (let calm = 0, left = 500; calm < 5 && left > 0; left -= 1) {
+    for (let calm = 0, left = 500; calm < 5; left -= 1) {
+      assert.ok(left > 0, 'something is still on its way');
       frame(others, options);
-      await new Promise((done) => setTimeout(done, 1));
-      calm = scene.pending === 0 && !scene.dressing ? calm + 1 : 0;
+      await pause();
+      calm = scene.pending === 0 && !scene.dressing && !isWaiting() ? calm + 1 : 0;
     }
   };
   const people = () => [...world.objects.values()].filter((each) => each['rank'] === LIVING);
@@ -122,6 +137,18 @@ test('without pictures of people everybody looks as before', () => {
   scene.apply({ state: place({ '1,1': somebody('human_male') }), reset: true, changed: new Map(), hits: [] }, new Set(), 0);
   scene.dress(16, 2);
   assert.deepEqual([scene.pending, [...world.objects.values()].filter(({ rank }) => rank === LIVING).map(({ texture }) => texture.id)], [0, [101]]);
+});
+
+test('a picture that takes long to unpack is waited for, not missed', async () => {
+  const { show, settle, rules, scene, people } = start();
+  show(place());
+  rules.unpacks = 40;
+  await settle([other(1, somebody('human_male'))]);
+  assert.equal(scene.pending, 0);
+  await settle([other(1, somebody('human_male', { flags: STRIKES }))]);
+  assert.equal(people()[0]!['animation'].frames.length, 8, 'a strike');
+  await settle([other(1, somebody('human_male'))], { zoom: 1 });
+  assert.deepEqual([people()[0]!['scale'], scene.pending], [[1, 1], 0], 'the half-size set');
 });
 
 test('people face where the server says, and the viewer without a direction', async () => {
@@ -226,7 +253,7 @@ async function walks(files = FILES) {
       scene.frame([other(1, walker, x, 2)], { passed: 10 });
       const next = deed(scene);
       if (seen.at(-1)?.join() !== next.join()) seen.push(next);
-      await new Promise((done) => setTimeout(done, 0));
+      await pause();
     }
     return seen;
   };
@@ -295,7 +322,7 @@ test('whoever runs goes on running while the smaller pictures are on their way',
   for (let i = 0; i < 40; i += 1) {
     frame([other(1, somebody('human_female', { flags: MOVES }), x(x() + 0.07), 2)], { passed: 10, zoom: 1 });
     assert.equal(deed({ people, composed })[0], 'run');
-    await new Promise((done) => setTimeout(done, 0));
+    await pause();
   }
 });
 
@@ -309,7 +336,7 @@ test('until the pictures to run are there people walk, and in the right directio
     const go = async (way: number, direction: number) => {
       for (let i = 0; i < 40; i += 1) {
         scene.frame([other(1, somebody('human_male', { direction, flags: MOVES }), (x += way * 0.1), 2)]);
-        await new Promise((done) => setTimeout(done, 1));
+        await pause();
       }
       return [deed(scene)[0], scene.people()[0]!['animation'].frames[0].texture.id];
     };
@@ -336,7 +363,7 @@ async function glides(way: readonly [number, number], times: readonly number[]) 
     for (let passed = 0; passed < time; passed += 12.5) {
       scene.frame(undefined, { passed: 12.5 });
       seen.push(deed(scene));
-      await new Promise((done) => setTimeout(done, 0));
+      await pause();
     }
   }
   return seen;
@@ -447,14 +474,14 @@ test('before the game begins the pictures to stand and walk of both bodies are w
   rules.waits = (name) => name.startsWith('woman');
   for (let i = 0; i < 20; i += 1) {
     frame();
-    await new Promise((done) => setTimeout(done, 1));
+    await pause();
   }
   assert.deepEqual([scene.pending > 0, asked.sort()], [true, ['man.2.move.png', 'woman.2.move.png']]);
   rules.waits = () => false;
   await settle();
   for (let i = 0; i < 20; i += 1) {
     frame();
-    await new Promise((done) => setTimeout(done, 1));
+    await pause();
   }
   assert.deepEqual([scene.pending, asked.sort()], [0, ['man.2.fight.png', 'man.2.move.png', 'man.2.run.png', 'woman.2.fight.png', 'woman.2.move.png', 'woman.2.run.png']], 'and nothing for zoom 1');
   assert.equal(figures.state().fine.man.sheets, 3);
@@ -488,7 +515,7 @@ test('while the pictures to stand cannot be loaded people show the old ones at o
   await settle([]);
   for (let i = 0; i < 20; i += 1) {
     frame([]);
-    await new Promise((done) => setTimeout(done, 1));
+    await pause();
   }
   for (let i = 0; i < 3; i += 1) frame([other(1, somebody('human_female', { name: 'Ingrid' }))]);
   assert.deepEqual(people().map(isOld), [true]);
@@ -596,7 +623,7 @@ test('a newcomer fades in from the first picture on', async () => {
   for (let i = 0; i < 100 && seen.at(-1) !== 1; i += 1) {
     frame([other(1, somebody('human_male'))], small);
     if (isNew(people()[0]!)) seen.push(people()[0]!['alpha']);
-    await new Promise((done) => setTimeout(done, 1));
+    await pause();
   }
   assert.ok(seen[0]! < 0.2 && seen.at(-1) === 1, `from ${seen[0]} to ${seen.at(-1)}`);
 });
@@ -615,7 +642,7 @@ test('at another zoom people keep their pictures until those of the other size a
   await settle(undefined, { zoom: 1 });
   for (let i = 0; i < 50 && size() === 1; i += 1) {
     frame(undefined, { zoom: 1 });
-    await new Promise((done) => setTimeout(done, 1));
+    await pause();
   }
   assert.equal(size(), 3);
   assert.ok(figures.state().half.man.strips > 0);
@@ -655,7 +682,7 @@ test('no picture that shows is ever gone, with hardly any room and many who come
     most = Math.max(most, figures.state().fine.man.bytes);
     news += people().filter(isNew).length;
     clear += scene.pending > 0 ? 1 : 0;
-    if (i % 10 === 0) await new Promise((done) => setTimeout(done, 0));
+    if (i % 10 === 0) await pause();
   }
   assert.ok(most <= 60_000 && news > 5000 && clear > 100, `${most} bytes, ${news} new people, ${clear} frames with somebody waiting`);
   assert.ok([...textures].some((id) => id > 1_000_100), 'and many pictures were made');
@@ -706,7 +733,6 @@ function seen({ people, composed }: ReturnType<typeof start>, column = 0) {
 }
 const INGO = (more: Parameters<typeof somebody>[1] = {}) => ({ '0,0': somebody('human_male', { name: 'Ingo', ...more }) });
 const PLATE = ['body', 'plate_mail.101'] as const;
-const pause = () => new Promise((done) => setTimeout(done, 1));
 /** The game has begun, and the own character stands there in its plain clothes. */
 async function dressed(...worn: (readonly [string, string])[]) { return dress(start(), ...worn); }
 async function dress(scene: ReturnType<typeof start>, ...worn: (readonly [string, string])[]) {
@@ -808,11 +834,14 @@ test('what cannot be loaded counts as not worn, and shows as soon as it can be',
   const { rules, wear, go, seen, asked } = await dressed();
   const { plain } = seen();
   rules.fails = (name) => name === 'man.2.robe.run.png';
+  const from = performance.now();
   wear(['cloak', 'robe_midnight.1'], ['weapon', 'axe.1']);
   assert.deepEqual(await go(40), ['', 'wood']);
   assert.equal(seen().plain, plain, 'nobody loses the shirt over it');
   const tries = asked.filter((name) => name.includes('robe.run')).length;
-  assert.ok(tries >= 2 && tries < 8, `asked ${tries} times, less and less often`);
+  // After 5 ms, and then after twice as long each time.
+  const most = 1 + Math.log2((performance.now() - from) / 5 + 1);
+  assert.ok(tries >= 2 && tries <= most, `asked ${tries} times, less and less often, and not ${most}`);
   rules.fails = () => false;
   for (let i = 0; i < 300 && seen().worn === 'wood'; i += 1) assert.ok(['wood', 'silver,wood'].includes((await go(1))[0]!));
   assert.equal(seen().worn, 'silver,wood');
@@ -1077,6 +1106,65 @@ test('others hold the bow while they have just shot, and keep their clothes at a
   assert.deepEqual(await look(40, wearing(AXE_AND_BOW, { shoots: true })), ['wood', 'brown']);
   assert.deepEqual(await look(20, wearing(AXE_AND_BOW)), ['wood']);
   assert.deepEqual(await look(40, wearing(AXE_AND_BOW), { zoom: 1 }), ['wood']);
+});
+
+test('what burns in a hand is where the picture of this moment has the weapon, and nowhere while another thing is in it', async () => {
+  const scene = await crowd(wearing(undefined));
+  const asked: At[] = [{ who: '7', on: 'weapon' }, { who: '7', on: 'bow' }];
+  const magic: Magic = { told() {}, lasting: () => asked.map((at) => ({ key: 'on' in at ? `${at.on}` : '', look: 'blade-fire', at })), happened: () => [] };
+  scene.scene.stage = new Stage(scene.world as unknown as World, (file) => ({ file, lengthMillis: 100, longestLifeMillis: 100 }) as never, magic);
+  scene.scene.enchant('all', 0);
+  const person = (more: Partial<MapObject> = {}): Figure => ({ ...wearing(AXE_AND_BOW, more), who: 7 });
+  let clock = 0;
+  const burning = async (figure: Figure, count = 40) => {
+    await scene.look(count, figure);
+    // Always at the same of the four pictures of standing.
+    scene.scene.cast(clock += 1200, clock);
+    return [...scene.world.effects.values()].filter(({ end }) => end === undefined).map((one) => one as unknown as { position: [number, number]; height: number; subLayer: number; to: { position: [number, number]; height: number } });
+  };
+  const [axe, ...more] = await burning(person());
+  assert.ok(axe && more.length === 0, 'the bow is on the back');
+  // From the feet, which are in the middle of tile (2, 2): right and up on the screen.
+  const right = ([x, y]: readonly [number, number]) => (x - y) * 24;
+  assert.ok(right(axe.to.position) > right(axe.position) && right(axe.position) > 0, 'to the right of the feet');
+  assert.ok(axe.to.height > axe.height && axe.height > 0, 'and up');
+  assert.equal(axe.position[0] + axe.position[1], 5, 'at the depth of the feet');
+  const facing = async (direction: number) => (await burning(person({ animated: { speed: 1, direction, flags: 0, state: 0 } })))[0]!.subLayer;
+  const orders = [await facing(1), await facing(2), await facing(3), await facing(4), await facing(5), await facing(6), await facing(7), await facing(8)];
+  assert.equal(new Set(orders).size, 2, 'before the body, and behind it when somebody looks away');
+  // The renderer counts heights from the ground under the hand, which may be another than that under the feet.
+  const atEdge = async () => {
+    const [{ height, to }] = await burning({ ...person(), x: 2.48 }) as [Awaited<ReturnType<typeof burning>>[number]];
+    return { height, tip: to.height, body: [...scene.scene.labels()].find(({ who }) => who === 7)!.spot.height };
+  };
+  const flat = await atEdge();
+  /** All ground at one height, but for one tile. */
+  const land = (height: number, [x, y]: readonly [number, number], odd: Tile) => {
+    const state = place(INGO());
+    const tiles = state.levels.get(0) as Map<number, Tile>;
+    for (const [key, each] of tiles) tiles.set(key, key === tileKey(x, y) ? odd : { ...each, ...floors(height, ...[...each.objects.values()].filter(({ layer }) => layer % 7 !== 0)) });
+    scene.show(state);
+  };
+  const floors = (height: number, ...more: MapObject[]): Tile => {
+    const one = tile();
+    const [floor] = one.objects.values();
+    return { ...one, height, objects: new Map([{ ...floor!, height }, ...more].map((each) => [each.layer, each])) };
+  };
+  land(0, [3, 2], floors(10));
+  const step = await atEdge();
+  assert.ok(step.body > flat.body, 'the body is a little higher there');
+  for (const end of ['height', 'tip'] as const) assert.ok(Math.abs(step[end] + 10 - step.body - (flat[end] - flat.body)) < 1e-6, `the ${end} stays at the body`);
+  // Where the ground rises gently, the renderer joins the two floors at their edge, so both ends count from the same height.
+  land(0, [3, 2], floors(8));
+  const slope = await atEdge();
+  for (const end of ['height', 'tip'] as const) assert.ok(Math.abs(slope[end] - flat[end]) < 1e-6, `the ${end} does not fall on a slope: ${slope[end]}`);
+  // Below a bridge that is as high as the bank, the ground of the bank's surface is at 0.
+  const [floor] = tile().objects.values();
+  land(20, [3, 2], { ...floors(0, { ...floor!, layer: 7, height: 20 }), height: 20 });
+  const bridge = await atEdge();
+  for (const end of ['height', 'tip'] as const) assert.ok(Math.abs(bridge[end] - 20 - flat[end]) < 1e-6, `the ${end} does not fall beside a bridge: ${bridge[end]}`);
+  const [bow, ...rest] = await burning(person({ shoots: true }));
+  assert.ok(bow && rest.length === 0, 'now only the bow');
 });
 
 test('names that the pictures do not have, magic and conditions change nothing', async () => {

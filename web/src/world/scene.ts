@@ -59,6 +59,10 @@ const UNSEEN_MS = 1000;
 const CLIMB_MS = 60;
 /** How high a head is, for somebody without a picture yet. */
 const HEAD = 34;
+/** And the hands of somebody of whom no picture says where they are. */
+const HANDS = 16;
+/** The part of a weapon, from the middle of the handle, that is still handle. */
+const HANDLE = 0.3;
 /** More art pixels than this from one frame to the next are a step, and no slope. */
 const STEP = 4;
 
@@ -389,10 +393,10 @@ export class Scene implements Drawn {
 
   set stage(stage: Stage) { this.#stage = stage; }
 
-  /** Which spell an object is, if there is an effect for it. This alone decides whose picture is left out. A trap in a wall, or a thing to pick up, keeps its own. */
+  /** Which spell an object is, if there is an effect for it. This alone decides whose picture is left out. A trap in a wall, or a thing to pick up, which may have a name, keeps its own. */
   #spell(object: MapObject): Spell | undefined {
     const kind = object.layer % LAYER_KINDS;
-    return kind === LayerKind.EFFECT || kind === LayerKind.ITEM2 ? this.#stage?.known(spellNamed(this.#called(object))) : undefined;
+    return kind === LayerKind.EFFECT || (kind === LayerKind.ITEM2 && object.name === undefined) ? this.#stage?.known(spellNamed(this.#called(object))) : undefined;
   }
 
   /** The name of what an object shows: that of its animation, or of its picture without one. */
@@ -409,25 +413,58 @@ export class Scene implements Drawn {
   }
 
   /** Puts the effects where they are in this frame, after `frame` has moved everybody. `clock` is that of the next submit. */
-  cast(clock: number, now: number): void { this.#stage?.frame(clock, now, (at) => this.#place(at, now)); }
+  cast(clock: number, now: number): void {
+    // There may be hundreds of people, and many of them with effects.
+    const figures = new Map<string, Drawing>();
+    if (this.#stage?.isOn) for (const drawn of this.#figures.values()) if (drawn.figure.who !== undefined) figures.set(`${drawn.figure.who}`, drawn);
+    this.#stage?.frame(clock, now, (at) => this.#place(at, now, clock, figures));
+  }
 
   /** Where something magical is in what is drawn; nothing for a place or somebody that is not. */
-  #place(at: At, now: number): Ground | undefined {
+  #place(at: At, now: number, clock: number, figures: ReadonlyMap<string, Drawing>): Ground | undefined {
     if ('who' in at) {
       const actor = this.#actors.get(at.who);
-      const figure = actor ? undefined : [...this.#figures.values()].find(({ figure: { who } }) => `${who}` === at.who);
+      const figure = actor ? undefined : figures.get(at.who);
       const id = actor?.id ?? figure?.id;
       const [drawn, placed] = id === undefined ? [] : [this.#world.get(id), this.#placed.get(id)];
       if (!drawn || !placed) return undefined;
       const { x, y } = actor ? this.#along(this.#at(actor, now), at.who === 'self' || !actor.settled) : this.#along(figure!.figure, figure!.moves);
       const { level = 0, surface = 0, subLayer = 0, z = 0 } = drawn;
-      return { level, surface, x, y, up: z, subLayer, tall: this.#head(placed.object) };
+      const feet = { level, surface, x, y, up: z, subLayer };
+      return at.on ? this.#held(feet, drawn, id!, at.on, clock) : { ...feet, tall: this.#head(placed.object) };
     }
     const tile: readonly [number, number] = [Math.round(at.x), Math.round(at.y)];
     const here = this.#shown(at.level)?.get(tileKey(...tile));
     if (!here) return undefined;
     const { surface, lift } = this.#based(at.level, tileKey(...tile), here, at.subLayer === undefined ? topOf(here) : footingOf(here, at.subLayer));
     return { level: at.level, surface, x: at.x, y: at.y, up: lift + (at.height ?? 0), subLayer: depthOf(at, tile) };
+  }
+
+  /** Where the thing in somebody's hand is, from the hand to its end; nothing while it does not show. */
+  #held(feet: Ground, { tile, offset: [, down] = [0, 0] }: WorldObjectInput, id: number, thing: 'weapon' | 'bow', clock: number): Ground | undefined {
+    const held = this.#people?.held(id, thing, clock) ?? (thing === 'bow' ? 'away' : undefined);
+    if (held === 'away') return undefined;
+    const { level, x, y, subLayer = 0 } = feet;
+    // Between two heights the offset has a part of it.
+    const up = feet.up + onScreen(x - tile[0], y - tile[1])[1] - down;
+    // Without pictures that say where it is, it is about where the hands are.
+    if (!held) return { ...feet, up: up + HANDS, subLayer: subLayer + 1 };
+    const { grip, tip } = held;
+    // What is magical is the blade, and not the handle.
+    const root = { x: grip.x + (tip.x - grip.x) * HANDLE, y: grip.y + (tip.y - grip.y) * HANDLE };
+    const right = (point: number) => point / TILE_WIDTH;
+    const under = [Math.round(x + right(root.x)), Math.round(y - right(root.x))] as const;
+    // The renderer counts from the floor of the same surface there, or from 0 without one, as beside a bridge.
+    const floor = (x: number, y: number) => frontOf((column, row) => this.#floor(level, feet.surface, tileKey(column, row)), x, y);
+    const step = floor(tile[0], tile[1]) - floor(...under);
+    const spot = (point: { readonly x: number; readonly y: number }) => {
+      const height = up + step - point.y;
+      // Nothing can be below the ground, but a little nearer to the viewer it looks the same.
+      const near = Math.max(0, -height) / TILE_HEIGHT;
+      return { x: x + right(point.x) + near, y: y - right(point.x) + near, up: Math.max(0, height) };
+    };
+    // Grip and tip may be on two sides of the body. The tip is what one sees.
+    return { ...feet, ...spot(root), to: spot(tip), subLayer: subLayer + (tip.front ? 1 : -1) };
   }
 
   /** How high the head of a creature is above its feet, or of somebody of common size until its picture is there. */
@@ -635,6 +672,8 @@ export class Scene implements Drawn {
     const gone = new Map(this.#figures);
     for (const figure of figures) {
       const { key, level, x, y, object, flies } = figure;
+      // An effect shows it.
+      if (flies !== undefined && this.#stage?.isOn && this.#spell(object)?.kind === 'flies') continue;
       const tile: readonly [number, number] = [Math.round(x), Math.round(y)];
       const [at, known] = [tileKey(...tile), this.#figures.get(key)];
       const isKnown = this.#shown(level)?.has(at);

@@ -63,6 +63,24 @@ test('what lasts begins once, goes along, and burns out when it is not told any 
   assert.deepEqual([world.effects.size, shown()[0]!['end']], [1, 150]);
 });
 
+test('what is as long as a blade goes along with both its ends', () => {
+  const { frame, lasts, put, shown } = start();
+  const ends = () => shown().map(({ position, height, to }) => [position, height, to]);
+  lasts('blade-fire');
+  put(ground(2, { to: { x: 2.25, y: -0.25, up: 30 } }));
+  frame(100);
+  assert.deepEqual(ends(), [[[2.5, 0.5], 10, { position: [2.75, 0.25], height: 30 }]]);
+  put(ground(2, { to: { x: 2.25, y: -0.25, up: 5 } }));
+  frame(116);
+  assert.deepEqual(ends(), [[[2.5, 0.5], 10, { position: [2.75, 0.25], height: 5 }]], 'also if only the far end moves');
+  put(ground(2));
+  frame(132);
+  assert.deepEqual(ends(), [[[2.5, 0.5], 10, { position: [2.5, 0.5], height: 10 }]], 'and nothing is left of it where there is only a place');
+  put(ground(4));
+  frame(148);
+  assert.deepEqual(ends(), [[[4.5, 0.5], 10, { position: [4.5, 0.5], height: 10 }]], 'nor behind whoever walks on');
+});
+
 test('nothing shows where nothing is drawn', () => {
   const { frame, lasts, happens, put, shown } = start();
   put(undefined);

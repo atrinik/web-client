@@ -1,0 +1,7 @@
+{
+  "format": "tilewright.effect/1", "name": "blade-frost", "still": 700,
+  "emitters": [
+    {"name": "mist", "births": {"per_second": 10}, "life": [450, 800], "from": "between", "rise": [-12, -4], "size": [[0, 3], [0.4, 6], [1, 8]], "color": [[0, "#78b4ff00"], [0.3, "#8cc8ff59"], [1, "#6ea0f000"]], "shine": [[0, 0.3]], "carried": true},
+    {"name": "crystals", "births": {"per_second": 24}, "life": [400, 750], "from": "between", "rise": [-24, -8], "size": [[0, 1.5], [0.3, 3], [1, 1]], "color": [[0, "#dcf0ff00"], [0.15, "#c8e6fff2"], [1, "#5a96f000"]], "shine": [[0, 0.4]], "carried": true}
+  ]
+}

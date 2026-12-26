@@ -2,8 +2,8 @@ import type { MapObject, MapUpdate } from '../map.ts';
 import type { Look } from './looks.ts';
 import type { Spell } from './names.ts';
 
-/** Where something magical is: with somebody, by the number of their target or `self`, or at a point between tiles. */
-export type At = { readonly who: string } | {
+/** Where something magical is: with somebody, by the number of their target or `self`, or at a point between tiles. With `on` it is along the weapon or bow in their hand, and nowhere while that is put away. */
+export type At = { readonly who: string; readonly on?: 'weapon' | 'bow' } | {
   readonly level: number;
   /** (3, 4) is the middle of tile (3, 4). */
   readonly x: number;

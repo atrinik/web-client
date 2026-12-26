@@ -1,0 +1,6 @@
+{
+  "format": "tilewright.effect/1", "name": "worn-gleam", "still": 500,
+  "emitters": [
+    {"name": "glints", "births": {"per_second": 2.5}, "life": [400, 700], "from": {"disc": 0.22}, "height": 16, "rise": [0, 8], "size": [[0, 1], [0.4, 4], [1, 1]], "color": [[0, "#ffffff00"], [0.4, "#ffffffd9"], [1, "#a0c8ff00"]], "shine": [[0, 1]], "carried": true}
+  ]
+}
