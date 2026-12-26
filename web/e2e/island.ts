@@ -1,6 +1,6 @@
 /**
  * Two people on a local new server play the island where new characters begin, from waking up on the ship to Melanye's
- * thanks: one with the mouse and the keys, and one with a finger on a small screen. In between the line is cut.
+ * thanks: one with mouse and keys, and one with a finger on a small screen; only where they walk is chosen by the test. In between the line is cut.
  *
  *   ATRINIK_INVITE_FILE=path npm run e2e:island -- [chromium|firefox|webkit] [directory for screenshots]
  *

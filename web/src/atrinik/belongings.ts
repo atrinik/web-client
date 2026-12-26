@@ -30,6 +30,8 @@ interface Waiting {
   readonly what: string;
   /** Nobody is told if it is refused for one of these reasons. */
   readonly quiet?: readonly Reason[];
+  /** The world has said itself what came of it. */
+  isTold?: boolean;
   done?(details?: ItemDetails): void;
   /** Whatever came of it. */
   over?(): void;
@@ -232,7 +234,9 @@ export class Belongings implements Inventory {
 
   /** The world tells the player something. What came of using or taking a thing also shows where they look: on a phone the inventory covers the messages. */
   told(text: string): void {
-    if ([...this.#waiting.values()].some(({ errand }) => errand === 'use' || errand === 'take' || errand === 'takeAll')) this.refused.value = { text };
+    const meant = [...this.#waiting.values()].filter(({ errand }) => errand === 'use' || errand === 'take' || errand === 'takeAll');
+    for (const waiting of meant) waiting.isTold = true;
+    if (meant.length > 0) this.refused.value = { text };
   }
 
   #tell(text: string): void {
@@ -284,10 +288,11 @@ export class Belongings implements Inventory {
   }
 
   #empty(thing: number, quiet: readonly Reason[] = []): void {
-    this.#ask({ case: 'takeAll', value: { thing } }, {
+    const waiting: Waiting = {
       errand: 'takeAll', what: this.#open.value?.found?.kind === Thing_Kind.CHEST ? 'chest' : 'heap', quiet,
-      done: () => { if (this.#open.value?.thing === thing && this.#open.value.items.size > 0) this.#tell('The rest is too heavy for you, or cannot be taken.'); },
-    });
+      done: () => { if (!waiting.isTold && this.#open.value?.thing === thing && this.#open.value.items.size > 0) this.#tell('The rest is too heavy for you, or cannot be taken.'); },
+    };
+    this.#ask({ case: 'takeAll', value: { thing } }, waiting);
   }
 
   get #shown(): Opened | undefined { return this.#open.value?.isHidden === false ? this.#open.value : undefined; }

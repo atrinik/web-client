@@ -223,6 +223,22 @@ test('a heap shows once, and all of what lies around is taken without showing it
   assert.equal(own.near(false).length, 1, 'opened only to empty it');
 });
 
+test('what the world says about taking something shows over the window, and no other reason is made up', () => {
+  const { own, notes, open, done } = start();
+  own.meet(lies(30));
+  own.told('Leave it.');
+  assert.deepEqual(own.refused.value, { text: 'Leave it.' });
+  done();
+  own.meet(lies(20, { others: 2 }));
+  open(20, [SWORD]);
+  done();
+  const before = notes.length;
+  own.takeAll();
+  own.told('You have enough of them.');
+  done();
+  assert.deepEqual([own.refused.value, notes.length], [{ text: 'You have enough of them.' }, before]);
+});
+
 test('what is left after taking all is told about', () => {
   const { own, notes, open, done } = start();
   own.meet(lies(20, { others: 2 }));
@@ -332,7 +348,7 @@ test('what may be of use on something nearby can be tried, and nothing else', ()
   assert.equal(does('oil').filter((label) => label === 'Use').length, 1);
   assert.equal(does('saw')[0], 'Use', 'a second click does that');
   assert.deepEqual(act('saw', 'Use'), { case: 'useItem', value: { item: 20 } });
-  assert.equal(refuse(Reason.CANNOT_USE), 'The saw is of no use here.');
+  assert.equal(refuse(Reason.CANNOT_USE), 'Nothing comes of using the saw now.');
   assert.deepEqual(notes.length, 1);
   own.refused.value = undefined;
   act('saw', 'Use');
