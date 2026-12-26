@@ -19,6 +19,7 @@ import { Names } from './world/names.ts';
 import { Bars } from './world/bars.ts';
 import { Signs } from './world/signs.ts';
 import { Overlay, type Spot } from './world/overlay.ts';
+import { Stage, type Amount } from './world/magic/stage.ts';
 import { Mason } from './world/walls.ts';
 import { fixed, type SkyTime } from './world/sky.ts';
 import type { WorldSource } from './world/source.ts';
@@ -113,6 +114,8 @@ export class Game implements WorldView {
   /** Whether edges are to be smooth, and what the renderer was told last. */
   smooth = false;
   #smoothed = false;
+  /** How much of the effects of magic and fights shows. */
+  effects: Amount = 'off';
   /** Milliseconds that the page worked for the world since the last frame began. */
   #worked = 0;
   readonly #abort = new AbortController();
@@ -222,6 +225,8 @@ export class Game implements WorldView {
     this.#scene = new Scene(this.#world, art, animations, this.#source.cover, mason, this.#dressing(renderer, upload, figures));
     this.#finds = new Finds(this.#scene, ({ level, x, y, object }) => this.#source.fixed(level, x, y, object));
     this.#scene.time = this.time;
+    if (this.#source.magic) this.#scene.stage = new Stage(this.#world, (file) => renderer.effect(file), this.#source.magic);
+    this.#scene.enchant(this.effects, performance.now());
     if (this.#source.ready) this.#source.view(this.canvas.clientWidth * devicePixelRatio / this.#zoom, this.canvas.clientHeight * devicePixelRatio / this.#zoom);
     while (this.#source.fill());
     const { state } = this;
@@ -329,7 +334,9 @@ export class Game implements WorldView {
       // Numbers belong to where the player was.
       if (own?.jump !== this.#jumps) this.overlay.clear();
       this.#jumps = own?.jump;
+      scene.enchant(this.effects, performance.now());
       const center = scene.frame(performance.now(), own, this.#source.others?.(now), this.#zoom);
+      scene.cast(Math.floor(now), performance.now());
       world.setCamera({ center, zoom: this.#zoom, sampling: 'nearest' });
       rendering = true;
       this.#dress(now);

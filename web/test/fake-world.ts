@@ -17,6 +17,12 @@ function check(object: Any): void {
   if (object['faces'] || object['shapes']) for (const name of ['scale', 'rotation', 'glow', 'contact', 'showThrough']) assert.ok(!object[name], `faces take no ${name}`);
 }
 
+function checkEffect({ height = 0, level = 0, surface = 0, startMillis = 0, position = [] }: Any): void {
+  assert.ok(height >= 0 && height <= 4096, `an effect must be from 0 to 4096 high: ${height}`);
+  for (const each of [level, surface, startMillis]) assert.ok(Number.isInteger(each), `an effect needs whole numbers: ${each}`);
+  for (const each of position) assert.ok(Number.isFinite(each), `an effect needs a place: ${position}`);
+}
+
 function checkHeights({ elevation = 0, heights, values = heights?.values ?? [] }: Any): void {
   for (const height of [elevation, ...values]) assert.ok(height === null || Number.isInteger(height), `heights must be integers: ${height}`);
 }
@@ -45,6 +51,26 @@ export class FakeWorld {
     const [across, down] = [at((u - v) * 24) / 24, at((u + v) * 12) / 12];
     return { ...camera, center: [(across + down) / 2, (down - across) / 2] };
   }
+  readonly effects = new Map<number, Any>();
+  setEffect(id: number, effect: Any | null) {
+    if (effect) checkEffect(effect);
+    if (effect) this.effects.set(id, { ...effect });
+    else this.effects.delete(id);
+    return this;
+  }
+  moveEffect(id: number, move: Any) {
+    checkEffect(move);
+    const effect = this.effects.get(id);
+    if (effect) this.effects.set(id, { ...effect, ...move });
+    return this;
+  }
+  endEffect(id: number, clock: number) {
+    const effect = this.effects.get(id);
+    assert.ok(Number.isInteger(clock) && clock >= (effect?.['startMillis'] ?? 0), `an end must be a whole millisecond after the start: ${clock}`);
+    if (effect) effect['end'] = Math.min(effect['end'] ?? Infinity, clock);
+    return this;
+  }
+  setEffectStyle(style: Any) { (this.set['setEffectStyle'] ??= new Map()).set('', style); return this; }
   setSurface(level: number, surface: number, value: Any | null) {
     assert.ok(Number.isInteger(surface) && surface > 0, `a surface needs a number from 1 up: ${surface}`);
     if (value) checkHeights(value);

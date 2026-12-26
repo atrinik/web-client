@@ -1,0 +1,6 @@
+{
+  "format": "tilewright.effect/1", "name": "dazed", "still": 1200,
+  "emitters": [
+    { "name": "stars", "births": {"per_second": 6}, "life": [1000, 1000], "from": {"ring": 0.26}, "height": 5, "spin": [0.8, 0.8], "size": [[0, 1], [0.2, 4], [0.8, 4], [1, 1]], "color": [[0, "#fff0a000"], [0.2, "#fff0a0f2"], [0.8, "#fff0a0f2"], [1, "#fff0a000"]], "shine": [[0, 0.8]], "carried": true }
+  ]
+}

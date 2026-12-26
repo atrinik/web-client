@@ -2,6 +2,7 @@ import type { ReadonlySignal, Signal } from '@preact/signals';
 import type { Moving } from '../controls.ts';
 import type { Message, Self } from '../server.ts';
 import type { Chart } from '../world/chart.ts';
+import type { Amount } from '../world/magic/stage.ts';
 import type { MapState } from '../world/map.ts';
 import type { WorldSource } from '../world/source.ts';
 import type { Condition } from './condition.ts';
@@ -22,6 +23,8 @@ export interface WorldView {
   zoom: number;
   /** Whether shapes are to have smooth edges. */
   smooth: boolean;
+  /** How much of the effects of magic and fights shows. */
+  effects: Amount;
   stop(): void;
 }
 

@@ -1,0 +1,7 @@
+{
+  "format": "tilewright.effect/1", "name": "frost-trail", "still": 200,
+  "emitters": [
+    { "name": "trail", "births": {"per_second": 71}, "life": [220, 460], "from": {"disc": 0.45}, "out": [0, 0.22], "rise": [-6, 14], "size": [[0, 7], [1, 2]], "color": [[0, "#f0faffd9"], [0.4, "#96c8ff99"], [1, "#4678e600"]], "shine": [[0, 0.8], [1, 0.7200000000000001]] },
+    { "name": "flakes", "births": {"per_second": 14}, "life": [450, 850], "out": [0.05, 0.35], "rise": [-14, 4], "pull": 50, "drag": 1.5, "ground": "stay", "size": [[0, 2], [0.3, 4], [1, 1.5]], "color": [[0, "#e1f5ffe6"], [1, "#5a8cff00"]], "shine": [[0, 0.7]], "from": {"disc": 0.45} }
+  ]
+}

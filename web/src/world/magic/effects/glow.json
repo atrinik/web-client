@@ -1,0 +1,7 @@
+{
+  "format": "tilewright.effect/1", "name": "glow", "still": 350,
+  "emitters": [
+    { "name": "ring", "births": {"burst": 26}, "life": [450, 750], "from": {"ring": 0.45}, "height": 4, "out": [-0.5, -0.2], "rise": [34, 60], "spin": [0.3, 0.6], "size": [[0, 3], [0.4, 6], [1, 1]], "color": [[0, "#ffffff00"], [0.2, "#ffffffcc"], [1, "#ffffff00"]], "shine": [[0, 0.9]], "carried": true },
+    { "name": "halo", "births": {"burst": 1}, "life": [500, 500], "height": 20, "size": [[0, 16], [0.5, 34], [1, 40]], "color": [[0, "#ffffff40"], [1, "#ffffff00"]], "shine": [[0, 1]], "carried": true }
+  ]
+}

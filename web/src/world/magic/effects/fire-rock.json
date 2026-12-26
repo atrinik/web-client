@@ -1,0 +1,9 @@
+{
+  "format": "tilewright.effect/1", "name": "fire-rock", "still": 300,
+  "emitters": [
+    { "name": "smoke", "births": {"per_second": 26}, "life": [500, 950], "from": {"disc": 0.1}, "rise": [8, 22], "size": [[0, 9], [1, 20]], "color": [[0, "#5a504c00"], [0.25, "#504c4a59"], [1, "#3c3c3e00"]], "lit": true },
+    { "name": "trail", "births": {"per_second": 190}, "life": [220, 460], "from": {"disc": 0.05}, "out": [0, 0.22], "rise": [-6, 14], "size": [[0, 12], [1, 2]], "color": [[0, "#ffdc8cd9"], [0.4, "#ff6e1a99"], [1, "#78140800"]], "shine": [[0, 1], [1, 0.9]] },
+    { "name": "head", "births": {"per_second": 40}, "life": [30, 40], "size": [[0, 22]], "color": [[0, "#ffdc8cd9"], [1, "#ff6e1ad9"]], "shine": [[0, 1]], "carried": true },
+    { "name": "rock", "births": {"per_second": 40}, "life": [30, 40], "size": [[0, 11]], "color": [[0, "#5a3220ff"]], "carried": true }
+  ]
+}

@@ -6,6 +6,7 @@ import { Receive } from '../protocol/commands.ts';
 import type { Packet } from '../protocol/framer.ts';
 import { VIEW_SIZE, type Session } from '../session.ts';
 import { Area, canCheck } from './area.ts';
+import { ClassicMagic } from '../magic.ts';
 import { Composer, REACH } from './compose.ts';
 import { readCover } from './cover.ts';
 import { MapDecoder } from './map.ts';
@@ -21,6 +22,7 @@ const pieces = new BrowserStore();
 export class ClassicWorld implements WorldSource {
   shows: WorldSource['shows'];
   readonly cover: Cover;
+  readonly magic = new ClassicMagic();
   readonly #decoder: MapDecoder;
   /** The maps around the player as a whole, where the server gives them. */
   readonly #area: Area | undefined;

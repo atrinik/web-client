@@ -1,0 +1,7 @@
+{
+  "format": "tilewright.effect/1", "name": "holy-light", "still": 600,
+  "emitters": [
+    { "name": "beams", "births": {"per_second": 7}, "life": [600, 1000], "from": {"disc": 0.35}, "height": 8, "rise": [26, 40], "shape": {"streak": 7}, "size": [[0, 22], [1, 34]], "color": [[0, "#fff0c000"], [0.3, "#fff0c059"], [1, "#ffc85000"]], "shine": [[0, 1]] },
+    { "name": "motes", "births": {"per_second": 40}, "life": [600, 1100], "from": {"disc": 0.45}, "rise": [34, 70], "size": [[0, 2], [0.4, 5], [1, 1]], "color": [[0, "#fffaf000"], [0.2, "#fff0c0e6"], [1, "#ffc85000"]], "shine": [[0, 1]] }
+  ]
+}
