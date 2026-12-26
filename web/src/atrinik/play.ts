@@ -10,6 +10,7 @@ import { Belongings, type Asked } from './belongings.ts';
 import { Combat } from './combat.ts';
 import { bagFaceOf, canReach } from './found.ts';
 import { Dyes } from './dyes.ts';
+import { Fitting } from './fitting.ts';
 import { Hands, type Handled } from './hands.ts';
 import type { Look } from './others.ts';
 import { Own } from './own.ts';
@@ -185,8 +186,9 @@ export class Play implements AnyPlay {
       this.resting.saw(world.sits);
     }
     if (deal && things) {
+      const fitting = link.dyes ? new Fitting({ carried: () => things.carried(), details: (item) => things.details(item), get look() { return look.value; } }) : undefined;
       this.trade = new Trades({
-        now: link.now, carried: () => things.carried(), show: (item) => things.show(item), offered: (items) => things.offered(items), get money() { return things.copper; },
+        now: link.now, carried: () => things.carried(), show: (item) => things.show(item), trial: (item, thing) => fitting?.of(item, thing), offered: (items) => things.offered(items), get money() { return things.copper; },
         accept: (offer, count, price, item) => deal((request) => ({ case: 'accept', value: { request, offer, count, price, item } })),
         sell: (thing, item, count, price) => deal((request) => ({ case: 'sell', value: { request, thing, item, count, price } })),
         end: () => deal((request) => ({ case: 'endTrade', value: { request } })),
