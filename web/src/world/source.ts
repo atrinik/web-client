@@ -1,6 +1,7 @@
 import type { Cover } from './cover.ts';
 import type { Magic } from './magic/magic.ts';
 import type { MapObject, MapState, MapUpdate } from './map.ts';
+import type { Posture } from './poses.ts';
 import type { Sign } from './signs.ts';
 import type { SkyTime } from './sky.ts';
 
@@ -54,6 +55,8 @@ export interface WorldSource {
   others?(now: number): readonly Figure[];
   /** Who has something else above the head, by `who`, and by `OWN_SIGN` for the player's character. Asked for each frame after `others`. */
   signs?(now: number): ReadonlyMap<number, Sign>;
+  /** Who sits, by the same numbers as `signs`. Asked for each frame after `others`. */
+  seats?(now: number): ReadonlyMap<number, Posture>;
   /** What there is of magic, hits and conditions. Without it spells keep their pictures. */
   readonly magic?: Magic;
   /** The player is somewhere else, of which nothing can be shown yet. */

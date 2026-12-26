@@ -11,8 +11,8 @@ import { readLooks } from '../src/assets/looks.ts';
 import { credit } from './credits.mjs';
 import { archiveOf } from './release.mjs';
 
-const VERSION = '1.67.0';
-const SHA256 = 'ef5a6ce5155948af9e15eb85a9bfc01e5f73473ed02f00baeb16ba56109f26f4';
+const VERSION = '1.71.0';
+const SHA256 = '5b8bea42fff524fe6dad4237a8ad9c1effe643d3d5d65896369c7b201ea0b3df';
 const art = join(import.meta.dirname, '../public/art');
 const out = join(import.meta.dirname, '../public/figures');
 
@@ -23,7 +23,7 @@ try {
   const from = join(directory, 'figures');
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  for (const body of ['man', 'woman']) for (const size of ['', '.half']) {
+  for (const body of ['man', 'woman']) for (const size of ['', '.half', '.sit', '.sit.half']) {
     const figure = JSON.parse(readFileSync(join(from, body, `${body}${size}.figure.json`), 'utf8'));
     // A picture is named by its content, so that browsers may keep it for good.
     const named = (file) => {
