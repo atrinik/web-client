@@ -68,9 +68,22 @@ export const nameOf = (item: Item): string => {
 };
 export const calledOf = (item: Item): string => (isMoney(item) ? `money: ${coins(item.copper)}` : item.count > 1 ? `${item.count} ${nameOf(item)}` : nameOf(item));
 
+/** The same as if there were only one of it. */
+export const onePiece = (item: Item): Item => (item.count > 1 ? { ...item, count: 1 } : item);
+
+/** What a dye is called; the world names it, so it can be anything. */
+export const dyeName = (name: string): string => name.replaceAll('_', ' ');
+/** A colour as the server tells it, for a style sheet; nothing if there is none. */
+export const colorOf = (colour: number | undefined): string | undefined => (colour ? `#${(colour & 0xff_ffff).toString(16).padStart(6, '0')}` : undefined);
+export const dyesOf = ({ dyes }: Item): readonly string[] => [...new Set(dyes.filter((name) => name !== '').map(dyeName))];
+/** The colours of the dyes on an item. The picture of a pot shows its own. */
+export const spotsOf = ({ dyes, dyeColours }: Item): readonly string[] => [...new Set(dyes.map((name, at) => (name === '' ? 0 : dyeColours[at])).flatMap((colour) => colorOf(colour) ?? []))];
+export const listed = (names: readonly string[]): string => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? 'none');
+
 /** Everything worth telling about an item besides its name; more once the server has said more. */
 export function factsOf(item: Item, details?: ItemDetails): string[] {
-  const { grams, count, bag, curse } = item;
+  const { grams, count, bag, curse, dye } = item;
+  const dyes = dyesOf(item);
   if (isMoney(item)) return [];
   return [
     ...(grams > 0 ? [kilograms(grams * count)] : ['weighs nothing']),
@@ -78,6 +91,7 @@ export function factsOf(item: Item, details?: ItemDetails): string[] {
     ...(item.qualityPercent > 0 && item.fits !== Slot.UNSPECIFIED ? [`quality ${item.qualityPercent}`, `condition ${item.conditionPercent}`] : []),
     ...(item.isMagical ? ['magical'] : []), ...(curse === Item_Curse.DAMNED ? ['damned'] : curse === Item_Curse.CURSED ? ['cursed'] : []),
     ...(item.isLit ? ['lit'] : []),
+    ...(dyes.length > 0 ? [`dyed ${listed(dyes)}`] : []), ...(dye ? [`the dye ${dyeName(dye.name)}, for ${dye.forMetal ? 'metal' : 'cloth, leather and wood'}`] : []),
     ...(bag ? [`what is in it weighs ${bag.weightPercent} %`, bag.onlyFor === ItemGroup.UNSPECIFIED ? 'for one group of things' : `only for ${groupName(bag.onlyFor)}`] : []),
     ...(item.cannotBeDropped ? ['cannot be dropped'] : []),
     ...(details?.facts.flatMap(factOf) ?? []),

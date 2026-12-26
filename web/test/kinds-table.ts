@@ -63,7 +63,7 @@ export const MATERIALS = {
   version: 0, lost: 0, pending: 0, forget() {}, has: (name: string) => Object.hasOwn(PICTURES, name), get: (name: string) => (/coping|clay|thatch/.test(name) ? FLAT : WALL),
 } as unknown as Materials;
 /** Makes walls and roofs with all of that. */
-export const mason = () => new Mason((id) => ({ id }) as never, KINDS, MATERIALS);
+export const mason = (materials = MATERIALS) => new Mason((id) => ({ id }) as never, KINDS, materials);
 
 /**
  * Something drawn, where a wall that is made of faces is told as the shape that it looks like, with its slab and shade as its faces.

@@ -49,7 +49,7 @@ type Case = NonNullable<ClientMessage['message']['case']>;
 type Sent = { [One in Case]: { case: One; value: Omit<Extract<ClientMessage['message'], { case: One }>['value'], '$typeName' | '$unknown'> } }[Case];
 
 /** What the server says about items. */
-type ItemMessage = Extract<ServerMessage['message'], { case: 'inventory' | 'contents' | 'closed' | 'reading' | 'done' | 'itemDetails' }>;
+type ItemMessage = Extract<ServerMessage['message'], { case: 'inventory' | 'contents' | 'closed' | 'reading' | 'done' | 'itemDetails' | 'dyed' }>;
 /** And about fighting. */
 type FightMessage = Extract<ServerMessage['message'], { case: 'own' | 'targeted' | 'died' }>;
 /** And about talking and quests. */
@@ -152,6 +152,8 @@ class AtrinikConnection implements Connection {
   #rests = false;
   /** The server knows trade. */
   #trades = false;
+  /** The server knows dyeing. */
+  #dyes = false;
   /** What came about the character before the page had taken the game. */
   #early: (ItemMessage | FightMessage | TalkMessage | TradeMessage)[] = [];
   /** What the player wants from the server, until it answers. */
@@ -216,6 +218,7 @@ class AtrinikConnection implements Connection {
         this.#send({ case: what, value: { ...value, request } } as Sent);
         return request;
       } : undefined,
+      dyes: this.#dyes,
       target: this.#fights ? (thing, attack) => {
         const request = this.#requests += 1;
         this.#send({ case: 'target', value: { request, thing, attack } });
@@ -331,7 +334,7 @@ class AtrinikConnection implements Connection {
     socket.binaryType = 'arraybuffer';
     socket.onopen = () => {
       opened?.();
-      this.#send({ case: 'hello', value: { features: [Feature.WORLD, Feature.WALKING, Feature.CORRECTIONS, Feature.CHARACTERS, Feature.ITEMS, Feature.FIGHTING, Feature.SPEED, Feature.TALKING, Feature.TRADE, Feature.FIGURES, Feature.RESTING] } });
+      this.#send({ case: 'hello', value: { features: [Feature.WORLD, Feature.WALKING, Feature.CORRECTIONS, Feature.CHARACTERS, Feature.ITEMS, Feature.FIGHTING, Feature.SPEED, Feature.TALKING, Feature.TRADE, Feature.FIGURES, Feature.RESTING, Feature.DYES] } });
     };
     socket.onmessage = ({ data }) => this.#receive(data);
     socket.onclose = () => this.#end(this.#reached ? 'the connection was cut' : 'the server cannot be reached', 'cut');
@@ -392,7 +395,7 @@ class AtrinikConnection implements Connection {
         if (this.#wish?.request !== message.value.request) return;
         this.#wish.waits = true;
         return this.#events.waiting?.(message.value.seconds);
-      case 'inventory': case 'contents': case 'closed': case 'reading': case 'done': case 'itemDetails':
+      case 'inventory': case 'contents': case 'closed': case 'reading': case 'done': case 'itemDetails': case 'dyed':
         // The page takes the game a moment after the arrival, and must not miss what came in between.
         return this.#own === undefined || !this.#hasItems ? undefined : this.#play ? this.#tell(message) : void this.#early.push(message);
       case 'own': case 'targeted': case 'died':
@@ -428,6 +431,7 @@ class AtrinikConnection implements Connection {
       case 'closed': return inventory.closed(message.value.thing);
       case 'reading': return inventory.reading(message.value);
       case 'done': return void (combat?.answered(message.value.request) || resting?.answered(message.value.request) || hands?.answered(message.value.request) || talk?.answered(message.value.request) || trade?.answered(message.value.request) || inventory.answered(message.value.request));
+      case 'dyed': return void inventory.answered(message.value.request, undefined, message.value.item);
       case 'itemDetails': return void inventory.answered(message.value.request, message.value);
       case 'speech': return talk!.speech(message.value);
       case 'talkEnded': return talk!.ended();
@@ -450,6 +454,7 @@ class AtrinikConnection implements Connection {
     this.#rests = this.#fights && features.includes(Feature.RESTING);
     this.#talks = this.#hasItems && features.includes(Feature.TALKING);
     this.#trades = this.#talks && features.includes(Feature.TRADE);
+    this.#dyes = this.#hasItems && features.includes(Feature.FIGURES) && features.includes(Feature.DYES);
     if (!features.includes(Feature.WORLD)) return this.#end('this server has no world to show', 'broken');
     const { ticket, doubt } = this.#pocket;
     if (this.#login.register && !this.#lists) return this.#events.refused('This server makes no accounts here. Ask whoever runs it for one.', { final: true, code: false });

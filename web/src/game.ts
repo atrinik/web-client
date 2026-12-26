@@ -1,12 +1,13 @@
 import type { TilewrightRenderer, World } from '@seraphinastudios/tilewright-render';
 import { Art, type Pixels } from './assets/art.ts';
-import { Figures, type FigureFiles } from './assets/figures.ts';
+import { Figures, type FigureFiles, type Worn as Dressed } from './assets/figures.ts';
 import { Materials } from './assets/materials.ts';
 import { decode } from './assets/pixels.ts';
 import { ART, type Library } from './assets/library.ts';
 import { BOW_MS, partsOf, type Gear } from './assets/looks.ts';
 import { Controls, type Moving, type Target } from './controls.ts';
 import { fingers } from './fingers.ts';
+import type { Model } from './play/dyeing.ts';
 import type { WorldView } from './play/play.ts';
 import type { Worn } from './play/worn.ts';
 import { renderers, type Backend } from './renderer.ts';
@@ -33,6 +34,10 @@ const [PICTURES_MS, PICTURES_LOOK_MS] = [15_000, 16];
 const FILL_MS = 100;
 /** And between two rounds of looking at what is hidden behind the scenery. */
 const LOOK_MS = 250;
+
+/** The size of a picture of somebody in a window, where the feet are in it, and what is behind them: neither dark nor bright things get lost on it. */
+const POSE = { width: 80, height: 104, feet: [40, 90], behind: [0.33, 0.36, 0.38, 1] } as const;
+interface Sitter { readonly canvas: HTMLCanvasElement; readonly model: Model; readonly facing: number; dressed?: Dressed; version?: number; /** What could be shown when it was drawn. */ drawn?: number }
 
 export interface GameOptions {
   /** A time of day to stay at, instead of the server's. */
@@ -108,6 +113,8 @@ export class Game implements WorldView {
   #partsOf: ((worn: Worn) => Gear['parts']) | undefined;
   #worn: readonly Worn[] | undefined;
   #gear: Gear | undefined;
+  /** Whoever is to be drawn in a window, until that is done. */
+  readonly #sitters = new Set<Sitter>();
   /** Something was drawn, so there is something to point at. */
   #drawn = false;
   #zoom: number = 2;
@@ -165,6 +172,14 @@ export class Game implements WorldView {
   get pending(): number { return (this.#art?.pending ?? 0) + (this.#materials?.pending ?? 0) + (this.#scene?.pending ?? 0); }
   get running(): boolean { return this.#running; }
 
+  get pose(): WorldView['pose'] {
+    return this.#figures?.wears ? (canvas, model, facing) => {
+      const sitter: Sitter = { canvas, model, facing };
+      this.#sitters.add(sitter);
+      return () => this.#sitters.delete(sitter);
+    } : undefined;
+  }
+
   #resize(step: 1 | -1): void {
     if (this.#events.resize) return this.#events.resize(step);
     this.#zoom = ZOOMS[(ZOOMS as readonly number[]).indexOf(this.#zoom) + step] ?? this.#zoom;
@@ -209,6 +224,11 @@ export class Game implements WorldView {
       // The browser has kept the file.
       cut: async (file, ...place) => decode(await atlas(file), place),
       face: (number) => client.face(number),
+      item: async (file) => {
+        const response = await fetch(file);
+        if (!response.ok) throw new Error(`no picture ${file}`);
+        return decode(await response.blob());
+      },
       decode: (png) => decode(new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' })),
       upload,
       colors,
@@ -309,6 +329,34 @@ export class Game implements WorldView {
     this.#scene!.dress(Math.floor(now), this.#zoom, this.#gear, performance.now() - (this.#source.shot ?? -Infinity) < BOW_MS);
   }
 
+  /** Draws one of those who wait for it, by way of the canvas of the world, which shows that next. */
+  #sit(renderer: TilewrightRenderer, figures: Figures): void {
+    if (renderer.width < POSE.width || renderer.height < POSE.height) return;
+    for (const sitter of this.#sitters) {
+      if (sitter.drawn === figures.version) continue;
+      const { canvas, model: { body, name, gear, shoots }, facing } = sitter;
+      try {
+        // Other things can be shown than before.
+        if (!sitter.dressed || sitter.version !== figures.version) [sitter.dressed, sitter.version] = [figures.wear('fine', figures.dressed('fine', figures.look(body, name), gear, shoots)), figures.version];
+        const strip = sitter.dressed.figure.strip('idle', facing);
+        // Until its own picture is there.
+        if (strip?.facing !== facing) continue;
+        const { texture, frame, pivot } = strip.animation.frames[0]!;
+        const [x, y] = [POSE.feet[0] - Math.round(pivot![0]), POSE.feet[1] - Math.round(pivot![1])];
+        renderer.submit(renderer.scene({ clearColor: POSE.behind }).sprite({ id: 1, texture, frame: frame!, x, y, width: frame!.width, height: frame!.height, sampling: 'nearest' }));
+        // The browser may leave a picture out, and then there is nothing to copy.
+        if (!renderer.render()) return;
+        [canvas.width, canvas.height] = [POSE.width, POSE.height];
+        canvas.getContext('2d')!.drawImage(this.canvas, 0, 0, POSE.width, POSE.height, 0, 0, POSE.width, POSE.height);
+      } catch (error) {
+        // The game goes on without it.
+        console.warn('no picture for a window:', error);
+      }
+      sitter.drawn = figures.version;
+      return;
+    }
+  }
+
   /** Draws one frame. */
   draw(now: number): void {
     const [renderer, world, scene] = [this.#renderer, this.#world, this.#scene];
@@ -340,6 +388,7 @@ export class Game implements WorldView {
       world.setCamera({ center, zoom: this.#zoom, sampling: 'nearest' });
       rendering = true;
       this.#dress(now);
+      if (this.#sitters.size > 0 && this.#figures) this.#sit(renderer, this.#figures);
       renderer.submitWorld(world, { clockMillis: Math.floor(now) });
       renderer.render();
       rendering = false;

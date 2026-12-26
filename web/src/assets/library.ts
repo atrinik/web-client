@@ -4,6 +4,7 @@ import { Colors } from './colors.ts';
 import { check, decode } from './pixels.ts';
 import { parseRegion, type Region } from './region.ts';
 import { isFace, NO_ART, packedPlace, parseFaces, type ArtIndex, type FaceEntry } from './art.ts';
+import { ITEMS } from './items.ts';
 import { figureFiles, type FigureFiles } from './figures.ts';
 import { Missing, type Files } from './files.ts';
 import { MATERIALS, wallKinds, type Kinds } from '../world/kinds.ts';
@@ -116,9 +117,12 @@ export class Library {
     }
     const entry = this.faces[face];
     if (entry === undefined) return undefined;
-    const packed = packedPlace(this.index, entry);
-    const file = packed && this.index.atlases[packed[1]]?.file;
+    const { item } = entry;
+    const packed = item ? [0, 0, 0, 0, item.full.width, item.full.height] as const : packedPlace(this.index, entry);
+    const file = item ? ITEMS + item.full.file : packed && this.index.atlases[packed[1]] && ART + this.index.atlases[packed[1]]!.file;
     const atlas = packed && file !== undefined ? this.#atlas(file) : undefined;
+    // There is no server to ask for these.
+    if (item && atlas!.gone) return undefined;
     if (packed && atlas && !atlas.gone) {
       if (atlas.url === undefined) {
         void this.#arrived.value;
@@ -139,7 +143,7 @@ export class Library {
     if (atlas === undefined) {
       const loading = atlas = {} as { url?: string; gone?: boolean };
       this.#atlases.set(file, atlas);
-      this.#own(ART + file).then((url) => {
+      this.#own(file).then((url) => {
         if (this.#gone) URL.revokeObjectURL(url);
         else loading.url = url;
       }, () => (loading.gone = true)).finally(() => (this.#arrived.value += 1)); // Without it, its faces come from the server.
