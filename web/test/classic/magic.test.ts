@@ -224,6 +224,32 @@ test('a glow that stays is seen again and again, also if it was there before, an
   assert.deepEqual(looks(3500), []);
 });
 
+test('two bolts in a row are two, whichever is found first', () => {
+  for (const turned of [false, true]) {
+    const { tell, lasting } = start();
+    const at = (...xs: number[]) => Object.fromEntries((turned ? xs.reverse() : xs).map((x) => [`${x},0`, tile([flying(1, 3)])]));
+    tell(0, at(5, 6));
+    tell(125, at(6, 7));
+    assert.deepEqual(lasting(1000).map(({ look }) => look), ['fire-bolt', 'fire-bolt'], `turned ${turned}`);
+  }
+});
+
+test('a ball bursts also if the server was late to tell', () => {
+  const { tell, looks } = start();
+  tell(0, { '0,0': tile([object(EFFECT, 2)]) });
+  tell(3000, { '1,0': tile([object(EFFECT, 3)]) });
+  assert.deepEqual(looks(3000), ['blast']);
+});
+
+test('many glows that are told anew all stay', () => {
+  const { tell, looks } = start();
+  const all = () => Object.fromEntries(Array.from({ length: 144 }, (_, i) => [`${i % 12},${Math.floor(i / 12)}`, tile([object(EFFECT, 9)])]));
+  tell(0, all());
+  assert.equal(looks(0).length, 144);
+  tell(500, all());
+  assert.deepEqual([looks(500).length, looks(1000).length], [0, 144]);
+});
+
 test('nobody has to ask for what flies, and what a server can tell of has an end', () => {
   const { magic, tell, lasting } = start();
   for (let now = 0; now < 100_000; now += 200) tell(now, now % 400 ? {} : { '0,0': tile([flying(1, 3)]) });

@@ -95,15 +95,15 @@ export class ClassicMagic implements Magic {
     const names = hits.map(({ level, x, y }) => this.#tiles.get(level)?.get(tileKey(x, y))?.name);
     const [gone, come] = this.#compare(state, reset, changed, spellOf, nameOf);
     const ended = this.#follow(gone, come, now);
+    const glows = new Map(gone.flatMap((each) => (this.#glows.has(each) ? [[`${each.level} ${each.tile} ${each.spell.look}`, this.#glows.get(each)!] as const] : [])));
+    for (const each of gone) this.#glows.delete(each);
     for (const sighting of come) {
       const { spell, level, tile } = sighting;
       if (spell.kind !== 'once') continue;
-      const before = gone.find((each) => each.spell === spell && each.level === level && apart(each.tile, tile) === 0);
       if (spell.again) {
-        if (this.#glows.size < MOST) this.#glows.set(sighting, (before && this.#glows.get(before)) ?? now);
-      } else if (!before && !reset) this.#happens(spell.look, this.#on(sighting), now);
+        if (this.#glows.size < MOST) this.#glows.set(sighting, glows.get(`${level} ${tile} ${spell.look}`) ?? now);
+      } else if (!reset && !gone.some((each) => each.spell === spell && each.level === level && apart(each.tile, tile) === 0)) this.#happens(spell.look, this.#on(sighting), now);
     }
-    for (const each of gone) this.#glows.delete(each);
     for (const [each, { level, x, y, subLayer, kind, value }] of hits.entries()) {
       if (kind === 'miss' || kind === 'heal' || state.levels.get(level)?.get(tileKey(x, y))?.fog !== false) continue;
       const here = this.#tiles.get(level)?.get(tileKey(x, y));
@@ -125,7 +125,7 @@ export class ClassicMagic implements Magic {
     }
     // A ball bursts where fire or ice comes up. Anywhere else it is only out of sight. If it hit somebody, it went on to them.
     for (const flight of ended) if (flight.spell.ends && come.some(({ spell, level, tile }) => spell.kind === 'lies' && level === flight.level && apart(tile, flight.tile) <= 1)) {
-      this.#happens(flight.spell.ends, this.#at(flight, flight.to), flight.start + STEP_MS);
+      this.#happens(flight.spell.ends, this.#at(flight, flight.to), Math.max(now, flight.start + STEP_MS));
     }
   }
 
@@ -203,17 +203,14 @@ export class ClassicMagic implements Magic {
     }
     pairs.sort((a, b) => a.cost - b.cost);
     const taken = new Set<Sighting>();
+    const moved: Sighting[] = [];
     for (const { before, after } of pairs) {
       const flight = this.#flights.get(before);
       if (!flight || taken.has(after)) continue;
       taken.add(after);
       this.#flights.delete(before);
       this.#flights.set(after, flight);
-      if (flight.spell.trail && this.#trails.size < MOST) {
-        // What it leaves behind may be told anew just now.
-        const behind = left.has(before) ? come.find((each) => each !== after && each.spell === before.spell && each.level === before.level && apart(each.tile, before.tile) === 0 && !taken.has(each) && !this.#trails.has(each)) : before;
-        if (behind) this.#trails.set(behind, `trail ${this.#next++}`);
-      }
+      if (flight.spell.trail) moved.push(before);
       const step: Point = [after.tile[0] - flight.tile[0], after.tile[1] - flight.tile[1]];
       flight.from = this.#where(flight, now);
       flight.before = flight.step;
@@ -221,6 +218,11 @@ export class ClassicMagic implements Magic {
       else if (step[0] !== 0 || step[1] !== 0) flight.step = [Math.sign(step[0]), Math.sign(step[1])];
       [flight.tile, flight.to, flight.start] = [after.tile, after.tile, now];
       [flight.subLayer, flight.height] = [subOf(after.object), FLIGHT + (after.object.height ?? 0)];
+    }
+    for (const before of moved) if (this.#trails.size < MOST) {
+      // What it leaves behind may be told anew just now, or be the head of the next bolt.
+      const behind = left.has(before) ? come.find((each) => each.spell === before.spell && each.level === before.level && apart(each.tile, before.tile) === 0 && !taken.has(each) && !this.#trails.has(each)) : before;
+      if (behind) this.#trails.set(behind, `trail ${this.#next++}`);
     }
     for (const after of come) {
       if (after.spell.kind !== 'flies' || taken.has(after) || this.#trails.has(after) || this.#flights.size >= MOST) continue;

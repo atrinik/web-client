@@ -1,6 +1,6 @@
 /**
  * Casts spells at creatures on a local Classic server, and checks that effects show instead of the old pictures: what flies, what it does to
- * whom it hits, a condition, and the setting that brings the pictures back. Needs the same as `play.ts`.
+ * whom it hits, a condition, and that nothing of them is left when they are off. Needs the same as `play.ts`.
  *
  *   npm run e2e:effects -- chromium|firefox|webkit [directory for screenshots and the film]
  */

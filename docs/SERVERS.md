@@ -75,7 +75,8 @@ The own character shows something new only when all pictures of it have arrived,
 **Effects.** `magic` of the world (`world/magic/magic.ts`) says what is magical in it: `told` gets each update, `lasting` gives what goes on, such as a bolt on its way or
 somebody poisoned, and `happened` what began since the last frame, such as a hit. Each names a `Look` and where it is: at somebody, or at a
 place in the world, never on the screen; where something flies follows from its places. `world/magic/looks.ts` says which effect files of Tilewright a look has, and `stage.ts` puts them into the world, within its limits.
-The picture of a spell with an effect is not drawn, so whatever `told` learns of as a spell has to show. A server's part tells only what its server told the player: nothing from tiles in the fog, and not whose spell it was. `classic/magic.ts` reads it from pictures and animations; a server
+The picture of a spell with an effect is not drawn, so whatever `told` learns of as a spell has to show;
+only what is beyond the limits, hundreds at once, shows neither. A server's part tells only what its server told the player: nothing from tiles in the fog, and not whose spell it was. `classic/magic.ts` reads it from pictures and animations; a server
 that tells of spells itself needs only its own `magic`. Without one there are no effects.
 
 **Between tiles.** An object, and the player, belongs to its nearest tile, and `off`
