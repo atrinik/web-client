@@ -74,7 +74,8 @@ export class Weather {
     this.#ending = this.#ending.filter(({ over }) => over > clock);
     if (kind !== this.#kind) {
       const life = this.#effects.get(this.#kind)?.[0]?.longestLifeMillis ?? 0;
-      for (const { id, level } of this.#patches.values()) {
+      // The far ones first, since the first go when there is no room.
+      for (const { id, level } of [...this.#patches.values()].reverse()) {
         this.#world.endEffect(id, clock);
         this.#ending.push({ id, level, over: clock + life });
       }
