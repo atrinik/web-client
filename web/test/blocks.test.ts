@@ -6,8 +6,8 @@ import { heightOf, Mason, pieceOf, solidOf, type Piece } from '../src/world/wall
 import { roofOf } from '../src/world/roofs.ts';
 import { KINDS, mason, MATERIALS } from './kinds-table.ts';
 
-const SIDES = { south: 'south', east: 'east', tiles: 8, rise: 100, bright: { south: 1.3, east: 1.75 }, soften: 0.14 } as never;
-const TOP = { texture: 'top', uv: (x: number, y: number) => [x, y] } as never;
+const SIDES = { south: { texture: 'south' }, east: { texture: 'east' }, tiles: 8, rise: 100, bright: { south: 1.3, east: 1.75 }, soften: 0.14 } as never;
+const TOP = { art: { texture: 'top' }, uv: (x: number, y: number) => [x, y] } as never;
 const NONE = { south: 0, east: 0 };
 const faces = (form: Form, { height = 50, base = 0, hidden = NONE, at = [0, 0] as readonly [number, number] } = {}) => block(form, height, base, hidden, SIDES, TOP, at);
 const of = (all: ReturnType<typeof faces>, texture: string) => all.filter((face) => face.texture as unknown === texture);
@@ -77,11 +77,14 @@ const ALONE = { west: false, right: false, far: false, near: false };
 const build = (face: string, above: 'wall' | 'roof' | 'nothing', ends = ALONE) => mason().wall(pieceOf(KINDS.of(face))!, 50, 0, { south: false, east: false }, above, ends, [3, 4]);
 
 test('a wall ends at its height, with a cap if nothing is on it', () => {
-  const top = ({ shapes, faces }: ReturnType<typeof build>) => Math.max(shapes[0].height, ...faces.flatMap(({ corners }) => corners.map(([, , up]) => up)));
+  const top = ({ shapes, faces }: ReturnType<typeof build>) => Math.max(shapes?.[0].height ?? 0, ...faces.flatMap(({ corners }) => corners.map(([, , up]) => up)));
   for (const side of [1, 3, 4, 8]) for (const above of ['wall', 'roof', 'nothing'] as const) assert.equal(top(build(`wall_stone4.d.1${side}1`, above)), 50);
   assert.equal(build('wall_stone4.d.111', 'wall').faces.length, 0);
   assert.equal(build('wall_stone4.d.111', 'roof').faces.length, 1, 'only the shade of the roof');
-  assert.equal(build('wall_stone4.d.141', 'nothing').faces.length, 2 + 4);
+  const { shapes, faces } = build('wall_stone4.d.141', 'nothing');
+  assert.equal(shapes, undefined, 'the top of a shape would be drawn, though the slab hides it');
+  assert.equal(faces.length, 2 + 2 + 4, 'two sides, their shade and the slab');
+  assert.ok(build('wall_stone4_w.111', 'nothing').shapes, 'only shapes have openings');
 });
 
 test('caps stick out where a wall ends, and meet the next where it goes on', () => {
@@ -104,14 +107,14 @@ test('textures are made once, for each dye and size', () => {
   assert.equal(made, once);
   wall('wall_marble1.d.111-01');
   wall('wall_marble1.d.111-02');
-  assert.equal(made, once + 6, 'three for each dye; the cap is the same');
+  assert.deepEqual([once, made], [1, 3], 'one for each dye, with all that a wall needs');
 });
 
 test('a round side has one light from the tile of its missing corner, and faces round evenly', () => {
-  const texture = { id: 1 } as never;
-  const sides = { south: texture, east: texture, tiles: 8, rise: 200, bright: { south: 1, east: 0.7 }, soften: 0.1 };
+  const art = { texture: { id: 1 } as never };
+  const sides = { south: art, east: art, tiles: 8, rise: 200, bright: { south: 1, east: 0.7 }, soften: 0.1 };
   for (const [without, tile] of [['front', [1, 1]], ['right', [1, -1]], ['left', [-1, 1]]] as const) {
-    const rim = block({ without, round: true }, 50, 0, { south: 50, east: 50 }, sides, { texture, lightTile: [0, 0], uv: (x, y) => [x, y] }, [0, 0]).filter(({ normals }) => normals);
+    const rim = block({ without, round: true }, 50, 0, { south: 50, east: 50 }, sides, { art, lightTile: [0, 0], uv: (x, y) => [x, y] }, [0, 0]).filter(({ normals }) => normals);
     assert.ok(rim.length >= 2, without);
     for (const { lightTile, normals, shade } of rim) {
       assert.deepEqual(lightTile, tile);
@@ -119,4 +122,15 @@ test('a round side has one light from the tile of its missing corner, and faces 
       assert.ok(shade!.every((each) => each > 0.5 && each <= 1), `${without} ${shade}`);
     }
   }
+});
+
+test('a wall without openings looks as a shape of Tilewright: its art goes on from tile to tile, and its foot into the ground', () => {
+  const wall = (face: string, at: readonly [number, number], foot: number) => mason().wall(pieceOf(KINDS.of(face))!, 50, foot, { south: true, east: true }, 'nothing', ALONE, at).faces;
+  const [first, next] = [wall('wall_stone4.d.111', [6, 0], 50)[0]!, wall('wall_stone4.d.111', [7, 0], 50)[0]!];
+  assert.deepEqual([first.uvs![1][0], next.uvs![0][0], next.uvs![1][0]], [7 / 8, 7 / 8, 1]);
+  assert.deepEqual([first.corners[0], first.corners[2]], [[0, 1, 47.5], [1, 1, -1]]);
+  // Tiles further back are further to the right.
+  const [near, far] = [wall('wall_stone4.d.131', [0, 5], 0)[0]!, wall('wall_stone4.d.131', [0, 4], 0)[0]!];
+  assert.deepEqual([near.uvs![1][0], far.uvs![0][0]], [3 / 8, 3 / 8]);
+  assert.deepEqual(near.corners.slice(0, 2), [[1, 1, 47.5], [1, 0, 47.5]]);
 });

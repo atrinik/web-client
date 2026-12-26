@@ -32,7 +32,7 @@ test('without the table, walls stay pictures', () => {
 });
 
 test('the pattern of an upper storey runs on from below', () => {
-  const base = (foot: number) => mason().wall(pieceOf('wall_stone4.d.111')!, 50, foot, { south: false, east: false }, 'wall', { west: true, right: true, far: true, near: true }, [0, 0]).shapes[0].base;
+  const base = (foot: number) => mason().wall(pieceOf('wall_stone4.d.111')!, 50, foot, { south: false, east: false }, 'wall', { west: true, right: true, far: true, near: true }, [0, 0]).shapes![0].base;
   assert.deepEqual([0, 50, 100, -30].map(base), [0, 50, 0, 70]);
 });
 

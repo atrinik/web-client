@@ -1,3 +1,4 @@
+import type { FaceInput } from '@seraphinastudios/tilewright-render';
 import type { Pixels } from './art.ts';
 
 export type Three = readonly [number, number, number];
@@ -133,6 +134,20 @@ export function halved({ width, height, rgba }: Pixels, turned: boolean): Pixels
     out.set(rgba.subarray(from, from + 4), (y * w + x) * 4);
   }
   return { width: w, height: h, rgba: out };
+}
+
+/** Pictures in one, each below the last, and where they are in it. */
+export function stacked(pictures: readonly Pixels[]): { readonly pixels: Pixels; readonly frames: readonly NonNullable<FaceInput['frame']>[] } {
+  const [width, height] = [Math.max(...pictures.map((each) => each.width)), pictures.reduce((sum, each) => sum + each.height, 0)];
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  let y = 0;
+  const frames = pictures.map((each) => {
+    const frame = { x: 0, y, width: each.width, height: each.height };
+    for (let row = 0; row < each.height; row += 1) rgba.set(each.rgba.subarray(row * each.width * 4, (row + 1) * each.width * 4), (y + row) * width * 4);
+    y += each.height;
+    return frame;
+  });
+  return { pixels: { width, height, rgba }, frames };
 }
 
 /** Black that ends in nothing towards the bottom. */

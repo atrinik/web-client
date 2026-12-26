@@ -10,7 +10,7 @@ import { tileKey, type MapObject, type MapState, type Tile } from '../src/world/
 import { Scene, type Sprites } from '../src/world/scene.ts';
 import { Mason } from '../src/world/walls.ts';
 import { FakeWorld } from './fake-world.ts';
-import { KINDS, mason, PICTURES } from './kinds-table.ts';
+import { asShape, KINDS, mason, PICTURES } from './kinds-table.ts';
 
 const FACES = ['', 'wall_stone4.d.111', 'wall_stone4.d.131', 'wall_stone4.d.141', 'wall_stone4.d.181', 'wall_stone4_w.111', 'wall_marble1.d.111-01', 'fwall_stone.d.101', 'fwall_stone2.d.101', 'wall_round.104', 'door_wood1.111', 'roof_brick.111', 'roof_brick.181', 'roof_thatch.111', 'floor.101', 'trans.101'];
 const WALL = 4;
@@ -196,7 +196,7 @@ const look = (faces: string[], tiles: Record<string, Tile>, upstairs: Record<str
   const it = start(mason(), faces);
   const all = new Map([at(0, tiles), at(1, upstairs)]);
   it.show(all, all, true);
-  return { ...it, on: (x: number, y: number, level = 0) => [...it.world.objects.values()].filter((each) => each['tile'][0] === x && each['tile'][1] === y && each['level'] === level) };
+  return { ...it, on: (x: number, y: number, level = 0) => [...it.world.objects.values()].map(asShape).filter((each) => each['tile'][0] === x && each['tile'][1] === y && each['level'] === level) };
 };
 const SOUTH = 'wall_stone4.d.111';
 const SETS = ['', 'wall_stone4.d.111', 'wall_stone4.d.131', 'door_wood1.111', 'door_wood1.112', 'wall_high.111', 'wall_high.131', 'fwall_stone.d.101', 'wall_high_c.131', 'wall_stone4.d.181', 'floor.101', 'trans.101', 'fence.111', 'roof_brick.111'];
@@ -395,7 +395,7 @@ test('another zoom changes the wall over a door too', async () => {
   const levels = new Map([at(0, { '0,0': tileOf(thing('wall_stone4.d.111')), '1,0': tileOf({ ...thing('door_wood1.111', { door: true }), double: false }) })]);
   it.show(levels, levels, true);
   for (const name of ['stone', 'coping']) await it.come(name, 1);
-  const textures = () => JSON.stringify([...it.world.objects.values()].filter(({ tile, shapes }) => tile[0] === 1 && shapes).map(({ shapes }) => shapes[0].material));
+  const textures = () => JSON.stringify([...it.world.objects.values()].map(asShape).filter(({ tile, shapes }) => tile[0] === 1 && shapes).map(({ shapes }) => shapes[0].material));
   const coarse = textures();
   assert.ok(coarse.length > 2);
   it.materials.fine = true;

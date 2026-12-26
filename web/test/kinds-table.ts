@@ -64,3 +64,17 @@ export const MATERIALS = {
 } as unknown as Materials;
 /** Makes walls and roofs with all of that. */
 export const mason = () => new Mason((id) => ({ id }) as never, KINDS, MATERIALS);
+
+/** Something drawn, where a wall that is made of faces is told as the shape that it looks like, with its slab and shade as its faces. */
+export function asShape(each: Record<string, any>): Record<string, any> {
+  // The foot of a wall goes on into the ground, and only that.
+  const sides = (each['faces'] ?? []).filter(({ corners, normal }: any) => normal?.[2] === 0 && Math.max(...corners.flatMap(([x, y]: number[]) => [x, y])) === 1);
+  if (!sides.some(({ corners }: any) => corners[2][2] === -1)) return each;
+  const side = (axis: 0 | 1) => sides.filter(({ normal }: any) => normal[axis] === 1);
+  const what = (faces: any[], along: 0 | 1) => (faces.length === 0 ? 'joined' : Math.min(...faces[0].corners.map((corner: number[]) => corner[along])) === 0 ? 'solid' : 'open');
+  const [foot] = sides.filter(({ corners }: any) => corners[2][2] === -1);
+  return {
+    ...each, faces: each['faces'].filter((face: unknown) => !sides.includes(face)),
+    shapes: [{ kind: 'wall', south: what(side(1), 0), east: what(side(0), 1), height: Math.max(...sides.map(({ corners }: any) => corners[0][2])), base: Math.round((1 - foot.uvs[2][1]) * 100) % 100, soften: 1 - foot.shade[2], material: foot.texture }],
+  };
+}

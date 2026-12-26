@@ -1,8 +1,8 @@
 import type { FaceInput, MaterialInput, OpeningInput, TextureHandle, WallShapeInput } from '@seraphinastudios/tilewright-render';
 import type { Pixels } from '../assets/art.ts';
 import { FITTINGS, masonry, REPEAT, type Fitting, type Masonry } from '../assets/masonry.ts';
-import { dyed, framed, halved, shadeDown, type Found, type Materials, type Stuff } from '../assets/materials.ts';
-import { block, type Form, type Hidden } from './blocks.ts';
+import { dyed, framed, halved, shadeDown, stacked, type Found, type Materials, type Stuff } from '../assets/materials.ts';
+import { block, upright, type Art, type Form, type Hidden, type Sides } from './blocks.ts';
 import { STOREY, TILE_WIDTH } from './grid.ts';
 import type { Kind, Kinds, Opening } from './kinds.ts';
 import { LayerKind, type MapObject } from './map.ts';
@@ -15,6 +15,8 @@ const UPRIGHT = { south: 1.3, east: 1.75 } as const;
 /** How much darker a wall is at its foot. A mere edge is too low for that. */
 const SOFTEN = 0.14;
 const LOW = 24;
+/** Art pixels by which a wall goes on into the ground, as the shapes of Tilewright do. */
+const INTO = 1;
 /** Above the numbers of the faces and of what is made from them. */
 const TEXTURES = 400_000;
 
@@ -158,6 +160,7 @@ const over = (value: number, whole: number) => ((value % whole) + whole) % whole
 export class Mason {
   readonly #upload: (id: number, pixels: Pixels) => TextureHandle;
   readonly #textures = new Map<string, TextureHandle>();
+  readonly #sheets = new Map<string, ReadonlyMap<string, Art>>();
   readonly #holes = new Map<string, OpeningInput>();
   readonly #drawn = new Map<string, Pixels>();
 
@@ -184,19 +187,28 @@ export class Mason {
   }
 
   /** `foot` is how high the wall starts above the ground of the map, so that its pattern runs on from below; it is darker at its foot only if it `stands` there. */
-  wall({ make, south, east, thickness, battlements }: Piece, height: number, foot: number, joins: Joins, above: Above, ends: Ends, at: Spot, stands = true): { readonly shapes: readonly [WallShapeInput]; readonly faces: readonly FaceInput[] } {
+  wall({ make, south, east, thickness, battlements }: Piece, height: number, foot: number, joins: Joins, above: Above, ends: Ends, at: Spot, stands = true): { readonly shapes?: readonly [WallShapeInput]; readonly faces: readonly FaceInput[] } {
     const side = (what: Side, joined: boolean) => (what === undefined ? joined ? 'joined' : 'open' : what === 'wall' ? 'solid' : this.#hole(what, make));
     const crowned = above === 'nothing' && battlements;
     const capped = above === 'nothing' && !battlements && make.cap !== 'none';
     const high = crowned ? height - BATTLEMENTS.low : capped ? height - CAP.high : height;
     const faces: FaceInput[] = [];
-    if (above !== 'wall' && !crowned) this.#under(south !== undefined, east !== undefined, high, UNDER[above], faces);
+    if (above !== 'wall' && !crowned) this.#under(south !== undefined, east !== undefined, high, make, UNDER[above], faces);
     if (crowned) this.#crown(make, south !== undefined, east !== undefined, high, foot, thickness, at, faces);
     if (capped) this.#cap(make, south !== undefined, east !== undefined, high, thickness, joins, ends, at, faces);
+    const [soften, base] = [height < LOW || !stands ? 0 : SOFTEN, over(foot, REPEAT.rise)];
+    // A shape has a top, which the slab hides. In a town that was a twelfth of all faces, so walls with a slab and without openings are faces of their own.
+    if (capped && [south, east].every((what) => what === undefined || what === 'wall')) {
+      const sides = this.#sides(make, soften), end = 1 - thickness;
+      const stand = (way: 'south' | 'east', whole: boolean) => faces.unshift(...upright(sides, high, base, way === 'south'
+        ? { from: [whole ? 0 : end, 1], to: [1, 1], along: at[0] + (whole ? 0 : end), low: 0, way, normals: [[0, 1], [0, 1]], lights: [1, 1], lightTile: [0, 1], into: INTO }
+        : { from: [1, 1], to: [1, whole ? 0 : end], along: -at[1] - 1, low: 0, way, normals: [[1, 0], [1, 0]], lights: [1, 1], lightTile: [1, 0], into: INTO }));
+      if (east || !joins.east) stand('east', east !== undefined);
+      if (south || !joins.south) stand('south', south !== undefined);
+      return { faces };
+    }
     return {
-      shapes: [{
-        kind: 'wall', south: side(south, joins.south), east: side(east, joins.east), height: high, thickness, material: this.#stone(make), soften: height < LOW || !stands ? 0 : SOFTEN, base: over(foot, REPEAT.rise),
-      }],
+      shapes: [{ kind: 'wall', south: side(south, joins.south), east: side(east, joins.east), height: high, thickness, material: this.#stone(make), soften, base }],
       faces,
     };
   }
@@ -204,8 +216,8 @@ export class Mason {
   /** A block, without what the blocks before it hide. Its top shows the light of the tile `light`, from its own. */
   block(solid: Solid, height: number, foot: number, hidden: Hidden, at: Spot, light: Spot = [0, 0], stands = true, rimLight?: Spot): readonly FaceInput[] {
     const { make } = solid;
-    const sides = { south: this.#side(make, UPRIGHT.south), east: this.#side(make, UPRIGHT.east), tiles: REPEAT.tiles, rise: REPEAT.rise, bright: UPRIGHT, soften: height < LOW || !stands ? 0 : SOFTEN };
-    return block(solid, height, over(foot, REPEAT.rise), hidden, sides, { texture: this.#slab(make, false), uv: (x, y) => slabUv(at, x, y), lightTile: light }, at, rimLight);
+    const sides = this.#sides(make, height < LOW || !stands ? 0 : SOFTEN);
+    return block(solid, height, over(foot, REPEAT.rise), hidden, sides, { art: this.#slab(make, false), uv: (x, y) => slabUv(at, x, y), lightTile: light }, at, rimLight);
   }
 
   /** The top of a wall's slab, at height 0, to lie on a floor at whose edge the wall ends. It has the light of that floor. */
@@ -216,12 +228,12 @@ export class Mason {
   }
 
   /** The soft shade that a cap or a roof throws on the wall below it. */
-  #under(south: boolean, east: boolean, top: number, { high, dark }: { readonly high: number; readonly dark: number }, out: FaceInput[]): void {
-    const texture = this.texture(`under ${dark}`, () => shadeDown(dark));
+  #under(south: boolean, east: boolean, top: number, make: Make, { high, dark }: { readonly high: number; readonly dark: number }, out: FaceInput[]): void {
+    const art = this.#art(make, `under ${dark}`);
     const uvs = [[0, 0], [1, 0], [1, 1], [0, 1]] as const;
     const low = Math.max(0, top - high);
-    if (south) out.push({ texture, uvs, corners: [[0, 1, top], [1, 1, top], [1, 1, low], [0, 1, low]], lightTile: [0, 1] });
-    if (east) out.push({ texture, uvs, corners: [[1, 1, top], [1, 0, top], [1, 0, low], [1, 1, low]], lightTile: [1, 0] });
+    if (south) out.push({ ...art, uvs, corners: [[0, 1, top], [1, 1, top], [1, 1, low], [0, 1, low]], lightTile: [0, 1] });
+    if (east) out.push({ ...art, uvs, corners: [[1, 1, top], [1, 0, top], [1, 0, low], [1, 1, low]], lightTile: [1, 0] });
   }
 
   /** The slab on a wall, a little wider than that. Its picture lies by its place in the world, so slabs that overlap look like one. */
@@ -230,7 +242,7 @@ export class Mason {
     const [back, front] = [1 - thickness - CAP.out, 1 + CAP.out];
     // Planks lie along the wall.
     const level = (x0: number, y0: number, x1: number, y1: number, turned: boolean, lightTile: Spot) => out.push({
-      texture: this.#slab(make, turned), corners: [[x0, y0, high], [x1, y0, high], [x1, y1, high], [x0, y1, high]], uvs: [slabUv(at, x0, y0), slabUv(at, x1, y0), slabUv(at, x1, y1), slabUv(at, x0, y1)], normal: [0, 0, 1], wallTop: true, lightTile,
+      ...this.#slab(make, turned), corners: [[x0, y0, high], [x1, y0, high], [x1, y1, high], [x0, y1, high]], uvs: [slabUv(at, x0, y0), slabUv(at, x1, y0), slabUv(at, x1, y1), slabUv(at, x0, y1)], normal: [0, 0, 1], wallTop: true, lightTile,
     });
     const [toSouth, toEast]: readonly [Spot, Spot] = [ends.behind?.south ? [0, 0] : [0, 1], ends.behind?.east ? [0, 0] : [1, 0]];
     const upright = (way: 'south' | 'east', from: number, to: number) => {
@@ -240,7 +252,7 @@ export class Mason {
       const on = (along: number, across: number) => (way === 'south' ? slabUv(at, along, across) : slabUv([-at[1] - 1, at[0]], 1 - along, across));
       const [start, end] = way === 'south' ? [from, to] : [to, from];
       out.push({
-        texture: this.#slab(make, true), corners: [[...a, high], [...b, high], [...b, low], [...a, low]], uvs: [on(start, 0), on(end, 0), on(end, EDGE), on(start, EDGE)],
+        ...this.#slab(make, true), corners: [[...a, high], [...b, high], [...b, low], [...a, low]], uvs: [on(start, 0), on(end, 0), on(end, EDGE), on(start, EDGE)],
         normal: way === 'south' ? [0, 1, 0] : [1, 0, 0], shade: [light, light, light, light], lightTile: way === 'south' ? [0, 1] : [1, 0],
       });
     };
@@ -273,7 +285,7 @@ export class Mason {
     const [x, y] = south === undefined ? [1 - thickness, 0] : [0, 1 - thickness];
     const [along, across] = [1 / REPEAT.tiles, (thickness * 48) / (2 * REPEAT.rise)];
     return {
-      texture: this.#side(make, make.cap === 'own' ? 1 : 1.1), corners: [[x, y, height], [1, y, height], [1, 1, height], [x, 1, height]], normal: [0, 0, 1], wallTop: true,
+      ...this.#art(make, 'top'), corners: [[x, y, height], [1, y, height], [1, 1, height], [x, 1, height]], normal: [0, 0, 1], wallTop: true,
       uvs: south === undefined ? [[0, 0], [0, across], [along, across], [along, 0]] : [[0, 0], [along, 0], [along, across], [0, across]], lightTile: south === undefined ? [-1, 0] : [0, -1],
     };
   }
@@ -286,15 +298,15 @@ export class Mason {
     const [into, tall] = [Math.min(over(foot + low, rise), rise - high + low), high - low];
     const [v0, v1] = [1 - (into + tall) / rise, 1 - into / rise];
     const box = (x0: number, y0: number, x1: number, y1: number, front: Spot, gap = false) => {
-      const stone = { south: this.#side(make, UPRIGHT.south), east: this.#side(make, UPRIGHT.east), top: this.#side(make, 1.1) };
+      const stone = { south: this.#art(make, 'south'), east: this.#art(make, 'east'), top: this.#art(make, 'crown') };
       const [left, right] = [(over(x, tiles) + x0) / tiles, (over(x, tiles) + x1) / tiles];
       const [near, far] = [(over(-y - 1, tiles) + 1 - y1) / tiles, (over(-y - 1, tiles) + 1 - y0) / tiles];
-      const flat = (z: number) => out.push({ texture: stone.top, corners: [[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]], uvs: [[left, v0], [right, v0], [right, v1], [left, v1]], normal: [0, 0, 1], wallTop: true, lightTile: front });
+      const flat = (z: number) => out.push({ ...stone.top, corners: [[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]], uvs: [[left, v0], [right, v0], [right, v1], [left, v1]], normal: [0, 0, 1], wallTop: true, lightTile: front });
       if (gap) return flat(low);
       flat(high);
       out.push(
-        { texture: stone.south, corners: [[x0, y1, high], [x1, y1, high], [x1, y1, low], [x0, y1, low]], uvs: [[left, v0], [right, v0], [right, v1], [left, v1]], normal: [0, 1, 0], lightTile: front },
-        { texture: stone.east, corners: [[x1, y1, high], [x1, y0, high], [x1, y0, low], [x1, y1, low]], uvs: [[near, v0], [far, v0], [far, v1], [near, v1]], normal: [1, 0, 0], lightTile: front },
+        { ...stone.south, corners: [[x0, y1, high], [x1, y1, high], [x1, y1, low], [x0, y1, low]], uvs: [[left, v0], [right, v0], [right, v1], [left, v1]], normal: [0, 1, 0], lightTile: front },
+        { ...stone.east, corners: [[x1, y1, high], [x1, y0, high], [x1, y0, low], [x1, y1, low]], uvs: [[near, v0], [far, v0], [far, v1], [near, v1]], normal: [1, 0, 0], lightTile: front },
       );
     };
     if (south) box(0, back, from, 1, [0, 1]);
@@ -323,26 +335,41 @@ export class Mason {
     return this.materials!.get(material)!;
   }
 
-  /** The art of a side in its dye and so much brighter. */
-  #side(make: Make, by: number): TextureHandle {
+  /** A picture of what a wall is made of. All of them are one texture: each change of texture between two faces costs a draw call. */
+  #art(make: Make, name: string): Art {
     const { pixels, size } = this.#found(make);
-    return this.texture(`${make.drawn ?? make.material} ${size} ${make.dye ?? ''} ${by}`, () => dyed(pixels, make.dye, by));
+    const own = make.cap === 'own';
+    const cap = own ? undefined : this.materials?.get(make.cap);
+    const key = `${make.drawn ?? make.material} ${size} ${make.dye ?? ''} ${make.cap} ${cap?.size ?? ''}`;
+    let sheet = this.#sheets.get(key);
+    if (sheet === undefined) {
+      const [side, slab] = [(by: number) => dyed(pixels, make.dye, by), (art: Pixels) => {
+        const [across, down] = [art.width, art.height].map((length) => Math.round((length / SLAB.tiles) * SLAB.margin)) as [number, number];
+        return framed(art, [across, down, across, down]);
+      }];
+      const pictures = Object.entries({
+        south: side(UPRIGHT.south), east: side(UPRIGHT.east), crown: side(1.1), ...(own && { top: side(1), slab: slab(dyed(halved(pixels, true), make.dye)), turned: slab(dyed(halved(pixels, false), make.dye)) }),
+        ...(cap && { slab: slab(dyed(cap.pixels)) }), ...Object.fromEntries(Object.values(UNDER).map(({ dark }) => [`under ${dark}`, shadeDown(dark)])),
+      });
+      const { pixels: all, frames } = stacked(pictures.map(([, picture]) => picture));
+      const texture = this.texture(`wall ${key}`, () => all);
+      this.#sheets.set(key, (sheet = new Map(pictures.map(([each], at) => [each, { texture, frame: frames[at]! }]))));
+    }
+    return sheet.get(name) ?? sheet.get(name === 'top' ? 'crown' : 'slab')!;
+  }
+
+  #sides(make: Make, soften: number): Sides {
+    return { south: this.#art(make, 'south'), east: this.#art(make, 'east'), tiles: REPEAT.tiles, rise: REPEAT.rise, bright: UPRIGHT, soften };
   }
 
   /** What lies on a wall, from above: pale stone, or the wall's own planks, across the picture or `turned` along it. */
-  #slab(make: Make, turned: boolean): TextureHandle {
-    const own = make.cap === 'own';
-    const { pixels, size } = own ? this.#found(make) : this.materials!.get(make.cap)!;
-    return this.texture(`slab ${own ? `${make.material} ${make.dye ?? ''} ${turned}` : make.cap} ${size}`, () => {
-      const art = own ? dyed(halved(pixels, !turned), make.dye) : dyed(pixels);
-      const [across, down] = [art.width, art.height].map((side) => Math.round((side / SLAB.tiles) * SLAB.margin)) as [number, number];
-      return framed(art, [across, down, across, down]);
-    });
+  #slab(make: Make, turned: boolean): Art {
+    return this.#art(make, turned ? 'turned' : 'slab');
   }
 
   #stone(make: Make): MaterialInput {
     const { tiles, rise } = REPEAT;
-    return { texture: this.#side(make, UPRIGHT.south), east: { texture: this.#side(make, UPRIGHT.east) }, top: { texture: this.#side(make, make.cap === 'own' ? 1 : 1.1) }, tiles: [tiles, rise / 24], rise };
+    return { ...this.#art(make, 'south'), east: this.#art(make, 'east'), top: this.#art(make, 'top'), tiles: [tiles, rise / 24], rise };
   }
 
   #fitting(name: Fitting): MaterialInput {

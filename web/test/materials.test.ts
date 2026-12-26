@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Pixels } from '../src/assets/art.ts';
-import { dyed, framed, halved, Materials, meanOf, shadeDown, type Pictures } from '../src/assets/materials.ts';
+import { dyed, framed, halved, Materials, meanOf, shadeDown, stacked, type Pictures } from '../src/assets/materials.ts';
 
 const FILES: Pictures = { stone: ['full', 'half'], roof: ['roof full', 'roof half'] };
 const picture = (width: number, height: number): Pixels => ({ width, height, rgba: new Uint8ClampedArray(width * height * 4).fill(100) });
@@ -91,4 +91,12 @@ test('art goes on around its edge, and turns', () => {
   assert.deepEqual(rows(halved(pixels, true)), [[0, 4], [1, 5]]);
   const shade = shadeDown(0.5).rgba;
   assert.ok(shade[3]! > shade[shade.length - 1]! && shade[shade.length - 1]! < 4);
+});
+
+test('pictures of any size fit in one, and each is found again', () => {
+  const plain = (width: number, height: number, value: number): Pixels => ({ width, height, rgba: new Uint8ClampedArray(width * height * 4).fill(value) });
+  const { pixels, frames } = stacked([plain(2, 1, 10), plain(3, 2, 20)]);
+  assert.deepEqual([pixels.width, pixels.height, frames], [3, 3, [{ x: 0, y: 0, width: 2, height: 1 }, { x: 0, y: 1, width: 3, height: 2 }]]);
+  const at = (x: number, y: number) => pixels.rgba[(y * 3 + x) * 4];
+  assert.deepEqual([at(1, 0), at(2, 0), at(0, 1), at(2, 2)], [10, 0, 20, 20]);
 });

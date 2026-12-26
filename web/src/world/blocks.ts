@@ -1,4 +1,4 @@
-import type { FaceInput, TextureHandle } from '@seraphinastudios/tilewright-render';
+import type { FaceInput } from '@seraphinastudios/tilewright-render';
 import type { Corner } from './kinds.ts';
 
 type Point = readonly [x: number, y: number];
@@ -11,10 +11,12 @@ const STEPS = 4;
 export interface Form { readonly without?: Corner; readonly round?: boolean }
 /** How high the blocks before it hide its two front sides, in art pixels. */
 export interface Hidden { readonly south: number; readonly east: number }
+/** A picture, or part of one. */
+export type Art = Pick<FaceInput, 'texture' | 'frame'>;
 /** Art for the upright sides: `along` in tiles and `up` in art pixels give a place in it, both from its lower left. */
 export interface Sides {
-  readonly south: TextureHandle;
-  readonly east: TextureHandle;
+  readonly south: Art;
+  readonly east: Art;
   readonly tiles: number;
   readonly rise: number;
   /** How bright the art was made for each side. */
@@ -23,7 +25,7 @@ export interface Sides {
   readonly soften: number;
 }
 /** Art for the top, the tile whose light it shows, and where a point of the tile is in it. */
-export interface Top { readonly texture: TextureHandle; readonly lightTile: Point; uv(x: number, y: number): Point }
+export interface Top { readonly art: Art; readonly lightTile: Point; uv(x: number, y: number): Point }
 
 /** Whether a block fills the corner of its tile. */
 const has = ({ without }: Form, ...corners: readonly Corner[]) => without === undefined || !corners.includes(without);
@@ -52,7 +54,7 @@ export function block(form: Form, height: number, base: number, hidden: Hidden, 
   const out: FaceInput[] = [];
   const round = rim(form);
   const lid = (corners: readonly [Point, Point, Point, Point]) => out.push({
-    texture: top.texture, corners: corners.map(([px, py]) => [px, py, height]) as unknown as FaceInput['corners'], uvs: corners.map(([px, py]) => top.uv(px, py)) as unknown as FaceInput['uvs'],
+    ...top.art, corners: corners.map(([px, py]) => [px, py, height]) as unknown as FaceInput['corners'], uvs: corners.map(([px, py]) => top.uv(px, py)) as unknown as FaceInput['uvs'],
     normal: [0, 0, 1], wallTop: true, lightTile: top.lightTile,
   });
   if (form.without === undefined) lid([CORNERS.back, CORNERS.right, CORNERS.front, CORNERS.left]);
@@ -60,25 +62,8 @@ export function block(form: Form, height: number, base: number, hidden: Hidden, 
     const middle = CORNERS[AROUND[(AROUND.indexOf(form.without) + 2) % 4]!];
     for (let at = 0; at + 1 < round.length; at += 2) lid([middle, round[at]!, round[at + 1]!, round[at + 2] ?? round[at + 1]!]);
   }
-  const within = (value: number) => ((value % sides.tiles) + sides.tiles) % sides.tiles;
-  /** An upright side from the viewer's left. The art starts anew where it ends. */
-  const side = (from: Point, to: Point, along: number, low: number, way: 'south' | 'east', normals: readonly [Point, Point], lights: readonly [number, number], lightTile: Point) => {
-    const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
-    const start = Math.min(within(along), sides.tiles - length);
-    const dark = (at: 0 | 1, up: number) => lights[at] * (1 - sides.soften * (1 - up / height));
-    const [left, right] = normals.map(([nx, ny]) => [nx, ny, 0] as const) as unknown as [readonly [number, number, 0], readonly [number, number, 0]];
-    for (let foot = low; foot < height;) {
-      const into = (base + foot) % sides.rise;
-      const head = Math.min(height, foot + sides.rise - into);
-      const [u0, u1, v0, v1] = [start / sides.tiles, (start + length) / sides.tiles, 1 - (into + head - foot) / sides.rise, 1 - into / sides.rise];
-      out.push({
-        texture: sides[way], corners: [[...from, head], [...to, head], [...to, foot], [...from, foot]], uvs: [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
-        ...(left[0] === right[0] && left[1] === right[1] ? { normal: left } : { normals: [left, right, right, left] as const }),
-        shade: [dark(0, head), dark(1, head), dark(1, foot), dark(0, foot)], lightTile,
-      });
-      foot = head;
-    }
-  };
+  const side = (from: Point, to: Point, along: number, low: number, way: 'south' | 'east', normals: readonly [Point, Point], lights: readonly [number, number], lightTile: Point) =>
+    out.push(...upright(sides, height, base, { from, to, along, low, way, normals, lights, lightTile }));
   // The rim goes on from the art of the south side.
   let along = x;
   const missing = CORNERS[form.without ?? 'front'];
@@ -106,4 +91,40 @@ export function block(form: Form, height: number, base: number, hidden: Hidden, 
 function outside({ without }: Form, from: Point, to: Point): boolean {
   const middle = CORNERS[AROUND[(AROUND.indexOf(without!) + 2) % 4]!];
   return middle[0] + middle[1] < (from[0] + to[0] + from[1] + to[1]) / 2 - 1e-6;
+}
+
+/** Part of an upright side, from the viewer's left. Its art starts `along` the map. */
+export interface Upright {
+  readonly from: Point;
+  readonly to: Point;
+  readonly along: number;
+  readonly low: number;
+  readonly way: 'south' | 'east';
+  readonly normals: readonly [Point, Point];
+  readonly lights: readonly [number, number];
+  readonly lightTile: Point;
+  /** Art pixels by which its foot goes on into the ground. */
+  readonly into?: number;
+}
+
+/** The faces of such a side, which is `height` high as a whole. The art starts anew where it ends. */
+export function upright(sides: Sides, height: number, base: number, { from, to, along, low, way, normals, lights, lightTile, into: deeper = 0 }: Upright): readonly FaceInput[] {
+  const out: FaceInput[] = [];
+  const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+  const start = Math.min(((along % sides.tiles) + sides.tiles) % sides.tiles, sides.tiles - length);
+  const dark = (at: 0 | 1, up: number) => lights[at] * (1 - sides.soften * (1 - up / height));
+  const [left, right] = normals.map(([nx, ny]) => [nx, ny, 0] as const) as unknown as [readonly [number, number, 0], readonly [number, number, 0]];
+  for (let foot = low; foot < height;) {
+    const into = (base + foot) % sides.rise;
+    const head = Math.min(height, foot + sides.rise - into);
+    const [u0, u1, v0, v1] = [start / sides.tiles, (start + length) / sides.tiles, 1 - (into + head - foot) / sides.rise, 1 - into / sides.rise];
+    const end = foot === 0 ? 0 - deeper : foot;
+    out.push({
+      ...sides[way], corners: [[...from, head], [...to, head], [...to, end], [...from, end]], uvs: [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
+      ...(left[0] === right[0] && left[1] === right[1] ? { normal: left } : { normals: [left, right, right, left] as const }),
+      shade: [dark(0, head), dark(1, head), dark(1, foot), dark(0, foot)], lightTile,
+    });
+    foot = head;
+  }
+  return out;
 }

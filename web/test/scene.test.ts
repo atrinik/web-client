@@ -8,7 +8,7 @@ import { HIDDEN, lamp, LIGHTING, serverLight } from '../src/world/look.ts';
 import { tileKey, type MapObject, type MapState, type MapUpdate, type Tile } from '../src/world/map.ts';
 import { Scene, type Sprites } from '../src/world/scene.ts';
 import type { Pieces } from '../src/assets/art.ts';
-import { mason } from './kinds-table.ts';
+import { asShape, mason } from './kinds-table.ts';
 import { Grid } from '../src/world/grid.ts';
 import { fixed } from '../src/world/sky.ts';
 
@@ -307,7 +307,7 @@ test('whoever steps off a bridge casts a shadow from the moment they are beside 
 test('walls on a bridge stand on the bridge', () => {
   const { world, show } = start(new Set(), { 2: 'wall_stone1.d.111' });
   show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), object(FLOOR + 7, 3, { height: 48 }), object(WALL + 7, 2)], { height: 48 }) } }));
-  const [shape] = [...world.objects.values()].filter((each) => each['shapes']);
+  const [shape] = [...world.objects.values()].map(asShape).filter((each) => each['shapes']);
   assert.deepEqual([shape!['surface'], shape!['z']], [1, 0]);
 });
 
@@ -1276,7 +1276,7 @@ const STONE = {
 };
 const masonry = (widths?: Record<number, number>) => {
   const started = start(new Set(), STONE, undefined, widths);
-  const all = () => [...started.world.objects.values()];
+  const all = () => [...started.world.objects.values()].map(asShape);
   const on = (x: number, y: number) => all().filter((each) => each['tile'][0] === x && each['tile'][1] === y);
   return { ...started, on, shapes: (x: number, y: number) => on(x, y).flatMap((each) => each['shapes'] ?? []) };
 };
@@ -1362,7 +1362,7 @@ test('stone walls above, what hangs on them and the wall over their doors go und
 test('what hangs on a wall follows it, also when only a wall without a picture comes to its tile', () => {
   const { show, world } = masonry();
   const [stone, sign] = [wall(SOUTH), object(6, 5)];
-  const hung = () => [...world.objects.values()].some(({ faces, shapes }) => faces && !shapes);
+  const hung = () => [...world.objects.values()].map(asShape).some(({ faces, shapes }) => faces && !shapes);
   const now = (...more: MapObject[]) => show(state(0, 0, { 0: { '3,3': tile([stone, sign, ...more]) } }));
   now();
   assert.equal(hung(), true);
