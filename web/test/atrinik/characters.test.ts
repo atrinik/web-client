@@ -714,6 +714,44 @@ test('sitting down names the last step, and whoever comes back after a cut may s
   assert.equal(game().resting!.sits.value, false, 'elsewhere it stands');
 });
 
+test('nothing that was under way makes a character stand up again that sits down', async (t) => {
+  const { app, server, enter, settle, pass } = await atList(t, (one) => (one.features = [...one.features, Feature.ITEMS, Feature.FIGHTING, Feature.RESTING]));
+  const game = () => app.play.value as unknown as Play;
+  const done = (request: number) => server.line.say({ case: 'done', value: { request } });
+  await enter();
+  server.line.say({ case: 'sight', value: { tick: 2, things: [{ id: 9, kind: Thing_Kind.CREATURE, name: 'rat', position: { level: 0, x: 5632, y: 512, aboveGround: 0 }, canBeAttacked: true, danger: Thing_Danger.GREEN, healthPercent: 100 }] } });
+  const { combat, hands, moving, resting, world } = game();
+  const wait = () => { server.instead = () => {}; };
+  wait();
+  combat!.next(false);
+  await settle();
+  wait();
+  hands!.shoot();
+  await settle();
+  const [target, shot] = server.asked.slice(-2).map(([, { request }]) => request as number) as [number, number];
+  // Both wait for their answers, and more waits behind them. The player walks, too.
+  combat!.fight(true);
+  hands!.shoot();
+  moving.push(1, -1);
+  await pass(300);
+  const before = server.asked.length;
+  wait();
+  resting!.toggle();
+  await settle();
+  const { steps } = world.walk;
+  done(target);
+  done(shot);
+  moving.push(1, 0);
+  await pass(1000);
+  const later = server.asked.slice(before);
+  assert.deepEqual(later.map(([what]) => what), ['sit', 'target']);
+  assert.deepEqual([later[0]![1]['lastStep'], later[1]![1]['attack']], [steps, false]);
+  assert.equal(moving.active, false, 'the key that is still held does not count');
+  moving.push(0, 0);
+  moving.push(1, 0);
+  assert.equal(moving.active, true);
+});
+
 test('a server without items has no inventory', async (t) => {
   const { app, enter } = await atList(t);
   await enter();

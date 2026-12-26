@@ -353,6 +353,9 @@ export class World implements WorldSource {
     this.player?.knocked?.();
   }
 
+  /** The character has died. It does not stand up at its safe place because of the hit, which was told of before. */
+  died(): void { this.#hurt = -1; }
+
   /** Shows what happened in a fight. Nothing else follows from it. */
   fight({ tick, hits, acts, shots }: Fight): void {
     const now = this.#link.now();

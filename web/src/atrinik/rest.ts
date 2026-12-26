@@ -40,7 +40,14 @@ export class Rest implements Resting {
   saw(sits: boolean): void {
     if (sits === this.sits.peek()) return;
     this.sits.value = sits;
-    this.#wish = undefined;
+    // What comes late, from before the last wish, leaves that as it is.
+    if (this.#wish?.down === sits) this.#wish = undefined;
+  }
+
+  /** The character is somewhere else, where it stands. */
+  arrived(): void {
+    this.sits.value = false;
+    this.#wish = this.#next = undefined;
   }
 
   /** The answer to a request, which says nothing about sitting. Returns whether it was this one. */
@@ -64,20 +71,24 @@ export class Rest implements Resting {
   toggle(): void {
     const now = this.#seat.now();
     const down = !(this.#wish && now < this.#wish.until ? this.#wish.down : this.sits.peek());
+    if (down) this.#seat.settle();
     this.#wish = { down, until: now + WISH_MS };
     // One request after the other; of what the player wants meanwhile, only the last counts.
     if (this.#asked === undefined) this.#ask(down);
     else this.#next = down;
   }
 
-  /** The player walks, strikes, shoots or casts, which ends it without a request. */
-  ends(): void {
-    this.#next = undefined;
+  /** The character makes a step, which ends it without a request. */
+  walks(): void {
+    this.acts();
     this.#wish = { down: false, until: this.#seat.now() + WISH_MS };
   }
 
-  #ask(down: boolean): void {
-    if (down) this.#seat.settle();
-    this.#asked = this.#seat.ask(down);
+  /** The player strikes, shoots or casts. That ends it as well, unless the server refuses it. */
+  acts(): void {
+    if (this.#next) this.#next = undefined;
+    if (this.#wish?.down) this.#wish = undefined;
   }
+
+  #ask(down: boolean): void { this.#asked = this.#seat.ask(down); }
 }

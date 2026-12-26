@@ -115,7 +115,7 @@ export class Play implements AnyPlay {
       });
       this.combat = new Combat({
         now: link.now, ask: (thing, attack) => {
-          if (attack) this.resting?.ends();
+          if (attack) this.resting?.acts();
           return target(thing, attack);
         }, get: (id) => world.being(id), all: () => world.beings(), follow: (goal) => this.moving.follow(goal), note: (text) => this.note(text),
         get spot() { return world.walk.spot; }, get ground() { return world.walkable?.groundNow; }, get own() { return world.id; },
@@ -146,7 +146,7 @@ export class Play implements AnyPlay {
     if (act && things && fight && state) {
       this.hands = this.shooting = this.slots = this.crafts = new Hands({
         now: link.now, ask: (asked) => {
-          if (asked.case !== 'setQuickSlot') this.resting?.ends();
+          if (asked.case !== 'setQuickSlot') this.resting?.acts();
           return act(asked);
         }, get enemy() { return fight.enemy; }, get facing() { return world.facing; }, get mana() { return state.mana.now; }, get skills() { return state.skills; },
         carried: (id) => things.get(id), worn: (slot) => things.worn(slot), face: (image) => this.#pack.value?.face(image, false), refuse: (text) => things.refuse(text),
@@ -157,7 +157,7 @@ export class Play implements AnyPlay {
       this.resting = new Rest({
         now: link.now, ask: sit,
         settle: () => {
-          this.moving.rest();
+          this.moving.sit();
           fight?.rest();
           this.hands?.rest();
         },
@@ -178,10 +178,7 @@ export class Play implements AnyPlay {
       get spot() { return world.walk.spot; },
       get walkable() { return world.walkable; },
       get settled() { return world.walk.idle; },
-      changed: () => {
-        if (this.moving.active) this.resting?.ends();
-        this.#run();
-      },
+      changed: () => this.#run(),
       use: () => this.use(),
       clicked: () => this.talk?.forget(),
       meant: (who) => this.talk?.goal(who),
@@ -212,7 +209,11 @@ export class Play implements AnyPlay {
         combat?.saw();
         this.resting?.saw(world.sits);
       },
-      want: (at) => this.moving.want(at), locked: (level, x, y) => this.#refuse(`${level} ${x} ${y}`), jumped: () => this.moving.forget(),
+      want: (at) => {
+        const direction = this.moving.want(at);
+        if (direction) this.resting?.walks();
+        return direction;
+      }, locked: (level, x, y) => this.#refuse(`${level} ${x} ${y}`), jumped: () => this.moving.forget(),
       reaches: (found) => { if (this.inventory) this.inventory.lying.value = found; },
     };
     world.changed = (state) => {
@@ -236,6 +237,7 @@ export class Play implements AnyPlay {
 
   /** The character has died, and is at its safe place by now. */
   died(by: string): void {
+    this.world.died();
     this.moving.forget();
     this.note(`${by === '' ? 'You have died.' : `You have been killed by ${by}.`} You wake up at a safe place, and are weak for a while.`);
     this.announcement.value = { text: 'You have died', color: 'ff6b5e', dark: by === '' ? '' : `Killed by ${by}` };

@@ -376,7 +376,7 @@ class AtrinikConnection implements Connection {
         this.#world.arrived(message.value);
         this.#play?.inventory?.arrived();
         this.#play?.combat?.arrived();
-        this.#play?.resting?.saw(false);
+        this.#play?.resting?.arrived();
         this.#play?.talk?.arrived();
         this.#play?.trade?.ended();
         this.#early = this.#early.filter(({ case: what }) => !['targeted', 'speech', 'talkEnded', 'trade', 'tradeEnded'].includes(what));

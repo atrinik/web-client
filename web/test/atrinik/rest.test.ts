@@ -50,17 +50,50 @@ test('whoever changes their mind before it sits stays on their feet', () => {
   assert.deepEqual(take(), ['settle', 'down'], 'a wish that came to nothing is forgotten');
 });
 
-test('walking or fighting ends the wish without a request', () => {
+test('a step ends the wish without a request', () => {
   const { rest, answer, take } = start();
   rest.toggle();
   rest.toggle();
   rest.toggle();
-  rest.ends();
+  rest.walks();
   take();
   answer();
   assert.deepEqual(take(), [], 'nothing sits down after that');
+  // The server only now tells of the time before the step.
+  rest.saw(true);
   rest.toggle();
   assert.deepEqual(take(), ['settle', 'down'], 'and the next press sits down');
+});
+
+test('an action ends it only if the server lets it happen', () => {
+  const { rest, answer, take } = start();
+  rest.saw(true);
+  rest.acts();
+  rest.toggle();
+  assert.deepEqual(take(), ['up'], 'it was refused, so the character still sits');
+  rest.toggle();
+  rest.toggle();
+  rest.acts();
+  take();
+  answer();
+  assert.deepEqual(take(), ['up'], 'and a wish to stand up stays');
+});
+
+test('nothing of the wish is left at another place', () => {
+  const { rest, answer, take } = start();
+  rest.toggle();
+  rest.toggle();
+  rest.toggle();
+  take();
+  rest.arrived();
+  answer();
+  assert.deepEqual(take(), []);
+  rest.toggle();
+  rest.arrived();
+  answer();
+  take();
+  rest.toggle();
+  assert.deepEqual(take(), ['settle', 'down']);
 });
 
 test('a refused request leaves everything as it is', () => {

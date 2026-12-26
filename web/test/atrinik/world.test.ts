@@ -737,6 +737,7 @@ test('the player hears that a hit made them stand up, in whichever order that co
   assert.equal(after(() => { sits(30, { from: 30, seated: 60 }); hit(35); sits(35); }), 1, 'the blow first');
   assert.equal(after(() => { sits(40, { from: 40, seated: 70 }); hit(41, 7, Hit_Result.MISSED); hit(41, 8); sits(41); }), 0, 'a miss, or a hit on somebody else');
   assert.equal(after(() => { sits(50, { from: 50, seated: 80 }); sits(55); hit(56); hit(57); }), 0, 'whoever stood up before');
+  assert.equal(after(() => { sits(60, { from: 60, seated: 90 }); hit(65); world.died(); sits(65); }), 0, 'whoever died of it');
 });
 
 // Fights.

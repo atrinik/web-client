@@ -119,9 +119,12 @@ try {
   // The page walks at once, without waiting for the server.
   await until(ada, 'she walks', (now) => now.at[0] !== at[0] || now.at[1] !== at[1], 1);
   await until(ada, 'and stands', ({ sits, signs }) => !sits && signs.length === 0, 2);
-  // While the key is still held.
+  // While the key is still held, and another one that is let go of.
+  await ada.keyboard.down('ArrowUp');
   await ada.keyboard.press('z');
   await until(ada, 'sitting down ends the walk', ({ signs }) => signs.join() === 'settled', 5);
+  await ada.keyboard.up('ArrowUp');
+  await ada.waitForTimeout(300);
   await ada.keyboard.up('ArrowRight');
   await ada.waitForTimeout(500);
   assert.equal((await state(ada)).sits, true, 'she stays down');
