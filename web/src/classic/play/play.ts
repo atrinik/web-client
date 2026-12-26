@@ -63,6 +63,8 @@ export class Play implements AnyPlay {
   readonly condition: Condition;
   /** The file name of the music that belongs here, or nothing. */
   readonly music = signal('');
+  /** The name of the weather that belongs here, `none` for none. A place within the map may have its own. */
+  weather = '';
   /** Large words the server shows for a moment, such as the name of a place. */
   readonly announcement = signal<{ readonly text: string; readonly color: string } | undefined>(undefined);
   readonly clock = new Clock();
@@ -130,6 +132,7 @@ export class Play implements AnyPlay {
       this.moving.moved(state);
     });
     world.magic.own = () => this.effects.now.value;
+    world.sky = () => this.weather;
     this.world = world;
   }
 
@@ -198,6 +201,7 @@ export class Play implements AnyPlay {
     this.#map = info;
     this.place.value = plain(info.name);
     this.music.value = info.music;
+    this.weather = info.weather;
   }
 
   /** A line of this client's own. */
@@ -289,7 +293,7 @@ export class Play implements AnyPlay {
       const kind = reader.u8();
       if (kind === 1) this.place.value = plain(reader.string());
       else if (kind === 2) this.music.value = reader.string();
-      else if (kind === 3) reader.string(); // weather
+      else if (kind === 3) this.weather = reader.string();
       else if (kind === 4) {
         const [color, text] = [reader.string(), reader.string()];
         this.announcement.value = { text: plain(text), color: /^[0-9a-f]{6}$/i.test(color) ? color : 'ffffff' };

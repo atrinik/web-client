@@ -67,7 +67,8 @@ first. Where drawing is too slow or fails, the page turns it off until it is ope
 
 **Effects** in the settings says how much moves for spells, hits and conditions such as poison: all of it, less, without motion, or
 none, which brings the old pictures of spells back. Where the system asks for less motion, they stand still. Where drawing
-stays too slow without smooth edges, there are fewer particles.
+stays too slow without smooth edges, there are fewer particles. With all of it, spells also light up what is around them, and
+there is snow and fog where the server says so.
 
 | Key | Does |
 |---|---|

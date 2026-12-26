@@ -23,6 +23,8 @@ export class ClassicWorld implements WorldSource {
   shows: WorldSource['shows'];
   readonly cover: Cover;
   readonly magic = new ClassicMagic();
+  /** The name of the weather, which the server tells apart from the map. */
+  sky: () => string = () => '';
   readonly #decoder: MapDecoder;
   /** The maps around the player as a whole, where the server gives them. */
   readonly #area: Area | undefined;
@@ -57,6 +59,7 @@ export class ClassicWorld implements WorldSource {
   }
 
   get state(): MapState | undefined { return this.#composer.state; }
+  get weather(): string { return this.sky(); }
   get time(): SkyTime { return this.#sky.at(this.#seconds()); }
   view(width: number, height: number): void { this.#composer.view(width, height); }
   fill(): MapUpdate | undefined { return this.#composer.fill(); }

@@ -1,0 +1,66 @@
+{
+  "format": "tilewright.effect/1",
+  "name": "snow",
+  "still": 4000,
+  "emitters": [
+    {
+      "name": "flakes",
+      "births": {
+        "per_second": 0.4
+      },
+      "life": [
+        5200,
+        6600
+      ],
+      "from": {
+        "disc": 0.564
+      },
+      "height": 150,
+      "rise": [
+        -29,
+        -23
+      ],
+      "out": [
+        0,
+        0.05
+      ],
+      "sway": {
+        "tiles": 0.35,
+        "per_second": 0.22
+      },
+      "size": [
+        [
+          0,
+          2
+        ],
+        [
+          0.1,
+          3
+        ],
+        [
+          1,
+          2.4
+        ]
+      ],
+      "color": [
+        [
+          0,
+          "#e6ebf500"
+        ],
+        [
+          0.1,
+          "#e6ebf5d0"
+        ],
+        [
+          0.9,
+          "#e6ebf5d0"
+        ],
+        [
+          1,
+          "#e6ebf500"
+        ]
+      ],
+      "lit": true
+    }
+  ]
+}
