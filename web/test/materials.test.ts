@@ -33,6 +33,10 @@ test('nobody waits for a picture that nothing on the map needs', async () => {
   assert.deepEqual([[...it.asked.keys()], it.materials.pending], [['full', 'roof full'], 0]);
   it.materials.get('stone');
   assert.deepEqual([it.asked.size, it.materials.pending], [2, 1], 'it is on its way already');
+  it.materials.forget();
+  assert.equal(it.materials.pending, 0, 'another place may not need it');
+  it.materials.get('stone');
+  assert.deepEqual([it.asked.size, it.materials.pending], [2, 1], 'this one does');
   it.asked.get('full')!.done(picture(384, 200));
   await it.settle();
   assert.equal(it.materials.pending, 0);

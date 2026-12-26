@@ -60,7 +60,7 @@ export const KINDS = new Kinds(TABLE, PICTURES);
 const plain = (width: number, height: number) => ({ size: 0, pixels: { width, height, rgba: Uint8ClampedArray.from({ length: width * height * 4 }, (_, at) => (at % 4 === 3 ? 255 : at < width * 4 ? 60 : 140)) } });
 const [WALL, FLAT] = [plain(384, 200), plain(192, 224)];
 export const MATERIALS = {
-  version: 0, lost: 0, pending: 0, has: (name: string) => Object.hasOwn(PICTURES, name), get: (name: string) => (/coping|clay|thatch/.test(name) ? FLAT : WALL),
+  version: 0, lost: 0, pending: 0, forget() {}, has: (name: string) => Object.hasOwn(PICTURES, name), get: (name: string) => (/coping|clay|thatch/.test(name) ? FLAT : WALL),
 } as unknown as Materials;
 /** Makes walls and roofs with all of that. */
 export const mason = () => new Mason((id) => ({ id }) as never, KINDS, MATERIALS);

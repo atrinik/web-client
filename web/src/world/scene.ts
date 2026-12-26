@@ -618,6 +618,7 @@ export class Scene implements Drawn {
     for (const [level, surfaces] of this.#surfaces) for (const surface of surfaces) this.#world.setSurface(level, surface, null);
     for (const map of [this.#surfaces, this.#shadows, this.#tiles, this.#placed, this.#upper, this.#roofed, this.#rocky, this.#hung, this.#actors, this.#figures, this.#waiting, this.#ground, this.#lying, this.#revealed, this.#large]) map.clear();
     this.#buildings.clear();
+    this.#mason.materials?.forget();
     this.#levels.clear();
     this.#seen.clear();
     this.#figured = -Infinity;
@@ -784,13 +785,14 @@ export class Scene implements Drawn {
         const tile = tiles?.get(key);
         const ground = this.#footing(level, key);
         const moved = this.#ground.get(level)?.get(key) !== ground;
+        // Also a floor whose picture never came.
+        if (moved) floors.get(level)!.add(key);
         for (const [layer, id] of drawn?.get(key) ?? []) {
           const object = tile?.objects.get(layer);
           const placed = this.#placed.get(id)!;
           if (object === placed.object && !moved && !again && !(lifted.get(level)!.has(key) && (object.part !== undefined || this.#isSunk(level, key, tile!, object)))) continue;
           drawn!.get(key)!.delete(layer);
           if (this.#isJoined(id, placed.object)) joins.get(level)!.add(key);
-          if (layer % LAYER_KINDS === LayerKind.FLOOR) floors.get(level)!.add(key);
           this.#placed.delete(id);
           this.#lying.delete(id);
           this.#conceal(id);

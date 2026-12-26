@@ -22,7 +22,7 @@ export class Materials {
   readonly #ready: () => void;
   readonly #found = new Map<string, Pixels | 'loading' | 'missing'>();
   #size: 0 | 1 = 0;
-  /** The materials that something on the map is made of, or was. */
+  /** The materials that something on the map is made of, or was since the last `forget`. */
   readonly #needed = new Set<string>();
   /** Changes when something that is shown would now look finer or coarser. */
   version = 0;
@@ -66,6 +66,9 @@ export class Materials {
     const instead = wanted === 'missing' ? this.#ask(name, other) : this.#found.get(`${name} ${other}`);
     return typeof instead === 'object' ? { pixels: instead, size: other } : undefined;
   }
+
+  /** Another place comes, which says anew what it needs. */
+  forget(): void { this.#needed.clear(); }
 
   /** Asks for all that nobody needed yet, so that nothing changes its look later. */
   rest(): void {
