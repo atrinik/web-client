@@ -344,7 +344,7 @@ export class Mason {
       hole = {
         window: () => ({ span: [0.06, 0.94], heights: [20, 47], depth: 0.07, panes: glass, frame: { material: this.#fitting('oak'), width: 2.5, bars: true } } as const),
         framed: () => ({ span: [0.2, 0.8], heights: [20, 45], depth: 0.1, panes: glass, frame: { material: this.#stone(make), width: 2 } } as const),
-        grille: () => ({ span: [0.2, 0.8], heights: [20, 45], arch: 12, depth: 0.12, panes: [{ material: this.#fitting('iron') }] } as const),
+        grille: () => ({ span: [0.2, 0.8], heights: [20, 45], arch: 12, depth: 0.12, panes: [{ material: this.#fitting('glass'), alpha: 0.01 }, { material: this.#fitting('iron') }] } as const), // What nobody sees between the bars is for clicks.
         open: () => ({ span: [0.2, 0.8], heights: [20, 45], arch: 12 } as const),
       }[what]();
       this.#holes.set(key, hole);
