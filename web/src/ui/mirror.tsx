@@ -22,14 +22,14 @@ function Portrait({ play: { view }, model, facing, kind = '' }: { play: Drawn; m
   return <canvas ref={canvas} class={kind} width={80} height={104} aria-hidden="true" />;
 }
 
-/** The player now and with something else, side by side. `lit` is the same as now, but with an area that stands out while the player points at it. */
-export function Mirror({ play, now, then, caption, lit, facing }: { play: Drawn; now: Model; then: Model | undefined; caption: string; lit?: { readonly area: number; readonly model: Model } | undefined; facing: Signal<number> }) {
+/** The player now and with something else, side by side. A frame stays empty while its figure is not known. `lit` is the same as now, but with an area that stands out while the player points at it. */
+export function Mirror({ play, now, then, caption, lit, facing }: { play: Drawn; now: Model | undefined; then: Model | undefined; caption: string; lit?: { readonly area: number; readonly model: Model } | undefined; facing: Signal<number> }) {
   const turn = (by: number) => (facing.value = ((facing.value - 1 + by + SIDES) % SIDES) + 1);
   return (
     <div class="mirror">
       <figure>
         <div>
-          <Portrait play={play} model={now} facing={facing.value} />
+          {now && <Portrait play={play} model={now} facing={facing.value} />}
           {lit && <Portrait key={lit.area} play={play} model={lit.model} facing={facing.value} kind="lit" />}
         </div>
         <figcaption>Now</figcaption>

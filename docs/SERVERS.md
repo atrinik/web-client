@@ -187,7 +187,7 @@ which the choice follows. The figures in the window are drawn by the renderer of
 until something about it changes or a picture of something worn, which was missing, can be loaded.
 
 **Trying on.** "See it on you" in the trade window shows what somebody offers on the player's own figure before anything is paid. `atrinik/fitting.ts` makes a `Trial` of each offered
-item whose look the server has told: clothes take the place of what is worn there, and a dye is tried on the player's own things, with a `Dyes` of its own that can use up nothing.
+pot of dye, and of whatever else the server has told a look of: clothes take the place of what is worn there, and a dye is tried on the player's own things, beginning with what is worn and shows most, with a `Dyes` of its own that can use up nothing.
 It asks only `Examine`, and it draws only the `look` in the answer. For a thing that is not identified that is the look of its plain kind, so the figure tells no more than the picture
 of the item does, and the window says that it may look different. The figures themselves are in `ui/mirror.tsx`, for this window and the one for dyeing.
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { signal } from '@preact/signals';
-import { decodeServer, encodeServer, ItemGroup, ItemLook_Takes as Takes, Slot, type Inventory as Told, type ItemDetails, type Trade as Message } from '@atrinik/play-protocol';
+import { decodeServer, encodeServer, ItemGroup, ItemLook_Takes as Takes, Refused_Reason as Reason, Slot, type Inventory as Told, type ItemDetails, type Trade as Message } from '@atrinik/play-protocol';
 import type { Gear } from '../../src/assets/looks.ts';
 import { Belongings, type Asked } from '../../src/atrinik/belongings.ts';
 import { Fitting } from '../../src/atrinik/fitting.ts';
@@ -40,22 +40,26 @@ function start(carried: readonly One[] = CARRIED, animation = 'human_female') {
   trades.receive(message<Message>({ case: 'trade', value: { thing: 7, isStart: true, title: 'Tamsin', offers: GOODS.map((value, at) => ({ id: at + 1, price: 1000n, gets: { case: 'item' as const, value } })) } }));
   const ware = (name: string) => trades.stall.value!.counters[0]!.wares.find((one) => one.name === name)!;
   let answered = 0;
-  /** Answers what is asked about items while something is looked at; at most so many times. */
-  const see = (name: string, most = Infinity) => {
+  /** Answers what is asked about items while something is looked at. Nobody tells about those that are `gone`. */
+  const see = (name: string, gone: readonly number[] = []) => {
     for (let round = 0; round < 40; round += 1) {
       ware(name).study?.();
       ware(name).trial?.study();
-      if (answered === asked.length || most === 0) return ware(name).trial;
+      if (answered === asked.length) return ware(name).trial;
       const what = asked[answered++]!;
-      most -= 1;
       assert.equal(what.case, 'examine');
       const { item: id } = what.value as { item: number };
+      if (gone.includes(id)) {
+        own.denied(answered, Reason.GONE);
+        continue;
+      }
       const its = LOOKS[id];
       own.answered(answered, message<ItemDetails>({ case: 'itemDetails', value: { request: answered, item: id, description: '', copper: 1n, ...(its && { look: its }) } }));
     }
     return assert.fail('it asks again and again');
   };
-  return { ware, see, asked, who };
+  const carry = (items: readonly One[]) => own.inventory(message<Told>({ case: 'inventory', value: { items: [...items] } }));
+  return { ware, see, asked, who, carry };
 }
 const parts = (model: { readonly gear: Gear } | undefined) => model?.gear.parts.map(({ slot, name, colours }) => [slot, name, ...colours]);
 
@@ -120,6 +124,23 @@ test('the choice of thing and part stays, also for the next dye, as long as it t
   const steel = see('pot of steel')!;
   assert.deepEqual([steel.dyes!.item?.thing.name, steel.dyes!.area?.number], ['robe', 1], 'boots take no dye for metal');
   assert.deepEqual(parts(steel.then), [['body', 'shirt', STEEL, GREY, GREY]]);
+});
+
+test('after a change of clothes a dye begins on what is worn now, unless the player has chosen', () => {
+  const [cloak, robe] = [CARRIED[0]!, CARRIED[1]!];
+  const { see, carry } = start();
+  const change = (isRobe: boolean) => carry([{ ...robe, worn: isRobe ? Slot.BODY : Slot.UNSPECIFIED }, { ...cloak, worn: isRobe ? Slot.UNSPECIFIED : Slot.CLOAK }]);
+  assert.equal(see('pot of woad')!.dyes!.item?.thing.name, 'robe');
+  change(false);
+  assert.equal(see('pot of woad')!.dyes!.item?.thing.name, 'cloak');
+  see('pot of woad')!.dyes!.useItem(1);
+  change(true);
+  assert.equal(see('pot of woad')!.dyes!.item?.thing.name, 'cloak');
+});
+
+test('a thing that the server tells nothing about does not hold up the rest', () => {
+  const { see } = start();
+  assert.equal(see('pot of woad', [2])!.dyes!.item?.thing.name, 'cloak');
 });
 
 test('whoever has nothing for a dye is told so by an empty choice', () => {

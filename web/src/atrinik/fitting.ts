@@ -24,6 +24,10 @@ export class Fitting {
   /** The offered dye that is looked at. What it is tried on stays the same when the player goes on to another. */
   readonly #pot = signal<Own | undefined>(undefined);
   readonly #dyes: Dyes;
+  /** The thing that the player has chosen, and not the page. */
+  #picked: number | undefined;
+  /** What the window gets to choose from. */
+  readonly #choice: NonNullable<Trial['dyes']>;
   /** One for each item, so that what it shows is the same object while nothing changes. */
   readonly #trials = new WeakMap<Item, Trial>();
 
@@ -35,6 +39,15 @@ export class Fitting {
       // It is only a look: nothing here can use up anything.
       dye: () => false,
     });
+    const dyes = this.#dyes;
+    this.#choice = {
+      get items() { return dyes.items; }, get item() { return dyes.item; }, get areas() { return dyes.areas; }, get area() { return dyes.area; },
+      useItem: (id) => {
+        this.#picked = id;
+        dyes.useItem(id);
+      },
+      useArea: (number) => dyes.useArea(number), lit: (area) => dyes.lit(area),
+    };
   }
 
   /** Nothing if this cannot be seen on the character, or nobody knows yet. */
@@ -52,7 +65,7 @@ export class Fitting {
     const look = () => mirror.details(item)?.look;
     const [now, then] = [computed(() => uncovered(mirror.look, look())), computed(() => wearing(mirror.look, look()))];
     return {
-      caption: 'With it', note: item.identified ? '' : 'It is not identified, and may look different once it is.',
+      caption: 'With it', note: !item.identified ? 'It is not identified, and may look different once it is.' : item.isMagical ? 'It is magical. How that looks shows only once you wear it.' : '',
       get now() { return now.value; }, get then() { return then.value; }, study: () => undefined,
     };
   }
@@ -60,37 +73,38 @@ export class Fitting {
   #dye(pot: Own): Trial {
     const dyes = this.#dyes;
     return {
-      caption: `With ${dyeName(pot.item.dye!.name)}`, note: '', dyes, get now() { return dyes.now; },
+      caption: `With ${dyeName(pot.item.dye!.name)}`, note: '', dyes: this.#choice, get now() { return dyes.now; },
       // Never the colour of the dye that was looked at before.
       get then() { return dyes.pot?.thing.id === pot.item.id ? dyes.then : undefined; },
       study: () => {
         if (this.#pot.peek() !== pot) this.#pot.value = pot;
         if (dyes.pot?.thing.id !== pot.item.id) dyes.usePot(pot.item.id);
-        dyes.study();
-        this.#choose();
+        // Those that it may begin on are looked up before the rest.
+        const things = this.#ranked();
+        for (const { thing } of things) thing.study?.();
+        this.#choose(things);
       },
     };
   }
 
-  /** Begins with something that is worn, and with its first part that takes the dye. */
-  #choose(): void {
+  /** What the player could wear, beginning with what is worn and shows most. */
+  #ranked(): readonly Own[] {
+    const rank = ({ item: { worn, fits } }: Own) => {
+      const size = LARGE.indexOf(fits);
+      return (worn ? 0 : 100) + (size < 0 ? LARGE.length : size);
+    };
+    const wearable = new Set(this.#dyes.items.map(({ thing }) => thing.id));
+    return this.#mirror.carried().filter(({ item }) => wearable.has(item.id)).sort((one, other) => rank(one) - rank(other));
+  }
+
+  /** Until the player chooses, the dye is on the first thing that is known to take it, and on its first part that does. */
+  #choose(things: readonly Own[]): void {
     const dyes = this.#dyes;
-    if (!dyes.item || dyes.item.why !== '') {
-      const known = new Map(this.#mirror.carried().map(({ item }) => [item.id, item]));
-      const rank = (id: number) => {
-        const { worn, fits } = known.get(id)!;
-        const size = LARGE.indexOf(fits);
-        return (worn ? 0 : 100) + (size < 0 ? LARGE.length : size);
-      };
-      for (const { thing: { id }, why } of dyes.items.filter((one) => one.why === '').sort((one, other) => rank(one.thing.id) - rank(other.thing.id))) {
-        const details = this.#mirror.details(known.get(id)!);
-        // One after the other: what is worn counts first, also if the server tells of it later.
-        if (!details) return;
-        if (why === '' && takesDye(details)) {
-          dyes.useItem(id);
-          break;
-        }
-      }
+    const able = new Set(dyes.items.filter(({ why }) => why === '').map(({ thing }) => thing.id));
+    if (this.#picked === undefined || !able.has(this.#picked)) {
+      const best = things.find(({ item }) => able.has(item.id) && takesDye(this.#mirror.details(item)));
+      // While something is asked about again, the last choice stays.
+      if (best) dyes.useItem(best.item.id);
     }
     const first = !dyes.area && dyes.item?.why === '' ? dyes.areas?.find(({ why }) => why === '') : undefined;
     if (first) dyes.useArea(first.number);

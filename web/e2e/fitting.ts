@@ -178,6 +178,21 @@ try {
   assert.equal(await see(bo).getAttribute('aria-expanded'), 'true');
   await fits(bo);
   await shot('Bo', 'dye');
+  // On to the button that buys, and nothing on the way is hidden by it.
+  for (let steps = 0; ; steps += 1) {
+    await bo.keyboard.press(name === 'webkit' ? 'Alt+Tab' : 'Tab');
+    await bo.waitForTimeout(50);
+    const at = await bo.evaluate(() => {
+      const now = document.activeElement!;
+      const { left, top, width, height } = now.getBoundingClientRect();
+      const seen = document.elementFromPoint(left + width / 2, top + height / 2);
+      return { isDeal: now.closest('.deal') !== null, isSeen: seen !== null && (now.contains(seen) || seen.contains(now)), what: now.getAttribute('aria-label') ?? now.textContent };
+    });
+    if (at.isDeal) break;
+    assert.ok(at.isSeen, `${at.what} has the focus, but nobody sees it`);
+    assert.ok(steps > 0 || at.what === 'Turn left', at.what ?? '');
+    assert.ok(steps < 40, 'the keys reach the button that buys');
+  }
   ok('it works on a small screen, with a finger and with the keys alone');
 
   for (const [at, page] of [ada, bo].entries()) assert.deepEqual(await state(page), before[at], 'a look costs nothing and changes nothing');
