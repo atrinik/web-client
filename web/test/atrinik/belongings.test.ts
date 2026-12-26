@@ -359,7 +359,7 @@ test('what others can see is told by its places, and changes with the inventory'
 
 test('what may be of use on something nearby can be tried, and nothing else', () => {
   const SAW = item(20, 'saw', ItemGroup.KEYS);
-  const { own, notes, does, act, done, refuse, open } = start([SAW, item(21, 'barrel', ItemGroup.MATERIALS), item(22, 'shovel', ItemGroup.TOOLS, { isUnusable: true }), SACK, SWORD, OIL, item(23, 'gem', ItemGroup.VALUABLES), item(24, 'pot', ItemGroup.MATERIALS, { dye: {} })]);
+  const { own, notes, does, act, done, refuse, open } = start([SAW, item(21, 'barrel', ItemGroup.MATERIALS), item(22, 'shovel', ItemGroup.TOOLS, { isUnusable: true }), SACK, SWORD, OIL, item(23, 'gem', ItemGroup.VALUABLES), item(24, 'pot', ItemGroup.MATERIALS, { dye: { name: 'dark_red', colour: 0x01801010 } })]);
   assert.deepEqual(['saw', 'barrel', 'shovel', 'sack', 'sword', 'gem', 'pot'].map((name) => does(name).includes('Use')), [true, true, false, false, false, false, false]);
   assert.equal(does('oil').filter((label) => label === 'Use').length, 1);
   assert.equal(does('saw')[0], 'Use', 'a second click does that');
