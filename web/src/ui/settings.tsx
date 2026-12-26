@@ -1,4 +1,5 @@
 import type { App } from '../app.ts';
+import { calm, effects } from '../calm.ts';
 import { adjustable, music } from '../music.ts';
 import { jagged } from '../renderer.ts';
 import { change, settings, ZOOMS, type Settings } from '../settings.ts';
@@ -8,8 +9,9 @@ import { Window } from './parts.tsx';
 
 const SIZES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']] as const;
 const DRAWING = [['auto', 'Automatic'], ['webgpu', 'WebGPU'], ['webgl2', 'WebGL 2']] as const;
+const EFFECTS = [['all', 'All'], ['few', 'Fewer'], ['still', 'Without motion'], ['off', 'Off, with the old pictures']] as const;
 
-function Choice<K extends 'textSize' | 'drawing'>({ name, label, options }: { name: K; label: string; options: readonly (readonly [Settings[K], string])[] }) {
+function Choice<K extends 'textSize' | 'drawing' | 'effects'>({ name, label, options }: { name: K; label: string; options: readonly (readonly [Settings[K], string])[] }) {
   return (
     <label>{label}
       <select value={settings.value[name]} onChange={(event) => change({ [name]: event.currentTarget.value })}>
@@ -28,6 +30,17 @@ function SmoothChoice() {
     <>
       <label class="check"><input type="checkbox" checked={on} onChange={(event) => { change({ smooth: event.currentTarget.checked }); slow.chosen('smooth'); }} /> Smooth edges</label>
       {on && problem && <p class="quiet" role="status">{problem}</p>}
+    </>
+  );
+}
+
+function EffectsChoice() {
+  const wanted = settings.value.effects;
+  const why = effects.value === wanted ? '' : calm.value ? 'Shown without motion, because your system asks for less of it.' : 'Fewer for this visit, because drawing was too slow or failed.';
+  return (
+    <>
+      <Choice name="effects" label="Effects of spells and fights" options={EFFECTS} />
+      {why && <p class="quiet" role="status">{why}</p>}
     </>
   );
 }
@@ -65,6 +78,7 @@ export function SettingsWindow({ app, close }: { app: App; close: () => void }) 
         <Choice name="textSize" label="Text size" options={SIZES} />
         <Choice name="drawing" label="Drawing (from the next time you enter)" options={DRAWING} />
         <SmoothChoice />
+        <EffectsChoice />
         <MusicChoice />
         <label class="check"><input type="checkbox" checked={reconnect} onChange={(event) => change({ reconnect: event.currentTarget.checked })} /> Reconnect by itself</label>
         {/* Leaving may take a while, and on a phone this window would cover the way back. */}

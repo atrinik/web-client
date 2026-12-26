@@ -1,0 +1,8 @@
+{
+  "format": "tilewright.effect/1", "name": "dark-bolt", "still": 200,
+  "emitters": [
+    { "name": "shroud", "births": {"per_second": 110}, "life": [300, 560], "from": {"disc": 0.08}, "size": [[0, 11], [1, 4]], "color": [[0, "#28104699"], [1, "#1e0a3c00"]], "shine": [[0, 0]] },
+    { "name": "trail", "births": {"per_second": 120}, "life": [220, 460], "from": {"disc": 0.05}, "out": [0, 0.22], "rise": [-6, 14], "size": [[0, 7], [1, 2]], "color": [[0, "#c8a0ffd9"], [0.4, "#7832dc99"], [1, "#280a5000"]], "shine": [[0, 0.8], [1, 0.7200000000000001]] },
+    { "name": "head", "births": {"per_second": 40}, "life": [30, 40], "size": [[0, 13]], "color": [[0, "#c8a0ffd9"], [1, "#7832dcd9"]], "shine": [[0, 0.8]], "carried": true }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "format": "tilewright.effect/1", "name": "ice-rock", "still": 300,
+  "emitters": [
+    { "name": "mist", "births": {"per_second": 26}, "life": [500, 950], "from": {"disc": 0.1}, "rise": [-4, 10], "size": [[0, 9], [1, 20]], "color": [[0, "#96bee600"], [0.25, "#96bee64d"], [1, "#8caadc00"]], "shine": [[0, 0.3]] },
+    { "name": "trail", "births": {"per_second": 150}, "life": [220, 460], "from": {"disc": 0.05}, "out": [0, 0.22], "rise": [-6, 14], "size": [[0, 10], [1, 2]], "color": [[0, "#e6f6ffd9"], [0.4, "#82beff99"], [1, "#3c6ee600"]], "shine": [[0, 0.8], [1, 0.7200000000000001]] },
+    { "name": "head", "births": {"per_second": 40}, "life": [30, 40], "size": [[0, 20]], "color": [[0, "#e6f6ffd9"], [1, "#82beffd9"]], "shine": [[0, 0.8]], "carried": true },
+    { "name": "rock", "births": {"per_second": 40}, "life": [30, 40], "size": [[0, 11]], "color": [[0, "#b4dcffff"]], "shine": [[0, 0.3]], "carried": true }
+  ]
+}

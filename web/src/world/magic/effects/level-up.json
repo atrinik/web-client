@@ -1,0 +1,6 @@
+{
+  "format": "tilewright.effect/1", "name": "level-up", "still": 500,
+  "emitters": [
+    { "name": "fountain", "births": {"per_second": 100, "lasts": 600}, "life": [800, 1400], "from": {"ring": 0.4}, "rise": [55, 110], "spin": [0.4, 0.8], "size": [[0, 3], [0.4, 6], [1, 1]], "color": [[0, "#fff5c800"], [0.15, "#fff0b4e6"], [0.6, "#ffd250b3"], [1, "#ffb42800"]], "shine": [[0, 1]], "carried": true }
+  ]
+}

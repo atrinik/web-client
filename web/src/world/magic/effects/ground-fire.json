@@ -1,0 +1,8 @@
+{
+  "format": "tilewright.effect/1", "name": "ground-fire", "still": 500,
+  "emitters": [
+    { "name": "flames", "births": {"per_second": 38}, "life": [400, 800], "from": {"disc": 0.42}, "rise": [24, 46], "sway": {"tiles": 0.06, "per_second": 1.7}, "size": [[0, 6], [0.3, 12], [1, 3]], "color": [[0, "#ffd26e00"], [0.1, "#ffbe5099"], [0.5, "#ff601880"], [1, "#78140800"]], "shine": [[0, 1], [1, 0.8]] },
+    { "name": "smoke", "births": {"per_second": 5}, "life": [900, 1500], "from": {"disc": 0.3}, "height": 22, "rise": [20, 32], "size": [[0, 8], [1, 22]], "color": [[0, "#5a504c00"], [0.3, "#504c4a38"], [1, "#3c3c3e00"]], "lit": true },
+    { "name": "embers", "births": {"per_second": 6}, "life": [500, 1000], "from": {"disc": 0.35}, "rise": [45, 80], "sway": {"tiles": 0.1, "per_second": 1.3}, "size": [[0, 2.5], [1, 1]], "color": [[0, "#ffe696ff"], [1, "#ff5a1400"]], "shine": [[0, 1]] }
+  ]
+}

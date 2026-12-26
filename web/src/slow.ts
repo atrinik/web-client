@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 
-/** What is given up when drawing is slow or fails, one after the other in this order. */
-export const STEPS = ['smooth'] as const;
+/** What is given up when drawing is slow or fails, one after the other in this order: smooth edges, then most of the particles. */
+export const STEPS = ['smooth', 'effects'] as const;
 export type Step = (typeof STEPS)[number];
 
 /**

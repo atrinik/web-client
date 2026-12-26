@@ -65,6 +65,10 @@ this is remembered on the device.
 **Smooth edges** in the settings draws walls, roofs and other shapes without steps at their edges. It is on at
 first. Where drawing is too slow or fails, the page turns it off until it is opened anew (`web/src/slow.ts` says when).
 
+**Effects** in the settings says how much moves for spells, hits and conditions such as poison: all of it, less, without motion, or
+none, which brings the old pictures of spells back. Where the system asks for less motion, they stand still. Where drawing
+stays too slow without smooth edges, there are fewer particles.
+
 | Key | Does |
 |---|---|
 | Enter, / | type a message or a command |
@@ -147,6 +151,9 @@ connection. The page needs its music (`npm run fetch-music`). The run takes abou
 a minute, also with `firefox` or `webkit`, which
 `npx playwright-core install firefox webkit` gets; on Linux WebKit may need more
 system libraries. All three can run at once.
+
+`npm run e2e:effects -- chromium` casts spells at a kobold on a local Classic server and expects each to show as an effect, then a condition,
+and nothing of them when effects are off. It needs a server that gives operator commands, and takes pictures and a film.
 
 `npm run e2e:phone -- chromium` plays with the fingers on a small screen, upright
 and on its side: it holds to walk, taps, pinches, writes and opens every window.

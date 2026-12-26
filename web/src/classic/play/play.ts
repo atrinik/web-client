@@ -125,10 +125,12 @@ export class Play implements AnyPlay {
     this.reading = this.talk;
     this.notice = this.talk.notice;
     this.moving = new Walker(session, () => this.world.state, { creature: (placed) => this.creature(placed), walk: () => this.combat.stop(false) });
-    this.world = new ClassicWorld(session, () => this.clock.read(performance.now()), (state) => {
+    const world = new ClassicWorld(session, () => this.clock.read(performance.now()), (state) => {
       this.entered(state.info);
       this.moving.moved(state);
     });
+    world.magic.own = () => this.effects.now.value;
+    this.world = world;
   }
 
   get closed(): boolean { return this.session.phase === 'closed'; }
