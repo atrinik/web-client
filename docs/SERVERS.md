@@ -79,6 +79,13 @@ only what is beyond the limits, hundreds at once, shows neither. A server's part
 `atrinik/magic.ts` has it from the server's messages. Without a `magic` there are no effects.
 What is `on` somebody's weapon or bow lies along it: the figure files say for each picture where it begins and ends, and it shows only while that thing is in the hand.
 
+**Light of spells.** `world/magic/lights.ts` says which looks give light. It hangs on what already shows as an effect, on ground that the player sees now, and is at most
+eight lights, two of them moving, because the renderer works out the shadows of a light anew when it moves. So hits and blasts stand still and fade by their colour.
+
+**Weather.** `weather` of the world is the name that the server has for it, or is not there if the server says nothing; nothing is made up then. `world/magic/weather.ts` knows
+`snow_light` and `fog`, the only names that Classic has in places that players come to. Snow falls under the open sky only, and fog lies on the player's level. Both are on fixed squares of the map, so they
+do not go along with whoever walks. The new server has no weather yet. Light of spells and weather show with all effects only: not with fewer, without motion or without any.
+
 **Between tiles.** An object, and the player, belongs to its nearest tile, and `off`
 says how far from the middle of it it is. Without `off`, as in all that Classic sends,
 it stands in the middle. A source with `own` says for each frame where the player is; the character and

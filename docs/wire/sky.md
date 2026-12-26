@@ -230,4 +230,5 @@ Nothing here comes from another client's code.
 | Within an hour | goes on by the clock of MAPSTATS, and waits at the end of the hour for the next CELESTIAL |
 | Moonlight | by the square root of the lit fraction, while the moon is up and the sun is down |
 | No moon | the stars are left, brighter than raw 2, and the player's own faint light |
+| Weather | `snow_light` and `fog` show; the names of the test map do not |
 | Total of 0 | a place with no sky and no lamp is black beyond the player's own light |

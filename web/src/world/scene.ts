@@ -15,7 +15,9 @@ import { fogAround, HIDDEN, WATER } from './look.ts';
 import { Lighting } from './light.ts';
 import type { At } from './magic/magic.ts';
 import { spellNamed, type Spell } from './magic/names.ts';
+import { SpellLights } from './magic/lights.ts';
 import type { Amount, Ground, Stage } from './magic/stage.ts';
+import type { Land, Weather } from './magic/weather.ts';
 import type { SkyTime } from './sky.ts';
 import type { Label } from './names.ts';
 import type { Posture } from './poses.ts';
@@ -178,6 +180,9 @@ interface Lost { readonly id: number; readonly spot: string; readonly object: Ma
 /** Items come and go gently, as creatures do. Ground, walls and spells do not. */
 const isItem = ({ layer, double }: MapObject) => !double && (layer % LAYER_KINDS === LayerKind.ITEM || layer % LAYER_KINDS === LayerKind.ITEM2);
 
+/** So many tiles around the player have weather: a little more than the round fog leaves clear. */
+const WEATHER = 24;
+
 /** Keeps a Tilewright world equal to the map: every object, height, fog and light. */
 export class Scene implements Drawn {
   readonly #world: World;
@@ -227,6 +232,11 @@ export class Scene implements Drawn {
   readonly #people: People | undefined;
   /** Shows magic as effects; without it spells are pictures. */
   #stage: Stage | undefined;
+  readonly #shine: SpellLights;
+  #weather: Weather | undefined;
+  /** The name that the server has for it, and whether it has to be put anew. */
+  #sky = '';
+  #isStale = true;
   /** How high the heads of creatures are, by their pictures. */
   readonly #heads = new Map<string, number>();
   #state: MapState | undefined;
@@ -265,6 +275,7 @@ export class Scene implements Drawn {
     this.#roofer = new Roofer((name, make) => mason.texture(name, make), (material) => mason.materials?.get(material));
     this.#quarry = new Quarry((name, make) => mason.texture(name, make));
     this.#lighting = new Lighting(world, cover);
+    this.#shine = new SpellLights(world);
   }
 
   get state(): MapState | undefined { return this.#state; }
@@ -414,6 +425,8 @@ export class Scene implements Drawn {
   }
 
   set stage(stage: Stage) { this.#stage = stage; }
+  /** What shows the weather, if the source has any. */
+  set weather(weather: Weather) { this.#weather = weather; }
 
   /** Which spell an object is, if there is an effect for it. This alone decides whose picture is left out. A trap in a wall, or a thing to pick up, which may have a name, keeps its own. */
   #spell(object: MapObject): Spell | undefined {
@@ -440,6 +453,25 @@ export class Scene implements Drawn {
     const figures = new Map<string, Drawing>();
     if (this.#stage?.isOn) for (const drawn of this.#figures.values()) if (drawn.figure.who !== undefined) figures.set(`${drawn.figure.who}`, drawn);
     this.#stage?.frame(clock, now, (at) => this.#place(at, now, clock, figures));
+    const { x, y } = this.#state?.player ?? { x: 0, y: 0 };
+    this.#shine.frame(now, this.#stage?.glows ?? [], this.#lighting.strength, [x, y]);
+  }
+
+  /** Shows the weather of the place by its name. `clock` is that of the next submit. */
+  blow(name: string, clock: number): void {
+    const now = this.#stage?.isFull ? name : '';
+    if (!this.#weather || !this.#state || (now === this.#sky && !this.#isStale)) return;
+    [this.#sky, this.#isStale] = [now, false];
+    const falls = this.#weather.falls(now);
+    this.#weather.show(now, falls === undefined ? [] : this.#lands(this.#state, falls), clock);
+  }
+
+  /** Where there can be weather; what `falls` only under the open sky. What is not known of seems open, or the squares would change with each step. */
+  *#lands({ levels, player }: MapState, falls: boolean): Iterable<Land> {
+    const { x, y } = player;
+    for (const [level, tiles] of levels) if (this.shows(level) && (falls ? this.#cover.open(level) : level === player.level)) {
+      yield { level, x, y, reach: WEATHER, has: (x, y) => (tiles.get(tileKey(x, y))?.objects.size ?? 0) > 0, isCovered: (x, y) => falls && (this.#cover.get(level, tileKey(x, y)) ?? 0) > 0 };
+    }
   }
 
   /** Where something magical is in what is drawn; nothing for a place or somebody that is not. */
@@ -453,13 +485,13 @@ export class Scene implements Drawn {
       const { x, y } = actor ? this.#along(this.#at(actor, now), at.who === 'self' || !actor.settled) : this.#along(figure!.figure, figure!.moves);
       const { level = 0, surface = 0, subLayer = 0, z = 0 } = drawn;
       const feet = { level, surface, x, y, up: z, subLayer };
-      return at.on ? this.#held(feet, drawn, id!, at.on, clock) : { ...feet, tall: this.#head(placed.object) - (this.#people?.lower(id!) ?? 0) };
+      return at.on ? this.#held(feet, drawn, id!, at.on, clock) : { ...feet, tall: this.#head(placed.object) - (this.#people?.lower(id!) ?? 0), inSight: true };
     }
     const tile: readonly [number, number] = [Math.round(at.x), Math.round(at.y)];
     const here = this.#shown(at.level)?.get(tileKey(...tile));
     if (!here) return undefined;
     const { surface, lift } = this.#based(at.level, tileKey(...tile), here, at.subLayer === undefined ? topOf(here) : footingOf(here, at.subLayer));
-    return { level: at.level, surface, x: at.x, y: at.y, up: lift + (at.height ?? 0), subLayer: depthOf(at, tile) };
+    return { level: at.level, surface, x: at.x, y: at.y, up: lift + (at.height ?? 0), subLayer: depthOf(at, tile), inSight: !here.fog && here.objects.size > 0 };
   }
 
   /** Where the thing in somebody's hand is, from the hand to its end; nothing while it does not show. */
@@ -567,7 +599,11 @@ export class Scene implements Drawn {
       this.#figures.delete(key);
     }
     this.#fades.drop((level) => !state.levels.has(level) || !this.shows(level));
-    this.#stage?.drop((level) => !state.levels.has(level) || !this.shows(level));
+    const isGone = (level: number) => !state.levels.has(level) || !this.shows(level);
+    this.#stage?.drop(isGone);
+    this.#shine.drop(isGone);
+    this.#weather?.drop(isGone);
+    this.#isStale = true;
     this.#grid.follow(state);
     this.#settings();
     // The ground before those who stand still may have changed, and they are as high as it is drawn there.
@@ -778,6 +814,9 @@ export class Scene implements Drawn {
   #clear(): void {
     this.#world.clear();
     this.#stage?.clear();
+    this.#shine.clear();
+    this.#weather?.clear();
+    [this.#sky, this.#isStale] = ['', true];
     this.#fades.clear();
     this.#lighting.clear();
     for (const level of this.#levels) {
