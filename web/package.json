@@ -28,6 +28,7 @@
     "e2e:dyes": "node e2e/dyes.ts",
     "e2e:fitting": "node e2e/fitting.ts",
     "e2e:rest": "node e2e/rest.ts",
+    "e2e:island": "node e2e/island.ts",
     "pack-art": "node tools/pack-art.mjs",
     "fetch-figures": "node tools/fetch-figures.mjs",
     "fetch-items": "node tools/fetch-items.mjs",

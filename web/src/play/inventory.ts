@@ -47,6 +47,8 @@ export interface Thing {
   /** What can be done with it; the first is what a second click does, unless it is rash. */
   deeds(): readonly Deed[];
   readonly choice?: Choice | undefined;
+  /** More about it is still looked up. */
+  readonly isComing?: boolean;
   /** Finds out more about it, which `facts` and `text` have later. */
   study?(): void;
 }
