@@ -198,12 +198,17 @@ async function play(who: Who): Promise<void> {
   await leave(page, -108, 1845, 'Cavern');
   for (let round = 0; ((await state(page)).carried['wild white mushroom'] ?? 0) < 70; round += 1) {
     assert.ok(round < 80, 'seventy mushrooms');
-    // The nearest heap, over the ground.
-    const next = await page.evaluate(() => {
+    // The nearest heap, over the ground. What lies there comes a moment after the place.
+    const nearest = () => page.evaluate(() => {
       const { world: { finds, walk: { spot } } } = window.atrinik.app.play.value as unknown as Play;
       const all = Array.from({ length: 60_000 }, (_, id) => finds.get(id)).filter((one) => one?.name.includes('mushroom'));
       return all.map((one) => ({ tile: one!.tile, far: Math.hypot(one!.at.x - spot.x, one!.at.y - spot.y) })).sort((a, b) => a.far - b.far)[0]?.tile;
     });
+    let next = await nearest();
+    for (let tries = 0; !next && tries < 50; tries += 1) {
+      await page.waitForTimeout(100);
+      next = await nearest();
+    }
     assert.ok(next, 'mushrooms are left');
     await walk(page, next.x, next.y);
     await page.waitForTimeout(300);

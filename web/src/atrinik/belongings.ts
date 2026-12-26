@@ -467,7 +467,7 @@ export class Belongings implements Inventory {
     }
     if (open) deeds.push({ id: 'put', label: `Put into ${open.found?.kind === Thing_Kind.ITEM ? 'the heap' : open.title}`, counts: true, run: (count) => this.#ask({ case: 'put', value: { item: id, count, thing: open.thing } }, { errand: 'put', what }) });
     // After that, which is what a second click means while something is open.
-    if (use === ItemUse.UNSPECIFIED && !bag && !isUnusable && TRIED.includes(groupOf(item))) deeds.push({ id: 'use', label: 'Use', title: 'On what is right beside you', run: () => this.#ask({ case: 'useItem', value: { item: id } }, { errand: 'use', what }) });
+    if (use === ItemUse.UNSPECIFIED && !bag && !item.dye && !isUnusable && TRIED.includes(groupOf(item))) deeds.push({ id: 'use', label: 'Use', title: 'On what is right beside you', run: () => this.#ask({ case: 'useItem', value: { item: id } }, { errand: 'use', what }) });
     if (!item.cannotBeDropped) deeds.push({ label: 'Drop', title: 'Whatever you drop is gone after 10 minutes, and anybody can take it', counts: true, isRash: true, run: (count) => this.#ask({ case: 'drop', value: { item: id, count } }, { errand: 'drop', what }) });
     return deeds;
   }
