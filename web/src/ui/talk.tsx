@@ -82,7 +82,7 @@ function Conversation({ play, library, context, dialogue }: { play: Having<'talk
 /** What the keys do, and what a server must be able to do for them. */
 const KEYS: readonly (readonly [keys: string, what: string, ...needs: Ability[]])[] = [
   ['Arrows, W A S D', 'walk'], ['Enter, /', 'type a message or a command', 'typing'], ['T', 'talk to your target, or to whoever is near', 'greet'], ['C', 'fight or stop fighting', 'combat'],
-  ['X, Y', 'target the nearest enemy or friend; again for the next', 'combat'], ['R', 'shoot', 'shooting'], ['F', 'use what you stand on', 'use'], ['G', 'take everything that lies here', 'takeAll'],
+  ['X, Y', 'target the nearest enemy or friend; again for the next', 'combat'], ['R', 'shoot', 'shooting'], ['Z', 'sit down to rest, or stand up', 'resting'], ['F', 'use what you stand on', 'use'], ['G', 'take everything that lies here', 'takeAll'],
   ['1 to 8', 'use what is in a quick slot', 'slots'], ['Shift and 1 to 4', 'show another row of quick slots', 'slots'],
 ];
 

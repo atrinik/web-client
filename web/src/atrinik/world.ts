@@ -4,7 +4,7 @@ import { Cover, type Structured } from '../world/cover.ts';
 import { STOREY, TILE_HEIGHT, TILE_WIDTH } from '../world/grid.ts';
 import { LayerKind, MAXIMUM_DEPTH, tileKey, type Level, type MapInfo, type MapObject, type Hit, type MapState, type MapUpdate, type Tile } from '../world/map.ts';
 import { fixed } from '../world/sky.ts';
-import type { Sign } from '../world/signs.ts';
+import { OWN_SIGN, type Sign } from '../world/signs.ts';
 import type { Figure, Live, WorldSource } from '../world/source.ts';
 import { Atlas, showsFrom, type Cell } from './atlas.ts';
 import { Flights } from './flights.ts';
@@ -13,6 +13,7 @@ import { Finds, type Found } from './found.ts';
 import { isSameLook, Others, SPEED, type Being, type Look } from './others.ts';
 import type { Pack } from './pack.ts';
 import type { Pieces } from './pieces.ts';
+import { poseOf, type Sitting } from './rest.ts';
 import { clear, remembered, SIGHT } from './sight.ts';
 import { tileOf, Walk, type Direction, type Floor, type Spot } from './walk.ts';
 import type { Walkable } from './way.ts';
@@ -81,6 +82,8 @@ export interface Player {
   reaches(found: readonly Found[]): void;
   /** Those in sight are others now, or look different. */
   saw?(): void;
+  /** A hit has made the character stand up. */
+  knocked?(): void;
   /** Whom the character strikes, if anybody. */
   readonly foe?: number | undefined;
   /** The own health, in percent. */
@@ -132,6 +135,11 @@ export class World implements WorldSource {
   #struck = -Infinity;
   /** And when it shot. */
   shot = -Infinity;
+  /** Since when the player's character sits; missing while it stands. */
+  #sitting: Sitting | undefined;
+  /** The ticks in which it last stood up and was last hurt, until both are known. */
+  #stood = -1;
+  #hurt = -1;
   /** What can be taken or opened. */
   readonly finds = new Finds();
   /** Counts the changes of doors and of other things that can be in the way. */
@@ -241,6 +249,8 @@ export class World implements WorldSource {
     this.#own = undefined;
     this.#bodies.clear();
     this.#others.clear();
+    this.#sitting = undefined;
+    this.#stood = this.#hurt = -1;
     this.#flights.clear();
     this.finds.clear();
     this.#others.heard(tick, this.#link.now());
@@ -268,7 +278,7 @@ export class World implements WorldSource {
   #fetch(): void { this.#pieces.want([...this.#atlas.sheets()].sort((a, b) => this.#far(a) - this.#far(b)).flatMap(({ names }) => names)); }
 
   /** What is in sight. */
-  see({ tick, things, moved, gone, tiles, speed, health, figures, conditions }: Sight): void {
+  see({ tick, things, moved, gone, tiles, speed, health, figures, conditions, sitting }: Sight): void {
     if (speed && this.#walking) this.walk.change(speed.fromStep, speed.speed, this.#link.now());
     const lay = this.finds.version;
     for (const { level, x, y, door, blocked, takesAlong } of tiles) this.#atlas.tell(level, x, y, { door: door === Tile_Door.OPEN ? 'open' : door === Tile_Door.CLOSED ? 'closed' : 'none', blocked, takesAlong });
@@ -279,7 +289,10 @@ export class World implements WorldSource {
     for (const thing of [...things, ...moved]) {
       if (thing.id === this.#id) {
         own = thing.position;
-        if ('image' in thing) this.ownLook = { name: thing.name, image: thing.image, animation: thing.animation, gear: gearOf(this.#ownLook.gear, thing) };
+        if ('image' in thing) {
+          this.ownLook = { name: thing.name, image: thing.image, animation: thing.animation, gear: gearOf(this.#ownLook.gear, thing) };
+          this.#sits(tick, thing.sitting);
+        }
         if (this.walk.idle && this.#toFoe === undefined) this.#turn(thing.facing, false);
         continue;
       }
@@ -303,6 +316,10 @@ export class World implements WorldSource {
       if (id === this.#id) this.ownLook = { ...this.#ownLook, gear: gearAfter(this.#ownLook.gear, news) };
       else this.#others.changes(id, news);
     }
+    for (const { id, sitting: since } of sitting) {
+      if (id === this.#id) this.#sits(tick, since);
+      else this.#others.sits(id, since);
+    }
     this.player?.saw?.();
     if (bodies) this.#atlas.bodies = this.#bodies.values();
     if (bodies || tiles.length > 0) this.#solids += 1;
@@ -321,9 +338,29 @@ export class World implements WorldSource {
     this.#follow();
   }
 
+  /** Whether the player's character sits, or is sitting down. */
+  get sits(): boolean { return this.#sitting !== undefined; }
+  #sits(tick: number, sitting: Sitting | undefined): void {
+    if (this.#sitting && !sitting) this.#stood = tick;
+    this.#sitting = sitting;
+    this.#knock();
+  }
+
+  /** The server does not say why somebody stood up. Of a hit it tells in the same tick, before or after. */
+  #knock(): void {
+    if (this.#stood < 0 || this.#stood !== this.#hurt) return;
+    this.#stood = this.#hurt = -1;
+    this.player?.knocked?.();
+  }
+
+  /** The character has died. It does not stand up at its safe place because of the hit, which was told of before. */
+  died(): void { this.#hurt = -1; }
+
   /** Shows what happened in a fight. Nothing else follows from it. */
-  fight({ hits, acts, shots }: Fight): void {
+  fight({ tick, hits, acts, shots }: Fight): void {
     const now = this.#link.now();
+    if (hits.some(({ on, result }) => on === this.#id && result === Hit_Result.HIT)) this.#hurt = tick;
+    this.#knock();
     for (const shot of shots) if (shot.from && shot.to) this.#flights.add(shot, this.#missile(shot, facingOf(shot.to.x - shot.from.x, shot.to.y - shot.from.y)), now);
     for (const { thing, kind } of acts) {
       if (kind === Act_Kind.SHOOT) {
@@ -479,6 +516,9 @@ export class World implements WorldSource {
   signs(now: number): ReadonlyMap<number, Sign> {
     const signs = new Map<number, Sign>();
     for (const id of this.#talkers) signs.set(id, TALKS);
+    const tick = this.#others.tick(now);
+    for (const [id, sitting] of this.#others.sitting()) signs.set(id, poseOf(sitting, tick) < 1 ? SITS_DOWN : RESTS);
+    if (this.#sitting) signs.set(OWN_SIGN, poseOf(this.#sitting, tick) < 1 ? SITS_DOWN : RESTS);
     for (const [id, { words, until }] of this.#said) {
       if (now > until) this.#said.delete(id);
       else signs.set(id, { says: words });
@@ -722,6 +762,7 @@ export class World implements WorldSource {
 }
 
 const TALKS: Sign = {};
+const [SITS_DOWN, RESTS]: readonly [Sign, Sign] = [{ rests: false }, { rests: true }];
 /** How long words show above a head, with more for each letter, and how many letters of them. */
 const [SAID_MS, LETTER_MS, SAID_LETTERS] = [2500, 50, 140];
 const NOBODY: Look = { name: '', image: '', animation: '', isCreature: false };

@@ -50,6 +50,8 @@ export class Combat implements AnyCombat {
   /** The request that waits for its answer, and what the player has wanted since. */
   #asked: { readonly request: number; readonly aim: Aim } | undefined;
   #next: Aim | undefined;
+  /** The character has sat down, which ends the attack before the server says so. */
+  #rests = false;
   /** Whom the player walks after. */
   #chased: number | undefined;
 
@@ -70,6 +72,8 @@ export class Combat implements AnyCombat {
 
   targeted({ thing, attacks }: Pick<Targeted, 'thing' | 'attacks'>): void {
     this.#told = { thing, attacks };
+    // One that comes late still names the attack from before.
+    if (!attacks) this.#rests = false;
     this.saw();
   }
 
@@ -119,12 +123,16 @@ export class Combat implements AnyCombat {
 
   /** One request after the other; of what the player wants meanwhile, only the last counts. */
   #ask(aim: Aim): void {
+    this.#rests = false;
     if (this.#asked) this.#next = aim;
     else this.#asked = { request: this.#arena.ask(aim.thing, aim.attacks), aim };
   }
 
   /** What there will be once the server has answered everything. */
-  get #aim(): Aim { return this.#next ?? this.#asked?.aim ?? this.#told; }
+  get #aim(): Aim {
+    const aim = this.#next ?? this.#asked?.aim ?? this.#told;
+    return this.#rests ? { ...aim, attacks: false } : aim;
+  }
 
   fight(on: boolean): void {
     if (!on) this.stop();
@@ -187,6 +195,13 @@ export class Combat implements AnyCombat {
     this.stop();
     this.#offers.clear();
     this.#ask(NOBODY);
+  }
+
+  /** The character sits down, which ends the attack. One that waits to be sent would make it stand up again. */
+  rest(): void {
+    this.stop();
+    this.#rests ||= this.#aim.attacks;
+    if (this.#next) this.#next = { ...this.#next, attacks: false };
   }
 
   /** Walks after nobody any more. */

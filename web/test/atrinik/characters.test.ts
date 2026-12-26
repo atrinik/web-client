@@ -686,11 +686,109 @@ test('a fight reaches the game that it belongs to, and only its own requests', a
   assert.equal(game().condition!.health.now, 7);
 });
 
+test('sitting down names the last step, and whoever comes back after a cut may still sit', async (t) => {
+  const { app, lines, server, enter, settle, pass } = await atList(t, (one) => (one.features = [...one.features, Feature.ITEMS, Feature.FIGHTING, Feature.RESTING]));
+  const game = () => app.play.value as unknown as Play;
+  const own = (tick: number, sitting?: { from: number; seated: number }) =>
+    server.line.say({ case: 'sight', value: { tick, things: [{ id: 7, kind: Thing_Kind.PLAYER, name: 'Mira', position: { level: 0, x: 512, y: 512, aboveGround: 0 }, ...(sitting && { sitting }) }] } });
+  await enter();
+  own(2);
+  server.instead = (request) => server.line.say({ case: 'done', value: { request } });
+  game().resting!.toggle();
+  await settle();
+  const [what, value] = server.asked.at(-1)!;
+  assert.deepEqual([what, value['down'], value['lastStep']], ['sit', true, game().world.walk.steps]);
+  assert.equal(game().resting!.sits.value, false);
+  own(3, { from: 3, seated: 33 });
+  assert.equal(game().resting!.sits.value, true);
+  // What is asked next for a fight stands up by itself, so nothing else is sent.
+  game().combat!.fight(true);
+  await settle();
+  assert.deepEqual(server.asked.slice(-2).map(([name]) => name), ['sit', 'target']);
+  lines[0]!.cut();
+  await pass(0);
+  assert.equal(game().resting!.sits.value, false, 'the server tells it anew');
+  own(4, { from: 3, seated: 33 });
+  assert.equal(game().resting!.sits.value, true);
+  server.arrive('Mira');
+  assert.equal(game().resting!.sits.value, false, 'elsewhere it stands');
+});
+
+test('nothing that was under way makes a character stand up again that sits down', async (t) => {
+  const { app, server, enter, settle, pass } = await atList(t, (one) => (one.features = [...one.features, Feature.ITEMS, Feature.FIGHTING, Feature.RESTING]));
+  const game = () => app.play.value as unknown as Play;
+  const done = (request: number) => server.line.say({ case: 'done', value: { request } });
+  await enter();
+  server.line.say({ case: 'sight', value: { tick: 2, things: [{ id: 9, kind: Thing_Kind.CREATURE, name: 'rat', position: { level: 0, x: 5632, y: 512, aboveGround: 0 }, canBeAttacked: true, danger: Thing_Danger.GREEN, healthPercent: 100 }] } });
+  // The only piece is far away, so there is ground to walk on at once.
+  server.line.say({ case: 'pieces', value: { chunks: [{ level: 0, x: 50, y: 50, names: [new Uint8Array(16).fill(1)] }] } });
+  const { combat, hands, moving, resting, world } = game();
+  const wait = () => { server.instead = () => {}; };
+  wait();
+  combat!.next(false);
+  await settle();
+  for (const _ of [1, 2]) {
+    wait();
+    hands!.shoot();
+    await settle();
+  }
+  const [target, shot] = server.asked.slice(-3).map(([, { request }]) => request as number) as [number, number];
+  // All wait for their answers, and more waits behind them. The player walks, too.
+  combat!.fight(true);
+  hands!.shoot();
+  moving.push(1, -1);
+  await pass(300);
+  const before = server.asked.length;
+  wait();
+  resting!.toggle();
+  await settle();
+  const { steps } = world.walk;
+  assert.ok(steps > 0);
+  done(target);
+  done(shot);
+  moving.push(1, 0);
+  await pass(1000);
+  const later = server.asked.slice(before);
+  assert.deepEqual(later.map(([what]) => what), ['sit', 'target']);
+  assert.deepEqual([later[0]![1]['lastStep'], later[1]![1]['attack']], [steps, false]);
+  assert.equal(moving.active, false, 'the key that is still held does not count');
+  moving.push(0, 0);
+  moving.push(1, 0);
+  assert.equal(moving.active, true);
+});
+
+test('a step, an attack, a shot and another place each end the wish to sit down', async (t) => {
+  const { app, server, enter, settle, pass } = await atList(t, (one) => (one.features = [...one.features, Feature.ITEMS, Feature.FIGHTING, Feature.RESTING]));
+  await enter();
+  // The only piece is far away, so there is ground to walk on at once.
+  server.line.say({ case: 'pieces', value: { chunks: [{ level: 0, x: 50, y: 50, names: [new Uint8Array(16).fill(1)] }] } });
+  const { combat, hands, moving, resting } = app.play.value as unknown as Play;
+  const endings: Record<string, () => void> = { nothing: () => {}, step: () => moving.push(1, 0), attack: () => combat!.fight(true), shot: () => hands!.shoot(), place: () => server.arrive('Mira') };
+  for (const [what, end] of Object.entries(endings)) {
+    const sits = () => server.asked.filter(([name, { down }]) => name === 'sit' && down === true).length;
+    const before = sits();
+    let request = 0;
+    server.instead = (number) => (request = number);
+    // Down, up, and down again as soon as the first is answered.
+    for (const _ of [1, 2, 3]) resting!.toggle();
+    await settle();
+    server.instead = (number) => server.line.say({ case: 'done', value: { request: number } });
+    end();
+    await pass(200);
+    server.instead = (number) => server.line.say({ case: 'done', value: { request: number } });
+    server.line.say({ case: 'done', value: { request } });
+    await settle();
+    assert.equal(sits() - before, what === 'nothing' ? 2 : 1, what);
+    moving.push(0, 0);
+    await pass(2000);
+  }
+});
+
 test('a server without items has no inventory', async (t) => {
   const { app, enter } = await atList(t);
   await enter();
-  const { inventory, takeAll, combat, condition, effects } = app.play.value!;
-  assert.deepEqual([inventory, takeAll, combat, condition, effects], Array(5).fill(undefined));
+  const { inventory, takeAll, combat, condition, effects, resting } = app.play.value!;
+  assert.deepEqual([inventory, takeAll, combat, condition, effects, resting], Array(6).fill(undefined));
 });
 
 const speech = (number: number, text: string) => ({ number, thing: 9, title: 'Mira', parts: [{ text }], answers: [{ number: 4, text: 'Yes' }] });

@@ -167,3 +167,21 @@ test('another place ends the fight without a word of the server', () => {
   combat.arrived();
   assert.deepEqual([combat.target.value, combat.fighting.value, combat.chasing], [undefined, false, false]);
 });
+
+test('sitting down ends the attack at once, also one that waits to be sent', () => {
+  const { combat, asked, agree } = start(rat(5, 4, 5), rat(6, 5, 5));
+  combat.attack(5);
+  agree();
+  combat.rest();
+  combat.rest();
+  assert.equal(combat.chasing, false);
+  combat.next(false);
+  assert.deepEqual(asked.at(-1), [6, false], 'the server has not said yet that the attack is over');
+  combat.fight(true);
+  combat.rest();
+  agree();
+  assert.deepEqual(asked.at(-1), [6, false]);
+  agree();
+  combat.attack(6);
+  assert.deepEqual(asked.at(-1), [6, true]);
+});

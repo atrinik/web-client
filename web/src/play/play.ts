@@ -56,6 +56,14 @@ export interface Combat {
   clear(): void;
 }
 
+/** Sitting down, so that health and mana come back faster. */
+export interface Resting {
+  /** Whether the character sits, or is sitting down. */
+  readonly sits: ReadonlySignal<boolean>;
+  /** Sits down, or stands up. */
+  toggle(): void;
+}
+
 /** The last start of the time that every action shares, in the time of `performance.now()`. */
 export interface Cooldown { readonly since: number; readonly seconds: number }
 
@@ -108,6 +116,7 @@ interface Abilities {
   readonly condition: Condition;
   readonly effects: { readonly now: ReadonlySignal<readonly Effect[]> };
   readonly combat: Combat;
+  readonly resting: Resting;
   /** The last one, which may be over. All actions share it. */
   readonly cooldown: ReadonlySignal<Cooldown | undefined>;
   readonly shooting: Shooting;

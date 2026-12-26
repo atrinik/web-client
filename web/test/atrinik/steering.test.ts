@@ -196,3 +196,30 @@ test('a click on a sign means whoever it is above, whatever lies behind it, and 
   steering.click({ tile: [6, 2, 0], who: 5 });
   assert.deepEqual(walk(), [6, 2], 'somebody who has nothing to say is no goal');
 });
+
+test('whoever sits down with something held stays there until it is pressed anew', () => {
+  const { steering, around } = start();
+  const want = () => steering.want(around.spot);
+  steering.push(1, -1);
+  steering.sit();
+  assert.equal(want(), undefined);
+  steering.push(1, 0);
+  assert.equal(want(), undefined, 'one of two keys is let go of');
+  steering.push(0, 0);
+  steering.push(1, 0);
+  assert.deepEqual(want(), [1, -1], 'a new press');
+  steering.sit();
+  steering.push(1, 1);
+  assert.deepEqual(want(), [2, 0], 'another key, with the first one still held');
+  steering.push(0, 0);
+  steering.aim(48, 0);
+  steering.sit();
+  steering.aim(48, 1);
+  assert.equal(want(), undefined, 'the pointer moves a little');
+  steering.push(1, 0);
+  assert.deepEqual(want(), [1, -1], 'a key counts, all the same');
+  steering.push(0, 0);
+  steering.aim(0, 0);
+  steering.aim(48, 0);
+  assert.deepEqual(want(), [127, -127]);
+});
