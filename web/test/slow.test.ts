@@ -32,8 +32,9 @@ test('frames that the page itself makes slow change nothing', () => {
   assert.deepEqual(run(60_000, 300, 280), []);
 });
 
-test('30 frames a second are not slow: some devices never show more', () => {
+test('30 and 24 frames a second are not slow: some devices and screens never show more', () => {
   const { run } = start();
+  assert.deepEqual(run(60_000, 1000 / 24, 2), []);
   assert.deepEqual(run(60_000, 1000 / 30, 2), []);
   assert.deepEqual(run(60_000, 34.4, 2), []);
 });
@@ -61,6 +62,12 @@ test('slow frames with quicker ones in between are still slow', () => {
   assert.deepEqual(run(1, 50, 5), ['smooth']);
 });
 
+test('a long quick time before does not make up for slow frames', () => {
+  const { run } = start();
+  run(600_000, 16, 5);
+  assert.deepEqual(run(3200, 60, 5), ['smooth']);
+});
+
 test('time in the background and in the dark between two places does not count, nor do the seconds after', () => {
   for (const pause of [(run: ReturnType<typeof start>['run']) => run(500, 100, 5, { away: true }), (run: ReturnType<typeof start>['run']) => run(1, 60_000, 5)]) {
     const { run } = start();
@@ -78,6 +85,15 @@ test('frames while pictures load do not count, but do not hide the slow ones aro
   run(2000, 60, 5);
   run(2000, 60, 5, { loading: true });
   assert.deepEqual(run(1200, 60, 5), ['smooth']);
+});
+
+test('drawing that fails turns smooth edges off at once, until they are wanted by hand', () => {
+  const { slow, run } = start();
+  run(1000, 16, 5);
+  slow.giveUp();
+  assert.deepEqual(run(60_000, 16, 5), ['smooth']);
+  slow.chosen('smooth');
+  assert.deepEqual(run(60_000, 16, 5), []);
 });
 
 test('who turns smooth edges on by hand has them back, and the judging begins anew', () => {

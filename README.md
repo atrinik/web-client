@@ -63,7 +63,7 @@ goes to the chat line first, to be looked at and sent with Enter.
 this is remembered on the device.
 
 **Smooth edges** in the settings draws walls, roofs and other shapes without steps at their edges. It is on at
-first. Where drawing is too slow, the page turns it off until it is opened anew (`web/src/slow.ts` says when).
+first. Where drawing is too slow or fails, the page turns it off until it is opened anew (`web/src/slow.ts` says when).
 
 | Key | Does |
 |---|---|

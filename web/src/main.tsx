@@ -28,7 +28,7 @@ function options(): GameOptions {
   };
 }
 
-/** As the player wants, unless drawing turned out to be too slow. */
+/** As the player wants, unless drawing turned out to be too slow or failed. */
 const smooth = computed(() => settings.value.smooth && !slow.given.value.has('smooth'));
 
 /** A gateway on this machine, offered while developing only. */
@@ -69,7 +69,7 @@ const surroundings: Surroundings = {
       zoomed: (zoom) => change({ zoom: zoom as Settings['zoom'] }),
       failed,
       framed: (frame) => slow.frame(frame),
-      drawn: () => (jagged.value = game.smooth && !game.renderer!.smoothEdges),
+      drawn: () => { if (game.smooth) jagged.value = !game.renderer!.smoothEdges; },
     });
     game.zoom = settings.value.zoom;
     game.smooth = smooth.value;

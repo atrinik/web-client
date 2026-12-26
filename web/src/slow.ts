@@ -1,14 +1,14 @@
 import { signal } from '@preact/signals';
 
-/** What is given up when drawing is slow, one after the other in this order. */
+/** What is given up when drawing is slow or fails, one after the other in this order. */
 export const STEPS = ['smooth'] as const;
 export type Step = (typeof STEPS)[number];
 
 /**
- * A frame is slow above this many milliseconds. Not above 1/30 s: phones and laptops that save power, and some
- * screens, show 30 frames a second however little there is to draw.
+ * A frame is slow above this many milliseconds. Not above 1/30 s: phones and laptops that save power show 30 frames
+ * a second however little there is to draw, and some televisions 24.
  */
-const SLOW_MS = 40;
+const SLOW_MS = 45;
 /** The part of a slow frame that the page's own work may take, if drawing is to be blamed for it. */
 const OWN_PART = 0.5;
 /** So long have frames to be slow. Quick ones take their time off again, so a jerk now and then does not count. */
@@ -25,7 +25,7 @@ export interface Frame {
   readonly now: number;
   /** How much of the time since the one before the page worked itself. */
   readonly own: number;
-  /** The place is not to be seen: the view is dark, or the page is in the background. */
+  /** The place is not to be seen: nothing was drawn yet, the view is dark, or the page is in the background. */
   readonly away: boolean;
   /** Pictures are on their way, which takes time that has nothing to do with drawing. */
   readonly loading: boolean;
@@ -55,10 +55,14 @@ export class Slow {
     if (loading || now - this.#since < SETTLE_MS) return;
     const isSlow = passed > SLOW_MS && own < passed * OWN_PART;
     this.#slow = isSlow ? this.#slow + Math.min(passed, MOST_MS) : Math.max(0, this.#slow - passed);
-    if (this.#slow < PATIENCE_MS) return;
+    if (this.#slow >= PATIENCE_MS) this.giveUp();
+  }
+
+  /** Gives up what comes next: drawing is too slow, or it failed, for which a lack of graphics memory may be the reason. */
+  giveUp(): void {
     const step = STEPS.find((each) => !this.given.value.has(each));
     if (step) this.given.value = new Set([...this.given.value, step]);
-    this.#settle(now);
+    this.#settle(this.#last);
   }
 
   /** The player chose this by hand: it is not given up any more, and what was seen before does not count. */

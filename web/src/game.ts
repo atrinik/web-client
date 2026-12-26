@@ -11,7 +11,7 @@ import type { WorldView } from './play/play.ts';
 import type { Worn } from './play/worn.ts';
 import { renderers, type Backend } from './renderer.ts';
 import { ZOOMS } from './settings.ts';
-import type { Frame } from './slow.ts';
+import { slow, type Frame } from './slow.ts';
 import { Finds, type Screen } from './world/finds.ts';
 import { STRETCH } from './world/ground.ts';
 import { LayerKind, type MapState, type MapUpdate } from './world/map.ts';
@@ -281,7 +281,7 @@ export class Game implements WorldView {
     const { dark } = this.#veil;
     const { pending } = this;
     this.#veil.frame(now, this.#source.hidden === true, pending);
-    this.#events.framed?.({ now, own: this.#worked, away: this.#veil.dark > 0 || document.hidden, loading: pending > 0 });
+    this.#events.framed?.({ now, own: this.#worked, away: !this.#drawn || this.#veil.dark > 0 || document.hidden, loading: pending > 0 });
     this.#worked = 0;
     if (dark !== this.#veil.dark) this.canvas.style.opacity = this.#names.element.style.opacity = this.#bars.element.style.opacity = this.#signs.element.style.opacity = this.#veil.dark === 0 ? '' : `${1 - this.#veil.dark}`;
     const all = now - this.#filled > FILL_MS;
@@ -353,7 +353,10 @@ export class Game implements WorldView {
       this.overlay.draw(performance.now(), (at) => this.#place(at, center), spot && { ...target, spot });
       this.#events.drawn?.();
     } catch (error) {
-      if (rendering) renderers.broke(renderer.backend);
+      if (rendering) {
+        renderers.broke(renderer.backend);
+        slow.giveUp();
+      }
       this.stop();
       this.#events.failed(error instanceof Error ? error.message : 'drawing failed');
       console.error(error);

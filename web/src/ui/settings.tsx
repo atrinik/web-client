@@ -19,11 +19,11 @@ function Choice<K extends 'textSize' | 'drawing'>({ name, label, options }: { na
   );
 }
 
-/** Whoever turns it off and on again has it back after it was too slow. */
+/** Whoever turns it off and on again has it back after drawing was too slow or failed. */
 function SmoothChoice() {
   const on = settings.value.smooth;
-  const problem = slow.given.value.has('smooth') ? 'Off for this visit, because drawing was too slow. Untick and tick it to try again.'
-    : jagged.value ? 'This browser cannot draw them.' : '';
+  const problem = jagged.value ? 'This browser cannot draw them.'
+    : slow.given.value.has('smooth') ? 'Off for this visit, because drawing was too slow or failed. Untick and tick it to try again.' : '';
   return (
     <>
       <label class="check"><input type="checkbox" checked={on} onChange={(event) => { change({ smooth: event.currentTarget.checked }); slow.chosen('smooth'); }} /> Smooth edges</label>

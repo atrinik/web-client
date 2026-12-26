@@ -75,7 +75,7 @@ export class Renderers<R extends Made> {
  */
 export const MOST_SAMPLES = 2 ** 31;
 
-/** The last frame was to have smooth edges, and the browser could not draw them. */
+/** The last frame that was to have smooth edges had none, because the browser cannot draw them. */
 export const jagged = signal(false);
 
 export const renderers = new Renderers((canvas, options) => TilewrightRenderer.create(canvas, { ...options, maximumRasterSamples: MOST_SAMPLES }));
