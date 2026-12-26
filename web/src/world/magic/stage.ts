@@ -97,14 +97,15 @@ export class Stage {
     for (const { key, look, at } of this.magic.lasting(now)) {
       const [ground, known] = [place(at), this.#burning.get(key)];
       if (!ground || (known && known.look !== look)) continue;
-      shines(look, ground, key);
       if (known) {
         out.delete(key);
         this.#move(known, ground);
       } else {
         const id = this.#start(look, ground, clock);
-        if (id !== undefined) this.#burning.set(key, { id, look, at: ground, isLong: ground.to !== undefined });
+        if (id === undefined) continue;
+        this.#burning.set(key, { id, look, at: ground, isLong: ground.to !== undefined });
       }
+      shines(look, ground, key);
     }
     for (const key of out) this.#end(key, clock);
     for (const { look, at } of happened) {

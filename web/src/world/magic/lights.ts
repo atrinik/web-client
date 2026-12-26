@@ -57,11 +57,13 @@ const FIRST = 1 << 20;
 const [RISE_MS, FALL_MS] = [150, 350];
 /** Above the ground, in art pixels. */
 const HEIGHT = 24;
+/** One takes the place of another only if it is nearer by so many tiles, or lights would change back and forth. */
+const NEARER = 4;
 /** A colour changes in so many parts, or each frame would send all of them. */
 const PARTS = 24;
 
 type LightWorld = Pick<World, 'setLight'>;
-interface Lit { readonly id: number; readonly shine: Shine; readonly level: number; x: number; y: number; readonly moves: boolean; readonly since: number; /** Since when it goes out. */ until: number | undefined; sent: string }
+interface Lit { readonly id: number; readonly shine: Shine; level: number; x: number; y: number; readonly moves: boolean; readonly since: number; /** Since when it goes out. */ until: number | undefined; sent: string }
 
 /** The light of spells: a few real lights at what already shows as an effect, so they tell nothing that is not to be seen anyway. */
 export class SpellLights {
@@ -73,10 +75,10 @@ export class SpellLights {
 
   get count(): number { return this.#lit.size; }
 
-  /** Takes all that shines in this frame. `strength` is 1 in the dark and less by day, and `[x, y]` is where the player is: what is near comes first. */
-  frame(now: number, glows: readonly Glow[], strength: number, [x, y]: readonly [number, number]): void {
+  /** Takes all that shines in this frame. `strength` is 1 in the dark and less by day, and `own` is where the player is: what is near comes first. */
+  frame(now: number, glows: readonly Glow[], strength: number, own: readonly [number, number]): void {
     const on = new Set<string>();
-    const far = (glow: Glow) => Math.hypot(glow.x - x, glow.y - y);
+    const far = ({ x, y }: Pick<Glow, 'x' | 'y'>) => Math.hypot(x - own[0], y - own[1]);
     let moving = [...this.#lit.values()].filter(({ moves }) => moves).length;
     for (const { key, look, level, x, y } of glows.filter(({ look }) => SHINES[look]).sort((a, b) => far(a) - far(b))) {
       const moves = key !== undefined && MOVERS.has(look);
@@ -84,9 +86,10 @@ export class SpellLights {
       const known = this.#lit.get(name);
       if (known) {
         on.add(name);
-        if (key !== undefined) known.until = undefined;
-        if (moves) [known.x, known.y] = [x, y];
-      } else if (this.#lit.size < MOST && !(moves && moving >= MOVING)) {
+        // A second hit is as bright as the first.
+        known.until = key === undefined ? now : undefined;
+        if (moves) [known.level, known.x, known.y] = [level, x, y];
+      } else if (!(moves && moving >= MOVING) && this.#hasRoom(far({ x, y }), far)) {
         on.add(name);
         if (moves) moving += 1;
         this.#lit.set(name, { id: this.#next++, shine: SHINES[look]!, level, x, y, moves, since: now, until: key === undefined ? now : undefined, sent: '' });
@@ -100,6 +103,15 @@ export class SpellLights {
       if (part === 0 && lit.until !== undefined) this.#take(name, lit);
       else this.#send(lit, (Math.max(1, Math.round(part * PARTS)) / PARTS) * strength);
     }
+  }
+
+  /** Whether there can be another light so far away. The farthest one makes room for what is much nearer. */
+  #hasRoom(distance: number, far: (lit: Lit) => number): boolean {
+    if (this.#lit.size < MOST) return true;
+    const [last] = [...this.#lit].sort(([, a], [, b]) => far(b) - far(a));
+    if (!last || far(last[1]) < distance + NEARER) return false;
+    this.#take(...last);
+    return true;
   }
 
   /** Takes away at once what is on levels that are gone. */
@@ -118,7 +130,7 @@ export class SpellLights {
     const { id, level, shine: { color, radius } } = lit;
     const at = (place: number) => Math.round((place + 0.5) * STEPS) / STEPS;
     const position: [number, number] = lit.moves ? [at(lit.x), at(lit.y)] : [lit.x + 0.5, lit.y + 0.5];
-    const sent = `${position} ${by}`;
+    const sent = `${level} ${position} ${by}`;
     if (sent === lit.sent) return;
     lit.sent = sent;
     this.#world.setLight(id, { position, level, height: HEIGHT, radius, softness: LOOK.softness, color: [color[0] * by, color[1] * by, color[2] * by] });

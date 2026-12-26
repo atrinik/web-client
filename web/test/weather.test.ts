@@ -8,7 +8,7 @@ const land = (x: number, covered: (x: number, y: number) => boolean = () => fals
 
 function start() {
   const world = new FakeWorld();
-  const weather = new Weather(world as unknown as World, (file: EffectInput) => ({ file }) as unknown as Effect);
+  const weather = new Weather(world as unknown as World, (file: EffectInput) => ({ file, longestLifeMillis: 6000 }) as unknown as Effect);
   const shown = () => [...world.effects.values()].map((each) => ({ ...each, side: Math.round(each['effect'].file.emitters[0].from.disc / 0.564) }) as any);
   return { world, weather, shown };
 }
@@ -48,10 +48,24 @@ test('it begins and ends softly where the server says so on the way', () => {
   assert.ok(shown().every(({ startMillis }) => startMillis === 700));
   weather.show('none', [], 900);
   assert.ok(shown().length > 0 && shown().every(({ end }) => end === 900));
-  assert.equal(weather.count, 0);
+  assert.equal(weather.count, shown().length);
+  weather.clear();
+  assert.deepEqual([shown(), weather.count], [[], 0], 'the snow of the last place does not go along into the next');
   world.effects.clear();
   for (const name of ['none', '', 'constructor', 'rednight']) weather.show(name, [land(0)], 1000);
   assert.deepEqual([shown(), weather.falls('constructor'), weather.falls('snow_light'), weather.falls('fog')], [[], undefined, true, false]);
+});
+
+test('however often it changes, what is ending counts as well', () => {
+  const { weather, shown } = start();
+  const town = land(0, (x, y) => (x + y) % 2 !== 0, 24);
+  for (let i = 0; i < 40; i += 1) {
+    weather.show(i % 2 ? 'none' : 'snow_light', [town], i * 500);
+    assert.ok(shown().length <= 400, `${shown().length} at once`);
+  }
+  for (let i = 0; i < 100; i += 1) weather.show(i % 2 ? 'fog' : 'snow_light', [land(0)], 20_000 + i * 500);
+  assert.ok(shown().filter(({ end }) => end === undefined || end + 6000 > 69_500).length <= 400);
+  assert.ok(weather.count <= 400);
 });
 
 test('there is a limit, and what is gone goes at once', () => {

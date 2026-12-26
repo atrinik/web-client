@@ -9,7 +9,7 @@ const KINDS: ReadonlyMap<string, { readonly file: object; /** It comes from the 
 const SIDES = [8, 4, 2, 1] as const;
 /** As wide as a square of side 1, a circle has this radius. */
 const ROUND = 0.564;
-/** The most at once; with what magic has, the renderer takes them all. */
+/** The most at once, those that are ending included. The renderer refuses a world with more than 1024, and magic has up to 400. */
 const MOST = 400;
 /** The effects of magic have numbers far below. */
 const FIRST = 1 << 20;
@@ -48,6 +48,8 @@ export class Weather {
   readonly #world: EffectWorld;
   readonly #effects = new Map<string, readonly Effect[]>();
   readonly #patches = new Map<string, Patch>();
+  /** What was told to end, the oldest first, and when the renderer has forgotten it. */
+  #ending: { readonly id: number; readonly level: number; readonly over: number }[] = [];
   #kind = '';
   /** The clock at which it began: with a new place it has always been there. */
   #since = 0;
@@ -61,7 +63,7 @@ export class Weather {
     }
   }
 
-  get count(): number { return this.#patches.size; }
+  get count(): number { return this.#patches.size + this.#ending.length; }
 
   /** Whether a name shows at all, and then whether it falls from the sky. */
   falls(name: string): boolean | undefined { return this.#effects.has(name) ? KINDS.get(name)!.falls : undefined; }
@@ -69,8 +71,13 @@ export class Weather {
   /** Shows the weather with this name over the land of each level, or none. */
   show(name: string, lands: Iterable<Land>, clock: number): void {
     const kind = this.#effects.has(name) ? name : '';
+    this.#ending = this.#ending.filter(({ over }) => over > clock);
     if (kind !== this.#kind) {
-      for (const { id } of this.#patches.values()) this.#world.endEffect(id, clock);
+      const life = this.#effects.get(this.#kind)?.[0]?.longestLifeMillis ?? 0;
+      for (const { id, level } of this.#patches.values()) {
+        this.#world.endEffect(id, clock);
+        this.#ending.push({ id, level, over: clock + life });
+      }
       this.#patches.clear();
       [this.#kind, this.#since] = [kind, this.#isNew ? 0 : clock];
     }
@@ -78,19 +85,24 @@ export class Weather {
     const effects = this.#effects.get(kind);
     if (!effects) return;
     const squares = [...lands].flatMap((land) => squaresOf(land)).sort((a, b) => a.far - b.far).slice(0, MOST);
-    const out = new Set(this.#patches.keys());
+    const wanted = new Set(squares.map(({ key }) => key));
+    for (const key of [...this.#patches.keys()]) if (!wanted.has(key)) this.#take(key);
+    for (const { id } of this.#ending.splice(0, Math.max(0, this.#ending.length + squares.length - MOST))) this.#world.setEffect(id, null);
     for (const { key, level, x, y, size } of squares) {
-      if (out.delete(key)) continue;
+      if (this.#patches.has(key)) continue;
       const [id, side] = [this.#next++, SIDES[size]!];
       this.#patches.set(key, { id, level });
       this.#world.setEffect(id, { effect: effects[size]!, position: [x + side / 2, y + side / 2], level, rank: 6, startMillis: this.#since, seed: seedOf(x, y), importance: 0 });
     }
-    for (const key of out) this.#take(key);
   }
 
   /** Takes away at once what is on levels that are gone. */
   drop(isGone: (level: number) => boolean): void {
     for (const [key, { level }] of this.#patches) if (isGone(level)) this.#take(key);
+    this.#ending = this.#ending.filter(({ id, level }) => {
+      if (isGone(level)) this.#world.setEffect(id, null);
+      return !isGone(level);
+    });
   }
 
   /** Forgets a place. */

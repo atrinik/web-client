@@ -15,8 +15,8 @@ const Bit = { BLOCKS: 1, OVERRIDE: 32, VISION: 128 } as const;
 const VISION_FLOOR = 160;
 /** The renderer allows more, but not at every reach. */
 const MAXIMUM_LIGHTS = 200;
-/** The renderer's limit for the shadows of all lamps, less what the player's own light may take. */
-const MAXIMUM_SAMPLES = (1 << 21) - (1 << 18);
+/** The renderer's limit for the shadows of all lamps, less what the player's own light and those of spells may take. */
+const MAXIMUM_SAMPLES = (1 << 21) - (1 << 19);
 const OWN = 1;
 /** From the middle of a tile to right before the wall on its edge, in tiles. */
 const FRONT = 0.62;
