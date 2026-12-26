@@ -96,7 +96,7 @@ server's folder, types included. Only `servers.ts` may, with `import()`.
 
 ## The new server
 
-`web/src/atrinik/` follows [`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.42.0/spec/play.md). People
+`web/src/atrinik/` follows [`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.43.0/spec/play.md). People
 can make characters and walk through the world so far, see each other and the creatures in it, carry and wear things, fight, talk, do quests and trade: casting, shooting and the time of day are not there.
 It is offered only while developing, by an address given by hand ([README](../README.md#the-new-server)).
 
@@ -164,6 +164,11 @@ they stop nobody. They are slower, so the page learns the pace of each from its 
 together are pushed apart. The server does not say so, so the page tells it by the speed and by where they face, and they do not
 move their feet, unless they are pushed roughly ahead: that looks like a slow walk. How long each picture of an animation shows is not told either: it is half a second, as for nearly all creatures in the
 content. The page knows of a creature only while it is in sight.
+
+**Gear.** With `FEATURE_FIGURES` the server says what each player wears and in which state they are, also of the own character. `atrinik/gear.ts` makes `Gear` of it, which goes along
+with the `MapObject`, the same object for as long as nothing changes, and `world/people.ts` draws it. Of the own character that counts instead of the inventory, so everybody sees the same. Without the feature
+others wear plain clothes, and the own character what the inventory says. Whoever comes into sight shows plain clothes if the pictures of the rest take longer than
+half a second. For three seconds after a shot people hold what they shoot with. Magic and conditions are kept, but not drawn yet.
 
 **Things.** All that is carried comes after each arrival in the world, in parts that show together, and then what has changed. What is open is only
 what the server's messages say, in their order; a window that is closed goes at once, but the messages count until the

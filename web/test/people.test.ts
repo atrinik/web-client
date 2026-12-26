@@ -34,6 +34,10 @@ const place = (people: Record<string, MapObject> = {}, levels = [0]): MapState =
   }))])),
 });
 
+/** What somebody wears, as [slot, picture], as a server would say it. */
+const gearOf = (...worn: (readonly [slot: string, picture: string])[]): Gear => ({ parts: worn.flatMap(([slot, picture]) => partsOf(FILES.looks!, slot, picture)), conditions: [] });
+const SETS = [gearOf(['body', 'plate_mail.1']), gearOf(['weapon', 'axe.1'], ['ranged', 'bow.1']), gearOf(['cloak', 'robe_midnight.1'], ['head', 'helm.1']), gearOf()];
+
 /** What goes on loading would keep a test that has failed from ending. */
 const begun: Figures[] = [];
 afterEach(() => { for (const figures of begun.splice(0)) figures.destroy(); });
@@ -641,7 +645,7 @@ test('no picture that shows is ever gone, with hardly any room and many who come
     if (crowd.size < 40 && random(3) === 0) crowd.set((key += 1), { x: random(14) - 7, y: random(14) - 7, level: random(2), object: somebody(kinds[random(5)]!, { name: `n${random(30)}` }) });
     for (const [who, each] of crowd) {
       if (random(120) === 0) crowd.delete(who);
-      if (random(20) === 0) each.object = somebody(kinds[random(5)]!, { direction: random(10), flags: random(4), name: each.object.name! });
+      if (random(20) === 0) each.object = somebody(kinds[random(5)]!, { direction: random(10), flags: random(4), name: each.object.name!, ...(random(2) === 0 && { gear: SETS[random(SETS.length)]!, shoots: random(3) === 0 }) });
       if (random(200) === 0) each.level = 1 - each.level;
       if (random(3) === 0) each.x = Math.max(-7, Math.min(7, each.x + (random(9) - 4) / 20));
     }
@@ -689,9 +693,9 @@ test('files that never arrive do not keep the game from beginning', async (conte
   clearTimeout(running);
 });
 
-/** What the own character shows: the action, which pictures it has, and the names of the colours of what it wears. Fails if it is not one of the new people. */
-function seen({ people, composed }: ReturnType<typeof start>) {
-  const own = people().find(({ tile: [x, y] }) => x === 0 && y === 0)!;
+/** What the own character shows, or somebody else who stands as far along x as along y: the action, which pictures it has, and the names of the colours of what it wears. Fails if it is not one of the new people. */
+function seen({ people, composed }: ReturnType<typeof start>, column = 0) {
+  const own = people().find(({ tile: [x, y] }) => x === column && y === column)!;
   assert.ok(isNew(own), 'it shows');
   const { texture, frame } = own['animation'].frames[0];
   const { layers } = composed.find(({ id }) => id === texture.id)!;
@@ -920,4 +924,120 @@ test('with a release that does not say what items look like everybody wears plai
   const { figures } = fakeFigures(undefined, rest);
   const plain = figures.look('man', 'Ingo');
   assert.equal(figures.dressed('fine', plain, { parts: partsOf(FILES.looks!, 'body', 'plate_mail.1'), conditions: [] }, false), plain);
+});
+
+// What a server says that people wear.
+const [STEEL, AXE_AND_BOW] = [gearOf(PLATE), gearOf(['weapon', 'axe.1'], ['ranged', 'bow.1'])];
+const wearing = (gear: Gear | undefined, more: Partial<MapObject> = {}, name = 'Ingo') => other(1, somebody('human_male', { name, ...(gear && { gear }), ...more }));
+/** The game has begun, with one other person at (2, 2). `look` draws so many frames and gives all that this one wore in them. */
+async function crowd(first: Figure, patience?: number) {
+  const scene = start(undefined, FILES, patience);
+  scene.show(place(INGO()));
+  await scene.settle([first]);
+  const look = async (count: number, figure: Figure, options: Parameters<typeof scene.frame>[1] = {}) => {
+    const looks: string[] = [];
+    for (let i = 0; i < count; i += 1) {
+      scene.frame([figure], options);
+      const { worn } = seen(scene, 2);
+      if (looks.at(-1) !== worn) looks.push(worn);
+      await pause();
+    }
+    return looks;
+  };
+  return { ...scene, look, other: () => seen(scene, 2) };
+}
+
+test('others wear what the server says over their plain clothes, and go on in the old things until the new ones are there', async () => {
+  const bare = wearing(undefined);
+  const { look, other: shown, rules } = await crowd(bare);
+  assert.deepEqual(await look(5, bare), ['']);
+  const { texture, moments } = shown();
+  rules.waits = (name) => name.includes('plate');
+  assert.deepEqual(await look(20, wearing(STEEL)), ['']);
+  const strikes = wearing(STEEL, { animated: { speed: 1, direction: 3, flags: STRIKES, state: 0 } });
+  await look(10, strikes);
+  assert.deepEqual([moments, shown().moments, shown().worn], [4, 8, ''], 'they are not frozen meanwhile');
+  rules.waits = () => false;
+  assert.deepEqual(await look(40, wearing(STEEL)), ['', 'steel']);
+  assert.deepEqual(await look(40, wearing(gearOf(PLATE, ['weapon', 'axe.1']))), ['steel', 'steel,wood']);
+  assert.deepEqual(await look(40, bare), [''], 'at once, since those pictures are there');
+  assert.equal(shown().texture, texture, 'as it was');
+});
+
+test('what people wear who come into sight shows at once if it is there, and else after their plain clothes', async () => {
+  const { look, frame, rules, people, world } = await crowd(wearing(STEEL));
+  assert.deepEqual(await look(1, wearing(STEEL)), ['steel']);
+  rules.waits = (name) => name.includes('axe');
+  const second = { ...wearing(AXE_AND_BOW), key: 2, who: 2, x: -3, y: -3 };
+  const shows = () => people().some((each) => each.tile[0] === -3 && isNew(each) && each['alpha'] > 0);
+  let at = 0;
+  for (; at < 100 && !shows(); at += 1) { frame([wearing(STEEL), second]); await pause(); }
+  assert.ok(at * 16 > 450 && at * 16 < 900, `after ${at * 16} ms`);
+  assert.ok(world.objects.size > 0);
+  rules.waits = () => false;
+});
+
+test('worn things of others that cannot be loaded count as not worn until they can', async () => {
+  const both = wearing(gearOf(PLATE, ['weapon', 'axe.1']));
+  const { look, rules } = await crowd(wearing(undefined));
+  rules.fails = (name) => name.includes('axe');
+  assert.deepEqual(await look(60, both), ['', 'steel']);
+  rules.fails = () => false;
+  for (let i = 0; i < 300 && (await look(1, both))[0] === 'steel'; i += 1);
+  assert.deepEqual(await look(1, both), ['steel,wood']);
+});
+
+test('others hold the bow while they have just shot, and keep their clothes at another zoom', async () => {
+  const { look } = await crowd(wearing(AXE_AND_BOW));
+  assert.deepEqual(await look(5, wearing(AXE_AND_BOW)), ['wood']);
+  assert.deepEqual(await look(40, wearing(AXE_AND_BOW, { shoots: true })), ['wood', 'brown']);
+  assert.deepEqual(await look(20, wearing(AXE_AND_BOW)), ['wood']);
+  assert.deepEqual(await look(40, wearing(AXE_AND_BOW), { zoom: 1 }), ['wood']);
+});
+
+test('names that the pictures do not have, magic and conditions change nothing', async () => {
+  const unknown: Gear = { parts: [{ slot: 'head', name: 'crown_of_tomorrow', colours: [], magic: 0 }, { slot: 'right_ring', name: '', colours: [], magic: 3 }, ...STEEL.parts], conditions: [2, 99] };
+  const { look, other: shown, composed } = await crowd(wearing(STEEL));
+  const { texture } = shown();
+  const { length } = composed;
+  assert.deepEqual(await look(20, wearing(unknown)), ['steel']);
+  assert.deepEqual([shown().texture, composed.length], [texture, length], 'nor is any picture made for them');
+});
+
+test('what the server says of the own character counts before its inventory', async () => {
+  const { go, show, wear } = await dressed(PLATE);
+  show(place(INGO({ gear: AXE_AND_BOW })));
+  assert.deepEqual(await go(40), ['steel', 'wood']);
+  wear(['body', 'coat.1']);
+  assert.deepEqual(await go(20), ['wood']);
+  show(place(INGO({ gear: gearOf() })));
+  assert.deepEqual(await go(40), ['wood', ''], 'also if that is nothing');
+  show(place(INGO()));
+  assert.deepEqual((await go(40)).at(-1), 'brown,linen', 'and without a word of the server the inventory does');
+});
+
+test('with a full store others still get what they put on', async () => {
+  const scene = start(40_000);
+  scene.show(place(INGO()));
+  await scene.settle();
+  // Of another name than the own character, whose picture has to stay.
+  const people = (gear?: Gear) => [wearing(gear, {}, 'Olaf'), ...Array.from({ length: 12 }, (_, at) => other(at + 2, somebody('human_male', { name: `n${at}` }), (at % 6) - 3, 3))];
+  for (let i = 0; i < 60; i += 1) { scene.frame(people()); await pause(); }
+  assert.ok(scene.figures.state().fine.man.waitingForRoom > 0, 'it is full');
+  let at = 0;
+  for (; at < 400 && seen(scene, 2).worn === ''; at += 1) { scene.frame(people(STEEL)); await pause(); }
+  assert.equal(seen(scene, 2).worn, 'steel', `after ${at} frames`);
+});
+
+test('a crowd that changes clothes all the time does not fill the memory with looks', () => {
+  const { figures } = fakeFigures();
+  const plain = figures.look('man', 'Ingo');
+  const dyed = (colour: number): Gear => ({ parts: [{ slot: 'body', name: 'plate', colours: [0x0100_0000 + colour], magic: 0 }], conditions: [] });
+  const first = figures.dressed('fine', plain, dyed(0), false);
+  const second = figures.dressed('fine', plain, dyed(1), false);
+  for (let colour = 2; colour < 1500; colour += 1) {
+    figures.dressed('fine', plain, dyed(colour), false);
+    assert.equal(figures.dressed('fine', plain, dyed(0), false), first, 'what is asked for again stays');
+  }
+  assert.notEqual(figures.dressed('fine', plain, dyed(1), false), second, 'and the rest is forgotten');
 });

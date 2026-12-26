@@ -1,3 +1,5 @@
+import type { Gear } from '../assets/looks.ts';
+
 /** Levels the server sends above and below the player's. */
 export const MAXIMUM_DEPTH = 6;
 export const SUB_LAYERS = 7;
@@ -26,6 +28,10 @@ export interface MapObject {
   /** Which part of a larger object stands here. */
   readonly part?: number;
   readonly name?: string;
+  /** What somebody wears, if the server tells; the same one while that does not change. */
+  readonly gear?: Gear;
+  /** They have just shot, and still hold what they shoot with. */
+  readonly shoots?: boolean;
   readonly nameColor?: string;
   readonly height?: number;
   readonly align?: number;

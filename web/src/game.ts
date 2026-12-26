@@ -3,7 +3,7 @@ import { Art, type Pixels } from './assets/art.ts';
 import { Figures, type FigureFiles } from './assets/figures.ts';
 import { decode } from './assets/pixels.ts';
 import { ART, type Library } from './assets/library.ts';
-import { partsOf, type Gear } from './assets/looks.ts';
+import { BOW_MS, partsOf, type Gear } from './assets/looks.ts';
 import { Controls, type Moving, type Target } from './controls.ts';
 import { fingers } from './fingers.ts';
 import type { WorldView } from './play/play.ts';
@@ -30,8 +30,6 @@ const [PICTURES_MS, PICTURES_LOOK_MS] = [15_000, 16];
 const FILL_MS = 100;
 /** And between two rounds of looking at what is hidden behind the scenery. */
 const LOOK_MS = 250;
-/** How long the player's character holds the bow after a shot. */
-const BOW_MS = 3000;
 
 export interface GameOptions {
   /** A time of day to stay at, instead of the server's. */

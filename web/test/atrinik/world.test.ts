@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Act_Kind, decodeServer, Hit_Result, type Fight, encodeServer, Thing_Body, Thing_Kind, Tile_Door, type Arrived, type Pieces as List, type Positions, type Sight } from '@atrinik/play-protocol';
+import { Act_Kind, Condition, decodeServer, FigurePart_Magic, Hit_Result, type Fight, encodeServer, Slot, Thing_Body, Thing_Kind, Tile_Door, type Arrived, type Pieces as List, type Positions, type Sight } from '@atrinik/play-protocol';
 import { floorOf } from '../../src/world/ground.ts';
 import { canReach, Finds } from '../../src/atrinik/found.ts';
 import { Pack } from '../../src/atrinik/pack.ts';
@@ -641,6 +641,69 @@ test('creatures have the pictures of their own, and are in nobody\'s way', () =>
   walk(1500);
   world.fill();
   assert.ok(world.state!.player.x > 14, 'the player walks through them');
+});
+
+// What people wear.
+const plate = { slot: Slot.BODY, name: 'plate', colours: [0x0112_3456, 0], magic: FigurePart_Magic.FROST };
+const axe = { slot: Slot.WEAPON, name: 'axe' };
+const drawn = [{ slot: 'body', name: 'plate', colours: [0x0112_3456, 0], magic: FigurePart_Magic.FROST }];
+const sight = (value: object) => message<Sight>({ case: 'sight', value: { tick: 2, ...value } });
+const wearer = (id: number, more: object = {}, x = 12) => ({ id, kind: Thing_Kind.PLAYER, name: `p${id}`, animation: 'human_male', position: position(0, x, 10.5), facing: 64, ...more });
+
+test('what people wear and their state come with them, and change without them', () => {
+  const { world, around } = yard([0, 0]);
+  const see = (value: object) => { world.see(sight(value)); return world.others(around.now).map(({ object }) => object); };
+  const [first] = see({ things: [wearer(8, { figure: { parts: [plate] }, conditions: [Condition.POISON] })] });
+  assert.deepEqual(first!.gear, { parts: drawn, conditions: [Condition.POISON] });
+  assert.equal(see({ figures: [{ id: 8, figure: { parts: [plate] } }], conditions: [{ id: 8, conditions: [Condition.POISON] }] })[0], first, 'the same again is nothing new');
+  assert.equal(see({ things: [wearer(8, { figure: { parts: [plate] }, conditions: [Condition.POISON] })] })[0], first, 'also with all of them');
+  const [second] = see({ figures: [{ id: 8, figure: { parts: [axe, plate] } }, { id: 99, figure: { parts: [axe] } }], conditions: [{ id: 98, conditions: [Condition.POISON] }] });
+  assert.deepEqual([second!.gear!.parts.map(({ slot }) => slot), second!.gear!.conditions], [['weapon', 'body'], [Condition.POISON]], 'somebody unknown does not matter');
+  assert.deepEqual(see({ conditions: [{ id: 8, conditions: [] }], figures: [{ id: 8, figure: {} }] })[0]!.gear, { parts: [], conditions: [] });
+  see({ gone: [8] });
+  assert.equal(see({ things: [wearer(8)] })[0]!.gear, undefined, 'a server without the feature says nothing');
+});
+
+test('parts at unknown places are left out, and everything else goes on as the server says it', () => {
+  const { world, around } = yard([0, 0]);
+  world.see(sight({ things: [
+    wearer(8, { figure: { parts: [{ slot: 77, name: 'plate' }, { slot: Slot.RIGHT_RING, magic: 9 }, { slot: Slot.HEAD, name: 'constructor' }] }, conditions: [88 as Condition] }),
+    { ...wearer(9), kind: Thing_Kind.CREATURE }, { ...wearer(10, { conditions: [Condition.POISON] }), kind: Thing_Kind.CREATURE },
+  ] }));
+  const [person, guard, ill] = world.others(around.now).map(({ object }) => object.gear);
+  assert.deepEqual(person, { parts: [{ slot: 'right_ring', name: '', colours: [], magic: 9 }, { slot: 'head', name: 'constructor', colours: [], magic: 0 }], conditions: [88] });
+  assert.deepEqual([guard, ill], [undefined, { parts: [], conditions: [Condition.POISON] }], 'creatures wear nothing that is told');
+});
+
+test('the own character wears what the server says, and keeps it on over a lost connection', () => {
+  const { world } = yard([0, 0]);
+  const own = (of = world) => { of.fill(); return tile(of, 0, of.state!.player.x, of.state!.player.y)!.objects.get(LayerKind.LIVING)!; };
+  assert.equal(own().gear, undefined);
+  world.see(sight({ things: [{ ...wearer(7, { figure: { parts: [plate] } }), position: position(0, 10.5, 10.5) }] }));
+  const before = own();
+  assert.deepEqual(before.gear, { parts: drawn, conditions: [] });
+  world.see(sight({ figures: [{ id: 7, figure: { parts: [plate] } }] }));
+  assert.equal(world.fill(), undefined, 'nothing new');
+  world.see(sight({ figures: [{ id: 7, figure: { parts: [axe] } }], conditions: [{ id: 7, conditions: [Condition.WEAKNESS] }] }));
+  const { gear } = own();
+  assert.deepEqual([gear!.parts.map(({ name }) => name), gear!.conditions], [['axe'], [Condition.WEAKNESS]]);
+  const back = yard([0, 0]).world;
+  back.resume(world);
+  assert.equal(own(back).gear, gear);
+});
+
+test('others hold the bow for three seconds after a shot', () => {
+  const { world, around } = yard([0, 0]);
+  around.now = 1000;
+  world.see(sight({ things: [wearer(8, { figure: { parts: [axe] } })] }));
+  const shoots = () => world.others(around.now)[0]!.object.shoots === true;
+  assert.equal(shoots(), false);
+  world.fight(message<Fight>({ case: 'fight', value: { tick: 3, acts: [{ thing: 8, kind: Act_Kind.SHOOT }, { thing: 99, kind: Act_Kind.SHOOT }] } }));
+  const seen = [shoots()];
+  for (const passed of [2900, 200]) { around.now += passed; seen.push(shoots()); }
+  assert.deepEqual(seen, [true, true, false]);
+  world.fight(strikes(8));
+  assert.equal(shoots(), false, 'a blow is none');
 });
 
 // Fights.

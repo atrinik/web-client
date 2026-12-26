@@ -26,6 +26,8 @@ const FILES_MS = 15_000;
 const [SHEET_MS, AGAIN_MS, MOST_AGAIN_MS] = [15_000, 5000, 60_000];
 /** How many of these may be on their way at once, so that each has enough of a slow line, and how often to look whether another one may go. */
 const [MOST_SHEETS, TURN_MS] = [6, 10];
+/** How many looks with something worn are remembered. In a crowd each has its own, and all may change at any time. */
+const MOST_LOOKS = 1000;
 /** The line around people: a share of 256 of their own colour. */
 const OUTLINE = { shade: 165 } as const;
 
@@ -224,9 +226,12 @@ export class Figures {
     const taken = new Set(pieces.map(({ shape }) => places.get(shape)));
     const look: Look = { ...plain, parts: [...plain.parts!.filter(({ shape }) => !taken.has(places.get(shape))), ...pieces] };
     const key = JSON.stringify(look);
-    const same = this.#dressed.get(key);
-    if (!same) this.#dressed.set(key, look);
-    return same ?? look;
+    const same = this.#dressed.get(key) ?? look;
+    // Those that were asked for last stay longest.
+    this.#dressed.delete(key);
+    this.#dressed.set(key, same);
+    if (this.#dressed.size > MOST_LOOKS) this.#dressed.delete(this.#dressed.keys().next().value!);
+    return same;
   }
 
   /** Loads a picture of something worn, however often it takes. The library would leave the thing out meanwhile, and what was under it is gone. */
