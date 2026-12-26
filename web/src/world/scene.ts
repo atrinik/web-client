@@ -184,8 +184,6 @@ export class Scene implements Drawn {
   readonly #lying = new Set<number>();
   /** What shows through its cover, with the object that is its outline, or 0. */
   readonly #revealed = new Map<number, number>();
-  /** Doors that do not show through walls for now. */
-  #solid: ReadonlySet<number> = new Set();
   /** The upper halves of walls by their lower ones, and the other pieces of what is cut into some by the first. */
   readonly #upper = new Map<number, readonly number[]>();
   /** The pieces of roof that are shapes, by their objects. */
@@ -359,16 +357,6 @@ export class Scene implements Drawn {
       ...shown.outline.sprite, ...(pivot && { pivot: [pivot[0] + EDGE, pivot[1] + EDGE] }), z: drawn.z ?? 0, offset: drawn.offset ?? [0, 0], showThrough: 1, emissive: true, pickable: false,
       ...(drawn.footprint && { footprint: drawn.footprint }), ...(drawn.scale && { scale: drawn.scale }), ...(drawn.rotation && { rotation: drawn.rotation }),
     });
-  }
-
-  solid(doors: ReadonlySet<number>): void {
-    const show = (id: number, showThrough: number) => {
-      // Doors that lie flat never show through, and the renderer refuses it.
-      for (const half of [id, ...this.#upper.get(id) ?? []]) if (this.#world.get(half)?.anchor === 'standing') this.#world.update(half, { showThrough });
-    };
-    for (const id of doors) if (!this.#solid.has(id)) show(id, 0);
-    for (const id of this.#solid) if (!doors.has(id)) show(id, HIDDEN.door);
-    this.#solid = doors;
   }
 
   /** Takes an outline away. */
@@ -629,7 +617,6 @@ export class Scene implements Drawn {
     for (const map of [this.#surfaces, this.#shadows, this.#tiles, this.#placed, this.#upper, this.#roofed, this.#rocky, this.#hung, this.#actors, this.#figures, this.#waiting, this.#ground, this.#lying, this.#revealed, this.#large]) map.clear();
     this.#buildings.clear();
     this.#levels.clear();
-    this.#solid = new Set();
     this.#seen.clear();
     this.#figured = -Infinity;
     this.#sent.forget();
@@ -1041,7 +1028,7 @@ export class Scene implements Drawn {
     if (whole && !drawn) return;
     if (drawn) this.#fades.put(who ?? '', drawn, this.#shows(level, key, tile!, object, who, known !== undefined || atOnce, lost), now);
     // Faces can have neither several pictures nor another size.
-    if (drawn && kind === LayerKind.EFFECT && drawn.anchor === 'standing' && drawn.frame && !footprint && !object.double && !object.off
+    if (drawn && kind === LayerKind.EFFECT && drawn.anchor === 'standing' && drawn.frame && !footprint && !object.double && !object.off && !object.door
       && !(drawn.scale || drawn.rotation || drawn.glow || drawn.showThrough || drawn.emissive || drawn.overhead)) this.#hung.set(id, { input: drawn, text: '' });
     const placed = { id, level, x: tileX(key), y: tileY(key), object };
     this.#placed.set(id, placed);
@@ -1239,7 +1226,7 @@ export class Scene implements Drawn {
       ...(!flat && {
         z, offset: [right + (object.align ?? 0), down],
         ...(footprint && { footprint }),
-        ...((living || object.door) && { showThrough: living ? HIDDEN.living : HIDDEN.door }),
+        ...(living && { showThrough: HIDDEN.living }),
         ...(zoom && { scale: zoom }),
         // The game counts degrees anticlockwise, and Tilewright clockwise.
         ...(object.rotate && { rotation: -object.rotate }),

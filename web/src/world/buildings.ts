@@ -59,8 +59,6 @@ export class Buildings {
   /** What walls were found on a tile. */
   #known = new WeakMap<Tile, readonly Piece[] | undefined>();
   #lost = 0;
-  /** The whole pictures of doors that show only a part. */
-  readonly #doors = new Map<number, Pick<WorldObjectInput, 'frame' | 'pivot'>>();
   /** The walls over doors, by the doors. */
   readonly #frames = new Map<number, { readonly id: number; text: string }>();
 
@@ -75,14 +73,12 @@ export class Buildings {
   /** Forgets all of them; the world does so itself. */
   clear(): void {
     this.#built.clear();
-    this.#doors.clear();
     this.#frames.clear();
   }
 
   /** Forgets what an object was, and takes the wall over it away if it was a door. */
   remove(id: number): void {
     this.#built.delete(id);
-    this.#doors.delete(id);
     this.unframe(id);
   }
 
@@ -217,22 +213,6 @@ export class Buildings {
     };
   }
 
-  /** Leaves out the part of a door that the next wall hides, so that it does not show through that, or shows all of it again. */
-  #narrow(door: number, side: 'south' | 'east' | undefined): void {
-    const drawn = this.#world.get(door);
-    const { frame, pivot } = this.#doors.get(door) ?? drawn ?? {};
-    if (!frame || !pivot || drawn!.offset?.some((by) => by !== 0) || drawn!.rotation) return;
-    // What lies past the front corner of its tile, which is where art stands.
-    const [corner, past] = [pivot[0], frame.width - pivot[0]];
-    const part = corner <= 0 || past <= 0 ? undefined : side;
-    if (part === undefined) {
-      if (this.#doors.delete(door)) this.#world.update(door, { frame, pivot });
-      return;
-    }
-    this.#doors.set(door, { frame, pivot });
-    this.#world.update(door, part === 'south' ? { frame: { ...frame, width: corner }, pivot } : { frame: { ...frame, x: frame.x + corner, width: past }, pivot: [0, pivot[1]] });
-  }
-
   /** Lets the wall beside a door go on over it, and behind it if it is shut. */
   frame(door: number, face: string, level: number, x: number, y: number): void {
     const beside = (side: 'south' | 'east') => {
@@ -246,7 +226,6 @@ export class Buildings {
     const wall = south.count === east.count ? undefined : walls[0] ?? walls[1];
     const ends = walls[1] !== undefined;
     const shut = isShut(face);
-    this.#narrow(door, wall && shut && ends ? side : undefined);
     if (wall === undefined) return this.unframe(door);
     const from = shut ? 0 : LINTEL;
     const above = this.#above(wall.what, wall.top, level, x, y);

@@ -190,18 +190,6 @@ const one = (face: string, more: Partial<MapObject> = {}): MapObject => ({ layer
 const south = () => tileOf(one(SOUTH, { double: true }));
 
 
-test('a shut door shows nothing of itself behind the next wall, and all of itself again without that', () => {
-  const door = tileOf(one('door_wood1.111', { door: true }));
-  const { on, show } = look(SETS, { '0,0': south(), '1,0': door, '2,0': south() });
-  const width = () => on(1, 0).find((each) => !each['shapes'])!['frame'].width;
-  assert.equal(width(), 24);
-  const less = new Map([at(0, { '0,0': south(), '1,0': door })]);
-  show(less, new Map([at(0, { '2,0': tileOf() })]));
-  assert.equal(width(), 48);
-  const open = look(SETS, { '0,0': south(), '1,0': tileOf(one('door_wood1.112', { door: true })), '2,0': south() });
-  assert.deepEqual(open.on(1, 0).map((each) => each['shapes'] ? each['z'] : each['frame'].width).sort(), [45, 48], 'one sees through an open one');
-});
-
 test('stone is darker at its foot only where it stands on the ground', () => {
   const { on } = look(SETS, { '0,0': south(), '3,3': tileOf(one('fwall_stone.d.101', { double: true })) }, { '0,0': south(), '1,0': south(), '3,3': tileOf(one('fwall_stone.d.101', { double: true })) });
   const soft = (x: number, y: number, level: number) => on(x, y, level)[0]!['shapes'][0].soften > 0;

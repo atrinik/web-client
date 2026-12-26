@@ -551,7 +551,7 @@ What this client does, from looking at the art and at a running server. Nothing 
 
 **Limit:** under a floor two or more levels up, parts of that floor's level that do not connect to it are still sent, and then the level is not missing. What is above can still show there, unless the floor over the player is known. An estimate from the maps: about 1 in 100 such places underground, but most of those above ground, such as under the platform of the Wizards' Tower (`world_17_2`).
 
-**Limit:** only the front one of several things that show through is seen, so a player right behind a closed door does not show through the door. Doors in front of a hidden thing stop showing through walls for as long, so that it shows; a thing behind a creature stays hidden.
+**Limit:** only the front one of several things that show through is seen, so a thing behind a creature stays hidden.
 
 **Sight:** what the client remembers of ground and walls looks the same as what is in sight, so the look of a place does not change with every step. Lamps on remembered walls go on shining, even if they were put out or taken away meanwhile. A round fog around the player, dim and grey, covers what is far away: it begins 4 tiles before the nearest edge of the view, is full there, and glides along with the player. Only what was never seen is dark. While a roof is over the player, the storeys above cast the shadows they had when the player was last under the open sky, because the server takes them out of the view.
 

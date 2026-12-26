@@ -42,7 +42,6 @@ test('points of a picture are on what can be seen of it, and few', () => {
 /** Things of 10 by 10 pixels on a screen where a tile is 100 pixels. What `front` gives is in front there. */
 function look(things: Placed[], front: (x: number, y: number) => Placed | undefined, fixed: (placed: Placed) => boolean | undefined = () => false) {
   const shown = new Map<number, boolean>();
-  let doors: number[] = [];
   const art: Outline = { sprite: { frame: { x: 0, y: 0, width: 10 + 2 * EDGE, height: 10 + 2 * EDGE } } as Sprite, points: points(picture(...Array.from({ length: 10 }, () => '#'.repeat(10)))) };
   const all = [...things];
   const world: Drawn = {
@@ -53,12 +52,11 @@ function look(things: Placed[], front: (x: number, y: number) => Placed | undefi
     },
     outline: () => art,
     reveal: (id, how) => { if (how) shown.set(id, how.outline !== undefined); else shown.delete(id); },
-    solid: (ids) => (doors = [...ids]),
   };
   const finds = new Finds(world, fixed);
   const screen: Screen = { width: 1000, height: 1000, zoom: 1, place: ({ x, y }) => [x * 100, y * 100], pick: (x, y) => front(x, y) };
   finds.look(screen);
-  return { shown, doors: () => doors, finds, screen, all };
+  return { shown, finds, screen, all };
 }
 const at = (id: number, x: number, y: number, what = object(ITEM), level = 0): Placed => ({ id, level, x, y, object: what });
 const sword = at(1, 2, 2);
@@ -124,14 +122,6 @@ test('somebody who shows through a wall can be pointed at there, but not through
   assert.equal(under(at(9, 1, 1, object(WALL))), undefined, 'the wall is behind them');
   assert.equal(under(at(9, 3, 3, object(FLOOR))), undefined);
   assert.equal(under(at(9, 3, 3, object(WALL, { door: true }))), undefined);
-});
-
-test('a door in front does not show through walls while something behind it does', () => {
-  const { doors, finds, screen, all } = look([sword], () => at(9, 3, 3, object(WALL, { door: true })));
-  assert.deepEqual(doors(), [9]);
-  all.pop();
-  finds.look(screen);
-  assert.deepEqual(doors(), []);
 });
 
 test('many things are looked at a few at a time', () => {
@@ -220,29 +210,4 @@ test('an outline fits things that are turned, larger than a tile or animated', (
   const frames: AnimationEntry = { name: 'a', facings: 1, faces: [33, 60] };
   const moving = around([object(ITEM, { animated: { speed: 1, direction: 0, flags: 0, state: 0 } })], {}, 0, (face) => [face, 20], [frames, frames]);
   assert.deepEqual([moving.stand.offset, moving.line['pivot']], [[-7.5, 0], [24 + EDGE, 20 + EDGE]]);
-});
-
-test('both halves of a door change, and a flat one never', () => {
-  const { it, world } = scene([object(WALL, { door: true, double: true }), object(FLOOR, { door: true })]);
-  const flat = [...world.objects.values()].find((each) => each['anchor'] === 'ground')!;
-  const standing = () => [...world.objects.values()].filter((each) => each['anchor'] === 'standing');
-  assert.equal(standing().length, 2);
-  const all = new Set([...world.objects.keys()].filter((id) => it.find(id)));
-  it.solid(all);
-  assert.deepEqual(standing().map((each) => each['showThrough']), [0, 0]);
-  it.solid(new Set());
-  assert.deepEqual(standing().map((each) => each['showThrough']), [HIDDEN.door, HIDDEN.door]);
-  assert.equal(world.get(flat['id'])!['showThrough'], undefined);
-});
-
-test('doors show through walls again once nothing is behind them', () => {
-  const { it, world, show } = scene([object(WALL, { door: true })]);
-  const [id] = [...world.objects.keys()] as [number];
-  it.solid(new Set([id]));
-  assert.equal(world.get(id)!['showThrough'], 0);
-  it.solid(new Set());
-  assert.equal(world.get(id)!['showThrough'], HIDDEN.door);
-  it.solid(new Set([id]));
-  show([]);
-  it.solid(new Set());
 });

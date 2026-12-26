@@ -90,10 +90,10 @@ test('the frames of an animation hold still, however wide they are', () => {
   assert.deepEqual([pivot, offset, shadow !== undefined, contact !== undefined], [undefined, [0, 0], true, true]);
 });
 
-test('creatures and doors show through what hides them', () => {
+test('creatures show through what hides them, but doors do not', () => {
   const { show, drawn } = start();
   show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), object(WALL, 2), object(WALL + 7, 3, { door: true }), object(LIVING, 4)]) } }));
-  assert.deepEqual([1, 2, 3, 4].map((face) => drawn(face)[0]!['showThrough']), [undefined, undefined, HIDDEN.door, HIDDEN.living]);
+  assert.deepEqual([1, 2, 3, 4].map((face) => drawn(face)[0]!['showThrough']), [undefined, undefined, undefined, HIDDEN.living]);
 });
 
 test('things on a bridge stand on the bridge', () => {
@@ -1328,7 +1328,7 @@ test('the wall goes on behind a shut door, which stays its own picture', () => {
   const door = object(WALL, DOOR, { door: true });
   show(state(0, 0, { 0: { ...beside, '1,0': tile([door]) } }));
   const [picture, behind] = [on(1, 0).find((each) => !each['shapes'])!, on(1, 0).find((each) => each['shapes'])!];
-  assert.equal(picture['showThrough'], HIDDEN.door);
+  assert.equal(picture['showThrough'], undefined);
   assert.equal(scene.find(picture['id'])?.object.face, DOOR);
   assert.deepEqual([behind['z'], behind['shapes'][0].height, behind['shapes'][0].south, behind['pickable']], [0, 47.5, 'solid', false]);
   assert.ok(behind['rank'] < picture['rank'], 'a shut door is before all of it');
