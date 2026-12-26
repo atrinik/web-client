@@ -21,6 +21,7 @@ import { Bars } from './world/bars.ts';
 import { Signs } from './world/signs.ts';
 import { Overlay, type Spot } from './world/overlay.ts';
 import { Stage, type Amount } from './world/magic/stage.ts';
+import { Weather } from './world/magic/weather.ts';
 import { Mason } from './world/walls.ts';
 import { fixed, type SkyTime } from './world/sky.ts';
 import type { WorldSource } from './world/source.ts';
@@ -246,6 +247,7 @@ export class Game implements WorldView {
     this.#finds = new Finds(this.#scene, ({ level, x, y, object }) => this.#source.fixed(level, x, y, object));
     this.#scene.time = this.time;
     if (this.#source.magic) this.#scene.stage = new Stage(this.#world, (file) => renderer.effect(file), this.#source.magic);
+    if (this.#source.weather !== undefined) this.#scene.weather = new Weather(this.#world, (file) => renderer.effect(file));
     this.#scene.enchant(this.effects, performance.now());
     if (this.#source.ready) this.#source.view(this.canvas.clientWidth * devicePixelRatio / this.#zoom, this.canvas.clientHeight * devicePixelRatio / this.#zoom);
     while (this.#source.fill());
@@ -391,6 +393,7 @@ export class Game implements WorldView {
       rendering = false;
       // A burning blade goes with the picture that shows, so everybody has theirs before.
       scene.cast(Math.floor(now), performance.now());
+      scene.blow(this.#source.weather ?? '', Math.floor(now));
       rendering = true;
       renderer.submitWorld(world, { clockMillis: Math.floor(now) });
       renderer.render();

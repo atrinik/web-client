@@ -56,6 +56,8 @@ export interface WorldSource {
   signs?(now: number): ReadonlyMap<number, Sign>;
   /** What there is of magic, hits and conditions. Without it spells keep their pictures. */
   readonly magic?: Magic;
+  /** The name of the weather where the player is, if the server says what it is; empty for none. */
+  readonly weather?: string;
   /** The player is somewhere else, of which nothing can be shown yet. */
   readonly hidden?: boolean;
   /** Takes up more of the world that is there without a word from the server; nothing if there is no more for now. Without `all` only what the last time left. */

@@ -1,4 +1,5 @@
 import type { Effect, EffectInput, World } from '@seraphinastudios/tilewright-render';
+import type { Glow } from './lights.ts';
 import { LOOKS, type Look } from './looks.ts';
 import type { At, Magic } from './magic.ts';
 import type { Spell } from './names.ts';
@@ -28,6 +29,8 @@ export interface Ground {
   readonly subLayer?: number;
   /** How high the head is above the feet, if it is somebody. */
   readonly tall?: number;
+  /** The player sees the ground there now. Otherwise light would tell them what goes on. */
+  readonly inSight?: boolean;
   /** The other end, if it is as long as a blade. Its height counts from the same ground as `up`. */
   readonly to?: { readonly x: number; readonly y: number; readonly up: number };
 }
@@ -49,6 +52,8 @@ export class Stage {
   #amount: Amount = 'off';
   #isStill = false;
   #next = 1;
+  /** What gives light in the frame that was put last. */
+  glows: Glow[] = [];
 
   constructor(world: EffectWorld, make: (file: EffectInput) => Effect, magic: Magic) {
     [this.#world, this.magic] = [world, magic];
@@ -57,6 +62,9 @@ export class Stage {
       try { this.#effects.set(look as Look, make(file as EffectInput)); } catch (error) { console.warn(`no effect ${look}:`, error); }
     }
   }
+
+  /** Whether there is weather, and light from spells: with all of the effects only. */
+  get isFull(): boolean { return this.#amount === 'all'; }
 
   /** Whether effects show instead of the pictures of spells. */
   get isOn(): boolean { return this.#amount !== 'off'; }
@@ -80,11 +88,16 @@ export class Stage {
     this.#ending = this.#ending.filter(({ over }) => over > clock);
     // What happened while effects are off is forgotten.
     const happened = this.magic.happened(now);
+    this.glows = [];
+    const shines = (look: Look, { level, x, y, inSight }: Ground, key?: string) => {
+      if (this.isFull && inSight) this.glows.push({ look, level, x, y, ...(key !== undefined && { key }) });
+    };
     if (!this.isOn) return;
     const out = new Set(this.#burning.keys());
     for (const { key, look, at } of this.magic.lasting(now)) {
       const [ground, known] = [place(at), this.#burning.get(key)];
       if (!ground || (known && known.look !== look)) continue;
+      shines(look, ground, key);
       if (known) {
         out.delete(key);
         this.#move(known, ground);
@@ -99,6 +112,7 @@ export class Stage {
       if (!ground || !effect || (this.#isStill && LOOKS[look].isFlash)) continue;
       const id = this.#start(look, ground, clock);
       if (id === undefined) continue;
+      shines(look, ground);
       // Its length has its last particle in it. After an end the world forgets it by itself, and with its level or surface if they go first.
       const { lengthMillis, longestLifeMillis } = effect;
       this.#world.endEffect(id, clock + (lengthMillis ?? 0));
@@ -135,7 +149,7 @@ export class Stage {
     const { x, y, level, surface } = ground;
     const height = this.#height(ground, look);
     this.#world.setEffect(id, {
-      effect, position: [x + 0.5, y + 0.5], height, level, surface, startMillis: clock, ...(ground.to && { to: this.#tip(ground, height) }),
+      effect, position: [x + 0.5, y + 0.5], height, level, surface, startMillis: clock, importance: 1, ...(ground.to && { to: this.#tip(ground, height) }),
       ...(LOOKS[look].order === 'around' ? { rank: PEOPLE, subLayer: ground.subLayer ?? 0 } : { rank: FRONT }),
     });
     return id;

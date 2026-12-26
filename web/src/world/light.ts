@@ -64,6 +64,8 @@ export class Lighting {
   #moodFrom: Mood;
   #moodTo: Mood;
   #moodStart = 0;
+  /** How strong lamps are by the light of the sky, 1 in the dark. */
+  strength = 1;
 
   constructor(world: World, cover: Cover) {
     this.#world = world;
@@ -241,13 +243,14 @@ export class Lighting {
   }
 
   #place(lamps: ReadonlyMap<string, Lamp>, outdoors: boolean): void {
+    this.strength = outdoors ? this.#daylight.lamps : 1;
     for (const [name, { id }] of this.#lamps) if (!lamps.has(name)) {
       this.#world.setLight(id, null);
       this.#lamps.delete(name);
     }
     for (const [name, found] of lamps) {
       const { radius, strength } = lamp(found.radius);
-      const color = tone(found.color, strength * (outdoors ? this.#daylight.lamps : 1));
+      const color = tone(found.color, strength * this.strength);
       const text = JSON.stringify([found, color]);
       const known = this.#lamps.get(name);
       if (known?.text === text) continue;

@@ -12,7 +12,8 @@ import { asShape, mason, MATERIALS } from './kinds-table.ts';
 import { Grid } from '../src/world/grid.ts';
 import { fixed } from '../src/world/sky.ts';
 import { Stage } from '../src/world/magic/stage.ts';
-import type { At, Magic } from '../src/world/magic/magic.ts';
+import type { At, Lasting, Magic } from '../src/world/magic/magic.ts';
+import { Weather } from '../src/world/magic/weather.ts';
 
 const object = (layer: number, face: number, more: Partial<MapObject> = {}): MapObject => ({ layer, face, flags: 0, ...more });
 const tile = (objects: MapObject[], more: Partial<Tile> = {}): Tile => ({
@@ -2166,4 +2167,54 @@ test('a new picture of an item stands on its foot, in the size for the zoom and 
   scene.refresh(40);
   world.submit();
   assert.deepEqual([looks(3), looks(4)], [[[91, [9, 32], [1, 1]]], [[91, [9, 26], [2, 2]]]], 'and without the old outlines');
+});
+
+/** A scene with effects: a fire at tile 3,0 and whatever weather. */
+function outside(tiles: Tiles, roof: Structure) {
+  const it = start();
+  const fire: Lasting = { key: 'fire', look: 'ground-fire', at: { level: 0, x: 3, y: 0 } };
+  const magic: Magic = { told() {}, lasting: () => [fire], happened: () => [] };
+  const make = (file: unknown) => ({ file, lengthMillis: 100, longestLifeMillis: 100 }) as never;
+  it.scene.stage = new Stage(it.world as unknown as World, make, magic);
+  it.scene.weather = new Weather(it.world as unknown as World, make);
+  it.scene.enchant('all', 0);
+  const at = state(0, 0, { 0: tiles });
+  it.cover.apply(roof, at);
+  it.show(at);
+  const frame = (clock: number, weather = '') => { it.scene.cast(clock, clock); it.scene.blow(weather, clock); };
+  const lights = () => [...it.world.set['setLight']?.entries() ?? []].filter(([id, light]) => (id as number) >= 1 << 20 && light).length;
+  const snow = () => [...it.world.effects.entries()].filter(([id]) => id >= 1 << 20).length;
+  return { ...it, frame, lights, snow };
+}
+const meadow = (more: Tiles = {}): Tiles => ({ ...Object.fromEntries(Array.from({ length: 49 }, (_, i) => [`${(i % 7) - 3},${Math.floor(i / 7) - 3}`, tile([object(FLOOR, 1)])])), ...more });
+
+test('a spell gives light where the player sees the ground, and in the fog it does not tell of itself', () => {
+  const seen = outside(meadow(), over(0));
+  seen.frame(0);
+  assert.equal(seen.lights(), 1);
+  for (const there of [tile([object(FLOOR, 1)], { fog: true }), tile([])]) {
+    const dark = outside(meadow({ '3,0': there }), over(0));
+    dark.frame(0);
+    assert.equal(dark.lights(), 0);
+  }
+  for (const amount of ['few', 'still', 'off'] as const) {
+    const less = outside(meadow(), over(0));
+    less.scene.enchant(amount, 0);
+    less.frame(0, 'snow_light');
+    assert.deepEqual([less.lights(), less.snow()], [0, 0], amount);
+  }
+});
+
+test('snow falls under the open sky, fog lies where the server says, and both go with the setting', () => {
+  const open = outside(meadow(), over(0));
+  open.frame(0, 'snow_light');
+  assert.ok(open.snow() > 0);
+  open.scene.enchant('few', 20);
+  open.frame(20, 'snow_light');
+  assert.ok([...open.world.effects.values()].filter(({ rank }) => rank === 6).every(({ end }) => end === 20), 'it stops softly');
+  const hall = outside(meadow(), over(255));
+  hall.frame(0, 'snow_light');
+  assert.equal(hall.snow(), 0);
+  hall.frame(20, 'fog');
+  assert.ok(hall.snow() > 0);
 });

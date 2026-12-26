@@ -1,0 +1,65 @@
+{
+  "format": "tilewright.effect/1",
+  "name": "fog",
+  "still": 9000,
+  "emitters": [
+    {
+      "name": "banks",
+      "births": {
+        "per_second": 0.02
+      },
+      "life": [
+        14000,
+        20000
+      ],
+      "from": {
+        "disc": 0.564
+      },
+      "height": 14,
+      "out": [
+        0.05,
+        0.16
+      ],
+      "aim": {
+        "toward": [
+          1,
+          -0.4
+        ],
+        "spread": 0.12
+      },
+      "sway": {
+        "tiles": 0.3,
+        "per_second": 0.05
+      },
+      "size": [
+        [
+          0,
+          110
+        ],
+        [
+          1,
+          170
+        ]
+      ],
+      "color": [
+        [
+          0,
+          "#c8d0d800"
+        ],
+        [
+          0.3,
+          "#c8d0d82a"
+        ],
+        [
+          0.7,
+          "#c8d0d82a"
+        ],
+        [
+          1,
+          "#c8d0d800"
+        ]
+      ],
+      "lit": true
+    }
+  ]
+}

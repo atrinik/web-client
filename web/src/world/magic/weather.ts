@@ -1,0 +1,130 @@
+import type { Effect, EffectInput } from '@seraphinastudios/tilewright-render';
+import fog from './skies/fog.json' with { type: 'json' };
+import snow from './skies/snow.json' with { type: 'json' };
+import type { EffectWorld } from './stage.ts';
+
+/** What the names of a server look like. It has more of them, but no place that players come to has those. */
+const KINDS: ReadonlyMap<string, { readonly file: object; /** It comes from the sky, so there is none under a roof. */ readonly falls: boolean }> = new Map([['snow_light', { file: snow, falls: true }], ['fog', { file: fog, falls: false }]]);
+/** The sides of the squares of open land, in tiles: one effect for each, and small ones only beside roofs. */
+const SIDES = [8, 4, 2, 1] as const;
+/** As wide as a square of side 1, a circle has this radius. */
+const ROUND = 0.564;
+/** The most at once; with what magic has, the renderer takes them all. */
+const MOST = 400;
+/** The effects of magic have numbers far below. */
+const FIRST = 1 << 20;
+
+/** A tile on which weather can fall, or not. */
+export interface Land {
+  readonly level: number;
+  /** Tiles around which to look: the nearest get theirs first. */
+  readonly x: number;
+  readonly y: number;
+  /** How far from there. */
+  readonly reach: number;
+  /** Whether any of it is known. */
+  has(x: number, y: number): boolean;
+  /** Whether something is known to be over it, which only matters for what falls. */
+  isCovered(x: number, y: number): boolean;
+}
+
+/** The file for a square of so many tiles: as dense as for one. */
+export function widened(file: object, side: number): EffectInput {
+  const { emitters, ...rest } = structuredClone(file) as { emitters: { births: { per_second: number }; from?: object }[] };
+  for (const each of emitters) {
+    each.births.per_second = Math.round(each.births.per_second * side * side * 1000) / 1000;
+    each.from = { disc: side * ROUND };
+  }
+  return { ...rest, emitters } as unknown as EffectInput;
+}
+
+interface Patch { readonly id: number; readonly level: number }
+
+/**
+ * Snow and fog. It falls on fixed squares of the map, each with a seed of its own, so it stays where it is while the player walks,
+ * and is the same again when they come back.
+ */
+export class Weather {
+  readonly #world: EffectWorld;
+  readonly #effects = new Map<string, readonly Effect[]>();
+  readonly #patches = new Map<string, Patch>();
+  #kind = '';
+  /** The clock at which it began: with a new place it has always been there. */
+  #since = 0;
+  #isNew = true;
+  #next = FIRST;
+
+  constructor(world: EffectWorld, make: (file: EffectInput) => Effect) {
+    this.#world = world;
+    for (const [name, { file }] of KINDS) {
+      try { this.#effects.set(name, SIDES.map((side) => make(widened(file, side)))); } catch (error) { console.warn(`no effect ${name}:`, error); }
+    }
+  }
+
+  get count(): number { return this.#patches.size; }
+
+  /** Whether a name shows at all, and then whether it falls from the sky. */
+  falls(name: string): boolean | undefined { return this.#effects.has(name) ? KINDS.get(name)!.falls : undefined; }
+
+  /** Shows the weather with this name over the land of each level, or none. */
+  show(name: string, lands: Iterable<Land>, clock: number): void {
+    const kind = this.#effects.has(name) ? name : '';
+    if (kind !== this.#kind) {
+      for (const { id } of this.#patches.values()) this.#world.endEffect(id, clock);
+      this.#patches.clear();
+      [this.#kind, this.#since] = [kind, this.#isNew ? 0 : clock];
+    }
+    this.#isNew = false;
+    const effects = this.#effects.get(kind);
+    if (!effects) return;
+    const squares = [...lands].flatMap((land) => squaresOf(land)).sort((a, b) => a.far - b.far).slice(0, MOST);
+    const out = new Set(this.#patches.keys());
+    for (const { key, level, x, y, size } of squares) {
+      if (out.delete(key)) continue;
+      const [id, side] = [this.#next++, SIDES[size]!];
+      this.#patches.set(key, { id, level });
+      this.#world.setEffect(id, { effect: effects[size]!, position: [x + side / 2, y + side / 2], level, rank: 6, startMillis: this.#since, seed: seedOf(x, y), importance: 0 });
+    }
+    for (const key of out) this.#take(key);
+  }
+
+  /** Takes away at once what is on levels that are gone. */
+  drop(isGone: (level: number) => boolean): void {
+    for (const [key, { level }] of this.#patches) if (isGone(level)) this.#take(key);
+  }
+
+  /** Forgets a place. */
+  clear(): void {
+    this.drop(() => true);
+    [this.#kind, this.#isNew] = ['', true];
+  }
+
+  #take(key: string): void {
+    this.#world.setEffect(this.#patches.get(key)!.id, null);
+    this.#patches.delete(key);
+  }
+}
+
+interface Square { readonly key: string; readonly level: number; readonly x: number; readonly y: number; readonly size: number; readonly far: number }
+
+function squaresOf(land: Land): Square[] {
+  const { level, reach } = land;
+  const found: Square[] = [];
+  const split = (x: number, y: number, size: number): void => {
+    const side = SIDES[size]!;
+    let [covered, known] = [0, false];
+    for (let dy = 0; dy < side; dy += 1) for (let dx = 0; dx < side; dx += 1) {
+      if (land.isCovered(x + dx, y + dy)) covered += 1;
+      else known ||= land.has(x + dx, y + dy);
+    }
+    if (!known) return;
+    if (covered === 0) found.push({ key: `${level} ${x} ${y} ${side}`, level, x, y, size, far: Math.hypot(x + side / 2 - land.x, y + side / 2 - land.y) });
+    else for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) split(x + (dx * side) / 2, y + (dy * side) / 2, size + 1);
+  };
+  const [side] = SIDES;
+  const first = (at: number) => Math.floor((at - reach) / side) * side;
+  for (let y = first(land.y); y <= land.y + reach; y += side) for (let x = first(land.x); x <= land.x + reach; x += side) split(x, y, 0);
+  return found;
+}
+
+const seedOf = (x: number, y: number): number => (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0;
