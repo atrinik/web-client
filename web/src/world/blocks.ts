@@ -6,6 +6,8 @@ const CORNERS: Readonly<Record<Corner, Point>> = { back: [0, 0], right: [1, 0], 
 const AROUND: readonly Corner[] = ['back', 'right', 'front', 'left'];
 /** Flat pieces of a round side. Two of them share a face of the top. */
 const STEPS = 4;
+/** Art pixels by which an upright side goes on below its foot, as the shapes of Tilewright do: the picture of the floor that it stands on reaches a little past the edge of its tile. */
+const INTO = 1;
 
 /** The form of a block seen from above: all of its tile, or without a corner, cut straight or round. */
 export interface Form { readonly without?: Corner; readonly round?: boolean }
@@ -103,12 +105,10 @@ export interface Upright {
   readonly normals: readonly [Point, Point];
   readonly lights: readonly [number, number];
   readonly lightTile: Point;
-  /** Art pixels by which its foot goes on into the ground. */
-  readonly into?: number;
 }
 
 /** The faces of such a side, which is `height` high as a whole. The art starts anew where it ends. */
-export function upright(sides: Sides, height: number, base: number, { from, to, along, low, way, normals, lights, lightTile, into: deeper = 0 }: Upright): readonly FaceInput[] {
+export function upright(sides: Sides, height: number, base: number, { from, to, along, low, way, normals, lights, lightTile }: Upright): readonly FaceInput[] {
   const out: FaceInput[] = [];
   const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
   const start = Math.min(((along % sides.tiles) + sides.tiles) % sides.tiles, sides.tiles - length);
@@ -118,7 +118,7 @@ export function upright(sides: Sides, height: number, base: number, { from, to, 
     const into = (base + foot) % sides.rise;
     const head = Math.min(height, foot + sides.rise - into);
     const [u0, u1, v0, v1] = [start / sides.tiles, (start + length) / sides.tiles, 1 - (into + head - foot) / sides.rise, 1 - into / sides.rise];
-    const end = foot === 0 ? 0 - deeper : foot;
+    const end = foot === 0 ? -INTO : foot;
     out.push({
       ...sides[way], corners: [[...from, head], [...to, head], [...to, end], [...from, end]], uvs: [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
       ...(left[0] === right[0] && left[1] === right[1] ? { normal: left } : { normals: [left, right, right, left] as const }),
