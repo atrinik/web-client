@@ -10,7 +10,7 @@ export interface Holder {
   /** The number of a picture, once there are any. */
   face(image: string): number | undefined;
   note(text: string): void;
-  /** Tells it in large words. */
+  /** Tells of a new level, in large words. */
   announce(text: string): void;
 }
 

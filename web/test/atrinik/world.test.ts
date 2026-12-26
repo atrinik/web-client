@@ -743,6 +743,24 @@ test('numbers show where somebody was hit, and those on the player as their own'
   ]);
 });
 
+test('a fight gives its effects to whoever is in it, and a death only shows if it came with a blow', () => {
+  const { world, around } = yard([0, 0]);
+  const looks = () => world.magic.happened(around.now).map(({ look }) => look).sort();
+  for (const id of [9, 10, 11]) world.see(comesTo(id, 8.5, id));
+  looks();
+  world.fight(message<Fight>({ case: 'fight', value: { tick: 5, hits: [{ by: 7, on: 9, result: Hit_Result.HIT, amount: 3 }, { by: 7, on: 10, result: Hit_Result.HIT, amount: 3 }, { by: 9, on: 7, result: Hit_Result.MISSED }, { by: 7, on: 7, result: Hit_Result.HEALED, amount: 4 }] } }));
+  assert.deepEqual(looks(), ['blood', 'blood', 'heal', 'hit-sparks', 'hit-sparks']);
+  see(world, { tick: 5, gone: [9, 11] });
+  assert.deepEqual(looks(), ['fall'], 'the other one only went away');
+  see(world, { tick: 6, gone: [10] });
+  assert.deepEqual(looks(), []);
+  world.fight(message<Fight>({ case: 'fight', value: { tick: 7, acts: [{ thing: 7, kind: Act_Kind.CAST }, { thing: 99, kind: Act_Kind.CAST }], shots: [{ from: position(0, 4.5, 6.5), to: position(0, 12.5, 6.5), ticks: 10, image: 'bullet.101', animation: 'bullet' }] } }));
+  assert.deepEqual(world.magic.happened(around.now).map(({ look, at }) => [look, at]), [['cast', { who: 'self' }]], 'nobody out of sight casts');
+  assert.deepEqual([...world.magic.lasting(around.now)].map(({ look }) => look), ['magic-bolt']);
+  world.arrived(arrived(0, 10.5, 10.5));
+  assert.deepEqual([...world.magic.lasting(around.now)], []);
+});
+
 test('the player looks at whom they strike, also while walking, but only from near', () => {
   const { world, walk, around } = yard([1, 0]);
   const own = () => tile(world, 0, world.state!.player.x, world.state!.player.y)!.objects.get(LayerKind.LIVING)!.animated!.direction;

@@ -11,6 +11,7 @@ import { Flights } from './flights.ts';
 import { gearAfter, gearOf } from './gear.ts';
 import { Finds, type Found } from './found.ts';
 import { isSameLook, Others, SPEED, type Being, type Look } from './others.ts';
+import { AtrinikMagic, type Seen } from './magic.ts';
 import type { Pack } from './pack.ts';
 import type { Pieces } from './pieces.ts';
 import { clear, remembered, SIGHT } from './sight.ts';
@@ -120,6 +121,9 @@ export class World implements WorldSource {
   #walking: Arrived['walking'];
   readonly #others = new Others();
   readonly #flights = new Flights();
+  readonly magic = new AtrinikMagic(this.#company());
+  /** Whom the player's fights have hurt in this tick of the server. */
+  #hurt: { readonly tick: number; readonly who: Set<number> } = { tick: 0, who: new Set() };
   /** Those who were drawn last, and how. */
   #met: ReadonlyMap<number, { readonly look: Look; readonly direction: number; readonly flags: number; readonly shoots: boolean; readonly object: MapObject }> = new Map();
   /** Whose picture it is. */
@@ -242,6 +246,8 @@ export class World implements WorldSource {
     this.#bodies.clear();
     this.#others.clear();
     this.#flights.clear();
+    this.magic.clear();
+    this.#hurt = { tick, who: new Set() };
     this.finds.clear();
     this.#others.heard(tick, this.#link.now());
     // The player's own may be less, with much to carry.
@@ -294,6 +300,9 @@ export class World implements WorldSource {
       bodies = true;
     }
     for (const id of gone) {
+      // Whoever goes in the very tick of a blow has died of it. Of other deaths the server does not tell.
+      const last = this.#hurt.tick === tick && this.#hurt.who.has(id) ? this.#others.get(id) : undefined;
+      if (last) this.magic.dies(last.at, now);
       this.#others.forget(id);
       this.finds.forget(id);
       bodies = this.#bodies.delete(id) || bodies;
@@ -303,6 +312,7 @@ export class World implements WorldSource {
       if (id === this.#id) this.ownLook = { ...this.#ownLook, gear: gearAfter(this.#ownLook.gear, news) };
       else this.#others.changes(id, news);
     }
+    this.magic.saw();
     this.player?.saw?.();
     if (bodies) this.#atlas.bodies = this.#bodies.values();
     if (bodies || tiles.length > 0) this.#solids += 1;
@@ -322,14 +332,18 @@ export class World implements WorldSource {
   }
 
   /** Shows what happened in a fight. Nothing else follows from it. */
-  fight({ hits, acts, shots }: Fight): void {
+  fight({ tick, hits, acts, shots }: Fight): void {
     const now = this.#link.now();
-    for (const shot of shots) if (shot.from && shot.to) this.#flights.add(shot, this.#missile(shot, facingOf(shot.to.x - shot.from.x, shot.to.y - shot.from.y)), now);
+    for (const shot of shots) if (shot.from && shot.to) {
+      this.#flights.add(shot, this.#missile(shot, facingOf(shot.to.x - shot.from.x, shot.to.y - shot.from.y)), now);
+      this.magic.flies(shot, this.#pack?.animation(shot.animation) === undefined ? shot.image || shot.animation : shot.animation, now);
+    }
     for (const { thing, kind } of acts) {
       if (kind === Act_Kind.SHOOT) {
         if (thing === this.#id) this.shot = now;
         else this.#others.shoots(thing, now);
       }
+      if (kind === Act_Kind.CAST && this.look(thing)) this.magic.casts(this.#called(thing), now);
       // Nobody jumps forward to shoot or cast.
       const look = this.look(thing);
       const shows = kind === Act_Kind.STRIKE || ((kind === Act_Kind.SHOOT || kind === Act_Kind.CAST) && look !== undefined && (this.#pack?.strikes(this.#animationOf(look).animation) ?? 0) > 0);
@@ -337,13 +351,36 @@ export class World implements WorldSource {
       if (thing === this.#id) this.#struck = now;
       else this.#others.strikes(thing, now);
     }
-    const shown = hits.flatMap(({ on, result, amount }): Hit[] => {
+    if (this.#hurt.tick !== tick) this.#hurt = { tick, who: new Set() };
+    const shown = hits.flatMap(({ on, result, amount, damage }): Hit[] => {
       const isOwn = on === this.#id;
       const at = isOwn ? this.walk.shown(now) : this.#others.get(on)?.at;
       const kind = result === Hit_Result.HIT ? 'damage' : result === Hit_Result.MISSED ? 'miss' : result === Hit_Result.HEALED ? 'heal' : undefined;
+      if (at && result === Hit_Result.HEALED) this.magic.heals(this.#called(on), now);
+      if (at && result === Hit_Result.HIT) {
+        const { animation, image } = this.look(on) ?? NOBODY;
+        this.magic.hurts(at, damage, animation || image || STAND_IN, now);
+        this.#hurt.who.add(on);
+      }
       return at && kind ? [{ x: at.x / UNITS_PER_TILE - 0.5, y: at.y / UNITS_PER_TILE - 0.5, level: at.level, kind, value: amount, isOwn }] : [];
     });
     if (shown.length > 0 && this.#state) this.shows?.({ state: this.#state, reset: false, changed: new Map(), hits: shown }, new Set());
+  }
+
+  /** What the scene calls somebody. */
+  #called(id: number): string { return id === this.#id ? 'self' : `${id}`; }
+
+  /** Everybody who can show an effect. */
+  #company(): { readonly spot: Spot; everybody(): Iterable<Seen> } {
+    const spot = () => this.walk.spot;
+    const [others, own] = [() => this.#others, () => this.#ownLook.gear];
+    return {
+      get spot() { return spot(); },
+      *everybody() {
+        yield { who: 'self', at: spot(), gear: own() };
+        for (const { id, at } of others().all()) yield { who: `${id}`, at, gear: others().look(id)?.gear };
+      },
+    };
   }
 
   /** Somebody in sight, and all of them. */
