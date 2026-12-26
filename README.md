@@ -188,6 +188,9 @@ something identified, let the priest Conuld end a weakness, and learn a spell fr
 a wand and spells, throw daggers, read a scroll, drink a potion and heal each other, also over a cut and a new start of the server. It needs the same two, and the command gets the word
 `archers`, `again` or `hurt`. The head of `e2e/shots.ts` says what the characters are to have then.
 
+`npm run e2e:gear -- chromium` dresses two people on the new server, who see each other in it, change clothes, shoot and come back after a cut. The server's world needs looks,
+and the page `npm run fetch-figures`. It needs the same two variables, and the head of `e2e/gear.ts` says what the command is to put on whom.
+
 The gateway's `-record DIRECTORY` keeps what a local server sends, for decoder
 tests. Use it with throwaway accounts only.
 

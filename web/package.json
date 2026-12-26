@@ -23,6 +23,7 @@
     "e2e:talks": "node e2e/talks.ts",
     "e2e:trade": "node e2e/trade.ts",
     "e2e:shots": "node e2e/shots.ts",
+    "e2e:gear": "node e2e/gear.ts",
     "pack-art": "node tools/pack-art.mjs",
     "fetch-figures": "node tools/fetch-figures.mjs",
     "fetch-materials": "node tools/fetch-materials.mjs",
@@ -40,7 +41,7 @@
     "wrangler": "^4.177.0"
   },
   "dependencies": {
-    "@atrinik/play-protocol": "https://github.com/atrinik/protocol/releases/download/v2.42.0/atrinik-play-protocol-2.42.0.tgz",
+    "@atrinik/play-protocol": "https://github.com/atrinik/protocol/releases/download/v2.43.0/atrinik-play-protocol-2.43.0.tgz",
     "@preact/signals": "^2.12.0",
     "@seraphinastudios/tilewright-pack": "https://github.com/seraphinastudios/tilewright-world/releases/download/v0.41.0/seraphinastudios-tilewright-pack-0.41.0.tgz",
     "@seraphinastudios/tilewright-render": "https://github.com/seraphinastudios/tilewright-renderer/releases/download/v1.76.0/seraphinastudios-tilewright-render-1.76.0.tgz",

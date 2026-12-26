@@ -1,5 +1,7 @@
 import { UNITS_PER_TILE } from '@seraphinastudios/tilewright-pack/walk';
 import { Thing_Kind, type Health, type Moved, type Thing } from '@atrinik/play-protocol';
+import type { Gear } from '../assets/looks.ts';
+import { gearAfter, gearOf, type News } from './gear.ts';
 import { spotOf, STEP_MS, type Spot } from './walk.ts';
 
 /** Others are drawn this many ticks late, so that one message that is lost or late does not show. */
@@ -54,8 +56,8 @@ interface Sample extends Spot {
   /** Another one means that they were taken here and did not walk. */
   readonly key: number;
 }
-/** What somebody looks like, with the names of their pictures. */
-export interface Look { readonly name: string; readonly image: string; readonly animation: string; readonly isCreature: boolean }
+/** What somebody looks like, with the names of their pictures, and what they wear if the server tells. */
+export interface Look { readonly name: string; readonly image: string; readonly animation: string; readonly isCreature: boolean; readonly gear?: Gear | undefined }
 /** What a fight needs to know of somebody, by the last word of the server. */
 export interface Being {
   readonly id: number;
@@ -80,8 +82,9 @@ interface Person {
   /** When they were last drawn, and the tick of their last movement then. */
   drawn: number;
   walked: number;
-  /** When they last struck. */
+  /** When they last struck, and when they last shot. */
   struck: number;
+  shot: number;
 }
 
 /** Somebody as they are to be drawn now. */
@@ -93,11 +96,12 @@ export interface Shown extends Spot {
   readonly key: number;
   readonly facing: number;
   readonly moving: boolean;
-  /** When they last struck. */
+  /** When they last struck, and when they last shot. */
   readonly struck: number;
+  readonly shot: number;
 }
 
-const isSame = (a: Look, b: Look): boolean => a.name === b.name && a.image === b.image && a.animation === b.animation && a.isCreature === b.isCreature;
+export const isSameLook = (a: Look, b: Look): boolean => a.name === b.name && a.image === b.image && a.animation === b.animation && a.isCreature === b.isCreature && a.gear === b.gear;
 const STILL = { x: 0, y: 0, since: -Infinity };
 const apart = (a: Spot, b: Spot): number => Math.hypot(a.x - b.x, a.y - b.y) / UNITS_PER_TILE;
 /** Whether a creature goes from one place to the other by itself, and is not pushed there. */
@@ -129,12 +133,13 @@ export class Others {
   clear(): void { this.#people.clear(); }
 
   /** Somebody comes into sight, or looks different now. */
-  see(tick: number, { id, kind, name, image, animation, position, facing, healthPercent = 0, danger = 0, canBeAttacked = false, canTalk = false }: Pick<Thing, 'id' | 'kind' | 'name' | 'image' | 'animation' | 'position' | 'facing'> & Partial<Thing>, now: number): void {
+  see(tick: number, { id, kind, name, image, animation, position, facing, healthPercent = 0, danger = 0, canBeAttacked = false, canTalk = false, figure, conditions }: Pick<Thing, 'id' | 'kind' | 'name' | 'image' | 'animation' | 'position' | 'facing'> & Partial<Thing>, now: number): void {
     const known = this.#people.get(id);
-    const look: Look = { name, image, animation, isCreature: kind === Thing_Kind.CREATURE };
+    const gear = gearOf(known?.look.gear, { figure, conditions });
+    const look: Look = { name, image, animation, isCreature: kind === Thing_Kind.CREATURE, ...(gear && { gear }) };
     const being = { name, isCreature: look.isCreature, canBeAttacked, canTalk, danger, health: healthPercent };
-    if (known) [known.look, known.being] = [isSame(known.look, look) ? known.look : look, being];
-    else this.#people.set(id, { look, being, paces: [0, 0], samples: [], glide: STILL, drawn: -Infinity, walked: -Infinity, struck: -Infinity });
+    if (known) [known.look, known.being] = [isSameLook(known.look, look) ? known.look : look, being];
+    else this.#people.set(id, { look, being, paces: [0, 0], samples: [], glide: STILL, drawn: -Infinity, walked: -Infinity, struck: -Infinity, shot: -Infinity });
     this.move(tick, { id, position, facing }, now, true);
   }
 
@@ -166,6 +171,19 @@ export class Others {
   hurt({ id, percent }: Pick<Health, 'id' | 'percent'>): void {
     const person = this.#people.get(id);
     if (person) person.being = { ...person.being, health: percent };
+  }
+
+  /** They wear something else now, or are in another state. */
+  changes(id: number, news: News): void {
+    const person = this.#people.get(id);
+    if (!person) return;
+    const gear = gearAfter(person.look.gear, news);
+    if (gear !== person.look.gear) person.look = { ...person.look, gear };
+  }
+
+  shoots(id: number, now: number): void {
+    const person = this.#people.get(id);
+    if (person) person.shot = now;
   }
 
   strikes(id: number, now: number): void {
@@ -213,7 +231,7 @@ export class Others {
       const left = this.#left(person, now);
       person.drawn = now;
       if (moving) person.walked = at;
-      return { id, key, level, x: x + person.glide.x * left, y: y + person.glide.y * left, facing, look: person.look, struck: person.struck, moving: moving || (left > 0 && !person.look.isCreature) || at - person.walked < LINGER };
+      return { id, key, level, x: x + person.glide.x * left, y: y + person.glide.y * left, facing, look: person.look, struck: person.struck, shot: person.shot, moving: moving || (left > 0 && !person.look.isCreature) || at - person.walked < LINGER };
     });
   }
 }
