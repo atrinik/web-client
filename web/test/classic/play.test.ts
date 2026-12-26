@@ -350,4 +350,8 @@ test('a waiting press holds the fight back unseen, and slots make a wand ready o
   assert.equal(play.fires(wand), false);
   stats((packet) => packet.u8(113).u32(4));
   assert.equal(play.fires(wand), true);
+  assert.equal(play.world.shot, undefined, 'spells are no shots');
+  play.firing.press(4);
+  context.mock.timers.tick(1100);
+  assert.ok(Math.abs(play.world.shot! - performance.now()) < 1000, 'using it is');
 });

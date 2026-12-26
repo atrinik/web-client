@@ -7,6 +7,7 @@ import { loadDirectory, type ServerEntry } from './net/directory.ts';
 import { loadPage, Version } from './net/version.ts';
 import { music } from './music.ts';
 import { NAMES, renderers, type Backend } from './renderer.ts';
+import { wornBy } from './play/worn.ts';
 import { partFor } from './servers.ts';
 import { change, settings, type Settings } from './settings.ts';
 import { Characters, Login, Servers } from './ui/entrance.tsx';
@@ -52,7 +53,9 @@ const surroundings: Surroundings = {
     return () => clearTimeout(timer);
   },
   world(play, library, failed) {
+    const worn = play.inventory && wornBy(play.inventory);
     const game = new Game(play.world, play.moving, options(), {
+      worn: () => worn?.value,
       hover: (text) => (play.hover.value = text),
       target: () => {
         const target = play.combat?.target.value;

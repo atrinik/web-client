@@ -7,6 +7,7 @@ import { Inventory } from '../../src/classic/play/inventory.ts';
 import type { Items } from '../../src/classic/play/items.ts';
 import { Flag, GROUND, Type, type Item } from '../../src/play/items.ts';
 import { Stat } from '../../src/play/stats.ts';
+import { wornBy } from '../../src/play/worn.ts';
 
 const BLANK: Omit<Item, 'id'> = { place: 77, flags: 0, weight: 500, face: 0, name: 'thing', count: 1, type: 0, subtype: 0, level: 0, cost: 0, path: 0, aims: 0, experience: 0, text: '' };
 const item = (id: number, rest: Partial<Item> = {}): Item => ({ ...BLANK, id, ...rest });
@@ -64,4 +65,16 @@ test('the outfit puts on, takes off and names its places', () => {
   assert.match(did[1]!, /^put on/);
   outfit.landed.value = helm;
   assert.deepEqual(outfit.landed.value, helm);
+});
+
+test('what others can see of the outfit is told by its places, first a cloak and then armour', () => {
+  const names = ['Amulet', 'Helm', 'Cloak', 'Weapon', 'Armour', 'Shield', 'Bracers', 'Belt', 'Gauntlets', 'Right ring', 'Trousers', 'Left ring', 'Ranged', 'Boots', 'Ammunition', 'Light', 'Skill item'];
+  const own = names.map((name, at) => item(at + 1, { name, face: at + 100, flags: Flag.WORN }));
+  // The server may name an item that has just gone.
+  const stats = new Map(names.map((name, at) => [PLACES.find((place) => place.name === name)!.stat, name === 'Shield' ? 999 : at + 1]));
+  const dressing = { equipment: new Equipment(own, stats), change: signal(undefined), landed: signal(undefined) };
+  const inventory = new Inventory({ own, get: () => undefined } as unknown as Items, dressing as unknown as Dressing, () => stats, () => {});
+  assert.deepEqual(wornBy(inventory).value.map(({ slot, face }) => [slot, names[face - 100]]), [
+    ['cloak', 'Cloak'], ['body', 'Armour'], ['legs', 'Trousers'], ['feet', 'Boots'], ['neck', 'Amulet'], ['head', 'Helm'], ['hands', 'Gauntlets'], ['weapon', 'Weapon'], ['ranged', 'Ranged'],
+  ]);
 });

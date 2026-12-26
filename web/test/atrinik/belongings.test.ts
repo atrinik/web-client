@@ -8,6 +8,7 @@ import { Belongings, type Asked } from '../../src/atrinik/belongings.ts';
 import { coins } from '../../src/atrinik/facts.ts';
 import type { Found } from '../../src/atrinik/found.ts';
 import type { Pile, Shelf, Thing } from '../../src/play/inventory.ts';
+import { wornBy } from '../../src/play/worn.ts';
 
 type Message = NonNullable<Parameters<typeof encodeServer>[0]['message']>;
 /** As it comes from the server, which also shows that it may say so. */
@@ -310,4 +311,16 @@ test('refusals say what is wrong in plain words', () => {
 
 test('money shows as the fewest coins', () => {
   assert.deepEqual([0n, 1n, 100n, 10_203n, 1_000_000n, 1_230_000_000n].map(coins), ['none', '1 copper', '1 silver', '1 gold, 2 silver, 3 copper', '1 jade', '12 amber, 3 mithril']);
+});
+
+test('what others can see is told by its places, and changes with the inventory', () => {
+  // Pictures have the length of their name for a number here.
+  const on = (id: number, slot: Slot) => item(id, 'x'.repeat(id), ItemGroup.CLOTHING, { fits: slot, worn: slot });
+  const slots = [Slot.RANGED, Slot.WEAPON, Slot.SHIELD, Slot.HANDS, Slot.HEAD, Slot.NECK, Slot.FEET, Slot.LEGS, Slot.BODY, Slot.CLOAK, Slot.RIGHT_RING, Slot.BELT, Slot.LIGHT, Slot.TALISMAN];
+  const { own, tell } = start(slots.map((slot, at) => on(at + 1, slot)));
+  const worn = wornBy(own);
+  const told = () => worn.value.map(({ slot, face }) => `${slot} ${face}`).join();
+  assert.equal(told(), 'cloak 10,body 9,legs 8,feet 7,neck 6,head 5,hands 4,shield 3,weapon 2,ranged 1');
+  tell({ gone: [2, 3, 4, 5, 6, 7, 8, 9], items: [{ ...on(10, Slot.CLOAK), worn: Slot.UNSPECIFIED }] });
+  assert.equal(told(), 'ranged 1');
 });

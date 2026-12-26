@@ -1,11 +1,14 @@
 import { Flag, isPen, onShelf, Type, type Item } from '../../play/items.ts';
 import { Stat, type Stats } from '../../play/stats.ts';
+import type { Slot } from '../../play/worn.ts';
 
 /** A place on the body, by the STATS number that names the item in it. */
 export interface Place {
   readonly stat: number;
   readonly name: string;
   readonly types: readonly number[];
+  /** For what others can see. */
+  readonly slot?: Slot;
 }
 
 /** The kind of container that holds ammunition. */
@@ -14,19 +17,19 @@ const QUIVER = 3;
 const place = (at: number, name: string, ...types: number[]): Place => ({ stat: Stat.EQUIPMENT + at, name, types });
 const RIGHT_RING = place(5, 'Right ring', 70);
 const LEFT_RING = place(15, 'Left ring', 70);
-const WEAPON = place(2, 'Weapon', 15);
-const SHIELD = place(3, 'Shield', 33);
+const WEAPON: Place = { ...place(2, 'Weapon', 15), slot: 'weapon' };
+const SHIELD: Place = { ...place(3, 'Shield', 33), slot: 'shield' };
 const AMMUNITION = place(0, 'Ammunition', 13, Type.CONTAINER);
 /** Things to throw go here; only the server knows them from arrows. A spell or skill made ready is here too. */
-const RANGED = place(13, 'Ranged', 3, 13, 14, 109);
+const RANGED: Place = { ...place(13, 'Ranged', 3, 13, 14, 109), slot: 'ranged' };
 
 /** In three columns, roughly as on a body that faces the player. */
 export const PLACES: readonly Place[] = [
-  place(1, 'Amulet', 39), place(6, 'Helm', 34), place(11, 'Cloak', 87),
-  WEAPON, place(7, 'Armour', 16), SHIELD,
-  place(12, 'Bracers', 104), place(8, 'Belt', 113), place(4, 'Gauntlets', 100),
-  RIGHT_RING, place(9, 'Trousers', 35), LEFT_RING,
-  RANGED, place(10, 'Boots', 99), AMMUNITION,
+  { ...place(1, 'Amulet', 39), slot: 'neck' }, { ...place(6, 'Helm', 34), slot: 'head' }, { ...place(11, 'Cloak', 87), slot: 'cloak' },
+  WEAPON, { ...place(7, 'Armour', 16), slot: 'body' }, SHIELD,
+  place(12, 'Bracers', 104), place(8, 'Belt', 113), { ...place(4, 'Gauntlets', 100), slot: 'hands' },
+  RIGHT_RING, { ...place(9, 'Trousers', 35), slot: 'legs' }, LEFT_RING,
+  RANGED, { ...place(10, 'Boots', 99), slot: 'feet' }, AMMUNITION,
   place(14, 'Light', 74), place(16, 'Skill item', Type.SKILL_ITEM),
 ];
 

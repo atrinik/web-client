@@ -7,13 +7,14 @@ import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readLooks } from '../src/assets/looks.ts';
 import { credit } from './credits.mjs';
 import { archiveOf } from './release.mjs';
 
 const VERSION = '1.63.0';
 const SHA256 = 'a727f4b86c3224030771b1f93fdccf3c2ac97417b63914c157529e426ff8dde5';
-const art = new URL('../public/art/', import.meta.url).pathname;
-const out = new URL('../public/figures/', import.meta.url).pathname;
+const art = join(import.meta.dirname, '../public/art');
+const out = join(import.meta.dirname, '../public/figures');
 
 const directory = mkdtempSync(join(tmpdir(), 'atrinik-figures-'));
 try {
@@ -33,7 +34,9 @@ try {
     for (const sheet of figure.sheets) for (const part of ['color', 'guide', 'relief']) if (sheet[part] !== undefined) sheet[part] = named(sheet[part]);
     writeFileSync(join(out, `${body}${size}.json`), JSON.stringify(figure));
   }
-  cpSync(join(from, 'outfits.json'), join(out, 'outfits.json'));
+  for (const list of ['outfits.json', 'looks.json']) cpSync(join(from, list), join(out, list));
+  // The page would show nobody's gear with a list that it cannot read.
+  readLooks(JSON.parse(readFileSync(join(out, 'looks.json'), 'utf8')));
 
   const texts = ['COPYING', 'credits.md'].map((file) => `==== figures/${file} ====\n\n${readFileSync(join(from, file), 'utf8').trim()}\n`).join('\n');
   credit(join(art, 'credits.txt'), 'The pictures of people', `Credits and licences, from content release ${VERSION}\nhttps://github.com/atrinik/content\n\n${texts}`);

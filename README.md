@@ -93,7 +93,7 @@ is slow. The packed art goes to `web/public/art/`. It is not in Git, and
 yet; only the build for play.atrinik.com has it ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
 
 Humans and half-elves are put together in the browser from pictures of a body,
-hair and clothes. `npm run fetch-figures` gets those into `web/public/figures/`,
+hair, clothes and gear. `npm run fetch-figures` gets those into `web/public/figures/`,
 which is not in Git either. Without them these people have the old pictures.
 
 ### The new server

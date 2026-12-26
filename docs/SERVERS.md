@@ -61,9 +61,16 @@ says itself whether it `isHarmful`. The numbers of a fight come as `hits` of a m
 and what is put into it. `cooldown` is the time until the character can act again. Who sends a request early, and whom it is aimed at, is the server's part's.
 
 **People.** Whoever has the animation of a human or a half-elf is put together from pieces, whichever server says so. `world/people.ts` gives them
-their pictures just before each frame. What they look like is a `Look` (`assets/figures.ts`): a body, the parts on it, and colours. For now it follows from
-the name alone. A server that tells what people wear would make a `Look` of that and hand it on in the same way.
+their pictures just before each frame. What they look like is a `Look` (`assets/figures.ts`): a body, the parts on it, and colours. It follows from
+the name, and for the own character also from what it wears.
 Whether somebody walks or runs follows from how fast they come on, not from what a server says.
+
+**What people wear.** `play/worn.ts` reads it from the outfit: each place on the body that others can see has a `slot` there, and its item a picture.
+`assets/looks.ts` finds that picture in the content's list of items, which gives named parts with colours, and turns the parts of somebody into pieces to draw.
+That does not care who tells of the parts, so a server that tells what others wear can hand on a `Gear` too. Magic and conditions have their place in it but are
+not drawn yet. An item that the list does not know draws nothing. `shot` of the world is when the player last shot: the bow then shows instead of the weapon for a while.
+Classic does not tell of shots, so there each one that is sent counts, also if the server refuses it.
+The own character shows something new only when all pictures of it have arrived, and what it wore before until then.
 
 **Between tiles.** An object, and the player, belongs to its nearest tile, and `off`
 says how far from the middle of it it is. Without `off`, as in all that Classic sends,

@@ -1,6 +1,7 @@
 import { Flag, framesOf, type AnimationEntry } from '../assets/animations.ts';
 import type { ArtIndex, FaceEntry } from '../assets/art.ts';
 import { assetCrc } from '../assets/crc.ts';
+import { figureFiles, type FigureFiles } from '../assets/figures.ts';
 import { Missing, type Files } from '../assets/files.ts';
 import { ART, artIndex, Library } from '../assets/library.ts';
 import { MATERIALS, wallKinds, type Kinds } from '../world/kinds.ts';
@@ -29,7 +30,7 @@ export class Pack {
   readonly #animations = new Map<string, number>();
   readonly #strikes = new Map<string, number>();
 
-  constructor(index: ArtIndex, { release, animations }: Animations, load?: ConstructorParameters<typeof Library>[4], kinds?: Kinds) {
+  constructor(index: ArtIndex, { release, animations }: Animations, load?: ConstructorParameters<typeof Library>[4], kinds?: Kinds, figures?: FigureFiles) {
     this.release = release;
     const faces: FaceEntry[] = [
       { name: '', size: 0, crc: 0 }, ...[BLOCK, SLAB].map((png) => ({ name: 'missing', size: png.length, crc: assetCrc(png) })),
@@ -41,7 +42,7 @@ export class Pack {
       this.#animations.set(name, entries.length);
       entries.push({ name, facings, faces: frames.map((frame) => numbers.get(frame) ?? PLAIN) });
     }
-    this.library = new Library(FILES, faces, entries, index, load, kinds);
+    this.library = new Library(FILES, faces, entries, index, load, kinds, figures);
   }
 
   /** The number of a picture, or of a plain block; `flat` for what lies on the ground. */
@@ -85,8 +86,8 @@ const FILES: Files = {
 const none = (what: string): never => { throw new Missing(`no ${what}`); };
 
 export async function loadPack(): Promise<Pack> {
-  const [index, animations, kinds] = await Promise.all([artIndex(), animationsOf(), wallKinds(MATERIALS, true)]);
-  return new Pack(index, animations, undefined, kinds);
+  const [index, animations, kinds, figures] = await Promise.all([artIndex(), animationsOf(), wallKinds(MATERIALS, true), figureFiles(location.href)]);
+  return new Pack(index, animations, undefined, kinds, figures);
 }
 
 async function animationsOf(): Promise<Animations> {
