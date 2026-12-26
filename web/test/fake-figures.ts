@@ -55,7 +55,7 @@ export const LOOKS_FILE = {
   colours: { metals: Object.fromEntries(['steel', 'iron', 'wood', 'silver', 'blue', 'gold', 'bronze', 'brown', 'white', 'linen'].map((name, at) => [name, `#${(0x2000 + at).toString(16).padStart(6, '0')}`])) },
   bodies: { man: { shirt: [['shirt', 0, 1], ['sleeves', 0]] }, woman: { shirt: [['shirt', 1, 0], ['sleeves', 1]] } },
   items: {
-    plate_mail: [['plate', 'steel']], chausses: [['greaves', 'iron']], leggings_plate: [['greaves', 'bronze']], dress: [['robe', 'blue']], robe_midnight: [['robe', 'silver']], cape: [['cloak', 'gold']],
+    plate_mail: [['plate', 'steel']], chausses: [['greaves', 'iron']], leggings_plate: [['greaves', 'bronze']], dress: [['robe', 'blue', 'gold', 'white', 'brown']], robe_midnight: [['robe', 'silver']], cape: [['cloak', 'gold']],
     helm: [['helmet', 'iron']], axe: [['axe', 'wood']], spear: [['spear', 'bronze']], bow: [['bow', 'brown']], buckler: [['shield', 'white']], coat: [['shirt', 'linen', 'brown']], high_boots: [['boots', 'brown']],
     whip: [], crossbow: [], ring_gold: [],
   },
@@ -71,8 +71,8 @@ const png = new PNG({ width: 10, height: 4 });
 png.data.fill(255);
 const SHEET = new Blob([new Uint8Array(PNG.sync.write(png))]);
 
-/** The library of the renderer over a store that keeps no more than which textures there are. `fails` names the sheets that cannot be loaded, `waits` those on their way. If it `breaks`, it refuses everything. */
-export function fakeFigures(bytes?: number, files = FILES) {
+/** The library of the renderer over a store that keeps no more than which textures there are. `fails` names the sheets that cannot be loaded, `waits` those on their way. If it `breaks`, it refuses everything. `coming` are those on their way. */
+export function fakeFigures(bytes?: number, files = FILES, patience?: number) {
   const textures = new Set<number>();
   const composed: { readonly id: number; readonly layers: readonly { readonly dyes?: readonly ({ readonly color: number } | null)[]; readonly parts: readonly unknown[] }[] }[] = [];
   const store = ({ id }: { readonly id: number }) => {
@@ -90,16 +90,26 @@ export function fakeFigures(bytes?: number, files = FILES) {
   } as unknown as TilewrightRenderer;
   const rules = { fails: (_: string): boolean => false, waits: (_: string): boolean => false, breaks: false };
   const asked: string[] = [];
+  const coming = new Set<string>();
   const figures = new Figures(renderer, (id) => store({ id }), files, {
     ...(bytes !== undefined && { bytes }),
+    ...(patience !== undefined && { patience }),
     again: 5,
-    async fetchSheet(address) {
+    async fetchSheet(address, signal) {
       const name = address.slice(FILES.base.length);
       asked.push(name);
-      while (rules.waits(name)) await new Promise((done) => setTimeout(done, 1).unref());
-      if (rules.fails(name)) throw new Error('not in this test');
-      return SHEET;
+      coming.add(name);
+      try {
+        while (rules.waits(name)) {
+          await new Promise((done) => setTimeout(done, 1).unref());
+          signal.throwIfAborted();
+        }
+        if (rules.fails(name)) throw new Error('not in this test');
+        return SHEET;
+      } finally {
+        coming.delete(name);
+      }
     },
   });
-  return { figures, textures, composed, rules, asked };
+  return { figures, textures, composed, rules, asked, coming };
 }

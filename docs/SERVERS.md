@@ -69,6 +69,7 @@ Whether somebody walks or runs follows from how fast they come on, not from what
 `assets/looks.ts` finds that picture in the content's list of items, which gives named parts with colours, and turns the parts of somebody into pieces to draw.
 That does not care who tells of the parts, so a server that tells what others wear can hand on a `Gear` too. Magic and conditions have their place in it but are
 not drawn yet. An item that the list does not know draws nothing. `shot` of the world is when the player last shot: the bow then shows instead of the weapon for a while.
+Classic does not tell of shots, so there each one that is sent counts, also if the server refuses it.
 The own character shows something new only when all pictures of it have arrived, and what it wore before until then.
 
 **Between tiles.** An object, and the player, belongs to its nearest tile, and `off`

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { afterEach, test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import type { World } from '@seraphinastudios/tilewright-render';
 import { COLOURS, fakeFigures, FEET_AT, FILES, LOOKS_FILE, OLDER, OUTFITS } from './fake-figures.ts';
 import { FakeWorld, type Any } from './fake-world.ts';
-import { figureFiles, lookOf } from '../src/assets/figures.ts';
+import { figureFiles, lookOf, type Figures } from '../src/assets/figures.ts';
 import { partsOf, type Gear } from '../src/assets/looks.ts';
 import type { AnimationEntry } from '../src/assets/animations.ts';
 import { Cover } from '../src/world/cover.ts';
@@ -34,9 +34,14 @@ const place = (people: Record<string, MapObject> = {}, levels = [0]): MapState =
   }))])),
 });
 
+/** What goes on loading would keep a test that has failed from ending. */
+const begun: Figures[] = [];
+afterEach(() => { for (const figures of begun.splice(0)) figures.destroy(); });
+
 /** A scene with people. A frame asks for their pictures and then checks that every one that shows is there, as the renderer does. */
-function start(bytes?: number, files = FILES) {
-  const store = fakeFigures(bytes, files);
+function start(bytes?: number, files = FILES, patience?: number) {
+  const store = fakeFigures(bytes, files, patience);
+  begun.push(store.figures);
   const world = new FakeWorld();
   const missing = new Set<number>();
   const faces = new Set<number>();
@@ -699,8 +704,8 @@ const INGO = (more: Parameters<typeof somebody>[1] = {}) => ({ '0,0': somebody('
 const PLATE = ['body', 'plate_mail.101'] as const;
 const pause = () => new Promise((done) => setTimeout(done, 1));
 /** The game has begun, and the own character stands there in its plain clothes. */
-async function dressed(...worn: (readonly [string, string])[]) {
-  const scene = start();
+async function dressed(...worn: (readonly [string, string])[]) { return dress(start(), ...worn); }
+async function dress(scene: ReturnType<typeof start>, ...worn: (readonly [string, string])[]) {
   scene.show(place(INGO()));
   if (worn.length > 0) scene.wear(...worn);
   await scene.settle();
@@ -807,6 +812,55 @@ test('what cannot be loaded counts as not worn, and shows as soon as it can be',
   rules.fails = () => false;
   for (let i = 0; i < 300 && seen().worn === 'wood'; i += 1) assert.ok(['wood', 'silver,wood'].includes((await go(1))[0]!));
   assert.equal(seen().worn, 'silver,wood');
+});
+
+test('a picture that never arrives counts as not worn after a while', async () => {
+  const { rules, wear, go } = await dress(start(undefined, FILES, 20));
+  rules.waits = (name) => name === 'man.2.robe.run.png';
+  wear(['cloak', 'robe_midnight.1'], ['weapon', 'axe.1']);
+  assert.equal((await go(60)).at(-1), 'wood');
+  rules.waits = () => false;
+  for (let i = 0; i < 300 && (await go(1))[0] === 'wood'; i += 1);
+  assert.deepEqual(await go(1), ['silver,wood']);
+});
+
+test('worn things are loaded a few at a time, after what everybody needs', async () => {
+  const scene = start();
+  scene.show(place(INGO()));
+  scene.wear(PLATE, ['cloak', 'cape.1'], ['weapon', 'axe.1'], ['shield', 'buckler.1'], ['head', 'helm.1']);
+  const worn = (names: Iterable<string>) => [...names].filter((name) => /^man\.2\.\w+\.\w+\.png$/.test(name)).length;
+  scene.rules.waits = () => true;
+  for (let i = 0; i < 40; i += 1) { scene.frame(); await pause(); }
+  assert.deepEqual([scene.asked.includes('woman.2.move.png'), worn(scene.asked)], [true, 0]);
+  scene.rules.waits = (name) => worn([name]) > 0;
+  for (let i = 0; i < 60; i += 1) { scene.frame(); await pause(); }
+  assert.equal(worn(scene.coming), 6);
+  let [most, turn] = [0, 0];
+  scene.rules.waits = (name) => { most = Math.max(most, worn(scene.coming)); return worn([name]) > 0 && (turn += 1) % 3 > 0; };
+  for (let i = 0; i < 500 && (i < 5 || scene.scene.dressing); i += 1) { scene.frame(); await pause(); }
+  assert.deepEqual([most, seen(scene).worn], [6, 'gold,iron,steel,white,wood']);
+});
+
+test('nothing is loaded for a game that is over', async (context) => {
+  const { rules, wear, go, figures, asked, coming } = await dressed();
+  rules.waits = (name) => name.includes('plate');
+  rules.fails = (name) => name.includes('axe');
+  wear(PLATE, ['weapon', 'axe.1']);
+  await go(20);
+  assert.ok([...coming].some((name) => name.includes('plate')) && asked.some((name) => name.includes('axe')));
+  const warned = context.mock.method(console, 'warn', () => {});
+  figures.destroy();
+  const { length } = asked;
+  for (let i = 0; i < 100; i += 1) await pause();
+  assert.deepEqual([asked.length, coming.size, warned.mock.callCount()], [length, 0, 0]);
+});
+
+test('with the same things on, another name or body shows', async () => {
+  const { seen, go, show } = await dressed(PLATE);
+  assert.deepEqual([seen().size, seen().worn], [1, 'steel']);
+  show(place({ '0,0': somebody('human_female', { name: 'Ingo' }) }));
+  await go(40);
+  assert.deepEqual([seen().size, seen().worn], [2, 'steel']);
 });
 
 test('with a full store the own character still gets what it puts on, and shows all the time', async () => {

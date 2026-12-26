@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { Act_Kind, decodeServer, Hit_Result, type Fight, encodeServer, Thing_Body, Thing_Kind, Tile_Door, type Arrived, type Pieces as List, type Positions, type Sight } from '@atrinik/play-protocol';
 import { floorOf } from '../../src/world/ground.ts';
 import { canReach, Finds } from '../../src/atrinik/found.ts';
+import { Pack } from '../../src/atrinik/pack.ts';
 import type { Piece } from '@seraphinastudios/tilewright-pack/piece';
 import { Atlas, showsFrom } from '../../src/atrinik/atlas.ts';
 import { World, type Stock } from '../../src/atrinik/world.ts';
@@ -11,6 +12,7 @@ import type { World as Tilewright } from '@seraphinastudios/tilewright-render';
 import { Cover } from '../../src/world/cover.ts';
 import { Scene } from '../../src/world/scene.ts';
 import { Mason } from '../../src/world/walls.ts';
+import { FILES } from '../fake-figures.ts';
 import { FakeWorld, type Any } from '../fake-world.ts';
 import { GRASS, pack, piece, ROOF, ROOFS, SIZE, STREET, WALL, type Spot } from './town.ts';
 
@@ -105,6 +107,11 @@ test('a missing picture is a plain block and is counted once', () => {
   assert.equal(art.face('', false), block);
   assert.deepEqual([...art.missing], ['gone', 'lost', '']);
   assert.notEqual(art.face('wall', false), block);
+});
+
+test('the pictures of people go with the pack', () => {
+  const { library } = new Pack({ schema: '', atlases: [], faces: {} }, { schema: '', release: 'v1.0.0', animations: {} }, undefined, undefined, FILES);
+  assert.ok(library.figures === FILES);
 });
 
 test('the placeholders are pictures that the renderer can load', async () => {

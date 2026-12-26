@@ -28,6 +28,10 @@ test('a role becomes the pieces of each body, each area with its own colour', ()
   assert.deepEqual(pieces(worn(['body', 'coat.1']), false, 'woman'), [{ shape: 'shirt', dyes: [brown, linen] }, { shape: 'sleeves', dyes: [brown] }]);
 });
 
+test('an item can have four colours', () => {
+  assert.deepEqual(pieces(worn(['body', 'dress.1'])), [{ shape: 'robe', dyes: [COLOURS.blue, COLOURS.gold, COLOURS.white, COLOURS.brown] }]);
+});
+
 test('of two things at one place the first one shows', () => {
   assert.deepEqual(pieces(worn(['cloak', 'robe_midnight.1'], ['body', 'dress.1'])), [{ shape: 'robe', dyes: [COLOURS.silver] }]);
   assert.deepEqual(pieces(worn(['legs', 'chausses.1'], ['feet', 'leggings_plate.1'])), [{ shape: 'greaves', dyes: [COLOURS.iron] }]);
@@ -76,6 +80,10 @@ test('the outfit tells what can be seen, first what goes first, and the same lis
   other.value = 1;
   on.value = { ...on.value, 1: 99 };
   assert.equal(all.value, before, 'another ring is nothing to see');
+  on.value = { ...on.value, 2: 78 };
+  assert.deepEqual(all.value, before.map((each) => (each.slot === 'body' ? { slot: 'body', face: 78 } : each)), 'another armour is');
   on.value = { 5: 75 };
   assert.deepEqual(all.value, [{ slot: 'weapon', face: 75 }]);
+  on.value = { 4: 75 };
+  assert.deepEqual(all.value, [{ slot: 'ranged', face: 75 }], 'the same thing in another place');
 });

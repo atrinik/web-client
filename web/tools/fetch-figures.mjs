@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readLooks } from '../src/assets/looks.ts';
 import { credit } from './credits.mjs';
 import { archiveOf } from './release.mjs';
 
@@ -34,6 +35,8 @@ try {
     writeFileSync(join(out, `${body}${size}.json`), JSON.stringify(figure));
   }
   for (const list of ['outfits.json', 'looks.json']) cpSync(join(from, list), join(out, list));
+  // The page would show nobody's gear with a list that it cannot read.
+  readLooks(JSON.parse(readFileSync(join(out, 'looks.json'), 'utf8')));
 
   const texts = ['COPYING', 'credits.md'].map((file) => `==== figures/${file} ====\n\n${readFileSync(join(from, file), 'utf8').trim()}\n`).join('\n');
   credit(join(art, 'credits.txt'), 'The pictures of people', `Credits and licences, from content release ${VERSION}\nhttps://github.com/atrinik/content\n\n${texts}`);

@@ -105,8 +105,8 @@ export class Play implements AnyPlay {
       fire: (id) => {
         if (session.phase !== 'playing') return;
         session.command(new PacketWriter(Send.FIRE).u8(0).u32(id).u32(0));
-        // The server does not say that something was shot, and it refuses only what comes too early.
-        if (id === 0 || id === this.ranged) this.world.shot = performance.now();
+        // The server does not say that something was shot, so one that it refuses, such as without arrows, counts as well.
+        if (id === this.ranged) this.world.shot = performance.now();
       },
       hold: (held) => this.combat.hold(held), release: () => this.combat.release(),
       spell: (id) => this.items.get(id)?.type === Type.SPELL,

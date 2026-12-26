@@ -24,6 +24,8 @@ const WORK_MS = 4;
 const FILES_MS = 15_000;
 /** How long a picture of something worn may be on its way, and how long to wait before asking again: at first, and at most. */
 const [SHEET_MS, AGAIN_MS, MOST_AGAIN_MS] = [15_000, 5000, 60_000];
+/** How many of these may be on their way at once, so that each has enough of a slow line, and how often to look whether another one may go. */
+const [MOST_SHEETS, TURN_MS] = [6, 10];
 /** The line around people: a share of 256 of their own colour. */
 const OUTLINE = { shade: 165 } as const;
 
@@ -142,6 +144,8 @@ export interface FigureOptions {
   readonly fetchSheet?: (address: string, signal: AbortSignal) => Promise<Blob>;
   /** How long to wait before a picture of something worn is asked for again, at first. */
   readonly again?: number;
+  /** How long such a picture may be on its way. */
+  readonly patience?: number;
 }
 
 /** The pictures of people for one renderer. */
@@ -149,6 +153,7 @@ export class Figures {
   readonly #outfits: Outfits;
   readonly #bytes: number;
   readonly #again: number;
+  readonly #patience: number;
   readonly #wardrobes: Readonly<Record<Size, Readonly<Record<Body, Wardrobe>>>>;
   readonly #stills: Readonly<Record<Body, Sprite>>;
   readonly #names = new Map<string, Look>();
@@ -157,6 +162,8 @@ export class Figures {
   readonly #looks: Looks | undefined;
   /** The pictures of worn things that could not be loaded so far. */
   readonly #lost = new Set<string>();
+  /** How many of them are on their way. */
+  #coming = 0;
   /** Another number means that other things can be shown than before. */
   version = 0;
   /** The pictures to stand and walk were there for both bodies, or could not be loaded. The game waits for that before it begins, and sets this if that takes too long. */
@@ -167,6 +174,7 @@ export class Figures {
     this.#outfits = outfits;
     this.#looks = looks;
     this.#again = options.again ?? AGAIN_MS;
+    this.#patience = options.patience ?? SHEET_MS;
     const fetchSheet = options.fetchSheet ?? fetchPicture;
     this.#bytes = options.bytes ?? MOST_BYTES;
     const each = <K extends string, T>(keys: readonly K[], make: (key: K, at: number) => T) => Object.fromEntries(keys.map((key, at) => [key, make(key, at)])) as Record<K, T>;
@@ -224,19 +232,26 @@ export class Figures {
   /** Loads a picture of something worn, however often it takes. The library would leave the thing out meanwhile, and what was under it is gone. */
   async #insist(fetchSheet: NonNullable<FigureOptions['fetchSheet']>, address: string, signal: AbortSignal): Promise<Blob> {
     for (let wait = this.#again; ; wait = Math.min(MOST_AGAIN_MS, wait * 2)) {
+      // First what everybody needs, and then a few at a time.
+      while (!signal.aborted && (!this.opened || this.#coming >= MOST_SHEETS)) await new Promise((done) => setTimeout(done, TURN_MS));
+      signal.throwIfAborted();
+      this.#coming += 1;
       try {
-        const blob = await fetchSheet(address, AbortSignal.timeout(SHEET_MS));
+        const blob = await fetchSheet(address, AbortSignal.any([signal, AbortSignal.timeout(this.#patience)]));
         if (this.#lost.delete(address)) this.version += 1;
         return blob;
       } catch (error) {
+        // The game is over.
+        signal.throwIfAborted();
         if (!this.#lost.has(address)) {
           this.#lost.add(address);
           this.version += 1;
           console.warn('a picture of something worn:', error);
         }
+      } finally {
+        this.#coming -= 1;
       }
       await new Promise((done) => setTimeout(done, wait));
-      signal.throwIfAborted();
     }
   }
 
