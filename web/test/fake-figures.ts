@@ -20,7 +20,11 @@ function file(body: string, pixels: number, runs: boolean) {
   const actions = Object.entries(ACTIONS).filter(([action]) => runs || action !== 'run');
   const sheets = ['move', 'fight', ...(runs ? ['run'] : [])];
   const all = ['', ...Object.keys(WORN).map((name) => `${name}.`)].flatMap((owner) => sheets.map((name) => owner + name));
+  /** Where the axe and the bow are, to the right of the feet and up, in half pixels of the world. Behind the body when somebody looks away; nowhere in the last picture of a blow. */
+  const held = ([x, y]: readonly [number, number]) => Object.fromEntries(actions.map(([action, [count]]) => [action, Array.from({ length: 8 }, (_, facing) =>
+    Array.from({ length: count }, (_, at) => (action === 'strike' && at === count - 1 ? null : [20 + x * pixels / 2, FEET_AT - (y - at) * pixels / 2, facing === 4 ? 0 : 1])))]));
   const art = (at: number, owner = '') => ({
+    ...((owner === 'axe.' || owner === 'bow.') && { points: { grip: held([4, 20]), tip: held([14, 40]) } }),
     frames: Object.fromEntries(actions.map(([action, [count, sheet]]) => [action, Array.from({ length: 8 }, () =>
       Array.from({ length: count }, () => [all.indexOf(owner + sheet), 0, 0, 10, 4, 15, 4 + at * 5]))])),
   });
@@ -71,7 +75,7 @@ const png = new PNG({ width: 10, height: 4 });
 png.data.fill(255);
 const SHEET = new Blob([new Uint8Array(PNG.sync.write(png))]);
 
-/** The library of the renderer over a store that keeps no more than which textures there are. `fails` names the sheets that cannot be loaded, `waits` those on their way. If it `breaks`, it refuses everything. `coming` are those on their way. */
+/** The library of the renderer over a store that keeps no more than which textures there are. `fails` names the sheets that cannot be loaded, `waits` those on their way. If it `breaks`, it refuses everything. `unpacks` is how many milliseconds longer a sheet takes to unpack. `coming` are those on their way. */
 export function fakeFigures(bytes?: number, files = FILES, patience?: number) {
   const textures = new Set<number>();
   const composed: { readonly id: number; readonly layers: readonly { readonly dyes?: readonly ({ readonly color: number } | null)[]; readonly parts: readonly unknown[] }[] }[] = [];
@@ -81,14 +85,21 @@ export function fakeFigures(bytes?: number, files = FILES, patience?: number) {
     return { id } as never;
   };
   const renderer = {
-    maximumTextureSide: 8192, uploadTexture: store,
+    maximumTextureSide: 8192,
+    uploadTexture: (input: { readonly id: number; readonly width: number }) => {
+      // The library has a clear texture of its own as well.
+      if (input.width === png.width) unpacking -= 1;
+      return store(input);
+    },
     composeTexture: (input: (typeof composed)[number]) => { composed.push(input); return store(input); },
     removeTexture: ({ id }: { readonly id: number }) => {
       if (rules.breaks) throw new TilewrightError('internal', 'broken down');
       assert.ok(textures.delete(id), `texture ${id} is gone already`);
     },
   } as unknown as TilewrightRenderer;
-  const rules = { fails: (_: string): boolean => false, waits: (_: string): boolean => false, breaks: false };
+  /** How many sheets have arrived and are being unpacked. Other threads do that, so it can take longer than any number of timers. */
+  let unpacking = 0;
+  const rules = { fails: (_: string): boolean => false, waits: (_: string): boolean => false, breaks: false, unpacks: 0 };
   const asked: string[] = [];
   const coming = new Set<string>();
   const figures = new Figures(renderer, (id) => store({ id }), files, {
@@ -105,11 +116,23 @@ export function fakeFigures(bytes?: number, files = FILES, patience?: number) {
           signal.throwIfAborted();
         }
         if (rules.fails(name)) throw new Error('not in this test');
-        return SHEET;
+        signal.throwIfAborted();
+        unpacking += 1;
+        const { unpacks } = rules;
+        if (unpacks === 0) return SHEET;
+        return { arrayBuffer: () => new Promise((done) => setTimeout(done, unpacks)).then(() => SHEET.arrayBuffer()) } as Blob;
       } finally {
         coming.delete(name);
       }
     },
   });
-  return { figures, textures, composed, rules, asked, coming };
+  /** Whether something has arrived that cannot be seen yet. */
+  const isUnpacking = () => unpacking > 0;
+  /** Stops everything; what has not been unpacked by then never is. */
+  const destroy = figures.destroy.bind(figures);
+  figures.destroy = () => {
+    destroy();
+    unpacking = 0;
+  };
+  return { figures, textures, composed, rules, asked, coming, isUnpacking };
 }

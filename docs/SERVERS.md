@@ -67,8 +67,7 @@ Whether somebody walks or runs follows from how fast they come on, not from what
 
 **What people wear.** `play/worn.ts` reads it from the outfit: each place on the body that others can see has a `slot` there, and its item a picture.
 `assets/looks.ts` finds that picture in the content's list of items, which gives named parts with colours, and turns the parts of somebody into pieces to draw.
-That does not care who tells of the parts, so a server that tells what others wear can hand on a `Gear` too. Magic and conditions have their place in it but are
-not drawn yet. An item that the list does not know draws nothing. `shot` of the world is when the player last shot: the bow then shows instead of the weapon for a while.
+That does not care who tells of the parts, so a server that tells what others wear can hand on a `Gear` too. Its magic and conditions are no pictures: they show as effects, see below. An item that the list does not know draws nothing. `shot` of the world is when the player last shot: the bow then shows instead of the weapon for a while.
 Classic does not tell of shots, so there each one that is sent counts, also if the server refuses it.
 The own character shows something new only when all pictures of it have arrived, and what it wore before until then.
 
@@ -76,8 +75,9 @@ The own character shows something new only when all pictures of it have arrived,
 somebody poisoned, and `happened` what began since the last frame, such as a hit. Each names a `Look` and where it is: at somebody, or at a
 place in the world, never on the screen; where something flies follows from its places. `world/magic/looks.ts` says which effect files of Tilewright a look has, and `stage.ts` puts them into the world, within its limits.
 The picture of a spell with an effect is not drawn, so whatever `told` learns of as a spell has to show;
-only what is beyond the limits, hundreds at once, shows neither. A server's part tells only what its server told the player: nothing from tiles in the fog, and not whose spell it was. `classic/magic.ts` reads it from pictures and animations; a server
-that tells of spells itself needs only its own `magic`. Without one there are no effects.
+only what is beyond the limits, hundreds at once, shows neither. A server's part tells only what its server told the player: nothing from tiles in the fog, and not whose spell it was. `classic/magic.ts` reads it from pictures and animations;
+`atrinik/magic.ts` has it from the server's messages. Without a `magic` there are no effects.
+What is `on` somebody's weapon or bow lies along it: the figure files say for each picture where it begins and ends, and it shows only while that thing is in the hand.
 
 **Between tiles.** An object, and the player, belongs to its nearest tile, and `off`
 says how far from the middle of it it is. Without `off`, as in all that Classic sends,
@@ -121,6 +121,7 @@ It is offered only while developing, by an address given by hand ([README](../RE
 | `found.ts` | What lies or stands around to be taken or opened: where it is drawn, and what is within reach |
 | `belongings.ts` | The `Inventory`: what the character carries and has open, and what the player asks for |
 | `own.ts` | How the character is: health, experience, skills, effects |
+| `magic.ts` | The `Magic`: spells on their way, hits, deaths, healing, and the magic and conditions of whoever is in sight |
 | `combat.ts` | Whom to fight, and walking after them |
 | `talks.ts` | Talking: walking there, the text that is open and the answers to it |
 | `trades.ts` | Buying, selling and services: the open window, put together from its messages, and the requests for it |

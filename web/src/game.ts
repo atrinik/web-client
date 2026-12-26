@@ -384,11 +384,14 @@ export class Game implements WorldView {
       this.#jumps = own?.jump;
       scene.enchant(this.effects, performance.now());
       const center = scene.frame(performance.now(), own, this.#source.others?.(now), this.#zoom);
-      scene.cast(Math.floor(now), performance.now());
       world.setCamera({ center, zoom: this.#zoom, sampling: 'nearest' });
       rendering = true;
       this.#dress(now);
       if (this.#sitters.size > 0 && this.#figures) this.#sit(renderer, this.#figures);
+      rendering = false;
+      // A burning blade goes with the picture that shows, so everybody has theirs before.
+      scene.cast(Math.floor(now), performance.now());
+      rendering = true;
       renderer.submitWorld(world, { clockMillis: Math.floor(now) });
       renderer.render();
       rendering = false;

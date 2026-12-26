@@ -1,0 +1,7 @@
+{
+  "format": "tilewright.effect/1", "name": "blade-sparks", "still": 300,
+  "emitters": [
+    {"name": "arcs", "births": {"per_second": 34}, "life": [90, 190], "from": "between", "out": [0.5, 1.6], "rise": [-70, 80], "shape": {"streak": 14}, "size": [[0, 3.2], [1, 1.6]], "color": [[0, "#ffffffff"], [0.3, "#a0d2ffff"], [1, "#1e5aff00"]], "shine": [[0, 0.5]], "carried": true},
+    {"name": "charge", "births": {"per_second": 16}, "life": [120, 260], "from": "between", "size": [[0, 2], [0.4, 6], [1, 2]], "color": [[0, "#3c78ff00"], [0.3, "#3c82ffd9"], [1, "#1e46f000"]], "shine": [[0, 0.4]], "carried": true}
+  ]
+}

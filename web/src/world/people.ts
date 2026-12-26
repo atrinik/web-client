@@ -1,4 +1,4 @@
-import type { AnimationInput, FigureStrip, World, WorldObjectInput } from '@seraphinastudios/tilewright-render';
+import type { AnimationInput, FigurePoint, FigureStrip, World, WorldObjectInput } from '@seraphinastudios/tilewright-render';
 import { Flag, type AnimationEntry } from '../assets/animations.ts';
 import type { Sprite } from '../assets/art.ts';
 import { FEET, type Body, type Figures, type Look, type Size, type Trying, type Worn } from '../assets/figures.ts';
@@ -171,6 +171,27 @@ export class People {
 
   /** The same look for somebody else: two who do different things cannot share a figure. What it shows goes over. */
   #again(worn: Worn): Worn { return this.#figures.wear(worn.size, worn.look, worn); }
+
+  /**
+   * Where what somebody holds is in the picture that shows at this moment, from the hand to its end, in art pixels from the feet. Call it after `frame`,
+   * with the same clock. `away` while it does not show, and nothing if the pictures do not say.
+   */
+  held(id: number, thing: 'weapon' | 'bow', clock: number): { readonly grip: FigurePoint; readonly tip: FigurePoint } | 'away' | undefined {
+    const person = this.#all.get(id);
+    if (!person || typeof person.shows !== 'object') return thing === 'bow' ? 'away' : undefined;
+    const { shows: { points }, picture: { animation }, zoom: [wide, high] } = person;
+    const [grips, tips] = [points.get(`${thing}.grip`), points.get(`${thing}.tip`)];
+    if (!grips || !tips) return thing === 'bow' || points.has('bow.grip') ? 'away' : undefined;
+    const { frames, phaseMillis = 0 } = animation!;
+    let at = person.moment;
+    if (frames.length > 1) {
+      let left = (clock + phaseMillis) % frames.reduce((sum, { millis }) => sum + millis!, 0);
+      at = Math.max(0, frames.findIndex(({ millis }) => (left -= millis!) < 0));
+    }
+    const [grip, tip] = [grips[at], tips[at]];
+    const sized = ({ x, y, front }: FigurePoint) => ({ x: x * wide, y: y * high, front });
+    return grip && tip ? { grip: sized(grip), tip: sized(tip) } : 'away';
+  }
 
   /** What somebody looks like now. */
   #lookOf(person: Person): Look {

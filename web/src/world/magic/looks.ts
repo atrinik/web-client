@@ -1,8 +1,13 @@
 import type { EffectInput } from '@seraphinastudios/tilewright-render';
 import asleep from './effects/asleep.json' with { type: 'json' };
+import bladeFire from './effects/blade-fire.json' with { type: 'json' };
+import bladeFrost from './effects/blade-frost.json' with { type: 'json' };
+import bladeGleam from './effects/blade-gleam.json' with { type: 'json' };
+import bladeSparks from './effects/blade-sparks.json' with { type: 'json' };
 import blast from './effects/blast.json' with { type: 'json' };
 import blind from './effects/blind.json' with { type: 'json' };
 import blood from './effects/blood.json' with { type: 'json' };
+import cast from './effects/cast.json' with { type: 'json' };
 import darkBolt from './effects/dark-bolt.json' with { type: 'json' };
 import darkHit from './effects/dark-hit.json' with { type: 'json' };
 import dazed from './effects/dazed.json' with { type: 'json' };
@@ -19,6 +24,7 @@ import frostTrail from './effects/frost-trail.json' with { type: 'json' };
 import glow from './effects/glow.json' with { type: 'json' };
 import groundFire from './effects/ground-fire.json' with { type: 'json' };
 import hitSparks from './effects/hit-sparks.json' with { type: 'json' };
+import heal from './effects/heal.json' with { type: 'json' };
 import holyHit from './effects/holy-hit.json' with { type: 'json' };
 import holyLight from './effects/holy-light.json' with { type: 'json' };
 import iceBlast from './effects/ice-blast.json' with { type: 'json' };
@@ -36,6 +42,11 @@ import scared from './effects/scared.json' with { type: 'json' };
 import shockHit from './effects/shock-hit.json' with { type: 'json' };
 import slowed from './effects/slowed.json' with { type: 'json' };
 import smallFire from './effects/small-fire.json' with { type: 'json' };
+import weak from './effects/weak.json' with { type: 'json' };
+import wornFire from './effects/worn-fire.json' with { type: 'json' };
+import wornFrost from './effects/worn-frost.json' with { type: 'json' };
+import wornGleam from './effects/worn-gleam.json' with { type: 'json' };
+import wornSparks from './effects/worn-sparks.json' with { type: 'json' };
 import woundBolt from './effects/wound-bolt.json' with { type: 'json' };
 import woundHit from './effects/wound-hit.json' with { type: 'json' };
 
@@ -63,9 +74,14 @@ export function tinted(file: File, color: string): File {
 /** Everything that magic, hits and conditions can look like. The files are the renderer's (docs/EFFECTS.md there). */
 const ALL = {
   asleep: { file: asleep, order: BEFORE, from: 'head' },
+  'blade-fire': { file: bladeFire, order: AROUND },
+  'blade-frost': { file: bladeFrost, order: AROUND },
+  'blade-gleam': { file: bladeGleam, order: AROUND },
+  'blade-sparks': { file: bladeSparks, order: AROUND },
   blast: { file: blast, order: BEFORE, isFlash: true },
   blind: { file: blind, order: BEFORE, from: 'head' },
   blood: { file: blood, order: BEFORE },
+  cast: { file: cast, order: AROUND },
   'dark-bolt': { file: darkBolt, order: BEFORE },
   'dark-trail': { file: darkTrail, order: BEFORE },
   'dark-hit': { file: darkHit, order: BEFORE },
@@ -81,6 +97,7 @@ const ALL = {
   'frost-hit': { file: frostHit, order: BEFORE },
   'ground-fire': { file: groundFire, order: AROUND },
   'hit-sparks': { file: hitSparks, order: BEFORE },
+  heal: { file: heal, order: AROUND },
   'holy-hit': { file: holyHit, order: BEFORE },
   'holy-light': { file: holyLight, order: AROUND },
   'ice-blast': { file: iceBlast, order: BEFORE, isFlash: true },
@@ -98,6 +115,11 @@ const ALL = {
   'shock-hit': { file: shockHit, order: BEFORE, isFlash: true },
   slowed: { file: slowed, order: AROUND },
   'small-fire': { file: smallFire, order: AROUND },
+  weak: { file: weak, order: AROUND },
+  'worn-fire': { file: wornFire, order: AROUND },
+  'worn-frost': { file: wornFrost, order: AROUND },
+  'worn-gleam': { file: wornGleam, order: AROUND },
+  'worn-sparks': { file: wornSparks, order: AROUND },
   'wound-bolt': { file: woundBolt, order: BEFORE },
   'wound-hit': { file: woundHit, order: BEFORE },
   'glow-blue': { file: tinted(glow, '#4a6eff'), order: AROUND },
