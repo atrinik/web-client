@@ -20,7 +20,7 @@ import { heightOfRoof, isRoof, Roofer, roofOf, type Fall, type Roof } from './ro
 import { Quarry, rockOf, type Rock } from './rocks.ts';
 import { People } from './people.ts';
 import { pivotOf } from './pivot.ts';
-import { hang, heightOf, isDoor, isPlain, type Mason, type Piece } from './walls.ts';
+import { hang, heightOf, isDoor, isPlain, isShut, type Mason, type Piece } from './walls.ts';
 import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Off, type Tile } from './map.ts';
 
 export { TILE_HEIGHT, TILE_WIDTH };
@@ -926,9 +926,9 @@ export class Scene implements Drawn {
           const rocky = this.#rocky.get(id);
           if (rocky) this.#carve(rocky, level, x, y);
           const { object } = this.#placed.get(id)!;
-          if (object.door && isDoor(this.#name(object))) this.#buildings.frame(id, this.#name(object), level, x, y);
+          const wall = object.door && isDoor(this.#name(object)) ? this.#buildings.frame(id, this.#name(object), level, x, y) : undefined;
           const hung = this.#hung.get(id);
-          if (hung) this.#hang(hung, this.#buildings.pieces(this.#state!.levels.get(level)!.get(key)!) ?? []);
+          if (hung) this.#hang(hung, object.door ? wall ? [wall] : [] : this.#buildings.pieces(this.#state!.levels.get(level)!.get(key)!) ?? []);
         }
       }
     }
@@ -1028,7 +1028,7 @@ export class Scene implements Drawn {
     if (whole && !drawn) return;
     if (drawn) this.#fades.put(who ?? '', drawn, this.#shows(level, key, tile!, object, who, known !== undefined || atOnce, lost), now);
     // Faces can have neither several pictures nor another size.
-    if (drawn && kind === LayerKind.EFFECT && drawn.anchor === 'standing' && drawn.frame && !footprint && !object.double && !object.off && !object.door
+    if (drawn && (object.door ? isShut(this.#name(object)) : kind === LayerKind.EFFECT) && drawn.anchor === 'standing' && drawn.frame && !footprint && !object.double && !object.off
       && !(drawn.scale || drawn.rotation || drawn.glow || drawn.showThrough || drawn.emissive || drawn.overhead)) this.#hung.set(id, { input: drawn, text: '' });
     const placed = { id, level, x: tileX(key), y: tileY(key), object };
     this.#placed.set(id, placed);

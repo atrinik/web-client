@@ -213,8 +213,8 @@ export class Buildings {
     };
   }
 
-  /** Lets the wall beside a door go on over it, and behind it if it is shut. */
-  frame(door: number, face: string, level: number, x: number, y: number): void {
+  /** Lets the wall beside a door go on over it, and behind it if it is shut. Then it is that wall that the door hangs on. */
+  frame(door: number, face: string, level: number, x: number, y: number): Piece | undefined {
     const beside = (side: 'south' | 'east') => {
       const [dx, dy] = side === 'south' ? [1, 0] : [0, 1];
       const found = (step: number) => this.#walls(level, x + dx * step, y + dy * step).find(({ what, foot, top }) => what[side] !== undefined && top - foot === STOREY);
@@ -226,21 +226,26 @@ export class Buildings {
     const wall = south.count === east.count ? undefined : walls[0] ?? walls[1];
     const ends = walls[1] !== undefined;
     const shut = isShut(face);
-    if (wall === undefined) return this.unframe(door);
+    if (wall === undefined) {
+      this.unframe(door);
+      return undefined;
+    }
+    const piece: Piece = { ...wall.what, south: undefined, east: undefined, [side]: 'wall' };
+    const holds = shut ? piece : undefined;
     const from = shut ? 0 : LINTEL;
     const above = this.#above(wall.what, wall.top, level, x, y);
     const behind = this.#behind(wall.top, level, x, y);
     const text = JSON.stringify([from, side, wall.what, wall.foot, walls[0] !== undefined, ends, above, behind]);
     const known = this.#frames.get(door);
-    if (known?.text === text) return;
+    if (known?.text === text) return holds;
     const id = known?.id ?? this.#site.next();
-    const piece: Piece = { ...wall.what, south: undefined, east: undefined, [side]: 'wall' };
     this.#frames.set(door, { id, text });
     const made = this.#mason.wall(piece, STOREY - from, wall.foot + from, { south: ends, east: ends }, above, { behind, west: walls[0] !== undefined, far: walls[0] !== undefined, right: ends, near: ends }, [x, y]);
     this.#world.put({
       ...wall.rest, id, tile: [x, y], rank: shut ? LayerKind.ITEM2 : LayerKind.LIVING, subLayer: SUB_LAYERS * 2, z: wall.foot + from - level * STOREY - (this.#site.floor(level, wall.rest.surface!, tileKey(x, y)) ?? 0), pickable: false,
       ...made, ...(above === 'roof' && { faces: [...made.faces, this.#mason.lid(piece, STOREY - from)] }),
     });
+    return holds;
   }
 
   unframe(door: number): void {
