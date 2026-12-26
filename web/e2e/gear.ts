@@ -82,7 +82,6 @@ async function enter(page: Page): Promise<void> {
   await page.getByRole('listitem').getByRole('button').first().click();
   await inWorld(page);
 }
-const inventory = (page: Page) => page.getByRole('region', { name: 'Inventory' });
 
 try {
   await Promise.all(PEOPLE.map(async (who) => {
@@ -103,6 +102,9 @@ try {
     await page.getByRole('button', { name: 'New account' }).click();
     for (const [field, value] of Object.entries({ account: `${who} ${letters}`, password, again: password, invite: readFileSync(inviteFile, 'utf8').trim() })) await secret(page, field, value);
     await page.getByRole('button', { name: 'Create account' }).click();
+    // Only humans and half-elves have pictures that wear something.
+    await page.getByRole('button', { name: 'Human', exact: true }).click();
+    await page.getByRole('button', { name: who === 'Ada' ? 'Female' : 'Male', exact: true }).click();
     await page.getByLabel('Character name').fill(`${who} ${letters}`);
     await page.getByRole('button', { name: 'Create character' }).click();
     await enter(page);
@@ -130,19 +132,25 @@ try {
   const [bodyOfAda, bodyOfBo] = [ofAda, ofBo].map(({ own }) => (own!.animation!.endsWith('female') ? 'woman' : 'man')) as [string, string];
   const pieceOf = ({ own }: State, slot: string) => own!.parts!.find((part) => part.slot === slot)!.name;
   await Promise.all([draws('Bo', bodyOfAda, pieceOf(ofAda, 'weapon')), draws('Ada', bodyOfBo, pieceOf(ofBo, 'shield'))]);
+  // A few steps apart, or one would hide the other.
+  await bo.keyboard.down('ArrowLeft');
+  await bo.waitForTimeout(500);
+  await bo.keyboard.up('ArrowLeft');
   await ada.waitForTimeout(1500);
   await Promise.all(PEOPLE.map((who) => shot(who, 'dressed')));
   ok('two people see what the other one wears, and themselves as others see them');
 
+  const inventory = ada.getByRole('region', { name: 'Inventory' });
+  const tab = (what: 'Carried' | 'Worn') => inventory.getByRole('group', { name: 'Which items' }).getByRole('button', { name: what }).click();
   await ada.keyboard.press('i');
-  await inventory(ada).getByRole('button', { name: /cloak/ }).first().click();
-  await inventory(ada).getByRole('button', { name: /^Take off/ }).first().click();
+  await tab('Worn');
+  await inventory.getByRole('button', { name: /^Cloak: / }).dblclick();
   await until(bo, 'the cloak is gone', ({ other }) => !names(other).some((one) => one.startsWith('cloak:')), 5);
   await until(ada, 'for its owner, too', ({ own }) => !names(own).some((one) => one.startsWith('cloak:')), 2);
   await bo.waitForTimeout(800);
   await shot('Bo', 'without-cloak');
-  await inventory(ada).getByRole('button', { name: /cloak/ }).first().click();
-  await inventory(ada).getByRole('button', { name: /^(Wear|Put on)/ }).first().click();
+  await tab('Carried');
+  await inventory.getByRole('button', { name: /cloak/i }).first().dblclick();
   await until(bo, 'the cloak is back', ({ other }) => names(other).join() === names(ofAda.own).join(), 5);
   await ada.keyboard.press('i');
   ok('a change of clothes shows on both pages');
