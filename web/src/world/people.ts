@@ -270,7 +270,7 @@ export class People {
     if (person.changing < PATIENCE_MS) return;
     person.changing = 0;
     // In a full store there is only room for what takes the place of something else.
-    if (before.wardrobe === worn.wardrobe && this.#figures.isFull(worn)) Object.assign(person, { worn: this.#figures.wear(size, look, before), before: undefined });
+    if (before.wardrobe === worn.wardrobe && this.#figures.isFull(worn)) Object.assign(person, { worn: this.#figures.wear(size, look, before), before: undefined, spare: undefined });
   }
 
   /** The own character is still putting something on. */
