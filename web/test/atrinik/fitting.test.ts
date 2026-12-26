@@ -138,6 +138,31 @@ test('after a change of clothes a dye begins on what is worn now, unless the pla
   assert.equal(see('pot of woad')!.dyes!.item?.thing.name, 'cloak');
 });
 
+test('a small change of a thing takes away neither it nor the chosen part', () => {
+  const { see, carry, ware } = start();
+  const robe = CARRIED[1]!;
+  carry([{ ...robe, grams: 900 }]);
+  see('pot of woad');
+  carry([{ ...robe, grams: 800 }]);
+  const { dyes } = ware('pot of woad').trial!;
+  ware('pot of woad').trial!.study();
+  assert.equal(dyes!.item?.thing.name, 'robe', 'nobody has answered yet');
+  see('pot of woad');
+  dyes!.useArea(3);
+  carry([{ ...robe, grams: 700 }]);
+  ware('pot of woad').trial!.study();
+  see('pot of woad');
+  assert.deepEqual([dyes!.item?.thing.name, dyes!.area?.number], ['robe', 3]);
+});
+
+test('what the player has chosen comes back with a dye that it takes', () => {
+  const { see, carry } = start();
+  see('pot of woad')!.dyes!.useItem(3);
+  assert.equal(see('pot of steel')!.dyes!.item?.thing.name, 'robe');
+  carry([{ ...CARRIED[1]!, worn: Slot.UNSPECIFIED }]);
+  assert.equal(see('pot of woad')!.dyes!.item?.thing.name, 'boots');
+});
+
 test('a thing that the server tells nothing about does not hold up the rest', () => {
   const { see } = start();
   assert.equal(see('pot of woad', [2])!.dyes!.item?.thing.name, 'cloak');

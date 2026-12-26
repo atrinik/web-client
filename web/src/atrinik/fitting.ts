@@ -46,7 +46,12 @@ export class Fitting {
         this.#picked = id;
         dyes.useItem(id);
       },
-      useArea: (number) => dyes.useArea(number), lit: (area) => dyes.lit(area),
+      useArea: (number) => {
+        // Whoever chooses a part means the thing, too.
+        this.#picked = dyes.item?.thing.id;
+        dyes.useArea(number);
+      },
+      lit: (area) => dyes.lit(area),
     };
   }
 
@@ -79,7 +84,8 @@ export class Fitting {
       study: () => {
         if (this.#pot.peek() !== pot) this.#pot.value = pot;
         if (dyes.pot?.thing.id !== pot.item.id) dyes.usePot(pot.item.id);
-        // Those that it may begin on are looked up before the rest.
+        // What shows is looked up first, and then those that it may begin on.
+        dyes.item?.thing.study?.();
         const things = this.#ranked();
         for (const { thing } of things) thing.study?.();
         this.#choose(things);
@@ -101,11 +107,11 @@ export class Fitting {
   #choose(things: readonly Own[]): void {
     const dyes = this.#dyes;
     const able = new Set(dyes.items.filter(({ why }) => why === '').map(({ thing }) => thing.id));
-    if (this.#picked === undefined || !able.has(this.#picked)) {
-      const best = things.find(({ item }) => able.has(item.id) && takesDye(this.#mirror.details(item)));
-      // While something is asked about again, the last choice stays.
-      if (best) dyes.useItem(best.item.id);
-    }
+    const shown = dyes.item?.thing.id;
+    // What shows stays while it is asked about again, unless something before it is known to take the dye.
+    const wanted = this.#picked !== undefined && able.has(this.#picked) ? this.#picked
+      : things.find(({ item }) => able.has(item.id) && (item.id === shown || takesDye(this.#mirror.details(item))))?.item.id;
+    if (wanted !== undefined) dyes.useItem(wanted);
     const first = !dyes.area && dyes.item?.why === '' ? dyes.areas?.find(({ why }) => why === '') : undefined;
     if (first) dyes.useArea(first.number);
   }

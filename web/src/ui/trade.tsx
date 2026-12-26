@@ -18,17 +18,19 @@ interface Fitting { readonly isOpen: Signal<boolean>; readonly facing: Signal<nu
 function Tried({ play, library, trial, facing }: Around & { trial: Trial; facing: Signal<number> }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => trial.study());
-  useEffect(() => box.current?.querySelector('.mirror')?.scrollIntoView({ block: 'nearest' }), []);
   const [shown, show] = useShown();
   const { dyes, now, then, caption, note } = trial;
   const { item, areas } = dyes ?? {};
   const able = dyes?.items.filter(({ why }) => why === '') ?? [];
+  const hasFrames = play.view?.pose !== undefined && !(dyes && able.length === 0) && (now !== undefined || !areas);
+  useEffect(() => { if (hasFrames) box.current?.querySelector('.mirror')?.scrollIntoView({ block: 'nearest' }); }, [hasFrames]);
   if (dyes && able.length === 0) return <p class="quiet">You carry nothing that takes this dye.</p>;
   if (!play.view?.pose) return <p class="quiet">There are no pictures of you yet.</p>;
   return (
     <div ref={box}>
       {/* The frames keep their room while something is looked up. */}
-      {now || !areas ? <Mirror play={play} now={now} then={then} caption={caption} facing={facing} lit={dyes && areas && litOf(dyes, areas, shown)} /> : <p class="quiet">There is no picture of you with this on yet.</p>}
+      {hasFrames ? <Mirror play={play} now={now} then={then} caption={caption} facing={facing} lit={dyes && areas && litOf(dyes, areas, shown)} /> : <p class="quiet">There is no picture of you with this on yet.</p>}
+      {hasFrames && !now && <p class="quiet">Looking at it…</p>}
       {note && <p class="quiet">{note}</p>}
       {dyes && <>
         <h3>On which of your things{item && <small>{item.thing.called}</small>}</h3>
