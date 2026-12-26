@@ -2118,3 +2118,13 @@ test('effects on whoever walks go with the view, and others stay at their exact 
   }
   assert.ok(beside > 0.001, 'the view was never beside its place');
 });
+
+test('only what lies on the layers of spells loses its picture, and a trap or a thing keeps it', () => {
+  const { scene, show, drawn, cast } = enchanted();
+  scene.enchant('all', 0);
+  for (const kind of [ITEM, WALL, EFFECT]) {
+    show({ ...state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), me]), '1,0': tile([object(FLOOR, 1), object(kind, 30, kind === EFFECT ? { height: 5000 } : {})]) } }), generation: kind + 2 }, 0, true);
+    assert.equal(drawn(30).length, kind === EFFECT ? 0 : 1, `layer ${kind}`);
+  }
+  assert.equal(cast(100, { level: 0, x: 1, y: 0, height: 5000 })[0]!['height'], 4096, 'as high as the renderer takes');
+});

@@ -41,7 +41,11 @@ const seen = () => page.evaluate(() => {
 try {
   await begin(page, `e2e${letters}`, crypto.randomUUID().slice(0, 18), `E${letters}`);
   await page.waitForTimeout(1500);
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
+    // What was really put into the world, from the page's own copy of the module.
+    const { Stage } = await import(/* @vite-ignore */ '/src/world/magic/stage.ts' as string);
+    const frame = Stage.prototype.frame;
+    Stage.prototype.frame = function (...all: unknown[]) { frame.apply(this, all); (window as unknown as { count: number }).count = this.count; };
     const shown = Object.assign(window, { shown: { looks: new Set<string>(), names: new Set<string>() } }).shown;
     const magic = window.atrinik.app.play.value!.world.magic!;
     const [told, lasting, happened] = [magic.told.bind(magic), magic.lasting.bind(magic), magic.happened.bind(magic)];
@@ -81,6 +85,7 @@ try {
   const missing: string[] = [];
   for (const [spell, look] of SPELLS) {
     await cast(spell);
+    await page.waitForFunction(() => (window as unknown as { count: number }).count > 0, undefined, { timeout: 2000 }).catch(() => missing.push(`${spell} puts nothing into the world`));
     for (const [at, wait] of [150, 200, 250, 400].entries()) {
       await page.waitForTimeout(wait);
       await page.screenshot({ path: `${out}/${name}-${spell.replaceAll(' ', '-')}-${at}.png` });
@@ -101,8 +106,9 @@ try {
   await cast('firebolt');
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${out}/${name}-off.png` });
-  assert.equal(await page.evaluate(() => window.atrinik.game.effects), 'off');
-  ok('the old pictures are back when effects are off');
+  assert.deepEqual((await seen()).looks.includes('fire-bolt'), false, 'effects are asked for although they are off');
+  assert.equal(await page.evaluate(() => (window as unknown as { count: number }).count), 0);
+  ok('nothing is left of the effects when they are off');
   assert.deepEqual(errors, []);
 } finally {
   await page.close();

@@ -30,7 +30,7 @@ export interface Moment { readonly look: Look; readonly at: At }
  * A source of the world without one keeps the old pictures.
  */
 export interface Magic {
-  /** Takes an update before it is drawn. `spellOf` tells which spell an object is, if it is one with an effect. */
+  /** Takes an update before it is drawn. `spellOf` tells which spell an object is, if it is one with an effect. The picture of such a one is not drawn, so it has to show here. */
   told(update: MapUpdate, spellOf: (object: MapObject) => Spell | undefined, nameOf: (object: MapObject) => string, now: number): void;
   /** Everything that lasts, asked for each frame. What is not in it any more burns out where it was. */
   lasting(now: number): Iterable<Lasting>;

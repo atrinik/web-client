@@ -4,7 +4,7 @@ import { ClassicMagic } from '../../src/classic/magic.ts';
 import { spellNamed } from '../../src/world/magic/names.ts';
 import { tileKey, type Hit, type MapObject, type MapState, type MapUpdate, type Tile } from '../../src/world/map.ts';
 
-const NAMES: Record<number, string> = { 1: 'firebolt', 2: 'meteor.101', 3: 'firebreath', 4: 'effect_explosion', 5: 'burnout', 6: 'negabolt.141', 7: 'negabolt.181', 8: 'asteroid.131', 20: 'kobold', 21: 'skeleton' };
+const NAMES: Record<number, string> = { 1: 'firebolt', 2: 'meteor.101', 3: 'firebreath', 4: 'effect_explosion', 5: 'burnout', 6: 'negabolt.141', 7: 'negabolt.181', 8: 'asteroid.131', 9: 'meffect_blue', 20: 'kobold', 21: 'skeleton' };
 const [ITEM2, LIVING, EFFECT] = [3, 5, 6];
 const object = (layer: number, face: number, more: Partial<MapObject> = {}): MapObject => ({ layer, face, flags: 0, ...more });
 const flying = (face: number, direction: number) => object(EFFECT, face, { animated: { speed: 1, direction: direction + 1, flags: 0, state: 0 } });
@@ -189,4 +189,47 @@ test('what waited while the page was in the background is over', () => {
   const { tell, looks } = start();
   tell(0, { '1,0': tile([object(LIVING, 20)]) }, [{ x: 1 }]);
   assert.deepEqual(looks(5000), []);
+});
+
+test('who stands in a bolt that stays is hit for as long as it does', () => {
+  const { tell, looks, lasting } = start();
+  const [bolt, there] = [tile([flying(1, 3), object(LIVING, 20)]), tile([object(LIVING, 20)])];
+  tell(0, { '0,0': bolt, '1,0': there });
+  for (let now = 125; now <= 2000; now += 125) {
+    tell(now, { '0,0': bolt, '1,0': there }, [{}, { x: 1 }]);
+    const seen = looks(now + 120);
+    if (now > 250) assert.deepEqual([seen, whereOf(lasting(now + 120)[0]!.at).map(Math.round)], [['fire-hit', 'fire-hit'], [1, 0]], `${now} ms`);
+  }
+  tell(2125, { '0,0': tile([flying(1, 3)]), '1,0': there }, [{ kind: 'kill' }]);
+  assert.deepEqual(looks(2300), ['fall', 'fire-hit']);
+});
+
+test('a tile that is told anew while the bolt goes on has its trail, and no second bolt', () => {
+  const { tell, lasting } = start();
+  tell(0, { '0,0': tile([flying(1, 3)]) });
+  const { key } = lasting(0)[0]!;
+  tell(125, { '0,0': tile([flying(1, 3)]), '1,0': tile([flying(1, 3)]) });
+  assert.deepEqual(lasting(1000).map((each) => [each.look, whereOf(each.at).map(Math.round)]), [['fire-bolt', [1, 0]], ['fire-trail', [0, 0]]]);
+  assert.equal(lasting(1000)[0]!.key, key);
+});
+
+test('a glow that stays is seen again and again, also if it was there before, and one that is cast once', () => {
+  const { tell, looks } = start();
+  const there = { '1,1': tile([object(EFFECT, 9)]) };
+  tell(0, there, [], true);
+  assert.deepEqual(looks(0), ['glow-blue']);
+  tell(500, { '1,1': tile([object(EFFECT, 9, { flags: 128 })]) });
+  assert.deepEqual([looks(500), looks(1000), looks(1500), looks(2000)], [[], ['glow-blue'], [], ['glow-blue']]);
+  tell(2500, {});
+  assert.deepEqual(looks(3500), []);
+});
+
+test('nobody has to ask for what flies, and what a server can tell of has an end', () => {
+  const { magic, tell, lasting } = start();
+  for (let now = 0; now < 100_000; now += 200) tell(now, now % 400 ? {} : { '0,0': tile([flying(1, 3)]) });
+  assert.ok(lasting(0).length <= 1, 'seen from the start none would be over, so all that are kept show');
+  const all: Tiles = {};
+  for (let x = 0; x < 60; x += 1) for (let y = 0; y < 60; y += 1) all[`${x},${y}`] = tile([flying(1, 3)]);
+  tell(200_000, all);
+  assert.ok([...magic.lasting(200_000)].length <= 200);
 });

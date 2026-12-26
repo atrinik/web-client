@@ -222,7 +222,7 @@ export class Scene implements Drawn {
   /** Shows magic as effects; without it spells are pictures. */
   #stage: Stage | undefined;
   /** How high the heads of creatures are, by their pictures. */
-  readonly #heads = new Map<number, number>();
+  readonly #heads = new Map<string, number>();
   #state: MapState | undefined;
   /** How high the open ground was where it was last known. It does not move, but goes out of sight below whoever is upstairs. */
   readonly #seen = new Map<number, number>();
@@ -385,8 +385,11 @@ export class Scene implements Drawn {
 
   set stage(stage: Stage) { this.#stage = stage; }
 
-  /** Which spell an object is, if there is an effect for it. */
-  #spell(object: MapObject): Spell | undefined { return this.#stage?.known(spellNamed(this.#called(object))); }
+  /** Which spell an object is, if there is an effect for it. This alone decides whose picture is left out. A trap in a wall, or a thing to pick up, keeps its own. */
+  #spell(object: MapObject): Spell | undefined {
+    const kind = object.layer % LAYER_KINDS;
+    return kind === LayerKind.EFFECT || kind === LayerKind.ITEM2 ? this.#stage?.known(spellNamed(this.#called(object))) : undefined;
+  }
 
   /** The name of what an object shows: that of its animation, or of its picture without one. */
   #called({ animated, face }: MapObject): string { return animated ? this.#animations[face]?.name ?? '' : this.#art.name(face); }
@@ -425,12 +428,15 @@ export class Scene implements Drawn {
 
   /** How high the head of a creature is above its feet, or of somebody of common size until its picture is there. */
   #head(object: MapObject): number {
-    const known = this.#heads.get(object.face);
+    // Animations and pictures have numbers of their own.
+    const key = `${object.animated ? 'animation' : 'picture'} ${object.face}`;
+    const known = this.#heads.get(key);
     if (known !== undefined) return known;
-    const heights = this.#picturesOf(object).flatMap((sprite) => sprite?.frame.height ?? []);
+    const sprites = this.#picturesOf(object);
+    const heights = sprites.flatMap((sprite) => sprite?.frame.height ?? []);
     if (heights.length === 0) return HEAD;
     const head = Math.max(...heights) - TILE_HEIGHT / 2;
-    this.#heads.set(object.face, head);
+    if (heights.length === sprites.length) this.#heads.set(key, head);
     return head;
   }
 

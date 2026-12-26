@@ -11,7 +11,9 @@ const STEP_MS = TICK_MS * 1.25;
 const STRIDE = 2;
 /** What happened while nobody was looking, as in a background tab, is over. */
 const STALE_MS = 500;
-/** Far more than one update has. */
+/** So long until a glow that stays is seen again. One that somebody casts is over before. */
+const AGAIN_MS = 1000;
+/** Far more than there are at once, of whatever the work grows with: a server can tell of thousands. */
 const MOST = 200;
 /** The bits of an object's state, and what shows of them. */
 const STATES: readonly (readonly [number, Look])[] = [[1, 'asleep'], [2, 'dazed'], [4, 'paralysed'], [8, 'scared'], [16, 'blind']];
@@ -76,6 +78,8 @@ export class ClassicMagic implements Magic {
   readonly #trails = new Map<Sighting, string>();
   /** Those that are on the last part of their way. */
   #last: Flight[] = [];
+  /** The glows that may stay, and when each is due again. */
+  readonly #glows = new Map<Sighting, number>();
   #waiting: { readonly due: number; readonly moment: Moment }[] = [];
   #next = 1;
 
@@ -84,17 +88,22 @@ export class ClassicMagic implements Magic {
       this.#tiles.clear();
       this.#flights.clear();
       this.#trails.clear();
+      this.#glows.clear();
       [this.#last, this.#waiting] = [[], []];
     }
     // Whoever was killed is not there any more.
     const names = hits.map(({ level, x, y }) => this.#tiles.get(level)?.get(tileKey(x, y))?.name);
     const [gone, come] = this.#compare(state, reset, changed, spellOf, nameOf);
     const ended = this.#follow(gone, come, now);
-    for (const { spell, object, level, tile } of come) {
-      if (spell.kind !== 'once' || reset) continue;
-      if (gone.some((each) => each.spell === spell && each.level === level && apart(each.tile, tile) === 0)) continue;
-      this.#happens(spell.look, { level, x: tile[0], y: tile[1], subLayer: subOf(object), height: object.height ?? 0 }, now);
+    for (const sighting of come) {
+      const { spell, level, tile } = sighting;
+      if (spell.kind !== 'once') continue;
+      const before = gone.find((each) => each.spell === spell && each.level === level && apart(each.tile, tile) === 0);
+      if (spell.again) {
+        if (this.#glows.size < MOST) this.#glows.set(sighting, (before && this.#glows.get(before)) ?? now);
+      } else if (!before && !reset) this.#happens(spell.look, this.#on(sighting), now);
     }
+    for (const each of gone) this.#glows.delete(each);
     for (const [each, { level, x, y, subLayer, kind, value }] of hits.entries()) {
       if (kind === 'miss' || kind === 'heal' || state.levels.get(level)?.get(tileKey(x, y))?.fog !== false) continue;
       const here = this.#tiles.get(level)?.get(tileKey(x, y));
@@ -105,9 +114,10 @@ export class ClassicMagic implements Magic {
       const at: At = { level, x, y, ...(subLayer !== undefined && { subLayer }) };
       let [due, magic] = [now, by?.spell.hit];
       if (by) {
-        // It goes on to whom it hit.
-        if (apart(by.to, [x, y]) > 0) [by.from, by.to, by.start] = [this.#where(by, now), [x, y], now];
-        due = by.start + STEP_MS;
+        // It goes on to whom it hit, but not back.
+        if (apart(by.to, [x, y]) > 0 && apart(by.tile, [x, y]) > 0) [by.from, by.to, by.start] = [this.#where(by, now), [x, y], now];
+        // One that stays on its tile has been there for long.
+        due = Math.max(now, by.start + STEP_MS);
       } else for (const { spell, level: on, tile } of [...here?.spells.values() ?? [], ...gone]) if (spell.kind !== 'once' && on === level && apart(tile, [x, y]) === 0) magic ??= spell.hit;
       this.#happens(magic ?? 'hit-sparks', at, due);
       if (!magic && (value > 0 || kind === 'kill') && bleeds(names[each] || here?.name || '')) this.#happens('blood', at, due);
@@ -155,7 +165,7 @@ export class ClassicMagic implements Magic {
         if (object.face !== 0) here.name = nameOf(object);
         const looks = STATES.flatMap(([bit, look]) => (object.flags & bit ? [look] : []));
         if (who && looks.length > 0) here.living.push({ who, looks });
-      } else if (object.face !== 0 && (kind === LayerKind.EFFECT || kind === LayerKind.ITEM2)) {
+      } else if (object.face !== 0) {
         const known = before?.spells.get(layer);
         if (known?.object === object) here.spells.set(layer, known);
         else {
@@ -199,7 +209,11 @@ export class ClassicMagic implements Magic {
       taken.add(after);
       this.#flights.delete(before);
       this.#flights.set(after, flight);
-      if (!left.has(before)) this.#trails.set(before, `trail ${this.#next++}`);
+      if (flight.spell.trail && this.#trails.size < MOST) {
+        // What it leaves behind may be told anew just now.
+        const behind = left.has(before) ? come.find((each) => each !== after && each.spell === before.spell && each.level === before.level && apart(each.tile, before.tile) === 0 && !taken.has(each) && !this.#trails.has(each)) : before;
+        if (behind) this.#trails.set(behind, `trail ${this.#next++}`);
+      }
       const step: Point = [after.tile[0] - flight.tile[0], after.tile[1] - flight.tile[1]];
       flight.from = this.#where(flight, now);
       flight.before = flight.step;
@@ -209,7 +223,7 @@ export class ClassicMagic implements Magic {
       [flight.subLayer, flight.height] = [subOf(after.object), FLIGHT + (after.object.height ?? 0)];
     }
     for (const after of come) {
-      if (after.spell.kind !== 'flies' || taken.has(after) || this.#trails.has(after)) continue;
+      if (after.spell.kind !== 'flies' || taken.has(after) || this.#trails.has(after) || this.#flights.size >= MOST) continue;
       const { tile, level, object, spell, step } = after;
       // From the near side of the first tile it is seen on. Where it came from is not told.
       const from: Point = [tile[0] - step[0] * 0.45, tile[1] - step[1] * 0.45];
@@ -222,7 +236,7 @@ export class ClassicMagic implements Magic {
       this.#flights.delete(before);
       ended.push(flight);
     }
-    this.#last.push(...ended);
+    this.#last = [...this.#last.filter(({ start }) => now < start + STEP_MS), ...ended];
     return ended;
   }
 
@@ -232,6 +246,9 @@ export class ClassicMagic implements Magic {
   }
 
   #at({ level, subLayer, height }: Flight, [x, y]: Point): At { return { level, x, y, subLayer, height }; }
+
+  /** The place of a spell on its tile. */
+  #on({ level, object, tile: [x, y] }: Sighting): At { return { level, x, y, subLayer: subOf(object), height: object.height ?? 0 }; }
 
   #happens(of: Look, at: At, due: number): void {
     if (this.#waiting.length < MOST) this.#waiting.push({ due, moment: { look: of, at } });
@@ -244,8 +261,9 @@ export class ClassicMagic implements Magic {
       if (spell.kind === 'flies' && spell.trail) yield { key, look: spell.trail, at: { level, x, y, subLayer: subOf(object), height: FLIGHT + (object.height ?? 0) } };
     }
     for (const tiles of this.#tiles.values()) for (const { spells, living } of tiles.values()) {
-      for (const { spell, object, level, tile: [x, y] } of spells.values()) {
-        if (spell.kind === 'lies') yield { key: `${level} ${x} ${y} ${spell.look}`, look: spell.look, at: { level, x, y, subLayer: subOf(object), height: object.height ?? 0 } };
+      for (const sighting of spells.values()) {
+        const { spell, level, tile: [x, y] } = sighting;
+        if (spell.kind === 'lies') yield { key: `${level} ${x} ${y} ${spell.look}`, look: spell.look, at: this.#on(sighting) };
       }
       for (const { who, looks } of living) for (const look of looks) yield { key: `${who} ${look}`, look, at: { who } };
     }
@@ -256,6 +274,10 @@ export class ClassicMagic implements Magic {
   }
 
   happened(now: number): readonly Moment[] {
+    for (const [sighting, next] of this.#glows) if (next <= now) {
+      this.#glows.set(sighting, now + AGAIN_MS);
+      this.#happens(sighting.spell.look, this.#on(sighting), now);
+    }
     const due = this.#waiting.filter((each) => each.due <= now);
     if (due.length > 0) this.#waiting = this.#waiting.filter((each) => each.due > now);
     return due.flatMap(({ due: at, moment }) => (now - at < STALE_MS ? [moment] : []));

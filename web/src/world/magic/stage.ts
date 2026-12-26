@@ -6,6 +6,8 @@ import type { Spell } from './names.ts';
 /** How much of the effects shows: all, fewer particles, no motion, or the old pictures instead. */
 export type Amount = 'all' | 'few' | 'still' | 'off';
 const FEW = 0.4;
+/** The renderer refuses what is higher, and a server can say any height. */
+const HIGHEST = 4096;
 /** The most at once, those that are burning out included. The renderer refuses a world with more than 1024. */
 const MOST = 400;
 /** What goes further than this from one frame to the next was put there. */
@@ -116,7 +118,7 @@ export class Stage {
     this.#ending = [];
   }
 
-  #height({ up, tall = 0 }: Ground, look: Look): number { return Math.max(0, up + (LOOKS[look].from === 'head' ? tall : 0)); }
+  #height({ up, tall = 0 }: Ground, look: Look): number { return Math.max(0, Math.min(HIGHEST, up + (LOOKS[look].from === 'head' ? tall : 0))); }
 
   #start(look: Look, ground: Ground, clock: number): number | undefined {
     const effect = this.#effects.get(look);

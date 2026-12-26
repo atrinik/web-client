@@ -9,8 +9,8 @@ export type Spell =
   | { readonly kind: 'flies'; readonly look: Look; readonly hit: Look; readonly ends?: Look; readonly trail?: Look }
   /** It stays on its tile for a while. */
   | { readonly kind: 'lies'; readonly look: Look; readonly hit?: Look }
-  /** It happens once, when it appears. */
-  | { readonly kind: 'once'; readonly look: Look };
+  /** It happens when it appears, and with `again` every second that it stays, as for a glow that marks a place. */
+  | { readonly kind: 'once'; readonly look: Look; readonly again?: boolean };
 
 /** How high spells fly, in art pixels: about as high as a chest. */
 export const FLIGHT = 18;
@@ -34,11 +34,11 @@ const SPELLS: ReadonlyMap<string, Spell> = new Map(Object.entries({
   fire_trail: { kind: 'lies', look: 'small-fire' },
   effect_explosion: { kind: 'once', look: 'blast' },
   level_up: { kind: 'once', look: 'level-up' },
-  meffect_blue: { kind: 'once', look: 'glow-blue' },
-  meffect_green: { kind: 'once', look: 'glow-green' },
-  meffect_pink: { kind: 'once', look: 'glow-pink' },
-  meffect_purple: { kind: 'once', look: 'glow-purple' },
-  meffect_yellow: { kind: 'once', look: 'glow-yellow' },
+  meffect_blue: { kind: 'once', look: 'glow-blue', again: true },
+  meffect_green: { kind: 'once', look: 'glow-green', again: true },
+  meffect_pink: { kind: 'once', look: 'glow-pink', again: true },
+  meffect_purple: { kind: 'once', look: 'glow-purple', again: true },
+  meffect_yellow: { kind: 'once', look: 'glow-yellow', again: true },
 } satisfies Record<string, Spell>));
 
 /** The spell of an animation, or of a picture such as `meteor.101`. */
