@@ -6,6 +6,7 @@ dist/
 *.log
 .playwright-cli/
 /web/public/art/
+/web/public/figures/
 /web/public/music/
 *.game
 /web/e2e/screenshots/

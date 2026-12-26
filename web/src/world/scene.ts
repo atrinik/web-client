@@ -1,6 +1,7 @@
-import type { World, WorldObjectInput } from '@seraphinastudios/tilewright-render';
+import type { AnimationInput, World, WorldObjectInput } from '@seraphinastudios/tilewright-render';
 import { framesOf, type AnimationEntry } from '../assets/animations.ts';
 import type { Outline, Pieces, Sprite } from '../assets/art.ts';
+import type { Figures } from '../assets/figures.ts';
 import { cornerOf, type Part } from '../assets/pieces.ts';
 import { EDGE } from '../assets/outline.ts';
 import type { Cover } from './cover.ts';
@@ -16,6 +17,7 @@ import type { Figure, Live } from './source.ts';
 import { Grid, KEPT, Sent, STOREY, TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
 import { heightOfRoof, isRoof, Roofer, roofOf, type Fall, type Roof } from './roofs.ts';
 import { Quarry, rockOf, type Rock } from './rocks.ts';
+import { People } from './people.ts';
 import { pivotOf } from './pivot.ts';
 import { hang, heightOf, isDoor, isPlain, LINTEL, pieceOf, type Joins, type Mason, type Piece } from './walls.ts';
 import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Off, type Tile } from './map.ts';
@@ -222,6 +224,8 @@ export class Scene implements Drawn {
   readonly #large = new Map<number, Set<number>>();
   readonly #sent = new Sent();
   readonly #fades: Fades;
+  /** Those who are drawn as new people; nobody where there are no pictures of any. */
+  readonly #people: People | undefined;
   #state: MapState | undefined;
   /** How high the open ground was where it was last known. It does not move, but goes out of sight below whoever is upstairs. */
   readonly #seen = new Map<number, number>();
@@ -235,9 +239,10 @@ export class Scene implements Drawn {
   #unlit = 0;
   #next = 1;
 
-  constructor(world: World, art: Sprites, animations: readonly AnimationEntry[], cover: Cover, mason: Mason) {
+  constructor(world: World, art: Sprites, animations: readonly AnimationEntry[], cover: Cover, mason: Mason, figures?: Figures) {
     this.#world = world;
     this.#fades = new Fades(world);
+    this.#people = figures && new People(world, figures, animations);
     this.#art = art;
     this.#animations = animations;
     this.#cover = cover;
@@ -264,13 +269,32 @@ export class Scene implements Drawn {
   /** The faces that show one after the other. */
   #framesOf({ animated, face }: MapObject): readonly number[] { return animated ? framesOf(this.#animations[face], animated.direction, animated.flags) : [face]; }
 
+  /** The pictures of a creature, as far as they are there; one that stands in for them if they are put together for each frame. */
+  #picturesOf(object: MapObject): readonly (Sprite | undefined)[] {
+    const still = this.#people?.still(object);
+    return still ? [still] : this.#framesOf(object).map((face) => this.#art.get(face));
+  }
+
+  /** The old picture of somebody who has no new one, once it is there. */
+  #old(object: MapObject): AnimationInput | undefined {
+    const sprites = this.#framesOf(object).map((face) => this.#art.get(face));
+    if (sprites.length === 0 || sprites.includes(undefined)) return undefined;
+    return { frames: sprites.map((sprite) => ({ ...sprite!, pivot: pivotOf(sprite!.frame), millis: Math.max(1, object.animated!.speed) * TICK_MS })) };
+  }
+
+  /** Gives the new people their pictures; see `People.frame`. */
+  dress(clock: number, zoom: number): void { this.#people?.frame(clock, zoom, (id) => this.#fades.hold(id)); }
+
+  /** How many pictures of people are on their way. */
+  get pending(): number { return this.#people?.pending ?? 0; }
+
   /** The names and the health of the figures and of the player, above their heads. */
   *labels(): Generator<Label> {
     for (const [key, { figure, height, tall }] of this.#figures) if (figure.label || figure.health !== undefined || figure.canTalk) yield { key, who: figure.who, text: figure.label, health: figure.health, spot: headOf({ ...figure, height }, tall) };
     const [own, live] = [this.#own?.object, this.#live];
     if (!own || !live || (!live.label && live.health === undefined) || !this.#actors.has('self')) return;
     if (this.#ownTall?.face !== own.face) {
-      const sprites = this.#framesOf(own).map((face) => this.#art.get(face));
+      const sprites = this.#picturesOf(own);
       if (sprites.length > 0 && sprites.every((sprite) => sprite !== undefined)) this.#ownTall = { face: own.face, height: Math.max(...sprites.map(({ frame }) => frame.height)) };
     }
     if (this.#ownTall) yield { key: OWN, text: live.label, health: live.health, spot: headOf(live, this.#ownTall) };
@@ -462,6 +486,7 @@ export class Scene implements Drawn {
     if (own) {
       own.from = own.to = { x, y, height };
       own.settled = true;
+      this.#people?.at(own.id, x, y);
       const { surface, up, lean } = ground;
       this.#world.update(own.id, {
         tile, level, surface, subLayer: depthOf(live, tile), ...this.#stands(live, tile, { up: up + height - ground.height, lean }, own.align), ...this.#shade(own.id, level, tile, surface),
@@ -538,18 +563,20 @@ export class Scene implements Drawn {
       let [waits, tall] = [false, known?.tall];
       if (!looks) {
         const frames = this.#framesOf(object);
-        const sprites = frames.flatMap((face) => this.#art.get(face) ?? []);
-        waits = sprites.length === 0 || sprites.length < frames.length;
+        const pictures = this.#picturesOf(object);
+        const sprites = pictures.filter((sprite) => sprite !== undefined);
+        waits = sprites.length === 0 || sprites.length < pictures.length;
         if (!waits) {
           // It stays the same while they walk, or the name above would nod.
           if (tall?.face !== object.face) tall = { face: object.face, height: Math.max(...sprites.map(({ frame }) => frame.height)) };
-          const input = this.#input(level, surface, ...tile, z, object, frames, sprites, undefined, at, id, ONE, { first: [0, 0], size: ONE });
+          const input = this.#dressed(this.#input(level, surface, ...tile, z, object, frames, sprites, undefined, at, id, ONE, { first: [0, 0], size: ONE }), object, false);
           // A pack of them does not march in step: neighbours are far apart in rounds of 1, 1.5 and 2 seconds.
           const { animation } = input;
           this.#fades.put(`figure ${key}`, { ...input, ...(animation && { animation: { ...animation, phaseMillis: (key * 618) % 6000 } }), ...place }, known || atOnce || flies !== undefined ? 1 : 0, now);
         } else if (!known) continue;
       }
       if (looks || waits) this.#world.update(id, { ...place, ...this.#shade(id, level, tile, surface) });
+      this.#people?.at(id, x, y);
       this.#figures.set(key, { id, figure, height, ground, surface, z, at: now, waits, tall });
       const placed = this.#placed.get(id);
       if (placed?.x !== tile[0] || placed.y !== tile[1] || placed.object !== object) this.#placed.set(id, { id, level, x: tile[0], y: tile[1], object });
@@ -970,8 +997,8 @@ export class Scene implements Drawn {
     if (this.#build(level, key, tile, object)) return;
     const frames = object.animated
       ? framesOf(this.#animations[object.face], object.animated.direction, object.animated.flags) : [object.face];
-    const sprites = frames.map((face) => this.#art.get(face));
-    if (frames.some((face) => this.#art.loading(face))) this.#wait(level, key);
+    const sprites = this.#picturesOf(object);
+    if (!this.#people?.still(object) && frames.some((face) => this.#art.loading(face))) this.#wait(level, key);
     const shown = sprites.filter((sprite) => sprite !== undefined);
     const ready = shown.length > 0 && shown.length === sprites.length;
     const kind = object.layer % LAYER_KINDS;
@@ -994,7 +1021,8 @@ export class Scene implements Drawn {
     if (!ready && !known) return;
     if (known) loose.delete(who!);
     const id = known?.id ?? this.#next++;
-    const whole = ready && this.#input(level, surface, x, y, z, object, frames, shown, footprint, key, id, box, foot);
+    const input = ready && this.#input(level, surface, x, y, z, object, frames, shown, footprint, key, id, box, foot);
+    const whole = input && living ? this.#dressed(input, object, who === 'self') : input;
     const pieces = whole && shape && this.#split(whole, object, first, shape);
     if (pieces === 'loading') {
       this.#wait(level, key);
@@ -1158,6 +1186,11 @@ export class Scene implements Drawn {
     return part;
   }
 
+  /** The same, with the picture of a new one of the people if it is somebody like that. */
+  #dressed(input: WorldObjectInput, object: MapObject, isOwn: boolean): WorldObjectInput {
+    return this.#people?.dress(input, object, isOwn, () => this.#old(object)) ?? input;
+  }
+
   /** How an object looks. */
   #input(
     level: number, surface: number, x: number, y: number, z: number, object: MapObject, frames: readonly number[], shown: readonly Sprite[],
@@ -1272,6 +1305,7 @@ export class Scene implements Drawn {
   #glide(actor: Actor, now: number): void {
     const { x, y, height } = this.#at(actor, now);
     actor.settled = now >= actor.start + actor.duration;
+    this.#people?.at(actor.id, x, y);
     const { to, tile: own, footing } = actor;
     // They change tiles halfway: earlier, they would be before what stands there; later, its ground would cover their feet.
     const near: readonly [number, number] = [Math.round(x), Math.round(y)];

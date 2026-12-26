@@ -37,6 +37,14 @@ export class Fades {
     this.#show(object.id, fade);
   }
 
+  /** Keeps something that is appearing from it, as long as its picture is on the way. */
+  hold(id: number): void {
+    const fade = this.#all.get(id);
+    if (!fade || fade.going) return;
+    fade.part = 0;
+    this.#show(id, fade);
+  }
+
   /** Lets an object go. `key` tells what it was, should it come back meanwhile. */
   leave(key: string, id: number, now: number): void {
     const object = this.#world.get(id);
