@@ -298,7 +298,7 @@ export class Scene implements Drawn {
       const sprites = this.#picturesOf(own);
       if (sprites.length > 0 && sprites.every((sprite) => sprite !== undefined)) this.#ownTall = { face: own.face, height: Math.max(...sprites.map(({ frame }) => frame.height)) };
     }
-    if (this.#ownTall) yield { key: OWN, text: live.label, health: live.health, spot: headOf(live, this.#ownTall) };
+    if (this.#ownTall) yield { key: OWN, text: live.label, health: live.health, spot: headOf({ ...live, x: live.x + this.#shift[0], y: live.y + this.#shift[1] }, this.#ownTall) };
   }
 
   /** Where people stand on a tile, or between tiles, or where things of one of its sub-layers do, such as below a deck. */
@@ -476,6 +476,8 @@ export class Scene implements Drawn {
   /** Where the player is drawn, for a source that says so for each frame, and at which height. */
   #ownTall: Drawing['tall'];
   #live: (Live & Climber) | undefined;
+  /** How far the view and the player are beside where they should be, in tiles, to be on whole pixels. */
+  #shift: readonly [number, number] = [0, 0];
 
   /** Draws the player's character where it is right now. The ground may have steps, but nobody jumps there. */
   #follow(live: Live, now: number): Point3 {
@@ -592,8 +594,8 @@ export class Scene implements Drawn {
     }
   }
 
-  /** Moves walking actors, and gives the camera's centre. `live` is where the player is, if that is known better than by tiles. */
-  frame(now: number, live?: Live, others?: readonly Figure[]): readonly [number, number] {
+  /** Moves walking actors, and gives the camera's centre at this zoom, on whole pixels of the screen. `live` is where the player is, if that is known better than by tiles. */
+  frame(now: number, live?: Live, others?: readonly Figure[], zoom = 1): readonly [number, number] {
     for (const actor of this.#actors.values()) if (!actor.settled) this.#glide(actor, now);
     if (others && this.#state) this.#others(others, now);
     this.#fades.frame(now);
@@ -606,7 +608,17 @@ export class Scene implements Drawn {
     this.#lighting.frame(now, at.x + 0.5, at.y + 0.5);
     // The camera looks at the flat ground, so it climbs with the player.
     const up = at.height / TILE_HEIGHT;
-    const center = [at.x + 0.5 - up, at.y + 0.5 - up] as const;
+    const exact = [at.x + 0.5 - up, at.y + 0.5 - up] as const;
+    // So the whole view moves at once, and Tilewright keeps what it has drawn.
+    const { center } = this.#world.onWholePixels({ center: exact, zoom });
+    this.#shift = [center[0] - exact[0], center[1] - exact[1]];
+    if (own) {
+      // The player's character moves with the view, or it would tremble in it. One who stands still is not placed anew by itself, so the shifts would add up.
+      if (!live) this.#glide(own, now);
+      const [right, down] = this.#world.get(own.id)!.offset!;
+      const [across, along] = onScreen(...this.#shift);
+      this.#world.update(own.id, { offset: [right + across, down + along] });
+    }
     this.#world.setRoundFog(fogAround(center, state.width, state.whole));
     return center;
   }

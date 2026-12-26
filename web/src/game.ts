@@ -331,7 +331,7 @@ export class Game implements WorldView {
       // Numbers belong to where the player was.
       if (own?.jump !== this.#jumps) this.overlay.clear();
       this.#jumps = own?.jump;
-      const center = scene.frame(performance.now(), own, this.#source.others?.(now));
+      const center = scene.frame(performance.now(), own, this.#source.others?.(now), this.#zoom);
       world.setCamera({ center, zoom: this.#zoom, sampling: 'nearest' });
       rendering = true;
       this.#dress(now);

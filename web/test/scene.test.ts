@@ -804,6 +804,34 @@ test('the view is on the player, also between two tiles', () => {
   assert.deepEqual(scene.frame(9000), [2.25, 2.25]);
 });
 
+/** Some heights and zooms leave the player between two pixels where they stand, so what stands still is tested too. */
+test('the view goes by whole pixels, and the player with it, walking and standing still', () => {
+  const near = (a: number, b: number, why: string) => assert.ok(Math.abs(a - b) < 1e-6, `${why}: ${a}, not ${b}`);
+  for (const zoom of [1, 1.5, 2, 3]) for (const way of ['live', 'from tile to tile']) {
+    const { show, scene, drawn, world } = start();
+    world.whole = true;
+    const at = (x: number) => state(x, 2, { 0: Object.fromEntries([2, 3, 4].map((each) => [`${each},2`, tile([object(FLOOR, 1, { height: 5 }), ...(each === x ? [me] : [])], { height: 5 })])) });
+    let [turned, moved] = [0, 0], last: number | undefined;
+    for (let now = 0; now <= 3000; now += 10) {
+      if (now % 300 === 0 && now <= 600) show(at(2 + now / 300), now);
+      const live = { level: 0, x: 2 + Math.min(2, now / 703), y: 2, jump: 1, label: 'Ingo' };
+      const [u, v] = scene.frame(now, way === 'live' ? live : undefined, undefined, zoom);
+      const why = `${way}, zoom ${zoom}, ${now} ms`;
+      const view = [(u - v) * 24, (u + v) * 12] as const;
+      for (const each of view) near(each * zoom, Math.round(each * zoom), `a whole pixel, ${why}`);
+      const { tile: [x, y], offset: [right, down], z = 0 } = drawn(9)[0]! as { tile: [number, number]; offset: [number, number]; z?: number };
+      near((x - y) * 24 + right, view[0], `across, ${why}`);
+      near((x + y + 1) * 12 + down - z - 5, view[1], `down, ${why}`);
+      const [name] = [...scene.labels()].filter(({ text }) => text === 'Ingo');
+      assert.equal(name !== undefined, way === 'live', why);
+      if (name) near((name.spot.x - name.spot.y) * 24, view[0], `the name, ${why}`);
+      if (last !== undefined && last !== u) [turned, moved] = [turned + 1, now];
+      last = u;
+    }
+    assert.ok(turned > 40 && moved < 2500, `${way}, zoom ${zoom}: ${turned} moves, the last at ${moved} ms`);
+  }
+});
+
 test('creatures and items fade in and out, and what is going cannot be picked or marked', () => {
   const { show, drawn, scene, world } = start();
   const wolf = object(LIVING, 7, { target: { id: 42, friend: false } });
