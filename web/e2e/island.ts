@@ -80,8 +80,9 @@ async function leave(page: Page, x: number, y: number, to: string): Promise<void
   await until(page, to, (now) => now.place.includes(to));
   await inWorld(page);
 }
+const numberOf = async (page: Page, whom: string) => (await until(page, whom, ({ beings }) => beings.some((one) => one.name === whom && one.canTalk))).beings.find((one) => one.name === whom)!.id;
 /** Looks for somebody with the pointer and clicks them. */
-async function click(page: Page, id: number): Promise<void> {
+async function click(page: Page, whom: string): Promise<void> {
   // The view moves with the player, and whoever it shows with it.
   for (let last = ''; ;) {
     const now = (await state(page)).at.join();
@@ -90,6 +91,8 @@ async function click(page: Page, id: number): Promise<void> {
     await page.waitForTimeout(400);
   }
   for (let tries = 0; tries < 40; tries += 1) {
+    // Who was hidden for a moment has another number.
+    const id = await numberOf(page, whom);
     const at = await page.evaluate((wanted) => {
       const { game, app } = window.atrinik;
       const { world } = app.play.value as unknown as Play;
@@ -107,10 +110,11 @@ async function click(page: Page, id: number): Promise<void> {
   throw new Error('nobody there to click');
 }
 /** Taps the sign above somebody, which also shows where a wall hides them. */
-async function tapSign(page: Page, id: number): Promise<void> {
+async function tapSign(page: Page, whom: string): Promise<void> {
   // It comes with the figure, which waits for its picture, and it moves with the view.
   let at: readonly [number, number] | undefined;
   for (let tries = 0; ; tries += 1) {
+    const id = await numberOf(page, whom);
     const now = await page.evaluate((wanted) => {
       const { game } = window.atrinik;
       const label = [...game.scene!.labels()].find(({ who }) => who === wanted);
@@ -134,6 +138,9 @@ async function use(page: Page, thing: RegExp): Promise<void> {
   const inventory = await open(page);
   await inventory.getByRole('button', { name: thing }).first().click();
   const button = page.locator('.details').getByRole('button', { name: 'Use', exact: true });
+  // The buttons wait for the description, which would push them away otherwise.
+  await button.waitFor();
+  assert.ok(await page.locator('.details p').count() > 0, 'a button came before the description');
   await button.click();
   await page.waitForTimeout(700);
 }
@@ -143,8 +150,7 @@ const shut = async (page: Page) => { if (await page.getByRole('region', { name: 
 async function talk(who: Who, whom: string, ...answers: string[]): Promise<void> {
   const page = pages.get(who)!;
   await shut(page);
-  const { id } = (await until(page, whom, ({ beings }) => beings.some((one) => one.name === whom && one.canTalk))).beings.find((one) => one.name === whom)!;
-  await (who === 'Ada' ? click(page, id) : tapSign(page, id));
+  await (who === 'Ada' ? click(page, whom) : tapSign(page, whom));
   await until(page, `a talk with ${whom}`, ({ text }) => text !== undefined);
   for (const wanted of answers) {
     const { text } = await until(page, wanted, (now) => now.answers.some((one) => one.startsWith(wanted)) && !now.waits);

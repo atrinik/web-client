@@ -296,6 +296,7 @@ test('no more requests wait than the server allows', () => {
 test('details are asked for once, and again when the thing has changed', () => {
   const { own, asked, tell, shelf } = start();
   const sword = () => shelf('Weapons')!.things.find(({ name }) => name === 'sword')!;
+  assert.equal(sword().isComing, true, 'the buttons wait for that');
   sword().study!();
   sword().study!();
   assert.deepEqual(asked, [{ case: 'examine', value: { item: 1 } }]);
@@ -311,9 +312,14 @@ test('details are asked for once, and again when the thing has changed', () => {
   own.answered(1, details);
   assert.deepEqual([sword().text, sword().facts], ['It hums.', ['1 kg', 'quality 80', 'condition 70', 'damage 12.5', 'needs the skill slash weapons', 'strength -1', 'protects from fire 10 %', 'worth 2 silver, 50 copper']]);
   tell({ items: [{ ...SWORD, conditionPercent: 60 }] });
-  assert.equal(sword().text, '');
+  assert.deepEqual([sword().text, sword().facts[2], sword().isComing], ['It hums.', 'condition 60', false], 'what was told stays until the new comes, so that nothing moves');
   sword().study!();
   assert.equal(asked.length, 2);
+  own.answered(2, message<ItemDetails>({ case: 'itemDetails', value: { request: 2, item: 1, description: 'It is silent.' } }));
+  assert.equal(sword().text, 'It is silent.');
+  own.arrived();
+  tell({ isStart: true, items: [SWORD] });
+  assert.deepEqual([sword().text, sword().isComing], ['', true]);
 });
 
 test('a text to read comes in parts and shows when it is complete', () => {

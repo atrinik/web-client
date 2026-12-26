@@ -195,7 +195,7 @@ standing up come with the same tick, the page says that the character does not s
 **Things.** All that is carried comes after each arrival in the world, in parts that show together, and then what has changed. What is open is only
 what the server's messages say, in their order; a window that is closed goes at once, but the messages count until the
 answer. At most 8 of these requests wait, since the server allows 16 of all kinds: one each is for choosing a target, for sitting down and for talking, two are for trading and three for shots, spells and quick slots. Six of the 8 are for looking things up, which happens once for each thing that is
-chosen. A refusal shows for six seconds where the player looks, and stays among the messages. Of the things on a tile the server tells only the newest and
+chosen. Its buttons wait for that for half a second at most, since the description would push them from under the pointer; after a change the last one stays until the new comes. A refusal shows for six seconds where the player looks, and stays among the messages. Of the things on a tile the server tells only the newest and
 how many others there are; opening it shows all. A click on a thing walks there and takes or opens it once it is
 within 1.5 tiles with nothing solid between and the server has answered the last step, since a request may overtake steps, and G takes all that is, opening each heap unseen for a moment. Chests and furniture are listed only
 while the inventory is open, since a house is full of them. The numbers of items are counted apart from those of things in the world.

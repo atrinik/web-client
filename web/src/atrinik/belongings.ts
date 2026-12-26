@@ -104,6 +104,8 @@ export class Belongings implements Inventory {
   /** What the server said about single items. An item that changes is another object. */
   readonly #details = signal<ReadonlyMap<Item, ItemDetails>>(new Map());
   readonly #studied = new WeakSet<Item>();
+  /** What was told last of the item with a number, until there is something newer: it changes little when some of a stack are used up. */
+  readonly #older = new Map<number, ItemDetails>();
   readonly #change = signal<number | undefined>(undefined);
   readonly #landed = signal<Place | undefined>(undefined);
   /** What somebody offers now. It can be looked up like the player's own. */
@@ -191,7 +193,10 @@ export class Belongings implements Inventory {
   }
 
   /** The player is somewhere else, which closes everything. */
-  arrived(): void { [this.#coming, this.#open.value] = [undefined, undefined]; }
+  arrived(): void {
+    this.#older.clear();
+    [this.#coming, this.#open.value] = [undefined, undefined];
+  }
 
   reading({ request, title, text }: Reading): void {
     const waiting = this.#waiting.get(request);
@@ -427,13 +432,13 @@ export class Belongings implements Inventory {
 
   #thing(item: Item, deeds: () => readonly Deed[]): Thing {
     const { id, count, worn, bag, isLit, curse } = item;
-    const details = this.#details.value.get(item);
+    const details = this.#details.value.get(item) ?? this.#older.get(id);
     return {
       id, count, deeds, name: nameOf(item), called: calledOf(item), face: this.#holder.face(item), facts: factsOf(item, details), text: details?.description.trim() ?? '',
       isUsed: worn !== Slot.UNSPECIFIED || isLit || (bag?.usedFor ?? 0) !== 0, isBad: curse !== Item_Curse.UNSPECIFIED,
       ...(spotsOf(item).length > 0 && { spots: spotsOf(item) }),
       curse: curse === Item_Curse.DAMNED ? 'damned' : curse === Item_Curse.CURSED ? 'cursed' : '',
-      study: () => this.#study(item),
+      isComing: !details && item.copper === 0n, study: () => this.#study(item),
     };
   }
 
@@ -442,7 +447,11 @@ export class Belongings implements Inventory {
     this.#studied.add(item);
     this.#ask({ case: 'examine', value: { item: item.id } }, {
       errand: 'examine', what: nameOf(item), quiet: [Reason.GONE],
-      done: (details) => { if (details) this.#details.value = new Map([...this.#details.value, [item, details]]); },
+      done: (details) => {
+        if (!details) return;
+        this.#older.set(item.id, details);
+        this.#details.value = new Map([...this.#details.value, [item, details]]);
+      },
     });
   }
 
