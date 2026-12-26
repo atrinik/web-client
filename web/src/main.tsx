@@ -6,10 +6,11 @@ import { Game, type GameOptions } from './game.ts';
 import { loadDirectory, type ServerEntry } from './net/directory.ts';
 import { loadPage, Version } from './net/version.ts';
 import { music } from './music.ts';
-import { NAMES, renderers, type Backend } from './renderer.ts';
+import { jagged, NAMES, renderers, type Backend } from './renderer.ts';
 import { wornBy } from './play/worn.ts';
 import { partFor } from './servers.ts';
 import { change, settings, type Settings } from './settings.ts';
+import { slow } from './slow.ts';
 import { Characters, Login, Servers } from './ui/entrance.tsx';
 import { GameView } from './ui/game.tsx';
 import { News } from './ui/news.tsx';
@@ -26,6 +27,9 @@ function options(): GameOptions {
     ...((backend === 'webgpu' || backend === 'webgl2') && { backend }),
   };
 }
+
+/** As the player wants, unless drawing turned out to be too slow. */
+const smooth = computed(() => settings.value.smooth && !slow.given.value.has('smooth'));
 
 /** A gateway on this machine, offered while developing only. */
 const LOCAL: ServerEntry = {
@@ -64,8 +68,11 @@ const surroundings: Surroundings = {
       filled: () => (play.map.value = play.world.state),
       zoomed: (zoom) => change({ zoom: zoom as Settings['zoom'] }),
       failed,
+      framed: (frame) => slow.frame(frame),
+      drawn: () => (jagged.value = game.smooth && !game.renderer!.smoothEdges),
     });
     game.zoom = settings.value.zoom;
+    game.smooth = smooth.value;
     const wanted = options().backend;
     game.start(library).then(() => {
       play.loading.value = '';
@@ -97,6 +104,10 @@ effect(() => { document.documentElement.dataset['text'] = settings.value.textSiz
 effect(() => {
   const view = app.play.value?.view;
   if (view) view.zoom = settings.value.zoom;
+});
+effect(() => {
+  const view = app.play.value?.view;
+  if (view) view.smooth = smooth.value;
 });
 
 /** Nobody wants to look for the tab that plays. */

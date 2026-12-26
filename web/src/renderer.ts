@@ -1,8 +1,9 @@
+import { signal } from '@preact/signals';
 import { TilewrightRenderer } from '@seraphinastudios/tilewright-render';
 
 export type Backend = 'webgpu' | 'webgl2';
 interface Made { readonly backend: Backend; destroy(): void }
-type Create<R> = (canvas: HTMLCanvasElement, options: { backend?: Backend }) => Promise<R>;
+type Create<R> = (canvas: HTMLCanvasElement, options: { backend?: Backend; smoothEdges?: boolean }) => Promise<R>;
 
 /** A canvas nobody has drawn on: one that a renderer failed on may be of no use to another kind. */
 type Fresh = () => HTMLCanvasElement;
@@ -33,18 +34,18 @@ export class Renderers<R extends Made> {
     }, () => before); // Entering the game tries again, and reports it.
   }
 
-  /** Draws as asked for, or left to the browser, whose choice may change; otherwise in any way that works. */
-  create(fresh: Fresh, backend?: Backend): Promise<R> { return this.#first(fresh, backend, this.#loaded); }
+  /** Draws as asked for, or left to the browser, whose choice may change; otherwise in any way that works, with the same edges. */
+  create(fresh: Fresh, backend?: Backend, smooth = false): Promise<R> { return this.#first(fresh, backend, this.#loaded, smooth); }
 
   /** Drawing in this way failed, so another is better from now on. */
   broke(backend: Backend): void { this.#broken.add(backend); }
 
-  async #first(fresh: Fresh, wanted: Backend | undefined, loading: Promise<Backend | undefined>): Promise<R> {
+  async #first(fresh: Fresh, wanted: Backend | undefined, loading: Promise<Backend | undefined>, smoothEdges = false): Promise<R> {
     const reasons = new Map<Backend | undefined, unknown>();
     const attempt = async (backend: Backend | undefined): Promise<R | undefined> => {
       if (reasons.has(backend)) return undefined;
       try {
-        return await this.#create(fresh(), backend ? { backend } : {});
+        return await this.#create(fresh(), { smoothEdges, ...(backend && { backend }) });
       } catch (error) {
         reasons.set(backend, error);
         return undefined;
@@ -73,5 +74,8 @@ export class Renderers<R extends Made> {
  * power of two. Tilewright takes no more than 2 ** 32.
  */
 export const MOST_SAMPLES = 2 ** 31;
+
+/** The last frame was to have smooth edges, and the browser could not draw them. */
+export const jagged = signal(false);
 
 export const renderers = new Renderers((canvas, options) => TilewrightRenderer.create(canvas, { ...options, maximumRasterSamples: MOST_SAMPLES }));

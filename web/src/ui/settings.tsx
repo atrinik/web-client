@@ -1,6 +1,8 @@
 import type { App } from '../app.ts';
 import { adjustable, music } from '../music.ts';
+import { jagged } from '../renderer.ts';
 import { change, settings, ZOOMS, type Settings } from '../settings.ts';
+import { slow } from '../slow.ts';
 import { News } from './news.tsx';
 import { Window } from './parts.tsx';
 
@@ -14,6 +16,19 @@ function Choice<K extends 'textSize' | 'drawing'>({ name, label, options }: { na
         {options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
       </select>
     </label>
+  );
+}
+
+/** Whoever turns it off and on again has it back after it was too slow. */
+function SmoothChoice() {
+  const on = settings.value.smooth;
+  const problem = slow.given.value.has('smooth') ? 'Off for this visit, because drawing was too slow. Untick and tick it to try again.'
+    : jagged.value ? 'This browser cannot draw them.' : '';
+  return (
+    <>
+      <label class="check"><input type="checkbox" checked={on} onChange={(event) => { change({ smooth: event.currentTarget.checked }); slow.chosen('smooth'); }} /> Smooth edges</label>
+      {on && problem && <p class="quiet" role="status">{problem}</p>}
+    </>
   );
 }
 
@@ -49,6 +64,7 @@ export function SettingsWindow({ app, close }: { app: App; close: () => void }) 
         </label>
         <Choice name="textSize" label="Text size" options={SIZES} />
         <Choice name="drawing" label="Drawing (from the next time you enter)" options={DRAWING} />
+        <SmoothChoice />
         <MusicChoice />
         <label class="check"><input type="checkbox" checked={reconnect} onChange={(event) => change({ reconnect: event.currentTarget.checked })} /> Reconnect by itself</label>
         {/* Leaving may take a while, and on a phone this window would cover the way back. */}

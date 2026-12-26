@@ -20,6 +20,8 @@ export interface WorldView {
   /** What to put on the page. */
   readonly view: HTMLElement;
   zoom: number;
+  /** Whether shapes are to have smooth edges. */
+  smooth: boolean;
   stop(): void;
 }
 
