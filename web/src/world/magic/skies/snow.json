@@ -6,7 +6,7 @@
     {
       "name": "flakes",
       "births": {
-        "per_second": 0.16
+        "per_second": 0.4
       },
       "life": [
         5200,
