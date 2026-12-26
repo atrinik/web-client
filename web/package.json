@@ -26,6 +26,7 @@
     "e2e:shots": "node e2e/shots.ts",
     "e2e:gear": "node e2e/gear.ts",
     "e2e:dyes": "node e2e/dyes.ts",
+    "e2e:fitting": "node e2e/fitting.ts",
     "e2e:rest": "node e2e/rest.ts",
     "pack-art": "node tools/pack-art.mjs",
     "fetch-figures": "node tools/fetch-figures.mjs",

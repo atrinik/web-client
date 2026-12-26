@@ -1,21 +1,16 @@
 import { batch, computed, signal, type ReadonlySignal } from '@preact/signals';
 import { ItemLook_Takes as Takes, Slot, type Item, type ItemDetails, type ItemLook } from '@atrinik/play-protocol';
-import { bodyOf } from '../assets/figures.ts';
-import type { Gear, GearPart } from '../assets/looks.ts';
 import type { Area, Dyeable, Dyeing, Model, Pot, Tint } from '../play/dyeing.ts';
 import type { Thing } from '../play/inventory.ts';
 import { calledOf, colorOf, dyeName, nameOf, onePiece } from './facts.ts';
-import { PLACES } from './gear.ts';
+import { wearing, type Wearer } from './models.ts';
 
 /** After an answer no click counts for so long: it was meant for what showed before. */
 const HASTE_MS = 400;
 /** Something that shows on nearly everything, and something for what is bright itself. */
 const [BRIGHT, DARK] = [0x01ff_ffff, 0x0118_1818];
-/** What hides what is worn below it. */
-const COVERS: { readonly [One in string]?: readonly string[] } = { cloak: [], body: ['cloak'], neck: ['cloak', 'body'], legs: ['cloak', 'body'], feet: ['cloak', 'body'], hands: ['cloak'], bracers: ['cloak'], belt: ['cloak'], shield: ['cloak'], weapon: ['cloak'], ranged: ['cloak'], head: ['cloak'] };
-
 /** What the player carries. */
-interface Own { readonly item: Item; readonly thing: Thing }
+export interface Own { readonly item: Item; readonly thing: Thing }
 /** What dyeing needs from around it. */
 export interface Vat {
   now(): number;
@@ -25,7 +20,7 @@ export interface Vat {
   /** Uses up a pot; `done` gets the number that the item has then, if the server tells it, and `failed` why nothing has happened. Returns whether it was asked. */
   dye(pot: Item, item: Item, number: number, done: (item: number | undefined) => void, failed: (why: string) => void): boolean;
   /** What the character looks like and wears. */
-  readonly look: { readonly name: string; readonly animation: string; readonly gear?: Gear | undefined };
+  readonly look: Wearer;
   note(text: string): void;
 }
 
@@ -165,20 +160,7 @@ export class Dyes implements Dyeing {
   }
 
   /** The character with the chosen thing on, one area of it in another colour. */
-  #model(area?: number, colour = 0): Model | undefined {
-    const { name, animation, gear } = this.#vat.look;
-    const [body, look] = [bodyOf(animation), this.#look.value?.look];
-    if (!body || !look || look.parts.length === 0) return undefined;
-    const tried = look.parts.flatMap(({ slot, name: part, colours, numbers }): GearPart[] => {
-      const place = PLACES[slot];
-      return place === undefined ? [] : [{ slot: place, name: part, colours: colours.map((each, at) => (area !== undefined && numbers[at] === area ? colour : each)), magic: 0 }];
-    });
-    const place = tried[0]?.slot;
-    if (place === undefined) return undefined;
-    // Nothing covers it, and it takes the place of whatever is worn there.
-    const others = gear?.parts.filter(({ slot }) => slot !== place && !COVERS[place]?.includes(slot)) ?? [];
-    return { body, name, gear: { parts: [...tried, ...others], conditions: [] }, shoots: place === 'ranged' };
-  }
+  #model(area?: number, colour = 0): Model | undefined { return wearing(this.#vat.look, this.#look.value?.look, area, colour); }
 
   get deal(): Dyeing['deal'] {
     const [pot, own, area, areas, found] = [this.#pot.value, this.#item.value, this.#area.value, this.#areas.value, this.#look.value];
