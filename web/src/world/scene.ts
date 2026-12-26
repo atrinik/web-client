@@ -113,6 +113,8 @@ interface Drawing {
   /** Its height above the ground that the renderer knows there. */
   readonly z: number;
   at: number;
+  /** They were on their way in the last frame, so they are drawn with the view, see `#along`. */
+  readonly moves: boolean;
   /** The picture is of an earlier look, since the one for this is on its way. */
   readonly waits: boolean;
   /** How high the picture of this face is, in art pixels. */
@@ -259,8 +261,8 @@ export class Scene implements Drawn {
   /** Where a creature is drawn now, by its target number. */
   actor(target: number): Spot | undefined {
     const actor = this.#actors.get(`${target}`);
-    if (actor) return this.#at(actor, performance.now());
-    for (const { figure: { who, x, y }, height } of this.#figures.values()) if (who === target) return { x, y, height };
+    if (actor) return this.#along(this.#at(actor, performance.now()), !actor.settled);
+    for (const { figure, height, moves } of this.#figures.values()) if (figure.who === target) return this.#along({ x: figure.x, y: figure.y, height }, moves);
     return undefined;
   }
 
@@ -291,14 +293,14 @@ export class Scene implements Drawn {
 
   /** The names and the health of the figures and of the player, above their heads. */
   *labels(): Generator<Label> {
-    for (const [key, { figure, height, tall }] of this.#figures) if (figure.label || figure.health !== undefined || figure.canTalk) yield { key, who: figure.who, text: figure.label, health: figure.health, spot: headOf({ ...figure, height }, tall) };
+    for (const [key, { figure, height, tall, moves }] of this.#figures) if (figure.label || figure.health !== undefined || figure.canTalk) yield { key, who: figure.who, text: figure.label, health: figure.health, spot: headOf(this.#along({ ...figure, height }, moves), tall) };
     const [own, live] = [this.#own?.object, this.#live];
     if (!own || !live || (!live.label && live.health === undefined) || !this.#actors.has('self')) return;
     if (this.#ownTall?.face !== own.face) {
       const sprites = this.#picturesOf(own);
       if (sprites.length > 0 && sprites.every((sprite) => sprite !== undefined)) this.#ownTall = { face: own.face, height: Math.max(...sprites.map(({ frame }) => frame.height)) };
     }
-    if (this.#ownTall) yield { key: OWN, text: live.label, health: live.health, spot: headOf({ ...live, x: live.x + this.#shift[0], y: live.y + this.#shift[1] }, this.#ownTall) };
+    if (this.#ownTall) yield { key: OWN, text: live.label, health: live.health, spot: headOf(this.#along(live), this.#ownTall) };
   }
 
   /** Where people stand on a tile, or between tiles, or where things of one of its sub-layers do, such as below a deck. */
@@ -476,8 +478,13 @@ export class Scene implements Drawn {
   /** Where the player is drawn, for a source that says so for each frame, and at which height. */
   #ownTall: Drawing['tall'];
   #live: (Live & Climber) | undefined;
-  /** How far the view and the player are beside where they should be, in tiles, to be on whole pixels. */
+  /** How far the view is beside where it should be, in tiles, to be on whole pixels. */
   #shift: readonly [number, number] = [0, 0];
+
+  /** Where somebody is drawn who moves: as far beside their place as the view is, or whoever keeps pace with it would tremble in it. Those who stand still do so on the ground. */
+  #along<T extends { readonly x: number; readonly y: number }>(at: T, moves = true): T {
+    return moves ? { ...at, x: at.x + this.#shift[0], y: at.y + this.#shift[1] } : at;
+  }
 
   /** Draws the player's character where it is right now. The ground may have steps, but nobody jumps there. */
   #follow(live: Live, now: number): Point3 {
@@ -553,12 +560,13 @@ export class Scene implements Drawn {
       gone.delete(key);
       const { surface, up, lean, height: ground } = isKnown ? this.#under(figure, tile) : { surface: 0, up: known!.height - level * STOREY, lean: 0, height: known!.height };
       const height = this.#climb(ground, known, now);
-      // The height that is kept is that of the ground: where none is known, it is taken from there again.
-      const { z, offset } = this.#stands(figure, tile, { up: up + height - ground + (flies ?? 0), lean }, object.align ?? 0);
       const before = known?.figure;
+      const moves = before !== undefined && (before.x !== x || before.y !== y);
+      // The height that is kept is that of the ground: where none is known, it is taken from there again.
+      const { z, offset } = this.#stands(this.#along(figure, moves), tile, { up: up + height - ground + (flies ?? 0), lean }, object.align ?? 0);
       const looks = known !== undefined && before!.object === object && !known.waits;
       // The ground may also change under somebody who stands still.
-      if (looks && before!.x === x && before!.y === y && known.height === height && known.z === z && known.surface === surface) {
+      if (looks && !moves && !known.moves && known.height === height && known.z === z && known.surface === surface) {
         // Their health may be another.
         [known.at, known.figure] = [now, figure];
         continue;
@@ -582,7 +590,7 @@ export class Scene implements Drawn {
       }
       if (looks || waits) this.#world.update(id, { ...place, ...this.#shade(id, level, tile, surface) });
       this.#people?.at(id, x, y);
-      this.#figures.set(key, { id, figure, height, ground, surface, z, at: now, waits, tall });
+      this.#figures.set(key, { id, figure, height, ground, surface, z, at: now, moves, waits, tall });
       const placed = this.#placed.get(id);
       if (placed?.x !== tile[0] || placed.y !== tile[1] || placed.object !== object) this.#placed.set(id, { id, level, x: tile[0], y: tile[1], object });
     }
@@ -596,9 +604,6 @@ export class Scene implements Drawn {
 
   /** Moves walking actors, and gives the camera's centre at this zoom, on whole pixels of the screen. `live` is where the player is, if that is known better than by tiles. */
   frame(now: number, live?: Live, others?: readonly Figure[], zoom = 1): readonly [number, number] {
-    for (const actor of this.#actors.values()) if (!actor.settled) this.#glide(actor, now);
-    if (others && this.#state) this.#others(others, now);
-    this.#fades.frame(now);
     const state = this.#state;
     if (state === undefined) return [0, 0];
     if (this.#unlit > 0 && (this.#unlit -= 1) === 0) this.#light();
@@ -612,13 +617,16 @@ export class Scene implements Drawn {
     // So the whole view moves at once, and Tilewright keeps what it has drawn.
     const { center } = this.#world.onWholePixels({ center: exact, zoom });
     this.#shift = [center[0] - exact[0], center[1] - exact[1]];
-    if (own) {
-      // The player's character moves with the view, or it would tremble in it. One who stands still is not placed anew by itself, so the shifts would add up.
-      if (!live) this.#glide(own, now);
-      const [right, down] = this.#world.get(own.id)!.offset!;
+    // With each frame anew, also the player who stands still, or the shifts would add up.
+    for (const actor of this.#actors.values()) if (actor === own || !actor.settled) {
+      if (actor !== own || !live) this.#glide(actor, now);
+      if (actor !== own && actor.settled) continue;
+      const [right, down] = this.#world.get(actor.id)!.offset!;
       const [across, along] = onScreen(...this.#shift);
-      this.#world.update(own.id, { offset: [right + across, down + along] });
+      this.#world.update(actor.id, { offset: [right + across, down + along] });
     }
+    if (others) this.#others(others, now);
+    this.#fades.frame(now);
     this.#world.setRoundFog(fogAround(center, state.width, state.whole));
     return center;
   }
