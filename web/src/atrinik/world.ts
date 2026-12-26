@@ -11,7 +11,7 @@ import { Flights } from './flights.ts';
 import { gearAfter, gearOf } from './gear.ts';
 import { Finds, type Found } from './found.ts';
 import { isSameLook, Others, SPEED, type Being, type Look } from './others.ts';
-import { AtrinikMagic, type Seen } from './magic.ts';
+import { AtrinikMagic, type Company } from './magic.ts';
 import type { Pack } from './pack.ts';
 import type { Pieces } from './pieces.ts';
 import { poseOf, type Sitting } from './rest.ts';
@@ -412,11 +412,12 @@ export class World implements WorldSource {
   #called(id: number): string { return id === this.#id ? 'self' : `${id}`; }
 
   /** Everybody who can show an effect. */
-  #company(): { readonly spot: Spot; everybody(): Iterable<Seen> } {
-    const spot = () => this.walk.spot;
+  #company(): Company {
+    const [spot, isAway] = [() => this.walk.spot, () => this.#held !== undefined || this.#waiting];
     const [others, own] = [() => this.#others, () => this.#ownLook.gear];
     return {
       get spot() { return spot(); },
+      get isAway() { return isAway(); },
       *everybody() {
         yield { who: 'self', at: spot(), gear: own() };
         for (const { id, at } of others().all()) yield { who: `${id}`, at, gear: others().look(id)?.gear };

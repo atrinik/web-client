@@ -12,10 +12,10 @@ const part = (slot: string, magic: number): GearPart => ({ slot, name: '', colou
 const gear = (conditions: number[], ...parts: GearPart[]): Gear => ({ conditions, parts });
 
 function start() {
-  let all: Seen[] = [];
-  const magic = new AtrinikMagic({ spot: spot(0), everybody: () => all });
+  let [all, away]: [Seen[], boolean] = [[], false];
+  const magic = new AtrinikMagic({ spot: spot(0), get isAway() { return away; }, everybody: () => all });
   return {
-    magic, see: (...seen: Seen[]) => { all = seen; magic.saw(); },
+    magic, leave: (is: boolean) => { away = is; }, see: (...seen: Seen[]) => { all = seen; magic.saw(); },
     lasting: (now: number) => [...magic.lasting(now)], looks: (now: number) => magic.happened(now).map(({ look }) => look).sort(),
   };
 }
@@ -40,6 +40,8 @@ test('a hit looks like the spell that arrives, like the kind of the damage, or l
   assert.deepEqual(looks(0), ['hit-sparks'], 'who has no blood shows none');
   magic.hurts(spot(3), 'cold', 'human_male', 0);
   assert.deepEqual(looks(0), ['frost-hit']);
+  magic.hurts(spot(3), 'constructor', 'skeleton', 0);
+  assert.deepEqual(looks(0), ['hit-sparks']);
   magic.hurts(spot(3), 'poison', 'human_male', 0);
   assert.deepEqual(looks(0), [], 'poison works from within');
   magic.flies({ from: spot(0), to: spot(8), ticks: 10 }, 'cause_wounds', 1000);
@@ -49,6 +51,16 @@ test('a hit looks like the spell that arrives, like the kind of the damage, or l
   magic.hurts(spot(9), '', 'kobold', 1600);
   magic.hurts(spot(8), '', 'kobold', 2000);
   assert.deepEqual(looks(2000), ['blood', 'hit-sparks', 'wound-hit'], 'and later it is over');
+});
+
+test('nothing of the next place shows over the picture of the last one', () => {
+  const { magic, leave, lasting, looks } = start();
+  leave(true);
+  magic.flies({ from: spot(0), to: spot(8), ticks: 10 }, 'bullet', 0);
+  magic.hurts(spot(3), 'fire', '', 0);
+  assert.deepEqual([lasting(100), looks(100)], [[], []]);
+  leave(false);
+  assert.deepEqual([lasting(200).length, looks(200)], [1, []]);
 });
 
 test('a ball bursts where its way ends, and nothing that nobody saw is made up for', () => {
@@ -86,12 +98,14 @@ test('of a crowd the nearest show their gear, and the player always', () => {
 
 test('a fire of the place burns on its tile, but not in the fog, and a glow comes again', () => {
   const { magic, lasting, looks } = start();
-  const names: Record<number, string> = { 1: 'burnout', 2: 'meffect_blue' };
+  const names: Record<number, string> = { 1: 'burnout', 2: 'meffect_blue', 3: 'effect_explosion' };
   const tile = (fog: boolean, ...faces: number[]) => ({ fog, objects: new Map(faces.map((face, at) => [6 + 7 * at, { layer: 6 + 7 * at, face, flags: 0 }])) }) as unknown as Tile;
-  const tell = (reset: boolean, tiles: [number, Tile][]) => magic.told({ state: { levels: new Map([[0, new Map(tiles)]]) } as unknown as MapState, reset, changed: new Map([[0, new Set([tileKey(1, 2), tileKey(3, 3)])]]), hits: [] }, ({ face }: MapObject) => spellNamed(names[face] ?? ''));
+  const tell = (reset: boolean, tiles: [number, Tile][]) => magic.told({ state: { levels: new Map([[0, new Map(tiles)]]) } as unknown as MapState, reset, changed: new Map([[0, new Set([tileKey(1, 2), tileKey(3, 3)])]]), hits: [] }, ({ face }: MapObject) => spellNamed(names[face] ?? ''), undefined, 3000);
   tell(true, [[tileKey(1, 2), tile(false, 1, 2)], [tileKey(3, 3), tile(true, 1)]]);
   assert.deepEqual(lasting(0).map(({ look, at }) => [look, at]), [['small-fire', { level: 0, x: 1, y: 2, subLayer: 0, height: 0 }]]);
   assert.deepEqual([looks(0), looks(500), looks(1000)], [['glow-blue'], [], ['glow-blue']]);
   tell(false, []);
   assert.deepEqual([lasting(2000), looks(2000)], [[], []]);
+  for (const _ of [1, 2]) tell(false, [[tileKey(1, 2), tile(false, 3)]]);
+  assert.deepEqual([looks(3000), looks(4000), looks(5000)], [['blast'], [], []], 'a blast is one blast');
 });

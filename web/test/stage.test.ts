@@ -76,6 +76,9 @@ test('what is as long as a blade goes along with both its ends', () => {
   put(ground(2));
   frame(132);
   assert.deepEqual(ends(), [[[2.5, 0.5], 10, { position: [2.5, 0.5], height: 10 }]], 'and nothing is left of it where there is only a place');
+  put(ground(4));
+  frame(148);
+  assert.deepEqual(ends(), [[[4.5, 0.5], 10, { position: [4.5, 0.5], height: 10 }]], 'nor behind whoever walks on');
 });
 
 test('nothing shows where nothing is drawn', () => {

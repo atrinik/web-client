@@ -1138,13 +1138,27 @@ test('what burns in a hand is where the picture of this moment has the weapon, a
     return { height, tip: to.height, body: [...scene.scene.labels()].find(({ who }) => who === 7)!.spot.height };
   };
   const flat = await atEdge();
-  const stepped = place(INGO());
-  const raised = tile();
-  (stepped.levels.get(0) as Map<number, Tile>).set(tileKey(3, 2), { ...raised, height: 10, objects: new Map([...raised.objects].map(([layer, one]) => [layer, { ...one, height: 10 }])) });
-  scene.show(stepped);
+  /** All ground at one height, but for one tile. */
+  const land = (height: number, [x, y]: readonly [number, number], odd: Tile) => {
+    const state = place(INGO());
+    const tiles = state.levels.get(0) as Map<number, Tile>;
+    for (const [key, each] of tiles) tiles.set(key, key === tileKey(x, y) ? odd : { ...each, ...floors(height, ...[...each.objects.values()].filter(({ layer }) => layer % 7 !== 0)) });
+    scene.show(state);
+  };
+  const floors = (height: number, ...more: MapObject[]): Tile => {
+    const one = tile();
+    const [floor] = one.objects.values();
+    return { ...one, height, objects: new Map([{ ...floor!, height }, ...more].map((each) => [each.layer, each])) };
+  };
+  land(0, [3, 2], floors(10));
   const step = await atEdge();
   assert.ok(step.body > flat.body, 'the body is a little higher there');
   for (const end of ['height', 'tip'] as const) assert.ok(Math.abs(step[end] + 10 - step.body - (flat[end] - flat.body)) < 1e-6, `the ${end} stays at the body`);
+  // Below a bridge that is as high as the bank, the ground of the bank's surface is at 0.
+  const [floor] = tile().objects.values();
+  land(20, [3, 2], { ...floors(0, { ...floor!, layer: 7, height: 20 }), height: 20 });
+  const bridge = await atEdge();
+  for (const end of ['height', 'tip'] as const) assert.ok(Math.abs(bridge[end] - 20 - flat[end]) < 1e-6, `the ${end} does not fall beside a bridge: ${bridge[end]}`);
   const [bow, ...rest] = await burning(person({ shoots: true }));
   assert.ok(bow && rest.length === 0, 'now only the bow');
 });

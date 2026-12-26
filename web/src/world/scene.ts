@@ -454,8 +454,9 @@ export class Scene implements Drawn {
     const root = { x: grip.x + (tip.x - grip.x) * HANDLE, y: grip.y + (tip.y - grip.y) * HANDLE };
     const right = (point: number) => point / TILE_WIDTH;
     const under = [Math.round(x + right(root.x)), Math.round(y - right(root.x))] as const;
-    // The renderer counts from the ground there, which may be higher or lower than at the feet.
-    const step = this.#shown(level)?.has(tileKey(...under)) ? this.#height(level, tile[0], tile[1]) - this.#height(level, ...under) : 0;
+    // The renderer counts from the floor of the same surface there, or from 0 without one, as beside a bridge.
+    const floor = (x: number, y: number) => this.#floor(level, feet.surface, tileKey(x, y)) ?? 0;
+    const step = floor(tile[0], tile[1]) - floor(...under);
     const spot = (point: { readonly x: number; readonly y: number }) => {
       const height = up + step - point.y;
       // Nothing can be below the ground, but a little nearer to the viewer it looks the same.
@@ -672,7 +673,7 @@ export class Scene implements Drawn {
     for (const figure of figures) {
       const { key, level, x, y, object, flies } = figure;
       // An effect shows it.
-      if (flies !== undefined && this.#stage?.isOn && this.#spell(object)) continue;
+      if (flies !== undefined && this.#stage?.isOn && this.#spell(object)?.kind === 'flies') continue;
       const tile: readonly [number, number] = [Math.round(x), Math.round(y)];
       const [at, known] = [tileKey(...tile), this.#figures.get(key)];
       const isKnown = this.#shown(level)?.has(at);

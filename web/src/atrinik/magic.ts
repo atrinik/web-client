@@ -32,7 +32,7 @@ const GEAR: Readonly<Record<number, readonly [blade: Look, worn: Look]>> = {
   [FigurePart_Magic.GLEAM]: GLEAM, [FigurePart_Magic.FLAMES]: ['blade-fire', 'worn-fire'], [FigurePart_Magic.FROST]: ['blade-frost', 'worn-frost'], [FigurePart_Magic.SPARKS]: ['blade-sparks', 'worn-sparks'],
 };
 /** What a hit by these kinds of damage looks like. All others are blows. */
-const HITS: Readonly<Record<string, Look>> = { fire: 'fire-hit', cold: 'frost-hit', electricity: 'shock-hit', magic: 'magic-hit', weapon_magic: 'magic-hit', divine_power: 'holy-hit', drain: 'dark-hit', life_steal: 'dark-hit' };
+const HITS: ReadonlyMap<string, Look> = new Map([['fire', 'fire-hit'], ['cold', 'frost-hit'], ['electricity', 'shock-hit'], ['magic', 'magic-hit'], ['weapon_magic', 'magic-hit'], ['divine_power', 'holy-hit'], ['drain', 'dark-hit'], ['life_steal', 'dark-hit']]);
 
 /** Somebody in sight. */
 export interface Seen { readonly who: string; readonly at: Spot; readonly gear?: Gear | undefined }
@@ -40,6 +40,8 @@ export interface Seen { readonly who: string; readonly at: Spot; readonly gear?:
 export interface Company {
   /** Where the player is, from where others are near or far. */
   readonly spot: Spot;
+  /** The picture is still of where the player was before. */
+  readonly isAway: boolean;
   everybody(): Iterable<Seen>;
 }
 
@@ -118,7 +120,7 @@ export class AtrinikMagic implements Magic {
     this.#land(now);
     // The server's ticks are not those of the page, so it may still be on the last bit of its way.
     const near = [...this.#landed, ...this.#flights.filter(({ since, lasts }) => since + lasts - now < 2 * TICK_MS)].filter(({ to }) => apart(to, at) <= NEAR).sort((a, b) => apart(a.to, at) - apart(b.to, at))[0];
-    const magic = HITS[damage] ?? near?.spell.hit;
+    const magic = HITS.get(damage) ?? near?.spell.hit;
     // Poison works from within, and shows on whoever has it.
     if (damage === 'poison' && !near) return;
     this.#happens(magic ?? 'hit-sparks', placeOf(at), now);
@@ -135,7 +137,7 @@ export class AtrinikMagic implements Magic {
   }
 
   /** Here the server tells of spells apart from the map. But the pieces may have some as well, such as a fire that burns in a cave. */
-  told({ state, reset, changed }: MapUpdate, spellOf: (object: MapObject) => Spell | undefined): void {
+  told({ state, reset, changed }: MapUpdate, spellOf: (object: MapObject) => Spell | undefined, _: unknown, now: number): void {
     if (reset) this.#tiles.clear();
     for (const level of this.#tiles.keys()) if (!state.levels.has(level)) this.#tiles.delete(level);
     for (const [level, tiles] of state.levels) for (const key of reset ? tiles.keys() : changed.get(level) ?? []) {
@@ -145,6 +147,8 @@ export class AtrinikMagic implements Magic {
         return spell ? [{ spell, level, key, layer: object.layer, height: object.height ?? 0 }] : [];
       });
       const known = this.#tiles.get(level);
+      // What happens only once does so when it comes into view, and not for all that is there from the start.
+      if (!reset) for (const each of lying) if (each.spell.kind === 'once' && !each.spell.again && !known?.get(key)?.some(({ spell, layer }) => spell === each.spell && layer === each.layer)) this.#happens(each.spell.look, this.#on(each), now);
       if (lying.length > 0) {
         if (known) known.set(key, lying);
         else this.#tiles.set(level, new Map([[key, lying]]));
@@ -158,7 +162,7 @@ export class AtrinikMagic implements Magic {
 
   *lasting(now: number): Generator<Lasting> {
     this.#land(now);
-    for (const { key, spell, from, to, since, lasts } of this.#flights) {
+    if (!this.#company.isAway) for (const { key, spell, from, to, since, lasts } of this.#flights) {
       const part = Math.max(0, (now - since) / lasts);
       yield { key, look: spell.look, at: placeOf({ level: from.level, x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part }, { height: FLIGHT }) };
     }
@@ -188,10 +192,10 @@ export class AtrinikMagic implements Magic {
     this.#land(now);
     if (now >= this.#glows) {
       this.#glows = now + AGAIN_MS;
-      for (const each of this.#lying()) if (each.spell.kind === 'once') this.#happens(each.spell.look, this.#on(each), now);
+      for (const each of this.#lying()) if (each.spell.kind === 'once' && each.spell.again) this.#happens(each.spell.look, this.#on(each), now);
     }
     const due = this.#waiting.filter((each) => each.due <= now);
     if (due.length > 0) this.#waiting = this.#waiting.filter((each) => each.due > now);
-    return due.flatMap(({ due: at, moment }) => (now - at < STALE_MS ? [moment] : []));
+    return due.flatMap(({ due: at, moment }) => (now - at < STALE_MS && !this.#company.isAway ? [moment] : []));
   }
 }

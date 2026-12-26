@@ -35,7 +35,8 @@ export interface Ground {
 /** What effects need of the world. */
 export type EffectWorld = Pick<World, 'setEffect' | 'moveEffect' | 'endEffect' | 'setEffectStyle'>;
 
-interface Burning { readonly id: number; readonly look: Look; at: Ground }
+/** `isLong` once it had another end: the renderer keeps the last one, so from then on it is told in every move. */
+interface Burning { readonly id: number; readonly look: Look; at: Ground; isLong: boolean }
 
 /** Shows magic as particle effects in a Tilewright world. The renderer moves the particles; this says what is where. */
 export class Stage {
@@ -89,7 +90,7 @@ export class Stage {
         this.#move(known, ground);
       } else {
         const id = this.#start(look, ground, clock);
-        if (id !== undefined) this.#burning.set(key, { id, look, at: ground });
+        if (id !== undefined) this.#burning.set(key, { id, look, at: ground, isLong: ground.to !== undefined });
       }
     }
     for (const key of out) this.#end(key, clock);
@@ -145,8 +146,9 @@ export class Stage {
     const [before, height] = [this.#height(at, look), this.#height(to, look)];
     if (at.x === to.x && at.y === to.y && at.level === to.level && at.surface === to.surface && before === height && at.subLayer === to.subLayer && at.to?.x === to.to?.x && at.to?.y === to.to?.y && at.to?.up === to.to?.up) return;
     burning.at = to;
+    burning.isLong ||= to.to !== undefined;
     this.#world.moveEffect(id, {
-      position: [to.x + 0.5, to.y + 0.5], height, level: to.level, surface: to.surface, ...((at.to ?? to.to) && { to: this.#tip(to, height) }),
+      position: [to.x + 0.5, to.y + 0.5], height, level: to.level, surface: to.surface, ...(burning.isLong && { to: this.#tip(to, height) }),
       ...(LOOKS[look].order === 'around' && { subLayer: to.subLayer ?? 0 }),
       ...(Math.max(Math.abs(at.x - to.x), Math.abs(at.y - to.y)) > JUMP && { jump: true }),
     });
