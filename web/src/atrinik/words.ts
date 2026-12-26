@@ -116,7 +116,7 @@ export function itemRefusal(errand: Errand, reason: Reason, what: string): strin
     // Of a scroll whose spell flies.
     case Reason.NO_TARGET: return `The ${what} cannot be used without a target. Choose an enemy first.`;
     case Reason.WRONG_TARGET: return `The ${what} cannot be used on them. Choose an enemy first.`;
-    case Reason.CANNOT_USE: return `The ${what} cannot be used like this yet.`;
+    case Reason.CANNOT_USE: return `The ${what} is of no use here.`;
     case Reason.LOCKED: return `The ${what} is locked, and you do not have the right key.`;
     case Reason.TRAPPED: return `There was a trap on the ${what}! It has gone off. You can open it now.`;
     case Reason.NOT_YOURS: return `Somebody else may take the ${what} first. Wait a little.`;

@@ -202,6 +202,9 @@ and the page `npm run fetch-figures`. It needs the same two variables, and the h
 `npm run e2e:rest -- chromium` lets two people on the new server sit down and stand up again, by the key, the button, a walk and a hit, and over a cut.
 The server has to know resting. It needs the same two variables, and the command puts everybody beside rats in the sewers.
 
+`npm run e2e:island -- chromium` lets two people on the new server play the island where new characters begin, from waking up on the ship to Brynknot, one with the mouse and the keys
+and one with a finger. The server needs a world with triggers and `-start=deserted_tutorial_island.ship_lower_deck,0,1,2`. It takes some minutes, and needs `ATRINIK_INVITE_FILE` only.
+
 The gateway's `-record DIRECTORY` keeps what a local server sends, for decoder
 tests. Use it with throwaway accounts only.
 

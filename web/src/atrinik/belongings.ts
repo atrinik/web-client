@@ -46,6 +46,12 @@ const MOST_STUDIES = 6;
 /** One place each is for choosing a target, for sitting down and for talking, two for trading, and some for shots and quick slots, which the server counts together with these. */
 export const MOST = MAXIMUM_ITEM_REQUESTS - 5 - HAND_REQUESTS;
 
+/**
+ * What may be of use on something beside the player, such as a saw on a tree. The server does not tell for which things
+ * that is so, only that the others have no use by themselves.
+ */
+const TRIED: readonly ItemGroup[] = [ItemGroup.TOOLS, ItemGroup.MATERIALS, ItemGroup.KEYS];
+
 /** What others can see. */
 const SEEN: { readonly [One in Slot]?: NonNullable<Place['slot']> } = {
   [Slot.CLOAK]: 'cloak', [Slot.BODY]: 'body', [Slot.LEGS]: 'legs', [Slot.FEET]: 'feet', [Slot.NECK]: 'neck',
@@ -223,6 +229,11 @@ export class Belongings implements Inventory {
 
   /** Tells the player why something did not work, where they see it. */
   refuse(text: string): void { this.#tell(text); }
+
+  /** The world tells the player something. What came of using or taking a thing also shows where they look: on a phone the inventory covers the messages. */
+  told(text: string): void {
+    if ([...this.#waiting.values()].some(({ errand }) => errand === 'use' || errand === 'take' || errand === 'takeAll')) this.refused.value = { text };
+  }
 
   #tell(text: string): void {
     this.refused.value = { text };
@@ -427,6 +438,8 @@ export class Belongings implements Inventory {
       deeds.push({ id: 'use', label: use === ItemUse.LIGHT && item.isLit ? 'Put out' : USES[use] ?? 'Use', run: () => this.#ask({ case: 'useItem', value: { item: id } }, { errand: use === ItemUse.READ ? 'read' : 'use', what }) });
     }
     if (open) deeds.push({ id: 'put', label: `Put into ${open.found?.kind === Thing_Kind.ITEM ? 'the heap' : open.title}`, counts: true, run: (count) => this.#ask({ case: 'put', value: { item: id, count, thing: open.thing } }, { errand: 'put', what }) });
+    // After that, which is what a second click means while something is open.
+    if (use === ItemUse.UNSPECIFIED && !bag && !isUnusable && TRIED.includes(groupOf(item))) deeds.push({ id: 'use', label: 'Use', title: 'On what is right beside you', run: () => this.#ask({ case: 'useItem', value: { item: id } }, { errand: 'use', what }) });
     if (!item.cannotBeDropped) deeds.push({ label: 'Drop', title: 'Whatever you drop is gone after 10 minutes, and anybody can take it', counts: true, isRash: true, run: (count) => this.#ask({ case: 'drop', value: { item: id, count } }, { errand: 'drop', what }) });
     return deeds;
   }

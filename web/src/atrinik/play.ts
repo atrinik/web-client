@@ -274,11 +274,13 @@ export class Play implements AnyPlay {
   }
 
   /** Something that is said outside of any window. */
-  said({ kind, thing, name, text, color, seconds }: Said): void {
-    if (text.trim() === '') return;
+  said({ kind, thing, name, text, color, seconds, help }: Said): void {
+    // Hints that only point to a page of the help wait until there are such pages.
+    if (text.trim() === '' || (kind === Line_Kind.HINT && help !== '')) return;
     if (kind === Line_Kind.HINT) this.notice.value = { text, action: '', milliseconds: seconds * 1000 };
     const isAloud = kind === Line_Kind.ALOUD;
     if (isAloud && thing !== 0) this.world.says(thing, plain(text));
+    if (!isAloud && kind !== Line_Kind.HINT) this.inventory?.told(plain(text));
     this.#write({ kind: isAloud ? SAID : GAME, color: colorOf(color)?.slice(1) ?? 'eef0f2', text: name === '' ? text : `${name}${isAloud ? ' says' : ''}: ${text}` });
   }
 

@@ -190,6 +190,12 @@ how many others there are; opening it shows all. A click on a thing walks there 
 within 1.5 tiles with nothing solid between and the server has answered the last step, since a request may overtake steps, and G takes all that is, opening each heap unseen for a moment. Chests and furniture are listed only
 while the inventory is open, since a house is full of them. The numbers of items are counted apart from those of things in the world.
 
+**Things used on the world.** A barrel at a lake or a saw at a tree is used by itself, and the server looks for what it fits on the tiles beside the player. It does not tell which things
+can be used so, so tools, materials and quest items all have the button, unless they are bags or have another use. `on_tile` and `on_thing` are not sent yet. What comes of it is told
+by the world in words, which show among the messages like all that nobody in the world says, and right after using or taking something also where refusals do, since the inventory of a phone covers the messages;
+and by the items and the journal. Hints that point to a page of the help are left out, since there are no such pages. Heaps may look different to each player, so nothing about them is shared
+between characters.
+
 **Fights.** The server strikes by itself while the target is in reach; the page only says at whom, one request at a time, and shows what `Targeted` says.
 A click on an enemy also walks after it (`follows` of a goal): the way is looked for anew when it gets to another tile, and the player stands once it is within 1.2 tiles,
 until it is out of reach. A key or another click ends the walking, not the fight. The server turns a standing character only, so the page

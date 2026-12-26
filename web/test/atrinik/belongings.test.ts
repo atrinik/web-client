@@ -324,3 +324,24 @@ test('what others can see is told by its places, and changes with the inventory'
   tell({ gone: [2, 3, 4, 5, 6, 7, 8, 9], items: [{ ...on(10, Slot.CLOAK), worn: Slot.UNSPECIFIED }] });
   assert.equal(told(), 'ranged 1');
 });
+
+test('what may be of use on something nearby can be tried, and nothing else', () => {
+  const SAW = item(20, 'saw', ItemGroup.KEYS);
+  const { own, notes, does, act, done, refuse, open } = start([SAW, item(21, 'barrel', ItemGroup.MATERIALS), item(22, 'shovel', ItemGroup.TOOLS, { isUnusable: true }), SACK, SWORD, OIL, item(23, 'gem', ItemGroup.VALUABLES)]);
+  assert.deepEqual(['saw', 'barrel', 'shovel', 'sack', 'sword', 'gem'].map((name) => does(name).includes('Use')), [true, true, false, false, false, false]);
+  assert.equal(does('oil').filter((label) => label === 'Use').length, 1);
+  assert.equal(does('saw')[0], 'Use', 'a second click does that');
+  assert.deepEqual(act('saw', 'Use'), { case: 'useItem', value: { item: 20 } });
+  assert.equal(refuse(Reason.CANNOT_USE), 'The saw is of no use here.');
+  assert.deepEqual(notes.length, 1);
+  own.refused.value = undefined;
+  act('saw', 'Use');
+  own.told('You cut ten branches.');
+  assert.deepEqual([own.refused.value, notes.length], [{ text: 'You cut ten branches.' }, 1], 'what comes of it shows over the window, and is a message already');
+  done();
+  own.refused.value = undefined;
+  own.told('It gets dark.');
+  assert.equal(own.refused.value, undefined, 'and nothing else that is told');
+  open(50, []);
+  assert.match(does('saw')[0]!, /^Put into/, 'unless something is open');
+});
