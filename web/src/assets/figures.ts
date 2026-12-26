@@ -9,6 +9,10 @@ export type Body = 'man' | 'woman';
 export type Size = 'fine' | 'half';
 const [BODIES, SIZES] = [['man', 'woman'], ['fine', 'half']] as const;
 
+/** Who is drawn as one of these, by the name of the animation. */
+const PEOPLE: Readonly<Record<string, Body>> = { human_male: 'man', half_elf_male: 'man', human_female: 'woman', half_elf_female: 'woman' };
+export const bodyOf = (animation: string): Body | undefined => (Object.hasOwn(PEOPLE, animation) ? PEOPLE[animation] : undefined);
+
 /** How high the head is above the feet, in art pixels, whatever is on it. */
 const HEADS = { man: 33, woman: 32 } as const;
 /** The feet are in the middle of the tile, so far above its near corner. */
@@ -205,6 +209,9 @@ export class Figures {
       return { texture: upload(FIRST - 1 - at, { width, height, rgba: new Uint8Array(width * height * 4) }), frame: { x: 0, y: 0, width, height } };
     });
   }
+
+  /** Whether it is known what worn things look like. */
+  get wears(): boolean { return this.#looks !== undefined; }
 
   /** The look that goes with a name, always the same object. */
   look(body: Body, name: string): Look {

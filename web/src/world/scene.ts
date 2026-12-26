@@ -367,12 +367,16 @@ export class Scene implements Drawn {
     if (before === undefined) this.#world.update(id, { showThrough: HIDDEN.thing });
     if (before || (before === 0 && !shown.outline)) return;
     const drawn = this.#world.get(id)!;
-    const [line, pivot] = [shown.outline ? this.#next++ : 0, pictureOf(drawn)?.pivot];
+    const { face = 0, zoom, animated } = this.#placed.get(id)?.object ?? {};
+    // The outline of a new picture of an item is always that of the smaller size, whose pixels are as large as the world's.
+    const half = animated ? undefined : this.#art.get(face)?.half;
+    const small = half && this.#fine(half, sizeOf(zoom));
+    const [line, pivot, scale] = [shown.outline ? this.#next++ : 0, small?.pivot ?? pictureOf(drawn)?.pivot, small ? small.scale : drawn.scale];
     this.#revealed.set(id, line);
     if (shown.outline) this.#world.put({
       id: line, level: drawn.level ?? 0, surface: drawn.surface ?? 0, tile: drawn.tile, anchor: 'standing', rank: drawn.rank!, subLayer: drawn.subLayer! + 1,
       ...shown.outline.sprite, ...(pivot && { pivot: [pivot[0] + EDGE, pivot[1] + EDGE] }), z: drawn.z ?? 0, offset: drawn.offset ?? [0, 0], showThrough: 1, emissive: true, pickable: false,
-      ...(drawn.footprint && { footprint: drawn.footprint }), ...(drawn.scale && { scale: drawn.scale }), ...(drawn.rotation && { rotation: drawn.rotation }),
+      ...(drawn.footprint && { footprint: drawn.footprint }), ...(scale && { scale }), ...(drawn.rotation && { rotation: drawn.rotation }),
     });
   }
 
@@ -523,9 +527,20 @@ export class Scene implements Drawn {
     this.#lighting.apply(this.#state!, this.#grid, this.#ownEmitter(), this.#top, (tile) => this.#buildings.pieces(tile));
   }
 
+  /** Whether the new pictures of items show in full. From far away every second one of their pixels would be left out. */
+  #isFine = false;
+  /** Lets them be drawn anew if that is another now. */
+  #fit(): void {
+    const { fine = false } = this.#mason.materials ?? {};
+    if (this.#isFine === fine) return;
+    this.#isFine = fine;
+    for (const { level, x, y, object } of this.#placed.values()) if (!object.animated && this.#art.get(object.face)?.fine) this.#wait(level, tileKey(x, y));
+  }
+
   /** Draws what was waiting for art that has arrived. */
   refresh(now: number): void {
     if (this.#state === undefined) return;
+    this.#fit();
     if (this.#waiting.size > 0) {
       const dirty = new Map(this.#waiting);
       this.#waiting.clear();
@@ -1322,20 +1337,23 @@ export class Scene implements Drawn {
     const kind = object.layer % LAYER_KINDS;
     const subLayer = Math.floor(object.layer / LAYER_KINDS);
     const living = kind === LayerKind.LIVING;
+    const zoom = sizeOf(object.zoom);
+    const { half } = shown[0]!;
+    const fine = shown[0]!.fine && this.#fine(half && !(this.#mason.materials?.fine ?? false) ? half : shown[0]!, zoom);
+    if (fine) shown = [fine.sprite];
     const first = shown[0]!;
     const tile = this.#state!.levels.get(level)?.get(tileKey(x, y));
     const flat = (kind === LayerKind.FLOOR || kind === LayerKind.FLOOR_MASK) && z === 0 && tile !== undefined && floorsOf(tile)[surface] !== undefined && !footprint && !object.align && !object.off
-      && !object.rotate && !object.zoom && first.frame.width <= TILE_WIDTH + 4 && first.frame.height <= FLAT
+      && !object.rotate && !object.zoom && !fine && first.frame.width <= TILE_WIDTH + 4 && first.frame.height <= FLAT
       // Boulders are no taller than bridges and reeds, but they are round and stand on a slope.
       && !/^rock/.test(this.#art.name(frames[0]!));
-    // Below 0 it is mirrored, which Tilewright cannot do yet, so only the size counts.
-    const zoom = object.zoom?.map((percent) => (percent === 0 ? 1 : Math.min(MAXIMUM_SCALE, Math.abs(percent) / 100))) as [number, number] | undefined;
     let alpha = (object.alpha ?? 255) / 255;
     if (object.flags & (State.INVISIBLE | State.ETHEREAL)) alpha *= 0.5;
     const [right, down] = onScreen(...object.off ?? MIDDLE);
     const size = footprint ?? [1, 1];
     const [aside, below] = cornerOf(box, foot);
     const pivot = ({ frame }: Sprite): readonly [number, number] => {
+      if (fine) return fine.pivot;
       const [across, down] = pivotOf(frame, box, zoom, object.rotate);
       return [across + aside / (zoom?.[0] ?? 1), down + below / (zoom?.[1] ?? 1)];
     };
@@ -1360,11 +1378,11 @@ export class Scene implements Drawn {
         z, offset: [right + (object.align ?? 0), down],
         ...(footprint && { footprint }),
         ...(living && { showThrough: HIDDEN.living }),
-        ...(zoom && { scale: zoom }),
+        ...(fine ? { scale: fine.scale } : zoom && { scale: zoom }),
         // The game counts degrees anticlockwise, and Tilewright clockwise.
         ...(object.rotate && { rotation: -object.rotate }),
         ...(object.glow && /^[0-9a-f]{6}$/i.test(object.glow.color) && {
-          glow: { color: [...hex(object.glow.color), 0.8], radius: Math.min(3, least), ...(object.glow.speed && { pulseMillis: object.glow.speed * TICK_MS }) },
+          glow: { color: [...hex(object.glow.color), 0.8], radius: Math.min(3, least / (fine ? first.fine!.detail : 1)), ...(object.glow.speed && { pulseMillis: object.glow.speed * TICK_MS }) },
         }),
         ...(living && {
           // Tilewright takes no more than half of the shorter side.
@@ -1373,6 +1391,12 @@ export class Scene implements Drawn {
         }),
       }),
     };
+  }
+
+  /** How one of the new pictures of items stands on the middle of its tile. Other pictures have their pivot on the front corner of it as well. */
+  #fine(sprite: Sprite, [wide, high]: readonly [number, number] = [1, 1]): { readonly sprite: Sprite; readonly pivot: readonly [number, number]; readonly scale: readonly [number, number] } {
+    const { foot, detail } = sprite.fine!;
+    return { sprite, pivot: [foot[0], foot[1] + ((TILE_HEIGHT / 2) * detail) / high], scale: [wide / detail, high / detail] };
   }
 
   #remove(id: number): void {
@@ -1563,6 +1587,9 @@ function firstTile(key: number, { part }: MapObject): readonly [number, number] 
   if (!shape) return [tileX(key), tileY(key)];
   return [tileX(key) - ((part! & 15) % shape[0]), tileY(key) - Math.floor((part! & 15) / shape[0])];
 }
+/** How much larger something is than its picture. Below 0 it is mirrored, which Tilewright cannot do yet, so only the size counts. */
+const sizeOf = (zoom: MapObject['zoom']): readonly [number, number] | undefined =>
+  zoom?.map((percent) => (percent === 0 ? 1 : Math.min(MAXIMUM_SCALE, Math.abs(percent) / 100))) as [number, number] | undefined;
 /** The picture of an object, or the first of several. */
 const pictureOf = ({ frame, pivot, animation }: WorldObjectInput) => (frame ? { frame, pivot } : animation?.frames[0]);
 const spotOf = (level: number, key: number, object: MapObject) => `${level} ${firstTile(key, object)}`;
