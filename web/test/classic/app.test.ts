@@ -42,7 +42,7 @@ function start(t: TestContext, names = ['Zed']) {
       servers.push(server);
       return server;
     }); },
-    world: () => ({ view: undefined as never, zoom: 1, stop() {} }),
+    world: () => ({ view: undefined as never, zoom: 1, smooth: false, stop() {} }),
     now: () => clock.now,
     later(run, milliseconds) {
       const entry = { run, milliseconds };

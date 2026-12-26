@@ -9,6 +9,8 @@ export interface Settings {
   readonly zoom: (typeof ZOOMS)[number];
   readonly textSize: 'small' | 'medium' | 'large';
   readonly drawing: 'auto' | 'webgpu' | 'webgl2';
+  /** Whether walls, roofs and other shapes are drawn without steps at their edges, where the browser can. */
+  readonly smooth: boolean;
   /** Log in again by itself when the connection is lost. */
   readonly reconnect: boolean;
   /** Whether to play the music of places, and how loud, 0 to 100. */
@@ -27,7 +29,7 @@ export function firstZoom(ratio: number, side: number): Settings['zoom'] {
 
 export const DEFAULTS: Settings = {
   zoom: typeof screen === 'undefined' ? 2 : firstZoom(devicePixelRatio, Math.min(screen.width, screen.height)),
-  textSize: 'medium', drawing: 'auto', reconnect: true, music: false, volume: 50, sorted: false, account: '',
+  textSize: 'medium', drawing: 'auto', smooth: true, reconnect: true, music: false, volume: 50, sorted: false, account: '',
 };
 const KEY = 'atrinik.settings.v1';
 
@@ -43,6 +45,7 @@ export function parseSettings(stored: string | null): Settings {
     zoom: one(data.zoom, ZOOMS, DEFAULTS.zoom),
     textSize: one(data.textSize, ['small', 'medium', 'large'], DEFAULTS.textSize),
     drawing: one(data.drawing, ['auto', 'webgpu', 'webgl2'], DEFAULTS.drawing),
+    smooth: one(data.smooth, [true, false], DEFAULTS.smooth),
     reconnect: one(data.reconnect, [true, false], DEFAULTS.reconnect),
     music: one(data.music, [true, false], DEFAULTS.music),
     volume: typeof data.volume === 'number' && data.volume >= 0 && data.volume <= 100 ? data.volume : DEFAULTS.volume,
