@@ -128,6 +128,8 @@ export class World implements WorldSource {
   readonly #said = new Map<number, { readonly words: string; readonly until: number }>();
   /** When the player's character struck last. */
   #struck = -Infinity;
+  /** And when it shot. */
+  shot = -Infinity;
   /** What can be taken or opened. */
   readonly finds = new Finds();
   /** Counts the changes of doors and of other things that can be in the way. */
@@ -317,6 +319,7 @@ export class World implements WorldSource {
     const now = this.#link.now();
     for (const shot of shots) if (shot.from && shot.to) this.#flights.add(shot, this.#missile(shot, facingOf(shot.to.x - shot.from.x, shot.to.y - shot.from.y)), now);
     for (const { thing, kind } of acts) {
+      if (kind === Act_Kind.SHOOT && thing === this.#id) this.shot = now;
       // Nobody jumps forward to shoot or cast.
       const look = this.look(thing);
       const shows = kind === Act_Kind.STRIKE || ((kind === Act_Kind.SHOOT || kind === Act_Kind.CAST) && look !== undefined && (this.#pack?.strikes(this.#animationOf(look).animation) ?? 0) > 0);

@@ -3,9 +3,11 @@ import { Art, type Pixels } from './assets/art.ts';
 import { Figures, type FigureFiles } from './assets/figures.ts';
 import { decode } from './assets/pixels.ts';
 import { ART, type Library } from './assets/library.ts';
+import { partsOf, type Gear } from './assets/looks.ts';
 import { Controls, type Moving, type Target } from './controls.ts';
 import { fingers } from './fingers.ts';
 import type { WorldView } from './play/play.ts';
+import type { Worn } from './play/worn.ts';
 import { renderers, type Backend } from './renderer.ts';
 import { ZOOMS } from './settings.ts';
 import { Finds, type Screen } from './world/finds.ts';
@@ -28,6 +30,8 @@ const [PICTURES_MS, PICTURES_LOOK_MS] = [15_000, 16];
 const FILL_MS = 100;
 /** And between two rounds of looking at what is hidden behind the scenery. */
 const LOOK_MS = 250;
+/** How long the player's character holds the bow after a shot. */
+const BOW_MS = 3000;
 
 export interface GameOptions {
   /** A time of day to stay at, instead of the server's. */
@@ -42,6 +46,8 @@ export interface GameOptions {
 export interface GameEvents {
   /** Whom to mark. */
   target(): { readonly id: number; readonly name: string; readonly color: string; readonly health: number | undefined } | undefined;
+  /** What the player's character wears, the same list while nothing changes. */
+  worn?(): readonly Worn[] | undefined;
   /** What is under the pointer, or nothing. */
   hover(text: string): void;
   /** More of the world is known, without a word from the server. */
@@ -94,6 +100,10 @@ export class Game implements WorldView {
   readonly #veil = new Veil();
   #art: Art | undefined;
   #figures: Figures | undefined;
+  /** What worn things show, by the number of their picture. */
+  #partsOf: ((worn: Worn) => Gear['parts']) | undefined;
+  #worn: readonly Worn[] | undefined;
+  #gear: Gear | undefined;
   /** Something was drawn, so there is something to point at. */
   #drawn = false;
   #zoom: number = 2;
@@ -187,6 +197,7 @@ export class Game implements WorldView {
       colors,
     }, () => { this.#artReady = true; });
     this.#art = art;
+    if (figures?.looks) this.#partsOf = ({ slot, face }) => partsOf(figures.looks!, slot, faces[face]?.name ?? '');
     this.#scene = new Scene(this.#world, art, animations, this.#source.cover, new Mason(upload, kinds), this.#dressing(renderer, upload, figures));
     this.#finds = new Finds(this.#scene, ({ level, x, y, object }) => this.#source.fixed(level, x, y, object));
     this.#scene.time = this.time;
@@ -197,8 +208,8 @@ export class Game implements WorldView {
     if (state) this.#show({ state, reset: true, changed: new Map(), hits: [] }, new Set());
     // Nobody is to begin in an old picture and change it before the player's eyes. Whoever waits for the whole place also wants its pictures to show together.
     for (const since = performance.now(); this.#running && performance.now() - since < PICTURES_MS;) {
-      this.#scene.dress(Math.floor(performance.now()), this.#zoom);
-      if (this.#scene.pending + (this.#source.ready ? art.pending : 0) === 0) break;
+      this.#dress(performance.now());
+      if (!this.#scene.dressing && this.#scene.pending + (this.#source.ready ? art.pending : 0) === 0) break;
       await new Promise((done) => setTimeout(done, PICTURES_LOOK_MS));
     }
     if (!this.#running) return;
@@ -259,6 +270,13 @@ export class Game implements WorldView {
     this.draw(now);
   };
 
+  /** Gives people their pictures, and the player's character what it wears. */
+  #dress(now: number): void {
+    const worn = this.#events.worn?.();
+    if (this.#partsOf && worn !== this.#worn) [this.#worn, this.#gear] = [worn, worn && { parts: worn.flatMap(this.#partsOf), conditions: [] }];
+    this.#scene!.dress(Math.floor(now), this.#zoom, this.#gear, performance.now() - (this.#source.shot ?? -Infinity) < BOW_MS);
+  }
+
   /** Draws one frame. */
   draw(now: number): void {
     const [renderer, world, scene] = [this.#renderer, this.#world, this.#scene];
@@ -284,7 +302,7 @@ export class Game implements WorldView {
       const center = scene.frame(performance.now(), own, this.#source.others?.(now));
       world.setCamera({ center, zoom: this.#zoom, sampling: 'nearest' });
       rendering = true;
-      scene.dress(Math.floor(now), this.#zoom);
+      this.#dress(now);
       renderer.submitWorld(world, { clockMillis: Math.floor(now) });
       renderer.render();
       rendering = false;

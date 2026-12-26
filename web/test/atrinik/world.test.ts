@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { Act_Kind, decodeServer, Hit_Result, type Fight, encodeServer, Thing_Body, Thing_Kind, Tile_Door, type Arrived, type Pieces as List, type Positions, type Sight } from '@atrinik/play-protocol';
 import { floorOf } from '../../src/world/ground.ts';
 import { canReach, Finds } from '../../src/atrinik/found.ts';
+import { Pack } from '../../src/atrinik/pack.ts';
 import type { Piece } from '@seraphinastudios/tilewright-pack/piece';
 import { Atlas, showsFrom } from '../../src/atrinik/atlas.ts';
 import { World, type Stock } from '../../src/atrinik/world.ts';
@@ -11,6 +12,7 @@ import type { World as Tilewright } from '@seraphinastudios/tilewright-render';
 import { Cover } from '../../src/world/cover.ts';
 import { Scene } from '../../src/world/scene.ts';
 import { Mason } from '../../src/world/walls.ts';
+import { FILES } from '../fake-figures.ts';
 import { FakeWorld, type Any } from '../fake-world.ts';
 import { GRASS, pack, piece, ROOF, ROOFS, SIZE, STREET, WALL, type Spot } from './town.ts';
 
@@ -105,6 +107,11 @@ test('a missing picture is a plain block and is counted once', () => {
   assert.equal(art.face('', false), block);
   assert.deepEqual([...art.missing], ['gone', 'lost', '']);
   assert.notEqual(art.face('wall', false), block);
+});
+
+test('the pictures of people go with the pack', () => {
+  const { library } = new Pack({ schema: '', atlases: [], faces: {} }, { schema: '', release: 'v1.0.0', animations: {} }, undefined, undefined, FILES);
+  assert.ok(library.figures === FILES);
 });
 
 test('the placeholders are pictures that the renderer can load', async () => {
@@ -906,6 +913,9 @@ test('nobody jumps forward to shoot or cast, and nothing flies on in a new place
   world.fight(message<Fight>({ case: 'fight', value: { tick: 3, acts: [{ thing: 9, kind: Act_Kind.SHOOT }, { thing: 10, kind: Act_Kind.CAST }], shots: [{ from: position(0, 4.5, 6.5), to: position(0, 12.5, 6.5), ticks: 200, animation: 'rat' }] } }));
   around.now += 125;
   assert.deepEqual(people(), [[8, 9, 0], [8, 11, 2]], 'only one with pictures of a strike shows them');
+  assert.equal(world.shot, -Infinity, 'the player did not shoot');
+  world.fight(message<Fight>({ case: 'fight', value: { tick: 3, acts: [{ thing: world.id, kind: Act_Kind.SHOOT }] } }));
+  assert.equal(world.shot, around.now);
   world.arrived(arrived(0, 10.5, 10.5));
   world.fill();
   assert.deepEqual(world.others(around.now), []);

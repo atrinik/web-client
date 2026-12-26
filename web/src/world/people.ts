@@ -1,7 +1,8 @@
 import type { AnimationInput, FigureStrip, World, WorldObjectInput } from '@seraphinastudios/tilewright-render';
 import { Flag, type AnimationEntry } from '../assets/animations.ts';
 import type { Sprite } from '../assets/art.ts';
-import { FEET, type Body, type Figures, type Look, type Size, type Worn } from '../assets/figures.ts';
+import { FEET, type Body, type Figures, type Look, type Size, type Trying, type Worn } from '../assets/figures.ts';
+import type { Gear } from '../assets/looks.ts';
 import { LayerKind, type MapObject } from './map.ts';
 
 /** Who is drawn as one of the new people, by the name of the animation. All others keep their pictures. */
@@ -31,11 +32,15 @@ const MARKS = /( \[(OP|AFK)\])+$/;
 const FRAME_MS = 100;
 
 interface Person {
+  /** What their name gives them, and that with what they wear. */
+  plain: Look;
   look: Look;
   size: Size;
   /** What they wear, and what they wore before while there is no picture of that yet. */
   worn: Worn;
   before: Worn | undefined;
+  /** What they do not have all pictures of yet in what they wear now. Only the own character waits for them, and shows what it wore before. */
+  tries: readonly Trying[];
   facing: number;
   strikes: boolean;
   isOwn: boolean;
@@ -79,6 +84,13 @@ export class People {
   #size: Size = 'fine';
   /** The player's own character, which has another number on each map. */
   #own: Person | undefined;
+  /** What it wears, whether it shoots, and which of the things could be shown when that was looked up. */
+  #gear: Gear | undefined;
+  #shoots = false;
+  #known: { readonly of: readonly unknown[]; readonly look: Look; readonly other: Look } | undefined;
+  /** Its look with the bow in the hand, or without: the pictures of that are loaded before it shoots. */
+  #other: { readonly look: Look; readonly size: Size; tries: readonly Trying[] } | undefined;
+  #tried = 0;
   /** How many pictures are waited for: of those who do not show yet, and before the game begins those that all need. */
   pending = 0;
 
@@ -106,24 +118,28 @@ export class People {
       this.#all.delete(input.id);
       return input;
     }
-    const look = this.#figures.look(body, (object.name ?? '').replace(MARKS, ''));
+    const plain = this.#figures.look(body, (object.name ?? '').replace(MARKS, ''));
     const direction = object.animated!.direction;
     const now = { facing: direction > 1 ? Math.min(8, direction - 1) : VIEWER, strikes: (object.animated!.flags & Flag.ATTACKING) !== 0, isOwn, zoom: input.scale ?? [1, 1], old };
     const { texture: _, frame: __, pivot: ___, ...rest } = input;
     let person = this.#all.get(input.id);
     if (!person) {
       const size = this.#size;
+      const own = isOwn ? this.#own : undefined;
       person = {
-        ...now, look, size, worn: this.#figures.wear(size, look, isOwn ? this.#own?.worn : undefined), before: undefined, x: NaN, y: NaN, way: 0, step: (input.id * 0.618) % 1, stood: Infinity,
-        pace: 0, moved: 0, come: 0, runs: false, jumps: false, until: 0, waited: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(look),
+        ...now, plain, look: plain, size, worn: this.#figures.wear(size, plain), before: undefined, tries: [], x: NaN, y: NaN, way: 0, step: (input.id * 0.618) % 1, stood: Infinity,
+        pace: 0, moved: 0, come: 0, runs: false, jumps: false, until: 0, waited: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(plain),
       };
+      // It goes on with what it had on, also if it was just changing.
+      if (own) Object.assign(person, { look: own.look, size: own.size, tries: own.tries, worn: this.#again(own.worn), before: own.before && this.#again(own.before) });
       this.#all.set(input.id, person);
     } else {
-      Object.assign(person, now);
-      if (person.look !== look) this.#change(person, look, person.size);
+      Object.assign(person, now, { plain });
       person.again = true;
     }
     if (isOwn) this.#own = person;
+    const look = isOwn ? this.#ownLook(person) : plain;
+    if (person.look !== look) this.#change(person, look, person.size);
     return { ...rest, ...person.picture };
   }
 
@@ -137,9 +153,31 @@ export class People {
     [person.x, person.y] = [x, y];
   }
 
+  /** The same look for somebody else: two who do different things cannot share a figure. What it shows goes over. */
+  #again(worn: Worn): Worn { return this.#figures.wear(worn.size, worn.look, worn); }
+
+  /** What the own character looks like now. */
+  #ownLook({ plain, size }: Person): Look {
+    const gear = this.#gear;
+    if (!gear) return plain;
+    const of = [plain, size, gear, this.#shoots, this.#figures.version];
+    if (!this.#known || of.some((each, at) => each !== this.#known!.of[at])) {
+      const [look, other] = [this.#shoots, !this.#shoots].map((shoots) => this.#figures.dressed(size, plain, gear, shoots)) as [Look, Look];
+      this.#known = { of, look, other };
+    }
+    return this.#known.look;
+  }
+
   /** Puts together another look, or another size. What shows until then stays asked for. */
   #change(person: Person, look: Look, size: Size): void {
     const last = person.before ?? person.worn;
+    if (person === this.#own) {
+      // The library would go on showing the last picture, whatever the character does meanwhile, and leave out what it cannot load.
+      const worn = this.#figures.wear(size, look);
+      Object.assign(person, { look, size, worn, before: last, tries: this.#figures.tries(worn) });
+      this.#tried = 0;
+      return;
+    }
     const worn = this.#figures.wear(size, look, last);
     Object.assign(person, { look, size, worn, before: worn.wardrobe === last.wardrobe ? undefined : last });
   }
@@ -147,19 +185,23 @@ export class People {
   /**
    * Asks for the picture of everybody and shows it. Call it just before the frame is drawn, with the same clock: the renderer takes no
    * picture that nobody asked for since the last frame. `hold` is told of all who cannot show yet, so that they do not appear meanwhile.
+   * `gear` is what the own character wears, the same object while that does not change, and `shoots` whether it has just shot.
    */
-  frame(clock: number, zoom: number, hold: (id: number) => void): void {
+  frame(clock: number, zoom: number, hold: (id: number) => void, gear?: Gear, shoots = false): void {
     const passed = Math.max(0, Math.min(FRAME_MS, clock - this.#clock));
     this.#clock = clock;
     this.#size = zoom <= 1 ? 'half' : 'fine';
-    this.#figures.work(this.#size);
+    [this.#gear, this.#shoots] = [gear, shoots];
+    this.#figures.work(this.#size, this.dressing);
+    // Before anybody else asks for pictures.
+    this.#fit(passed);
     this.pending = 0;
     for (const [id, person] of this.#all) {
       if (!this.#world.get(id)) {
         this.#all.delete(id);
         continue;
       }
-      if (person.size !== this.#size) this.#change(person, person.look, this.#size);
+      if (person !== this.#own && person.size !== this.#size) this.#change(person, person.look, this.#size);
       person.stood = person.way > 0 ? 0 : person.stood + passed;
       this.#hurry(person, clock);
       // The picture that shows says how far a step goes. In both gaits the same foot is in front at the same moment, so one goes over into the other.
@@ -179,6 +221,33 @@ export class People {
     if (!this.#figures.opened) this.pending += 1;
   }
 
+  /** The own character is still putting something on. */
+  get dressing(): boolean { return (this.#own?.tries.length ?? 0) > 0; }
+
+  /** Sees to what the own character wears, and that all pictures of it are there before it shows. */
+  #fit(passed: number): void {
+    const own = this.#own;
+    if (!own) return;
+    const isResized = own.size !== this.#size;
+    own.size = this.#size;
+    const look = this.#ownLook(own);
+    if (isResized || own.look !== look) this.#change(own, look, this.#size);
+    const rest = (tries: readonly Trying[]) => tries.filter(({ figure, action }) => figure.strip(action, own.facing)?.action !== action);
+    own.tries = rest(own.tries);
+    this.#tried += passed;
+    if (own.tries.length > 0) {
+      if (this.#tried < PATIENCE_MS) return;
+      this.#tried = 0;
+      // In a full store there is only room for what takes the place of something else.
+      if (own.before?.wardrobe === own.worn.wardrobe && this.#figures.isFull(own.worn)) Object.assign(own, { worn: this.#figures.wear(own.size, look, own.before), before: undefined, tries: [] });
+      return;
+    }
+    const other = this.#gear && this.#known?.other;
+    if (!other || other === look) return;
+    if (this.#other?.look !== other || this.#other.size !== own.size) this.#other = { look: other, size: own.size, tries: this.#figures.tries(this.#figures.wear(own.size, other)) };
+    this.#other.tries = rest(this.#other.tries);
+  }
+
   /** Works out how fast somebody is, and whether they run. A frame without any way says nothing yet: the next step may only not have come. */
   #hurry(person: Person, clock: number): void {
     // The time up to a jump does not count for the way after it, or whoever runs would seem to be slow.
@@ -196,7 +265,7 @@ export class People {
   #strip(person: Person, clock: number): FigureStrip | undefined {
     // A blow that has begun is finished. Whoever is fast walks until the pictures to run are there: the last one may face another way.
     const action = person.strikes || clock < person.until ? 'strike' : person.stood >= STOP_MS ? 'idle' : person.runs && (person.before ?? person.worn).wardrobe.ran ? 'run' : 'walk';
-    const strip = person.worn.figure.strip(action, person.facing);
+    const strip = person.tries.length === 0 ? person.worn.figure.strip(action, person.facing) : undefined;
     if (strip) person.before = undefined;
     return strip ?? person.before?.figure.strip(action, person.facing);
   }

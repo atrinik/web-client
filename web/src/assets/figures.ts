@@ -1,6 +1,7 @@
 import { FigureLibrary, type Figure, type FigureLibraryState, type LookInput, type TextureHandle, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
 import type { Pixels, Sprite } from './art.ts';
 import { TILE_HEIGHT } from '../world/grid.ts';
+import { piecesOf, readLooks, type Gear, type Looks } from './looks.ts';
 
 const FIGURES = 'figures/';
 export type Body = 'man' | 'woman';
@@ -21,6 +22,10 @@ const [MOST_BYTES, LEFT_BYTES] = [32 * 1024 * 1024, 4 * 1024 * 1024];
 const WORK_MS = 4;
 /** How long the files that tell of the pictures may take. Nobody is to wait for them before a game. */
 const FILES_MS = 15_000;
+/** How long a picture of something worn may be on its way, and how long to wait before asking again: at first, and at most. */
+const [SHEET_MS, AGAIN_MS, MOST_AGAIN_MS] = [15_000, 5000, 60_000];
+/** How many of these may be on their way at once, so that each has enough of a slow line, and how often to look whether another one may go. */
+const [MOST_SHEETS, TURN_MS] = [6, 10];
 /** The line around people: a share of 256 of their own colour. */
 const OUTLINE = { shade: 165 } as const;
 
@@ -39,6 +44,8 @@ export interface Outfits {
 export interface FigureFiles {
   readonly files: Readonly<Record<Size, Readonly<Record<Body, unknown>>>>;
   readonly outfits: Outfits;
+  /** What worn items look like; missing if the page cannot tell, and then nobody shows any. */
+  readonly looks?: Looks;
   /** Where the pictures are. */
   readonly base: string;
 }
@@ -52,10 +59,13 @@ export async function figureFiles(page: string, limit = FILES_MS): Promise<Figur
     if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error(`no ${name}`);
     return response.json() as Promise<unknown>;
   };
+  // Without this list people only wear their plain clothes.
+  const wearing = load('looks').then(readLooks).catch((error: unknown) => void console.warn('nobody shows what they wear:', error));
   try {
     const [man, woman, smallMan, smallWoman, outfits] = await Promise.all([load('man'), load('woman'), load('man.half'), load('woman.half'), load('outfits') as Promise<Outfits>]);
     if (outfits.version !== 1) throw new Error(`outfits of version ${outfits.version}`);
-    return { files: { fine: { man, woman }, half: { man: smallMan, woman: smallWoman } }, outfits, base };
+    const looks = await wearing;
+    return { files: { fine: { man, woman }, half: { man: smallMan, woman: smallWoman } }, outfits, base, ...(looks && { looks }) };
   } catch (error) {
     console.warn('no new pictures of people:', error);
     return undefined;
@@ -84,8 +94,10 @@ export function lookOf({ dyes, hair, skins, outfits }: Outfits, body: Body, name
 
 interface Wardrobe {
   readonly library: FigureLibrary;
-  /** What there are pictures of. */
-  readonly shapes: ReadonlySet<string>;
+  /** What there are pictures of, and where on the body each belongs. */
+  readonly places: ReadonlyMap<string, string>;
+  /** The addresses of the pictures of each. */
+  readonly sheets: ReadonlyMap<string, readonly string[]>;
   /** There are pictures to run. Older releases have none. */
   readonly runs: boolean;
   /** Nobody in the world: it asks for pictures so that their sheets are there before somebody needs them. */
@@ -100,32 +112,82 @@ interface Wardrobe {
   complete: boolean;
 }
 /** A look with the pictures that it is made of. */
-export interface Worn { readonly figure: Figure; readonly wardrobe: Wardrobe }
+export interface Worn { readonly figure: Figure; readonly wardrobe: Wardrobe; readonly look: Look; readonly size: Size }
+
+/** What the files say of a piece, as far as it is needed here. */
+interface Shape { readonly place: string; readonly instead?: string; readonly art: Readonly<Record<string, { readonly frames: Readonly<Record<string, readonly (readonly (readonly number[] | null)[] | null)[]>> }>> }
+interface FileParts {
+  readonly shapes: Readonly<Record<string, Shape>>;
+  readonly sheets: readonly { readonly color: string; readonly guide?: string }[];
+}
+
+/** The addresses of all pictures of each piece, with those of the piece that stands in for it. */
+function sheetsOf({ shapes, sheets }: FileParts, base: string): ReadonlyMap<string, readonly string[]> {
+  const of = ({ art }: Shape) => Object.values(art).flatMap(({ frames }) => Object.values(frames).flat(2)).flatMap((frame) => (frame ? [frame[0]!] : []));
+  return new Map(Object.entries(shapes).map(([name, shape]) => [name, [...new Set([shape, shape.instead === undefined ? undefined : shapes[shape.instead]].flatMap((each) => (each ? of(each) : [])))]
+    .flatMap((at) => [sheets[at]!.color, sheets[at]!.guide]).flatMap((file) => (file === undefined ? [] : [new URL(file, base).href]))]));
+}
+
+async function fetchPicture(address: string, signal: AbortSignal): Promise<Blob> {
+  const response = await fetch(address, { signal });
+  // A site may answer with a page instead of a picture.
+  if (!response.ok || response.headers.get('content-type')?.includes('html')) throw new Error(`no picture, but ${response.status}`);
+  return response.blob();
+}
+
+/** What people do that has pictures of its own; those to walk come with those to stand. */
+const DEEDS = ['idle', 'run', 'strike'] as const;
+export interface Trying { readonly action: string; readonly figure: Figure }
 
 export interface FigureOptions {
   readonly bytes?: number;
   readonly fetchSheet?: (address: string, signal: AbortSignal) => Promise<Blob>;
+  /** How long to wait before a picture of something worn is asked for again, at first. */
+  readonly again?: number;
+  /** How long such a picture may be on its way. */
+  readonly patience?: number;
 }
 
 /** The pictures of people for one renderer. */
 export class Figures {
   readonly #outfits: Outfits;
   readonly #bytes: number;
+  readonly #again: number;
+  readonly #patience: number;
   readonly #wardrobes: Readonly<Record<Size, Readonly<Record<Body, Wardrobe>>>>;
   readonly #stills: Readonly<Record<Body, Sprite>>;
-  readonly #looks = new Map<string, Look>();
+  readonly #names = new Map<string, Look>();
+  /** The looks with something worn, so that equal ones are the same object. */
+  readonly #dressed = new Map<string, Look>();
+  readonly #looks: Looks | undefined;
+  /** The pictures of worn things that could not be loaded so far. */
+  readonly #lost = new Set<string>();
+  /** How many of them are on their way. */
+  #coming = 0;
+  /** Another number means that other things can be shown than before. */
+  version = 0;
   /** The pictures to stand and walk were there for both bodies, or could not be loaded. The game waits for that before it begins, and sets this if that takes too long. */
   opened = false;
 
   /** Fails if the files do not fit this device or version. */
-  constructor(renderer: TilewrightRenderer, upload: (id: number, pixels: Pixels) => TextureHandle, { files, outfits, base }: FigureFiles, options: FigureOptions = {}) {
+  constructor(renderer: TilewrightRenderer, upload: (id: number, pixels: Pixels) => TextureHandle, { files, outfits, base, looks }: FigureFiles, options: FigureOptions = {}) {
     this.#outfits = outfits;
+    this.#looks = looks;
+    this.#again = options.again ?? AGAIN_MS;
+    this.#patience = options.patience ?? SHEET_MS;
+    const fetchSheet = options.fetchSheet ?? fetchPicture;
     this.#bytes = options.bytes ?? MOST_BYTES;
     const each = <K extends string, T>(keys: readonly K[], make: (key: K, at: number) => T) => Object.fromEntries(keys.map((key, at) => [key, make(key, at)])) as Record<K, T>;
     this.#wardrobes = each(SIZES, (size, row) => each(BODIES, (body, column) => {
       const file = files[size][body];
+      const parts = file as FileParts;
+      const sheets = sheetsOf(parts, base);
+      // What nobody goes without. The rest is only worn.
+      const plain = new Set(['hair', ...outfits.outfits[body].flatMap((outfit) => Object.keys(outfit)), ...(parts as unknown as { readonly bodies: Readonly<Record<string, { readonly wears?: readonly string[] }>> }).bodies[body]?.wears ?? []].flatMap((name) => sheets.get(name) ?? []));
+      const worn = new Set([...sheets.values()].flat().filter((address) => !plain.has(address)));
       const library = new FigureLibrary(renderer, file, {
-        firstId: FIRST * (1 + row * 2 + column), base, outline: OUTLINE, maximumBytes: this.#bytes, ...(options.fetchSheet && { fetchSheet: options.fetchSheet }),
+        firstId: FIRST * (1 + row * 2 + column), base, outline: OUTLINE, maximumBytes: this.#bytes,
+        fetchSheet: (address, signal) => (worn.has(address) ? this.#insist(fetchSheet, address, signal) : fetchSheet(address, signal)),
         onError: (error) => {
           wardrobe.failed = !wardrobe.stands;
           console.warn(`pictures of a ${body}:`, error);
@@ -133,7 +195,7 @@ export class Figures {
       });
       const first = library.figure(this.look(body, ''));
       if (!first) throw new Error(`no body of a ${body}`);
-      const wardrobe: Wardrobe = { library, shapes: new Set(Object.keys((file as { readonly shapes: object }).shapes)), runs: library.actions.includes('run'), first, stands: false, ran: false, failed: false, complete: false };
+      const wardrobe: Wardrobe = { library, places: new Map(Object.entries(parts.shapes).map(([name, { place }]) => [name, place])), sheets, runs: library.actions.includes('run'), first, stands: false, ran: false, failed: false, complete: false };
       return wardrobe;
     }));
     this.#stills = each(BODIES, (body, at) => {
@@ -145,9 +207,52 @@ export class Figures {
   /** The look that goes with a name, always the same object. */
   look(body: Body, name: string): Look {
     const key = `${body} ${name}`;
-    let look = this.#looks.get(key);
-    if (!look) this.#looks.set(key, (look = lookOf(this.#outfits, body, name)));
+    let look = this.#names.get(key);
+    if (!look) this.#names.set(key, (look = lookOf(this.#outfits, body, name)));
     return look;
+  }
+
+  /**
+   * The same with what somebody wears, always the same object for the same things. The plain clothes stay where nothing else is worn. A thing
+   * whose pictures cannot be loaded for now counts as not worn.
+   */
+  dressed(size: Size, plain: Look, gear: Gear, shoots: boolean): Look {
+    if (!this.#looks) return plain;
+    const { places, sheets } = this.#wardrobes[size][plain.body];
+    const pieces = piecesOf(this.#looks, plain.body, gear, (shape) => (sheets.get(shape)?.some((address) => this.#lost.has(address)) ? undefined : places.get(shape)), shoots);
+    if (pieces.length === 0) return plain;
+    const taken = new Set(pieces.map(({ shape }) => places.get(shape)));
+    const look: Look = { ...plain, parts: [...plain.parts!.filter(({ shape }) => !taken.has(places.get(shape))), ...pieces] };
+    const key = JSON.stringify(look);
+    const same = this.#dressed.get(key);
+    if (!same) this.#dressed.set(key, look);
+    return same ?? look;
+  }
+
+  /** Loads a picture of something worn, however often it takes. The library would leave the thing out meanwhile, and what was under it is gone. */
+  async #insist(fetchSheet: NonNullable<FigureOptions['fetchSheet']>, address: string, signal: AbortSignal): Promise<Blob> {
+    for (let wait = this.#again; ; wait = Math.min(MOST_AGAIN_MS, wait * 2)) {
+      // First what everybody needs, and then a few at a time.
+      while (!signal.aborted && (!this.opened || this.#coming >= MOST_SHEETS)) await new Promise((done) => setTimeout(done, TURN_MS));
+      signal.throwIfAborted();
+      this.#coming += 1;
+      try {
+        const blob = await fetchSheet(address, AbortSignal.any([signal, AbortSignal.timeout(this.#patience)]));
+        if (this.#lost.delete(address)) this.version += 1;
+        return blob;
+      } catch (error) {
+        // The game is over.
+        signal.throwIfAborted();
+        if (!this.#lost.has(address)) {
+          this.#lost.add(address);
+          this.version += 1;
+          console.warn('a picture of something worn:', error);
+        }
+      } finally {
+        this.#coming -= 1;
+      }
+      await new Promise((done) => setTimeout(done, wait));
+    }
   }
 
   /** A clear picture, as high as people of this body are above the near corner of their tile. */
@@ -157,12 +262,20 @@ export class Figures {
   wear(size: Size, look: Look, last?: Worn): Worn {
     const wardrobe = this.#wardrobes[size][look.body];
     // The library would show something else for what it does not know, such as a sword for a whip.
-    const parts = look.parts?.filter(({ shape }) => wardrobe.shapes.has(shape)) ?? [];
-    return { figure: wardrobe.library.figure({ ...look, parts }, last?.wardrobe === wardrobe ? last.figure : undefined)!, wardrobe };
+    const parts = look.parts?.filter(({ shape }) => wardrobe.places.has(shape)) ?? [];
+    return { figure: wardrobe.library.figure({ ...look, parts }, last?.wardrobe === wardrobe ? last.figure : undefined)!, wardrobe, look, size };
   }
 
-  /** Makes pictures that are waited for. Call it for each frame, before asking for those of anybody. */
-  work(size: Size): void {
+  /** For each thing that people do, somebody who nobody sees with this look. Once each has shown it, all of its pictures have arrived. */
+  tries({ wardrobe, look, size }: Worn): Trying[] {
+    return DEEDS.filter((action) => wardrobe.library.actions.includes(action)).map((action) => ({ action, figure: this.wear(size, look).figure }));
+  }
+
+  /** Whether some have no picture because there is no room for more. */
+  isFull({ wardrobe }: Worn): boolean { return wardrobe.library.state().waitingForRoom > 0; }
+
+  /** Makes pictures that are waited for. Call it for each frame, before asking for those of anybody. While the own character is `dressing`, only what somebody shows is loaded besides. */
+  work(size: Size, dressing = false): void {
     for (const each of SIZES) for (const { library } of Object.values(this.#wardrobes[each])) {
       // Pictures of the other size stay only while somebody still shows them.
       library.maximumBytes = each === size ? this.#bytes : Math.min(this.#bytes, LEFT_BYTES);
@@ -170,7 +283,7 @@ export class Figures {
     }
     const both = Object.values(this.#wardrobes[size]);
     for (const wardrobe of both) {
-      if (wardrobe.complete) continue;
+      if (wardrobe.complete || (dressing && this.opened && wardrobe.stands)) continue;
       // First what everybody needs, and then what the first run and the first strike would have to wait for.
       const strip = wardrobe.first.strip(!this.opened || !wardrobe.stands ? 'idle' : wardrobe.runs && !wardrobe.ran ? 'run' : 'strike', 4);
       if (strip) [wardrobe.stands, wardrobe.failed] = [true, false];

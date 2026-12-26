@@ -1,5 +1,6 @@
 import type { ReadonlySignal, Signal } from '@preact/signals';
 import type { Page } from './talk.ts';
+import type { Slot } from './worn.ts';
 
 /** Something that can be done with a thing, or in a window. */
 export interface Deed {
@@ -63,7 +64,12 @@ export interface Shelf {
 }
 
 /** A place on the body. */
-export interface Place { readonly id: number; readonly name: string }
+export interface Place {
+  readonly id: number;
+  readonly name: string;
+  /** For what others can see. */
+  readonly slot?: Slot | undefined;
+}
 
 /** What the player wears, and what they could. */
 export interface Outfit {
