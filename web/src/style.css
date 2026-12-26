@@ -169,8 +169,8 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .window .tabs .sort { margin-left: auto; }
 .details { display: grid; gap: 0.5rem; margin-top: 0.7rem; padding-top: 0.7rem; border-top: 1px solid var(--line); }
 .details .row { gap: 0.35rem; }
-.settled { display: contents; }
-.settled.waits { visibility: hidden; }
+.answered { display: contents; }
+.answered.waits { visibility: hidden; }
 /* What is told about the chosen item stands below the list, and leaves room for it. */
 .window > .details { flex: none; max-height: 60%; overflow: auto; scrollbar-width: thin; }
 /* One kind of things, with what they weigh and the bags for them. */

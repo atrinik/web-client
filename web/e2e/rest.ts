@@ -46,7 +46,8 @@ const state = (page: Page) => page.evaluate(() => {
     sits: resting!.sits.value, at: [x, y] as const, health: condition!.health.now, fighting: combat!.fighting.value,
     // How high the name of Ada is, which comes down only with the pictures.
     head: [...window.atrinik.game!.scene!.labels()].find(({ text }) => text?.startsWith('Ada '))?.spot.height ?? NaN,
-    signs: [...document.querySelectorAll('.signs .rests')].map((one) => (one.classList.contains('settled') ? 'settled' : 'sitting down')),
+    // A sign has to be somewhere to be seen.
+    signs: [...document.querySelectorAll('.signs .rests')].map((one) => (one.getBoundingClientRect().width === 0 ? 'nowhere' : one.classList.contains('settled') ? 'settled' : 'sitting down')),
     foes: [...world.beings()].filter((one) => one.canBeAttacked).map(({ at }) => Math.hypot(at.x - x, at.y - y) / 1024),
     said: lines.value.map(({ text }) => text),
   };
