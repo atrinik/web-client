@@ -201,6 +201,15 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .deal .count { flex-wrap: wrap; }
 .deal .count button { min-width: 2.2rem; }
 .deal .primary[aria-disabled=true] { opacity: 0.6; }
+.trial { min-width: 0; margin-bottom: 0.5rem; }
+.trial h3 { margin-top: 0.6rem; }
+.trial .slots { max-height: 7rem; overflow: auto; scrollbar-width: thin; }
+.deal p { margin: 0; }
+/* With the figures open the whole window scrolls, and what buys stays in sight. */
+.trade > .details:has(.mirror) { max-height: none; overflow: visible; }
+.details:has(.mirror) > .deal { position: sticky; bottom: -0.85rem; z-index: 1; padding: 0.5rem 0; background: #101317; }
+/* The keys never lead to something behind it. */
+.trade:has(.trial .mirror) { scroll-padding: 0.6rem 0 9rem; }
 .for-which .slots { max-height: 8.5rem; overflow: auto; scrollbar-width: thin; }
 .for-which p { margin-top: 0.4rem; }
 /* It keeps its room, so that no button moves from under the pointer. */
@@ -211,7 +220,7 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .slot .spots .spot { width: 8px; height: 8px; }
 .ware .spots { display: inline-flex; gap: 4px; margin-left: 0.5rem; vertical-align: middle; }
 .ware .spots .spot { width: 0.7rem; height: 0.7rem; }
-.dyeing h3 small { margin-left: 0.6rem; font-weight: 400; color: var(--quiet); }
+:is(.dyeing, .trial) h3 small { margin-left: 0.6rem; font-weight: 400; color: var(--quiet); }
 .dyeing summary { margin-top: 0.5rem; cursor: pointer; color: var(--quiet); }
 .dyeing .deal { margin-top: 0.6rem; }
 .dyeing .deal p { margin: 0; }
@@ -424,6 +433,7 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
   .windows > .window ~ .window { flex: 0 1 auto; max-height: none; }
   .windows > .window:has(~ .window), .windows > .window ~ .window ~ .nearby { display: none; }
   .windows { top: auto; left: var(--gap); bottom: var(--menu); width: auto; max-height: 62dvh; }
+  .windows:has(.trial .mirror) { max-height: 80dvh; }
   .windows.raised { z-index: 1; }
   /* One sheet at a time: the trade, or what is said. */
   .game:has(.windows.raised :is(.trade, .dyeing)) .dialogue, .game:has(.dialogue) .windows:not(.raised) :is(.trade, .dyeing) { visibility: hidden; }
@@ -444,6 +454,7 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
   .actions { justify-self: start; }
   .quick { align-self: end; justify-self: end; }
   .log:is(.open, :focus-within) { right: auto; bottom: var(--gap); width: calc(100vw - 20rem - 3 * var(--gap)); height: calc(100% - 2 * var(--gap)); }
+  .windows:has(.trial .mirror) { max-height: none; }
   .windows { top: var(--gap); left: auto; width: min(24rem, calc(100vw - 2 * var(--gap))); max-height: none; justify-content: end; }
   .effects { top: var(--gap); width: calc(100vw - 25rem - 3 * var(--gap)); }
   .hint { top: 5.5rem; }

@@ -2,7 +2,7 @@ import { batch, computed, signal, type ReadonlySignal } from '@preact/signals';
 import { MAXIMUM_ACCEPTED, Refused_Reason as Reason, Service_Kind, type Item, type Offer, type Price, type Trade as Told } from '@atrinik/play-protocol';
 import { plain } from '../play/markup.ts';
 import type { Thing } from '../play/inventory.ts';
-import type { Counter, Deal, Stall, Trade, Ware } from '../play/trade.ts';
+import type { Counter, Deal, Stall, Trade, Trial, Ware } from '../play/trade.ts';
 import { calledOf, coins, dyesOf, listed, priceOf, spellFacts } from './facts.ts';
 import { dealRefusal, type Bargain } from './words.ts';
 
@@ -22,6 +22,8 @@ export interface Market {
   carried(): readonly { readonly item: Item; readonly thing: Thing }[];
   /** An item that somebody offers. */
   show(item: Item): Thing;
+  /** What an offered item would look like on the player, if that can be seen. */
+  trial?(item: Item, thing: Thing): Trial | undefined;
   /** The items that are offered now, which can be looked up. */
   offered(items: readonly Item[]): void;
   /** In copper. */
@@ -219,9 +221,11 @@ export class Trades implements Trade {
     }
     if (gets.case !== 'item') return [];
     const item = gets.value;
-    const { face, called, facts, text, study, spots } = this.#market.show(item);
+    const thing = this.#market.show(item);
+    const { face, called, facts, text, study, spots } = thing;
+    const trial = this.#market.trial?.(item, thing);
     return [{
-      ...terms, name: called, face, facts, text, ...(study && { study }), ...(spots && { spots }),
+      ...terms, name: called, face, facts, text, ...(study && { study }), ...(spots && { spots }), ...(trial && { trial }),
       deal: (count) => {
         const what = calledOf({ ...item, count: item.count * count });
         const deal = none ?? this.#deal('buy', 'Buy', price, count, costs, what, `You buy ${what} for {sum}.`, () => this.#market.accept(id, count, price, 0));

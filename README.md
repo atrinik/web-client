@@ -207,6 +207,9 @@ and the page `npm run fetch-figures`. It needs the same two variables, and the h
 themselves, dye a cloak and see it on each other. The server's world needs dyes, and the page `npm run fetch-figures` and `npm run fetch-items`. It needs the same two
 variables, and the head of `e2e/dyes.ts` says what the command is to give everybody.
 
+`npm run e2e:fitting -- chromium` looks at goods on the new server before buying them: two people, one of them on a small screen with a finger and with keys, see armour and
+dyes for sale on themselves. It needs the same as `e2e:dyes`, and the head of `e2e/fitting.ts` says beside whom the command is to put everybody.
+
 `npm run e2e:rest -- chromium` lets two people on the new server sit down and stand up again, by the key, the button, a walk and a hit, and over a cut.
 The server has to know resting. It needs the same two variables, and the command puts everybody beside rats in the sewers.
 

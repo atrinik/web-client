@@ -1,16 +1,50 @@
-import { useSignal } from '@preact/signals';
+import { useSignal, type Signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import type { Library } from '../assets/library.ts';
 import type { Having } from '../play/play.ts';
-import type { Stall, Ware } from '../play/trade.ts';
+import type { Stall, Trial, Ware } from '../play/trade.ts';
+import { litOf, Things } from './dyeing.tsx';
 import { Icon } from './icon.tsx';
+import { Areas, FRONT, Mirror, useShown } from './mirror.tsx';
 import { Window } from './parts.tsx';
 import { Details, leaveField, Slots } from './thing.tsx';
 
 interface Around { readonly play: Having<'trade'>; readonly library: Library | undefined }
 
+/** What the page remembers of the figures while the player goes through the goods. */
+interface Fitting { readonly isOpen: Signal<boolean>; readonly facing: Signal<number> }
+
+/** What an offer would look like on the player. For a dye they choose on which of their things. */
+function Tried({ play, library, trial, facing }: Around & { trial: Trial; facing: Signal<number> }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => trial.study());
+  const [shown, show] = useShown();
+  const { dyes, now, then, caption, note } = trial;
+  const { item, areas } = dyes ?? {};
+  const able = dyes?.items.filter(({ why }) => why === '') ?? [];
+  const hasFrames = play.view?.pose !== undefined && !(dyes && able.length === 0) && (now !== undefined || !areas);
+  useEffect(() => { if (hasFrames) box.current?.querySelector('.mirror')?.scrollIntoView({ block: 'nearest' }); }, [hasFrames]);
+  if (dyes && able.length === 0) return <p class="quiet">You carry nothing that takes this dye.</p>;
+  if (!play.view?.pose) return <p class="quiet">There are no pictures of you yet.</p>;
+  return (
+    <div ref={box}>
+      {/* The frames keep their room while something is looked up. */}
+      {hasFrames ? <Mirror play={play} now={now} then={then} caption={caption} facing={facing} lit={dyes && areas && litOf(dyes, areas, shown)} /> : <p class="quiet">There is no picture of you with this on yet.</p>}
+      {hasFrames && !now && <p class="quiet">Looking at it…</p>}
+      {note && <p class="quiet">{note}</p>}
+      {dyes && <>
+        <h3>On which of your things{item && <small>{item.thing.called}</small>}</h3>
+        <Things label="On which of your things" library={library} items={able} chosen={item?.thing.id} choose={(id) => { show(undefined); dyes.useItem(id); }} />
+        {/* The only one that there is needs no choice. */}
+        {areas && areas.length > 1 && <><h3>Which part</h3><Areas dyeing={dyes} areas={areas} show={show} /></>}
+      </>}
+    </div>
+  );
+}
+
 /** The chosen ware: how many, for which thing, and the button with the sum. Nothing else buys or sells. */
-function Offered({ play: { trade }, library, ware }: Around & { ware: Ware }) {
+function Offered({ play, library, ware, fitting: { isOpen, facing } }: Around & { ware: Ware; fitting: Fitting }) {
+  const { trade } = play;
   const chosen = useSignal<number | undefined>(undefined);
   const typed = useSignal<string | undefined>(undefined);
   useEffect(() => ware.study?.());
@@ -45,6 +79,12 @@ function Offered({ play: { trade }, library, ware }: Around & { ware: Ware }) {
           {thing && <p><strong>{thing.called}</strong> <small>{thing.facts.join(' · ')}</small></p>}
         </div>
       )}
+      {ware.trial && (
+        <div class="trial">
+          <button aria-expanded={isOpen.value} onClick={() => (isOpen.value = !isOpen.value)}>See it on you</button>
+          {isOpen.value && <Tried play={play} library={library} trial={ware.trial} facing={facing} />}
+        </div>
+      )}
       {/* A held key buys once. */}
       <form class="deal" onClick={(event) => event.stopPropagation() /* Enter clicks the button, too, and that would leave the field. */} onPointerDown={() => (inField.current = false)}
         onKeyDown={(event) => {
@@ -71,8 +111,8 @@ function Offered({ play: { trade }, library, ware }: Around & { ware: Ware }) {
           </div>
         )}
         <button class="primary" disabled={isWrong || !run} aria-disabled={waits}>{label}</button>
+        <p class="quiet">{isWrong ? `Say how many, from 1 to ${most.toLocaleString('en')}.` : [comes, gives && `You also give ${gives}.`, problem || (after && `Then you have ${after}.`)].filter(Boolean).join(' ')}</p>
       </form>
-      <p class="quiet">{isWrong ? `Say how many, from 1 to ${most.toLocaleString('en')}.` : [comes, gives && `You also give ${gives}.`, problem || (after && `Then you have ${after}.`)].filter(Boolean).join(' ')}</p>
     </Details>
   );
 }
@@ -83,7 +123,12 @@ function Wares({ wares, library, chosen, choose }: { wares: readonly Ware[]; lib
   useEffect(() => {
     const body = list.current?.closest('.body');
     if (!body || chosen === undefined) return;
-    const sizes = new ResizeObserver(() => body.querySelector('.ware[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' }));
+    // Only the list moves, and not the window around it, which may show something else.
+    const sizes = new ResizeObserver(() => {
+      const line = body.querySelector('.ware[aria-pressed=true]')?.getBoundingClientRect();
+      const { top, bottom } = body.getBoundingClientRect();
+      if (line && (line.top < top || line.bottom > bottom)) body.scrollTop += line.top < top ? line.top - top : line.bottom - bottom;
+    });
     sizes.observe(body);
     return () => sizes.disconnect();
   }, [chosen]);
@@ -109,13 +154,17 @@ export function TradeWindow({ play, library, stall }: Around & { stall: Stall })
   const tab = useSignal(stall.first);
   /** What is chosen on each of them. */
   const chosen = useSignal<Readonly<Record<string, string>>>({});
+  const fitting: Fitting = { isOpen: useSignal(false), facing: useSignal(FRONT) };
   const counter = counters.find(({ id }) => id === tab.value) ?? counters[0]!;
   const ware = counter.wares.find(({ id }) => id === chosen.value[counter.id]);
   const news = trade.news.value;
+  // With the figures open it can be below what shows.
+  const outcome = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (news) outcome.current?.scrollIntoView({ block: 'nearest' }); }, [news]);
   const below = (
     <>
-      {ware && <Offered key={ware.id} play={play} library={library} ware={ware} />}
-      <div class="money">
+      {ware && <Offered key={ware.id} play={play} library={library} ware={ware} fitting={fitting} />}
+      <div class="money" ref={outcome}>
         <p class={news?.isBad ? 'outcome loud' : 'outcome'} role="status">{news?.text}</p>
         <div class="row"><strong>Money</strong><span>{money}</span></div>
       </div>
