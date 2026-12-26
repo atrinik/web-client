@@ -8,8 +8,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const VERSION = '1.61.0';
-const SHA256 = '0e8c02ce10e7721b9de4174e93ee05b17e44557f0db285475dbe0456cf17ebdb';
+const VERSION = '1.63.0';
+const SHA256 = 'a727f4b86c3224030771b1f93fdccf3c2ac97417b63914c157529e426ff8dde5';
 const art = new URL('../public/art/', import.meta.url).pathname;
 const out = new URL('../public/figures/', import.meta.url).pathname;
 

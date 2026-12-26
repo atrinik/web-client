@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { World } from '@seraphinastudios/tilewright-render';
-import { fakeFigures, FEET_AT, FILES, OUTFITS } from './fake-figures.ts';
+import { fakeFigures, FEET_AT, FILES, OLDER, OUTFITS } from './fake-figures.ts';
 import { FakeWorld, type Any } from './fake-world.ts';
 import { figureFiles, lookOf } from '../src/assets/figures.ts';
 import type { AnimationEntry } from '../src/assets/animations.ts';
@@ -33,8 +33,8 @@ const place = (people: Record<string, MapObject> = {}, levels = [0]): MapState =
 });
 
 /** A scene with people. A frame asks for their pictures and then checks that every one that shows is there, as the renderer does. */
-function start(bytes?: number) {
-  const store = fakeFigures(bytes);
+function start(bytes?: number, files = FILES) {
+  const store = fakeFigures(bytes, files);
   const world = new FakeWorld();
   const missing = new Set<number>();
   const faces = new Set<number>();
@@ -188,32 +188,194 @@ test('a strike begins with its first picture, however long the page is open, and
   assert.deepEqual(picture(), [8, 0], 'whoever goes on striking begins the next one');
 });
 
-test('steps go with the way: nobody walks on the spot, and whoever is quicker takes quicker steps', async () => {
-  const { show, settle, frame, people } = start();
-  show(place());
+const kinds = (seen: readonly (readonly [string, number])[]) => seen.map(([kind]) => kind).filter((kind, at, all) => kind !== all[at - 1]);
+/** What the first of the people does, and which picture of it shows. How many were put together with that one tells which strip it is from. */
+function deed({ people, composed }: Pick<ReturnType<typeof start>, 'people' | 'composed'>): readonly [string, number] {
+  const { frames } = people()[0]!['animation'];
+  const { texture, frame } = frames[0];
+  const { length } = composed.find(({ id }) => id === texture.id)!.layers[0]!.parts;
+  return [frames.length > 1 ? 'idle' : { 8: 'walk', 12: 'run' }[length]!, Math.round(frame.x / frame.width)];
+}
+
+/** Somebody of the new server, moved from frame to frame. Tells which pictures of steps showed: how many their round has, and which one it was. */
+async function walks(files = FILES) {
+  const scene = start(undefined, files);
+  scene.show(place());
   const walker = somebody('human_female', { flags: MOVES });
-  await settle([other(1, walker, 0, 2)]);
-  const picture = () => people()[0]!['animation'].frames;
-  assert.equal(picture().length, 4, 'the server says that they move, but they do not');
+  await scene.settle([other(1, walker, 0, 2)]);
   let x = 0;
-  const steps = async (length: number, frames: number) => {
-    const seen: number[] = [];
+  /** At so many tiles a second for so many frames of 10 ms. With `every` they get on only in each second or third of them. */
+  const go = async (pace: number, frames: number, every = 1) => {
+    const seen: (readonly [string, number])[] = [];
     for (let i = 0; i < frames; i += 1) {
-      frame([other(1, walker, (x += length), 2)]);
-      const { length: count, 0: first } = picture();
-      if (count === 1 && seen.at(-1) !== first.frame.x) seen.push(first.frame.x);
+      if (i % every === every - 1) x = (x + (pace * every) / 100) % 6;
+      scene.frame([other(1, walker, x, 2)], { passed: 10 });
+      const next = deed(scene);
+      if (seen.at(-1)?.join() !== next.join()) seen.push(next);
+      await new Promise((done) => setTimeout(done, 0));
     }
     return seen;
   };
-  await steps(0.01, 5); // The picture has to be made.
-  const slow = await steps(0.02, 40);
-  assert.ok(slow.length >= 8 && slow.length <= 9, `eight pictures in 0.8 tiles, not ${slow.length}`);
-  assert.ok(slow.every((each, at) => at === 0 || each - slow[at - 1]! === 14 || each === 0), 'one after the other');
-  assert.ok((await steps(0.01, 40)).length <= 5, 'half as many on half the way');
-  const quick = (await steps(0.15, 100)).length;
-  assert.ok(quick >= 39 && quick <= 42, `not more than a round in 0.32 s, or nobody could see the steps: ${quick} pictures in 1.6 s`);
-  for (let i = 0; i < 9; i += 1) frame([other(1, walker, x, 2)]);
-  assert.equal(picture().length, 4, 'whoever does not move stands');
+  // The first time, the pictures have to be made.
+  await go(1, 30);
+  await go(6, 30);
+  await go(0, 30);
+  return { ...scene, go, x: (to = x) => (x = to) };
+}
+
+test('steps go with the way: nobody walks on the spot, and whoever is quicker takes quicker steps', async () => {
+  const { go } = await walks();
+  assert.deepEqual(kinds(await go(0, 20)), ['idle'], 'the server says that they move, but they do not');
+  await go(1, 10);
+  const slow = await go(1, 160);
+  assert.ok(slow.length >= 16 && slow.length <= 17, `two rounds of eight pictures on 1.6 tiles, not ${slow.length}`);
+  assert.ok(slow.every(([kind, at], i) => kind === 'walk' && (i === 0 || at === (slow[i - 1]![1] + 1) % 8)), 'one after the other');
+  await go(5, 60);
+  const quick = await go(5, 136);
+  assert.ok(quick.length >= 24 && quick.length <= 25, `two rounds of twelve pictures on 6.8 tiles, not ${quick.length}`);
+  assert.ok(quick.every(([kind, at], i) => kind === 'run' && (i === 0 || at === (quick[i - 1]![1] + 1) % 12)));
+  const most = await go(20, 90);
+  assert.ok(most.length >= 24 && most.length <= 25, `not more than a round in 0.45 s, or nobody could see the steps: ${most.length} pictures in 0.9 s`);
+  assert.deepEqual(kinds(await go(0, 20)), ['run', 'idle'], 'whoever stops does not walk first');
+});
+
+test('whoever is fast runs, with a margin, and the same foot stays in front', async () => {
+  const { go } = await walks();
+  assert.deepEqual(kinds(await go(3, 100)), ['walk'], 'not yet');
+  const up = await go(5, 60);
+  assert.deepEqual(kinds(up), ['walk', 'run']);
+  const at = up.findIndex(([kind]) => kind === 'run');
+  const [before, after] = [up[at - 1]![1] / 8, up[at]![1] / 12];
+  const apart = Math.abs(before - after);
+  assert.ok(Math.min(apart, 1 - apart) <= 1 / 8, `from ${before} to ${after} of a round`);
+  assert.deepEqual(kinds(await go(1.7, 100)), ['run'], 'still');
+  assert.deepEqual(kinds(await go(1.3, 100)), ['run', 'walk']);
+  await go(0, 20);
+  assert.deepEqual(kinds(await go(2.4, 100, 3)), ['idle', 'walk'], 'frames without any way between the steps make nobody faster');
+  await go(4, 60, 3);
+  assert.deepEqual(kinds(await go(4, 100, 3)), ['run'], 'or slower');
+});
+
+test('nobody runs before they have walked 1.5 tiles, and whoever is fast does right after that', async () => {
+  const { go } = await walks();
+  // At 6.8 tiles a second that takes 0.22 seconds.
+  assert.deepEqual(kinds(await go(6.8, 22)), ['walk']);
+  assert.deepEqual(kinds(await go(6.8, 3)), ['run']);
+});
+
+test('whoever runs goes on running after a pause without frames', async () => {
+  for (const pace of [3.4, 6.8]) {
+    const { frame, go, x } = await walks();
+    await go(pace, 100);
+    // The page hangs for a second, and they are more than three tiles further.
+    frame([other(1, somebody('human_female', { flags: MOVES }), x() + pace, 2)], { passed: 1000 });
+    x(x() + pace);
+    assert.deepEqual(kinds(await go(pace, 60)), ['run'], `at ${pace} tiles a second`);
+  }
+});
+
+test('whoever runs goes on running while the smaller pictures are on their way', async () => {
+  const { go, rules, frame, people, composed, x } = await walks();
+  await go(6.8, 60);
+  rules.waits = (name) => name.startsWith('woman.1.');
+  for (let i = 0; i < 40; i += 1) {
+    frame([other(1, somebody('human_female', { flags: MOVES }), x(x() + 0.07), 2)], { passed: 10, zoom: 1 });
+    assert.equal(deed({ people, composed })[0], 'run');
+    await new Promise((done) => setTimeout(done, 0));
+  }
+});
+
+test('until the pictures to run are there people walk, and in the right direction', async () => {
+  for (const rule of ['waits', 'fails'] as const) {
+    const scene = start();
+    scene.rules[rule] = (name) => name.includes('run');
+    scene.show(place());
+    await scene.settle([other(1, somebody('human_male'))]);
+    let x = -6;
+    const go = async (way: number, direction: number) => {
+      for (let i = 0; i < 40; i += 1) {
+        scene.frame([other(1, somebody('human_male', { direction, flags: MOVES }), (x += way * 0.1), 2)]);
+        await new Promise((done) => setTimeout(done, 1));
+      }
+      return [deed(scene)[0], scene.people()[0]!['animation'].frames[0].texture.id];
+    };
+    const [there, back, again] = [await go(1, 4), await go(-1, 8), await go(1, 4)];
+    assert.deepEqual([there[0], back[0]], ['walk', 'walk'], rule);
+    assert.notEqual(back[1], there[1], 'another picture after the turn');
+    assert.deepEqual(again, there);
+    if (rule === 'fails') continue;
+    scene.rules.waits = () => false;
+    assert.equal((await go(-1, 8))[0], 'run', 'as soon as they have arrived');
+  }
+});
+
+/** Somebody of the live server, who gets a tile further, or `way`, each time after so many milliseconds. Tells what they did in each frame. */
+async function glides(way: readonly [number, number], times: readonly number[]) {
+  const scene = start();
+  const who = somebody('human_male', { target: { id: 7, friend: true } });
+  const at = (tiles: number) => place({ [[-6 + tiles * way[0], -6 + tiles * way[1]].join()]: { ...who } });
+  scene.show(at(0));
+  await scene.settle();
+  const seen: (readonly [string, number])[] = [];
+  for (const [tiles, time] of [...times, 700].entries()) {
+    if (tiles > 0) scene.show(at(tiles));
+    for (let passed = 0; passed < time; passed += 12.5) {
+      scene.frame(undefined, { passed: 12.5 });
+      seen.push(deed(scene));
+      await new Promise((done) => setTimeout(done, 0));
+    }
+  }
+  return seen;
+}
+
+test('on the live server nobody runs for a single step, but whoever hurries on does', async () => {
+  for (const way of [[1, 0], [1, 1]] as const) {
+    assert.deepEqual(kinds(await glides(way, [100])), ['idle', 'walk', 'idle'], `one step of ${way}`);
+    assert.deepEqual(kinds(await glides(way, [100, ...Array(5).fill(800)])), Array.from({ length: 13 }, (_, at) => (at % 2 ? 'walk' : 'idle')), 'one now and then');
+    assert.deepEqual(kinds(await glides(way, [100, ...Array(11).fill(250)])), ['idle', 'walk', 'run', 'idle'], 'on and on');
+  }
+  // A tile takes two ticks of the server or three, and with an uneven connection it seems to be one or four at times. That is close to the pace at which people begin to run.
+  for (const times of [[250, 375], [250, 250, 375], [250, 375, 375], [250, 375, 250, 500, 125, 375]]) {
+    assert.deepEqual(kinds(await glides([1, 0], [100, ...Array.from({ length: 12 }, (_, at) => times[at % times.length]!)])), ['idle', 'walk', 'run', 'idle'], `once, and not back and forth: ${times}`);
+  }
+});
+
+test('a round of the run takes no longer than 0.7 seconds, and no less than 0.45', async () => {
+  const { go } = await walks();
+  await go(6, 60);
+  // At 4.9 tiles a second a round covers all of its 3.4 tiles for the first time.
+  for (const [pace, round] of [[3.2, 0.7], [4.5, 0.7], [4.9, 3.4 / 4.9], [6.8, 0.5], [7.5, 3.4 / 7.5], [12, 0.45]] as const) {
+    await go(pace, 60);
+    const seen = await go(pace, 210);
+    const due = (2.1 / round) * 12;
+    assert.ok(seen.every(([kind]) => kind === 'run') && Math.abs(seen.length - due) <= 1.5, `${seen.length} pictures and not ${due.toFixed(1)} at ${pace} tiles a second`);
+  }
+});
+
+test('whoever runs faster or slower, turns back or is suddenly elsewhere goes on with the next picture', async () => {
+  const { go } = await walks();
+  await go(6, 60);
+  let last = (await go(6, 10)).at(-1)!;
+  // With a pace below zero they go back. Every 6 tiles they are put back to the start, which is no way.
+  for (const pace of [2.5, 6.8, 2.5, 20, 3.2, 4.5, 3.2, -6.8, 6.8, -3.2]) {
+    for (const next of await go(pace, 40)) {
+      assert.equal(next[0], 'run');
+      assert.ok(next[1] === last[1] || next[1] === (last[1] + 1) % 12, `from ${last[1]} to ${next[1]} at ${pace} tiles a second`);
+      last = next;
+    }
+  }
+  assert.deepEqual(kinds(await go(0, 20)), ['run', 'idle']);
+  const again = await go(6, 60);
+  assert.deepEqual(kinds(again), ['walk', 'run'], 'and after standing they set out as before');
+  assert.ok(again.every(([, at]) => Number.isInteger(at)));
+});
+
+test('with a release that has no pictures to run everybody walks', async () => {
+  const { go, scene, asked } = await walks(OLDER);
+  const quick = await go(6.8, 160);
+  assert.deepEqual([kinds(quick), scene.pending], [['walk'], 0]);
+  assert.ok(quick.length >= 39 && quick.length <= 42, `a round in 0.32 s at most: ${quick.length} pictures in 1.6 s`);
+  assert.deepEqual(asked.filter((name) => name.startsWith('woman')).sort(), ['woman.2.fight.png', 'woman.2.move.png']);
 });
 
 test('on a slow device, too, people walk and do not slide', async () => {
@@ -266,7 +428,7 @@ test('the own character walks where the player steers it, with the name at rest 
   assert.equal(people()[0]!['animation'].frames.length, 4);
 });
 
-test('before the game begins the pictures to stand and walk of both bodies are waited for, and those of a strike follow', async () => {
+test('before the game begins the pictures to stand and walk of both bodies are waited for, and those to run and strike follow', async () => {
   const { rules, scene, frame, settle, asked, figures } = start();
   rules.waits = (name) => name.startsWith('woman');
   for (let i = 0; i < 20; i += 1) {
@@ -280,8 +442,8 @@ test('before the game begins the pictures to stand and walk of both bodies are w
     frame();
     await new Promise((done) => setTimeout(done, 1));
   }
-  assert.deepEqual([scene.pending, asked.sort()], [0, ['man.2.fight.png', 'man.2.move.png', 'woman.2.fight.png', 'woman.2.move.png']], 'and nothing for zoom 1');
-  assert.equal(figures.state().fine.man.sheets, 2);
+  assert.deepEqual([scene.pending, asked.sort()], [0, ['man.2.fight.png', 'man.2.move.png', 'man.2.run.png', 'woman.2.fight.png', 'woman.2.move.png', 'woman.2.run.png']], 'and nothing for zoom 1');
+  assert.equal(figures.state().fine.man.sheets, 3);
 });
 
 test('a game that begins without those pictures, as they take too long, shows the old ones after a while', async () => {

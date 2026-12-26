@@ -63,6 +63,7 @@ and what is put into it. `cooldown` is the time until the character can act agai
 **People.** Whoever has the animation of a human or a half-elf is put together from pieces, whichever server says so. `world/people.ts` gives them
 their pictures just before each frame. What they look like is a `Look` (`assets/figures.ts`): a body, the parts on it, and colours. For now it follows from
 the name alone. A server that tells what people wear would make a `Look` of that and hand it on in the same way.
+Whether somebody walks or runs follows from how fast they come on, not from what a server says.
 
 **Between tiles.** An object, and the player, belongs to its nearest tile, and `off`
 says how far from the middle of it it is. Without `off`, as in all that Classic sends,
