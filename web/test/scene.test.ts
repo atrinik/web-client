@@ -2214,7 +2214,7 @@ test('snow falls under the open sky, fog lies where the server says, and both go
   assert.ok([...open.world.effects.values()].filter(({ rank }) => rank === 6).every(({ end }) => end === 20), 'it stops softly');
   const past = outside(Object.fromEntries(Object.keys(meadow()).map((key) => [key, tile([object(FLOOR, 1)], { fog: true })])), over(0));
   past.frame(0, 'snow_light');
-  assert.equal(past.snow(), 0, 'nor over what is only remembered, where nobody would see it');
+  assert.equal(past.snow(), open.snow(), 'what is only remembered shows as well, such as the land outside from within a house');
   const hall = outside(meadow(), over(255));
   hall.frame(0, 'snow_light');
   assert.equal(hall.snow(), 0);

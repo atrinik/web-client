@@ -448,7 +448,7 @@ export class Scene implements Drawn {
   *#lands({ levels, player }: MapState, falls: boolean): Iterable<Land> {
     const { x, y } = player;
     for (const [level, tiles] of levels) if (this.shows(level) && (falls ? this.#cover.open(level) : level === player.level)) {
-      yield { level, x, y, reach: WEATHER, has: (x, y) => { const tile = tiles.get(tileKey(x, y)); return tile !== undefined && !tile.fog && tile.objects.size > 0; }, isCovered: (x, y) => falls && (this.#cover.get(level, tileKey(x, y)) ?? 0) > 0 };
+      yield { level, x, y, reach: WEATHER, has: (x, y) => (tiles.get(tileKey(x, y))?.objects.size ?? 0) > 0, isCovered: (x, y) => falls && (this.#cover.get(level, tileKey(x, y)) ?? 0) > 0 };
     }
   }
 

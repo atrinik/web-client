@@ -22,7 +22,7 @@ export interface Land {
   readonly y: number;
   /** How far from there. */
   readonly reach: number;
-  /** Whether any of it is in sight: elsewhere nobody would see it, and it costs as much. */
+  /** Whether any of it is known. What is only remembered shows as well, so it has weather too. */
   has(x: number, y: number): boolean;
   /** Whether something is known to be over it, which only matters for what falls. */
   isCovered(x: number, y: number): boolean;
