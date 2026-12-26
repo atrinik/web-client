@@ -1255,7 +1255,7 @@ test('whoever sits down goes there picture by picture, and stands up the same wa
     seen.push(drawn().animation.frames.length);
   }
   assert.deepEqual(new Set(seen), new Set([1]), 'one picture at a time');
-  assert.equal(high - head(), 12, 'the name comes down');
+  assert.equal(high - head(), 11, 'the name comes down');
   // Standing up shows for less than half a second.
   own.seats = undefined;
   let up = 0;

@@ -39,8 +39,8 @@ const [LEAST_MS, RISE_MS] = [60, 400];
 const SEAT_MS = 1000;
 /** So many ticks before a picture shows it is asked for, and how often to look. */
 const [AHEAD, LOOK] = [40, 5];
-/** How much lower the heads of those are who sit, in art pixels, whichever way they sit: about the mean, so that nothing above them moves with each pose. */
-const LOWER = { man: 12, woman: 12 } as const;
+/** How much lower the heads of those are who sit, in art pixels, whichever way they sit: as for the highest pose, so that nothing above them moves or hides them. */
+const LOWER = { man: 11, woman: 10 } as const;
 /** Time without frames, as in a background tab, does not count. */
 const FRAME_MS = 100;
 

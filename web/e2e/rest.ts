@@ -110,7 +110,7 @@ try {
   await until(bo, 'Bo sees it', ({ signs }) => signs.length === 1, 3);
   await shot('Bo', 'sitting-down');
   await Promise.all([ada, bo].map((page) => until(page, 'she sits', ({ signs }) => signs.join() === 'settled', 5)));
-  await Promise.all([ada, bo].map((page, at) => until(page, 'she is drawn sitting', ({ head }) => high[at]! - head === 12)));
+  await Promise.all([ada, bo].map((page, at) => until(page, 'she is drawn sitting', ({ head }) => high[at]! - head === 10)));
   assert.deepEqual(PEOPLE.map((who) => [...sitting.get(who)!].join()), ['woman.sit.json', 'woman.sit.json'], 'and then only what she needs');
   await Promise.all(PEOPLE.map((who) => shot(who, 'sits')));
   const stand = ada.getByRole('button', { name: 'Stand up', exact: true });
