@@ -211,7 +211,7 @@ test('an outline fits things that are turned, larger than a tile or animated', (
   };
   // 60 wide and 20 high on the screen, so on the middle of the tile.
   const turned = around([object(ITEM, { rotate: 90 })], {}, 0, () => [20, 60]);
-  assert.deepEqual([turned.thing['pivot'], turned.line['pivot'], turned.line['rotation']], [[10, 40], [10 + EDGE, 40 + EDGE], 90]);
+  assert.deepEqual([turned.thing['pivot'], turned.line['pivot'], turned.thing['rotation'], turned.line['rotation']], [[10, 40], [10 + EDGE, 40 + EDGE], -90, -90]);
   assert.deepEqual(turned.stand.offset, [0, 20]);
   // Two tiles wide.
   const large = around([object(ITEM, { part: 0x20 })]);

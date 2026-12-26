@@ -65,13 +65,16 @@ test('a thing of a piece stands where the same one of a Classic server does', ()
       player: { x: 0, y: 0, level: 0, subLayer: 0 }, position: [0, 0], levels: new Map([[0, new Map([[tileKey(1, 1), tile]])]]),
     };
     scene.apply({ state, reset: true, changed: new Map(), hits: [] }, new Set(), 0);
-    const [{ tile: at, footprint, pivot, offset }] = [...world.objects.values()] as [Any];
-    return { at, footprint, pivot, offset };
+    const [{ tile: at, footprint, pivot, offset, rotation }] = [...world.objects.values()] as [Any];
+    return { at, footprint, pivot, offset, ...(rotation && { rotation }) };
   };
   // Classic names each part, of which the last one has the picture.
   const theirs: MapObject = { layer: LayerKind.WALL, face: ours!.object.face, flags: 0, align: 5, part: 0x10 };
   assert.deepEqual(drawn(ours!.object), { at: [1, 1], footprint: [1, 2], pivot: [24 + 4, 50], offset: [5, 0] });
   assert.deepEqual(drawn(ours!.object), drawn(theirs));
+  // Both count degrees anticlockwise, and Tilewright clockwise.
+  const [turned] = one({ things: [{ layer: 'wall', fields: { image: 'wall', rotation_degrees: 20 } }] }).shown;
+  assert.equal(drawn(turned!.object).rotation, -20);
 });
 
 test('several things of a kind get layers above each other', () => {

@@ -8,7 +8,8 @@ const HALF = TILE_WIDTH / 2;
  *
  * The art is drawn to begin at the left edge of its tile, or of the box around all of its tiles, and only a picture that
  * is wider than that lies on the middle of it. Most are cut off at the right and not at the left, so their own middle says
- * nothing. The lower edge is on the front corner. All of this goes for the picture as large and as turned as it shows.
+ * nothing. The lower edge is on the front corner. All of this goes for the picture as large and as turned as it shows,
+ * and which way it is turned makes no difference to the box around it.
  * Every picture gets a pivot, for Tilewright rounds those with one in another way than those without.
  */
 export function pivotOf({ width, height }: { readonly width: number; readonly height: number }, [along, deep]: readonly [number, number] = [1, 1], [wide, high]: readonly [number, number] = [1, 1], degrees = 0): Point {
