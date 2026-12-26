@@ -30,6 +30,9 @@ const has = ({ without }: Form, ...corners: readonly Corner[]) => without === un
 /** Whether a block hides the south side of the one behind it, or the east side. */
 export const hides = (form: Form, side: 'south' | 'east'): boolean => (side === 'south' ? has(form, 'back', 'right') : has(form, 'back', 'left'));
 
+/** Which way the missing corner is from the middle of the tile. */
+export const towards = (without: Corner): Point => [CORNERS[without][0] * 2 - 1, CORNERS[without][1] * 2 - 1];
+
 /** The edge where a corner is missing, from one of the corners beside it to the other. */
 function rim({ without, round }: Form): readonly Point[] {
   if (without === undefined) return [];
@@ -44,8 +47,8 @@ function rim({ without, round }: Form): readonly Point[] {
   });
 }
 
-/** The faces of a block at a tile of the map. Its foot is `base` art pixels above where the art of its sides starts. */
-export function block(form: Form, height: number, base: number, hidden: Hidden, sides: Sides, top: Top, [x, y]: Point): readonly FaceInput[] {
+/** The faces of a block at a tile of the map. Its foot is `base` art pixels above where the art of its sides starts. The side of a missing corner has the light of the tile `rimLight`, from its own. */
+export function block(form: Form, height: number, base: number, hidden: Hidden, sides: Sides, top: Top, [x, y]: Point, rimLight = towards(form.without ?? 'front')): readonly FaceInput[] {
   const out: FaceInput[] = [];
   const round = rim(form);
   const lid = (corners: readonly [Point, Point, Point, Point]) => out.push({
@@ -91,7 +94,7 @@ export function block(form: Form, height: number, base: number, hidden: Hidden, 
     const [from, to] = a[0] - a[1] < b[0] - b[1] ? [a, b] : [b, a];
     const normals = [facing(from), facing(to)] as const;
     // One light for all of it, from where the missing corner is: the tiles beside may be more of the wall.
-    if (from[0] - from[1] < to[0] - to[1] - 1e-6 && outside(form, from, to)) side(from, to, along, 0, 'south', normals, [brightness(normals[0]), brightness(normals[1])], [missing[0] * 2 - 1, missing[1] * 2 - 1]);
+    if (from[0] - from[1] < to[0] - to[1] - 1e-6 && outside(form, from, to)) side(from, to, along, 0, 'south', normals, [brightness(normals[0]), brightness(normals[1])], rimLight);
     along += Math.hypot(to[0] - from[0], to[1] - from[1]);
   }
   if (has(form, 'left', 'front')) side(CORNERS.left, CORNERS.front, x, hidden.south, 'south', [[0, 1], [0, 1]], [1, 1], [0, 1]);

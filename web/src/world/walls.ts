@@ -202,10 +202,10 @@ export class Mason {
   }
 
   /** A block, without what the blocks before it hide. Its top shows the light of the tile `light`, from its own. */
-  block(solid: Solid, height: number, foot: number, hidden: Hidden, at: Spot, light: Spot = [0, 0], stands = true): readonly FaceInput[] {
+  block(solid: Solid, height: number, foot: number, hidden: Hidden, at: Spot, light: Spot = [0, 0], stands = true, rimLight?: Spot): readonly FaceInput[] {
     const { make } = solid;
     const sides = { south: this.#side(make, UPRIGHT.south), east: this.#side(make, UPRIGHT.east), tiles: REPEAT.tiles, rise: REPEAT.rise, bright: UPRIGHT, soften: height < LOW || !stands ? 0 : SOFTEN };
-    return block(solid, height, over(foot, REPEAT.rise), hidden, sides, { texture: this.#slab(make, false), uv: (x, y) => slabUv(at, x, y), lightTile: light }, at);
+    return block(solid, height, over(foot, REPEAT.rise), hidden, sides, { texture: this.#slab(make, false), uv: (x, y) => slabUv(at, x, y), lightTile: light }, at, rimLight);
   }
 
   /** The top of a wall's slab, at height 0, to lie on a floor at whose edge the wall ends. It has the light of that floor. */

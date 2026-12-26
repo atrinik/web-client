@@ -253,7 +253,7 @@ export class Scene implements Drawn {
   get lights(): number { return this.#lighting.count; }
 
   /** What was drawn with an ID that `pick` gave. */
-  find(id: number): Placed | undefined { return this.#placed.get(id); }
+  find(id: number): Placed | undefined { return this.#placed.get(id) ?? this.#placed.get(this.#buildings.over(id)!); }
 
   /** Where a creature is drawn now, by its target number. */
   actor(target: number): Spot | undefined {
@@ -424,7 +424,7 @@ export class Scene implements Drawn {
     if (other.length > 0) for (const [level, tiles] of state.levels) if (level > (state.ground ?? 0)) mark(level, other.filter((key) => tiles.has(key)));
     // A tab in the background draws no frames, but what went meanwhile is gone.
     this.#fades.frame(now);
-    this.#draw(dirty, now, false, before === undefined || update.reset);
+    this.#draw(dirty, now, false, before === undefined || update.reset, this.#covers(update, before));
     for (const [key, { id, figure: { level } }] of this.#figures) if (!this.#shown(level)) {
       this.#remove(id);
       this.#placed.delete(id);
@@ -749,7 +749,22 @@ export class Scene implements Drawn {
     return all;
   }
 
-  #draw(changed: ReadonlyMap<number, ReadonlySet<number>>, now: number, again = false, atOnce = false): void {
+  /** Where a floor or a roof came or went, also one that is not drawn or went with its level: the light on top of the walls below goes by that. */
+  #covers({ state, reset, changed }: MapUpdate, before: MapState | undefined): Map<number, Set<number>> {
+    const found = new Map<number, Set<number>>();
+    // With all of a map, every wall is drawn anyway.
+    if (reset || !before) return found;
+    const over = ({ levels }: MapState, level: number, key: number) => ((levels.get(level)?.get(key)?.occluder.bits ?? 0) & COVERS) !== 0;
+    for (const level of new Set([...before.levels.keys(), ...state.levels.keys()])) {
+      const [old, now] = [before.levels.get(level), state.levels.get(level)];
+      const keys = [...(old && now ? changed.get(level) ?? [] : (old ?? now)!.keys())].filter((key) => over(before, level, key) !== over(state, level, key));
+      if (keys.length > 0) found.set(level, new Set(keys));
+    }
+    return found;
+  }
+
+  /** `covers` are tiles where what covers the storey below came or went. */
+  #draw(changed: ReadonlyMap<number, ReadonlySet<number>>, now: number, again = false, atOnce = false, covers: ReadonlyMap<number, ReadonlySet<number>> = new Map()): void {
     const state = this.#state!;
     const lifted = this.#lifted(changed);
     const dirty = new Map([...changed].map(([level, keys]) => [level, new Set([...keys, ...lifted.get(level)!])]));
@@ -758,8 +773,8 @@ export class Scene implements Drawn {
     const redraw: [number, number, Tile | undefined][] = [];
     /** Where something came or went that others go on from. */
     const joins = new Map([...dirty.keys()].map((level) => [level, new Set<number>()]));
-    /** Where a floor did, which the walls below may end at. */
-    const floors = new Map([...dirty.keys()].map((level) => [level, new Set<number>()]));
+    /** Where a floor or a roof did, which the walls below may end at. */
+    const floors = new Map([...dirty.keys(), ...covers.keys()].map((level) => [level, new Set(covers.get(level))]));
     for (const [level, keys] of dirty) {
       const tiles = this.#shown(level);
       if (level !== 0 && state.levels.has(level) && !this.#levels.has(level)) this.#world.setLevel(level, { elevation: level * STOREY });
@@ -769,7 +784,6 @@ export class Scene implements Drawn {
         const tile = tiles?.get(key);
         const ground = this.#footing(level, key);
         const moved = this.#ground.get(level)?.get(key) !== ground;
-        if (moved) floors.get(level)!.add(key);
         for (const [layer, id] of drawn?.get(key) ?? []) {
           const object = tile?.objects.get(layer);
           const placed = this.#placed.get(id)!;
@@ -923,7 +937,7 @@ export class Scene implements Drawn {
     this.#join(all);
   }
 
-  /** Draws the walls and roofs on these tiles, those that end there, and those below these floors. */
+  /** Draws the walls and roofs on these tiles, those that end there, and the walls below these floors. */
   #join(changed: ReadonlyMap<number, ReadonlySet<number>>, floors: ReadonlyMap<number, ReadonlySet<number>> = new Map()): void {
     // A wall also looks as what stands on it lets it, and is darker at its foot if it stands on none.
     const all = new Map<number, Set<number>>();
@@ -949,7 +963,7 @@ export class Scene implements Drawn {
           const rocky = this.#rocky.get(id);
           if (rocky) this.#carve(rocky, level, x, y);
           const { object } = this.#placed.get(id)!;
-          const wall = object.door && isDoor(this.#name(object)) ? this.#buildings.frame(id, this.#name(object), level, x, y) : undefined;
+          const wall = object.door && isDoor(this.#name(object)) ? this.#buildings.frame(id, this.#name(object), this.#world.get(id)?.surface ?? 0, level, x, y) : undefined;
           const hung = this.#hung.get(id);
           if (hung) this.#hang(hung, object.door ? wall ? [wall] : [] : this.#buildings.pieces(this.#state!.levels.get(level)!.get(key)!) ?? []);
         }

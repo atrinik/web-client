@@ -325,3 +325,116 @@ test('rims go with an upper storey that opens over the player, and take the fine
   assert.ok(coarse && slab());
   assert.notDeepEqual(slab(), coarse);
 });
+
+const DOORS = [...SETS, 'door_lock1.111', 'fwall_stone2.d.101', 'wall_round.104'];
+const piece = (face: string, more: Partial<MapObject> = {}): MapObject => ({ ...one(''), face: DOORS.indexOf(face), ...more });
+const long = (more: Partial<MapObject> = {}) => piece(SOUTH, { double: true, ...more });
+const door = (face = 'door_wood1.111', more: Partial<MapObject> = {}) => piece(face, { door: true, ...more });
+const ground = (height = 0, sub = 0) => ({ layer: sub * 7, face: 1, flags: 0, ...(height && { height }) });
+
+test('the wall behind a shut door stands on the floor of the door, and is found as the wall beside it', () => {
+  for (const face of ['door_wood1.111', 'door_lock1.111']) {
+    const beside = tileOf(ground(), ground(50, 1), long({ layer: 11 }));
+    const it = look(DOORS, { '0,0': beside, '1,0': tileOf(ground(50), ground(50, 1), door(face)), '2,0': beside });
+    const [behind, picture] = [it.on(1, 0).find((each) => each['shapes'])!, it.on(1, 0).find((each) => !each['shapes'] && each['faces'])!];
+    assert.deepEqual([behind['surface'], behind['z'], picture['surface']], [0, 0, 0], face);
+    assert.equal(behind['shapes'][0].height, 47.5, 'it is a whole wall');
+    assert.deepEqual([it.scene.find(behind['id'])?.object.face, it.scene.find(picture['id'])?.object.door], [DOORS.indexOf(SOUTH), true]);
+    const again = new Map([at(0, { '0,0': tileOf(...[...beside.objects.values()].map((each) => ({ ...each }))) })]);
+    it.show(new Map([at(0, { '0,0': [...again.get(0)!.values()][0]!, '1,0': tileOf(ground(50), ground(50, 1), door(face)) })]), again);
+    const now = it.on(1, 0).find((each) => each['shapes'])!;
+    assert.equal(it.scene.find(now['id'])?.object.face, DOORS.indexOf(SOUTH), 'also when the server sent that anew');
+  }
+});
+
+test('the light on top of walls and before blocks follows floors above, also those that are not drawn', () => {
+  const covered = (...objects: MapObject[]): Tile => ({ ...tileOf(...objects), occluder: { bits: 2, sides: 0, down: 15 } });
+  const below = { '0,0': tileOf(long()), '5,5': tileOf(piece('wall_round.104', { double: true })) };
+  const up = at(1, { '0,1': covered(), '6,6': covered(piece('trans.101', { layer: 0 })) });
+  const [all, bare] = [new Map([at(0, below), up]), new Map([at(0, below)])];
+  const lights = (levels: Levels, steps: readonly Levels[] = [], changed: Levels = new Map()) => {
+    const it = start(mason(), DOORS);
+    [...steps, levels].forEach((now, step) => it.show(now, step === 0 ? now : changed, step === 0));
+    const of = (x: number, y: number, wanted: (face: Record<string, unknown>) => unknown) => [...new Set([...it.world.objects.values()].filter(({ tile, level }) => level === 0 && tile[0] === x && tile[1] === y).flatMap(({ faces }) => faces.filter(wanted).map((face: { lightTile: number[] }) => face.lightTile.join())))];
+    return [of(0, 0, ({ wallTop }) => wallTop), of(5, 5, ({ normals }) => normals)];
+  };
+  assert.deepEqual(lights(all), [['0,0'], ['0,0']], 'the light of their own open tiles');
+  assert.deepEqual(lights(bare), [['0,1'], ['1,1']]);
+  assert.deepEqual(lights(all, [bare]), lights(all), 'the level above comes');
+  assert.deepEqual(lights(bare, [all]), lights(bare), 'and goes');
+  const none = new Map([at(0, below), at(1, { '9,9': tileOf() })]);
+  assert.deepEqual(lights(all, [none], new Map([up])), lights(all), 'only its floors come');
+});
+
+test('light stops at the sides of walls only where nothing else on the tile stops it', () => {
+  const buildings = new Buildings(new FakeWorld() as never, mason(), { name: (face: number) => DOORS[face] } as never);
+  const count = (...objects: MapObject[]) => buildings.pieces(tileOf(...objects))?.length;
+  assert.equal(count(long()), 1);
+  assert.equal(count(long(), piece('fwall_stone.d.101', { layer: 3, double: true })), undefined, 'a block that a map calls an item');
+  assert.equal(count(long(), piece(SOUTH, { layer: 11, align: 18 })), undefined, 'a wall that is moved');
+  assert.equal(count(long(), piece('wall_high_c.131', { layer: 11 })), undefined, 'the upper end of a wall');
+  assert.equal(count(long(), piece('', { layer: 3 })), 1, 'things do not');
+});
+
+test('without its picture, a wall stops light as the server says again', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  const it = late();
+  const solid = { ...tileOf(thing('wall_stone4.d.111')), occluder: { bits: 1, sides: 0xffff, down: 0 } };
+  const walls = new Map([at(0, { '4,4': solid })]);
+  it.show(walls, walls, true);
+  const body = () => { const { bodies, origin, width } = it.world.set['setWalls']!.get(0); return bodies[(4 - origin[1]) * width + 4 - origin[0]]; };
+  assert.equal(body(), 0);
+  await it.fail('stone');
+  await it.fail('stone', 1);
+  assert.equal(body(), 255);
+});
+
+test('another zoom changes the wall over a door too', async () => {
+  const it = late();
+  it.materials.fine = false;
+  const levels = new Map([at(0, { '0,0': tileOf(thing('wall_stone4.d.111')), '1,0': tileOf({ ...thing('door_wood1.111', { door: true }), double: false }) })]);
+  it.show(levels, levels, true);
+  for (const name of ['stone', 'coping']) await it.come(name, 1);
+  const textures = () => JSON.stringify([...it.world.objects.values()].filter(({ tile, shapes }) => tile[0] === 1 && shapes).map(({ shapes }) => shapes[0].material));
+  const coarse = textures();
+  assert.ok(coarse.length > 2);
+  it.materials.fine = true;
+  it.scene.refresh(1e6);
+  for (const name of ['stone', 'coping']) await it.come(name);
+  assert.notEqual(textures(), coarse);
+});
+
+test('both parts of a wall that rises through a road are found', () => {
+  const it = look(SETS, { '0,0': tileOf(ground(), ground(48, 1), one('wall_high.131')) });
+  const walls = it.on(0, 0).filter((each) => each['shapes']);
+  assert.deepEqual(walls.map(({ id }) => it.scene.find(id)?.object.face), [SETS.indexOf('wall_high.131'), SETS.indexOf('wall_high.131')]);
+});
+
+test('a wall goes on under a door of the next storey, and has a bare top over a door under a roof', () => {
+  const caps = (upstairs: Record<string, Tile>, x = 0) => look(DOORS, { '0,0': tileOf(long()), '1,0': tileOf(door()) }, upstairs).on(x, 0).find((each) => each['shapes'])!['faces'];
+  assert.equal(caps({ '0,0': tileOf(door()) }).length, 0, 'no cap is below a door');
+  assert.ok(caps({}).length > 1);
+  const roofed = caps({ '1,0': tileOf(piece('roof_brick.111', { roof: true })) }, 1);
+  assert.deepEqual(roofed.filter(({ wallTop }: { wallTop?: true }) => wallTop).map(({ corners, lightTile }: { corners: number[][]; lightTile: number[] }) => [corners[0]![2], lightTile]), [[50, [0, -1]]]);
+});
+
+test('the caps of walls that meet at a corner end there', () => {
+  const EAST = 'wall_stone4.d.131';
+  const reach = (tiles: Record<string, Tile>, x: number, y: number) => {
+    const all = look(DOORS, tiles).on(x, y).find((each) => each['shapes'])!['faces'].filter(({ wallTop }: { wallTop?: true }) => wallTop).flatMap(({ corners }: { corners: number[][] }) => corners);
+    return [0, 1].map((axis) => [Math.min(...all.map((each: number[]) => each[axis]!)), Math.max(...all.map((each: number[]) => each[axis]!))]);
+  };
+  const east = () => tileOf(piece(EAST, { double: true }));
+  const [out, back] = [0.04, 1 - 0.25 - 0.04];
+  assert.deepEqual(reach({ '1,1': tileOf(long()) }, 1, 1), [[-out, 1 + out], [back, 1 + out]], 'alone');
+  assert.deepEqual(reach({ '1,1': tileOf(long()), '0,2': east() }, 1, 1), [[0, 1 + out], [back, 1 + out]], 'round a corner behind its start');
+  assert.deepEqual(reach({ '1,1': east(), '2,0': tileOf(long()) }, 1, 1), [[back, 1 + out], [0, 1 + out]], 'round one behind its far end');
+  assert.deepEqual(reach({ '1,1': tileOf(long()), '1,2': east() }, 1, 1), [[-out, 1 + out], [back, 1 + out]], 'it turns at its end');
+  assert.deepEqual(reach({ '1,1': tileOf(long()), '2,1': tileOf(long()) }, 1, 1), [[-out, 1], [back, 1 + out]], 'straight on');
+});
+
+test('a block hides the sides of the one behind it', () => {
+  const full = (more: Partial<MapObject> = {}) => tileOf(piece('fwall_stone.d.101', { double: true, ...more }));
+  const sides = (tiles: Record<string, Tile>) => look(DOORS, { '0,0': full(), ...tiles }).on(0, 0)[0]!['faces'].filter(({ wallTop }: { wallTop?: true }) => !wallTop).map(({ lightTile }: { lightTile: number[] }) => lightTile.join());
+  assert.deepEqual([sides({}), sides({ '0,1': full() }), sides({ '1,0': full() }), sides({ '1,0': full({ height: 5 }) })], [['0,1', '1,0'], ['1,0'], ['0,1'], ['0,1', '1,0']]);
+});

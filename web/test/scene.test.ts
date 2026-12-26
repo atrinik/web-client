@@ -1330,7 +1330,8 @@ test('the wall goes on behind a shut door, which stays its own picture', () => {
   const [picture, behind] = [on(1, 0).find((each) => !each['shapes'])!, on(1, 0).find((each) => each['shapes'])!];
   assert.equal(picture['showThrough'], undefined);
   assert.equal(scene.find(picture['id'])?.object.face, DOOR);
-  assert.deepEqual([behind['z'], behind['shapes'][0].height, behind['shapes'][0].south, behind['pickable']], [0, 47.5, 'solid', false]);
+  assert.deepEqual([behind['z'], behind['shapes'][0].height, behind['shapes'][0].south], [0, 47.5, 'solid']);
+  assert.equal(scene.find(behind['id'])?.object.face, SOUTH, 'a click on it finds the wall that goes on there');
   assert.ok(behind['rank'] < picture['rank'], 'a shut door is before all of it');
   assert.deepEqual(picture['faces'].map((face: { lightTile: unknown }) => face.lightTile), [[0, 1]], 'it is in the same light as the wall');
   show(state(0, 0, { 0: { ...beside } }));

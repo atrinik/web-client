@@ -1,5 +1,5 @@
 import type { World, WorldObjectInput } from '@seraphinastudios/tilewright-render';
-import { hides } from './blocks.ts';
+import { hides, towards } from './blocks.ts';
 import { STOREY } from './grid.ts';
 import type { Kind } from './kinds.ts';
 import { LayerKind, SUB_LAYERS, tileKey, type MapObject, type Tile } from './map.ts';
@@ -66,8 +66,8 @@ export class Buildings {
   /** What walls were found on a tile. */
   #known = new WeakMap<Tile, readonly Piece[] | undefined>();
   #lost = 0;
-  /** The walls over doors, by the doors. */
-  readonly #frames = new Map<number, { readonly id: number; text: string }>();
+  /** The walls over doors, by the doors, and which walls they go on from. */
+  readonly #frames = new Map<number, { readonly id: number; readonly text: string; readonly wall: number }>();
 
   /** The rims on the floors above, by the walls and doors that they belong to. */
   readonly #rims = new Map<number, number>();
@@ -79,6 +79,12 @@ export class Buildings {
   }
 
   has(id: number): boolean { return this.#built.has(id); }
+
+  /** The wall beside a door that goes on over it as this object. */
+  over(id: number): number | undefined {
+    for (const frame of this.#frames.values()) if (frame.id === id) return frame.wall;
+    return undefined;
+  }
 
   /** Forgets all of them; the world does so itself. */
   clear(): void {
@@ -132,7 +138,9 @@ export class Buildings {
       this.#known = new WeakMap();
     }
     if (this.#known.has(tile)) return this.#known.get(tile);
-    const walls = [...tile.objects.values()].filter(({ layer }) => layer % LAYER_KINDS === LayerKind.WALL);
+    // A block that a map calls an item fills its tile, whatever wall is on that.
+    const isBlock = (object: MapObject) => !object.roof && !('thickness' in (this.shape(object) ?? { thickness: 0 }));
+    const walls = [...tile.objects.values()].filter((object) => object.layer % LAYER_KINDS === LayerKind.WALL || isBlock(object));
     const pieces = walls.flatMap((object) => {
       const what = this.shape(object);
       // An upper end alone leaves the light below it as the server says.
@@ -148,7 +156,7 @@ export class Buildings {
   /** Has all of them drawn anew by the next `join`. */
   renew(): void {
     for (const built of this.#built.values()) delete built.around;
-    for (const frame of this.#frames.values()) frame.text = '';
+    for (const [door, frame] of this.#frames) this.#frames.set(door, { ...frame, text: '' });
   }
 
   /** What stands on a tile, or is moved as far on it. */
@@ -183,10 +191,13 @@ export class Buildings {
           .map((next) => ('thickness' in next.what || !hides(next.what, side) || next.foot > foot ? 0 : Math.min(top, next.top) - foot)));
         const hidden = { south: beside(0, 1, 'south'), east: beside(1, 0, 'east') };
         const light = roof ? [0, 0] as const : this.#lightOver(level, x, y);
-        const around = `${hidden.south} ${hidden.east} ${light.join()} ${stands}`;
+        // Where its missing corner is, there may be a roof or a room, while half of its own tile is open.
+        const [dx, dy] = what.without ? towards(what.without) : [0, 0];
+        const own = this.#site.covered(level, x + dx, y + dy) && !this.#site.covered(level, x, y);
+        const around = `${hidden.south} ${hidden.east} ${light.join()} ${own} ${stands}`;
         if (built.around === around) continue;
         built.around = around;
-        this.#world.put({ ...rest, faces: this.#mason.block(what, top - foot, foot, hidden, [x, y], light, stands) });
+        this.#world.put({ ...rest, faces: this.#mason.block(what, top - foot, foot, hidden, [x, y], light, stands, own ? [0, 0] : undefined) });
       }
     }
   }
@@ -270,8 +281,8 @@ export class Buildings {
     };
   }
 
-  /** Lets the wall beside a door go on over it, and behind it if it is shut. Then it is that wall that the door hangs on. */
-  frame(door: number, face: string, level: number, x: number, y: number): Piece | undefined {
+  /** Lets the wall beside a door go on over it, and behind it if it is shut. Then it is that wall that the door hangs on, so it stands `on` the same surface. */
+  frame(door: number, face: string, on: number, level: number, x: number, y: number): Piece | undefined {
     const beside = (side: 'south' | 'east') => {
       const [dx, dy] = side === 'south' ? [1, 0] : [0, 1];
       const found = (step: number) => this.#walls(level, x + dx * step, y + dy * step).find(({ what, foot, top }) => what[side] !== undefined && top - foot === STOREY);
@@ -293,16 +304,17 @@ export class Buildings {
     const above = this.#above(wall.what, wall.top, level, x, y);
     const behind = this.#behind(wall.top, level, x, y);
     const edge = above === 'nothing' ? this.#edge(piece, wall.top, level, x, y) : undefined;
-    const text = JSON.stringify([from, side, wall.what, wall.foot, walls[0] !== undefined, ends, above, behind, edge]);
+    const surface = shut ? on : wall.rest.surface!;
+    const text = JSON.stringify([from, side, wall.what, wall.foot, walls[0] !== undefined, ends, above, behind, edge, surface, wall.rest.id]);
     const known = this.#frames.get(door);
     if (known?.text === text) return holds;
     const id = known?.id ?? this.#site.next();
-    this.#frames.set(door, { id, text });
-    const on = { behind, west: walls[0] !== undefined, far: walls[0] !== undefined, right: ends, near: ends };
-    const made = this.#mason.wall(piece, STOREY - from, wall.foot + from, { south: ends, east: ends }, above, on, [x, y]);
-    this.#rim(door, piece, edge, on, level, x, y);
+    this.#frames.set(door, { id, text, wall: wall.rest.id });
+    const around = { behind, west: walls[0] !== undefined, far: walls[0] !== undefined, right: ends, near: ends };
+    const made = this.#mason.wall(piece, STOREY - from, wall.foot + from, { south: ends, east: ends }, above, around, [x, y]);
+    this.#rim(door, piece, edge, around, level, x, y);
     this.#world.put({
-      ...wall.rest, id, tile: [x, y], rank: shut ? LayerKind.ITEM2 : LayerKind.LIVING, subLayer: SUB_LAYERS * 2, z: wall.foot + from - level * STOREY - (this.#site.floor(level, wall.rest.surface!, tileKey(x, y)) ?? 0), pickable: false,
+      ...wall.rest, id, surface, tile: [x, y], rank: shut ? LayerKind.ITEM2 : LayerKind.LIVING, subLayer: SUB_LAYERS * 2, z: wall.foot + from - level * STOREY - (this.#site.floor(level, surface, tileKey(x, y)) ?? 0),
       ...made, ...(above === 'roof' && { faces: [...made.faces, this.#mason.lid(piece, STOREY - from)] }),
     });
     return holds;
