@@ -2,20 +2,16 @@ import type { FaceInput, MoundShapeInput, TextureHandle } from '@seraphinastudio
 import type { Pixels } from '../assets/art.ts';
 import { rock, ROCK } from '../assets/rock.ts';
 import { TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
+import type { Kind } from './kinds.ts';
 
 /** Which corners of a piece are high, from the back one with the sun: towards lower x and y, higher x, both, higher y. */
 export type Rock = readonly [back: 0 | 1, right: 0 | 1, front: 0 | 1, left: 0 | 1];
 
-/** The pieces of cave wall the maps know, by the ends of their names. Rock falls towards where one can walk. */
-const PIECES: Readonly<Record<string, Rock>> = {
-  '.101': [0, 0, 1, 0], '.111': [1, 1, 0, 0], '.121': [0, 0, 0, 1], '.131': [0, 1, 1, 0], '.141': [1, 0, 0, 0], '.151': [0, 0, 1, 1],
-  '.161': [0, 1, 0, 0], '.171': [1, 0, 0, 1], '.181': [1, 1, 0, 1], 'b.121': [1, 1, 1, 0], 'b.141': [0, 1, 1, 1], 'b.161': [1, 0, 1, 1],
-};
-
-/** The piece of rock that a face shows, or nothing for all others, which stay pictures. */
-export function rockOf(face: string): Rock | undefined {
-  const end = /^wall_cave1(b?\.1\d1)$/.exec(face)?.[1];
-  return end !== undefined && Object.hasOwn(PIECES, end) ? PIECES[end] : undefined;
+/** The piece of rock that a picture shows, or nothing for all others, which stay pictures. Rock falls towards where one can walk. */
+export function rockOf(kind: Kind | undefined): Rock | undefined {
+  if (kind?.shape !== 'slope') return undefined;
+  const { high } = kind;
+  return [high.has('back') ? 1 : 0, high.has('right') ? 1 : 0, high.has('front') ? 1 : 0, high.has('left') ? 1 : 0];
 }
 
 /** The rock on the same foot this many tiles away, if there is any. */

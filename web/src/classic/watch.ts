@@ -1,7 +1,5 @@
 import { parseAnimations } from '../assets/animations.ts';
-import { NO_ART, parseFaces } from '../assets/art.ts';
-import { Missing, type Files } from '../assets/files.ts';
-import { Library } from '../assets/library.ts';
+import { parseFaces } from '../assets/art.ts';
 import type { Target } from '../controls.ts';
 import { Game } from '../game.ts';
 import { plain } from '../play/markup.ts';
@@ -9,7 +7,7 @@ import { TILE_HEIGHT, TILE_WIDTH } from '../world/grid.ts';
 import { LayerKind, tileX, tileY, type MapState } from '../world/map.ts';
 import '../world/world.css';
 import './watch.css';
-import { pointedAt, sizeOf, Watched, type Square } from './watched.ts';
+import { artOf, pointedAt, sizeOf, Watched, type Brought, type Square } from './watched.ts';
 
 /** Room over the last row of the view, for what is tall. */
 const HEADROOM = 72;
@@ -18,14 +16,12 @@ const STEP = 1.35;
 /** Names shown at once. */
 const LABELS = 60;
 
-export interface WatchOptions {
+export interface WatchOptions extends Brought {
   /** The width and height of the view in tiles, as the server was asked for it. */
   readonly size: readonly [number, number];
   /** The server's list of faces and that of animations, in the form of its `bmaps` and `anims`. */
   readonly faces: string;
   readonly animations: string;
-  /** The PNG of a face, by its name. */
-  face(name: string): Promise<Uint8Array>;
   /** The pointer is over a square, or over none. */
   pointed(square: Square | undefined, clientX: number, clientY: number): void;
   /** A square was clicked or tapped. */
@@ -94,13 +90,7 @@ export class Watch {
     this.#observer = new ResizeObserver(() => this.#fit());
     this.#observer.observe(this.element);
 
-    const files: Files = {
-      face: (number) => options.face(faces[number]!.name),
-      text: (name) => Promise.reject(new Missing(name)),
-      get: (path) => Promise.reject(new Missing(path)),
-    };
-    const library = new Library(files, faces, animations, NO_ART);
-    this.#game.start(Promise.resolve(library)).catch((error: unknown) => {
+    this.#game.start(artOf(options, faces, animations)).catch((error: unknown) => {
       failed(error instanceof Error ? error.message : 'drawing failed');
     });
   }

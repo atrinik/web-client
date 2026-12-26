@@ -3,6 +3,7 @@ import type { ArtIndex, FaceEntry } from '../assets/art.ts';
 import { assetCrc } from '../assets/crc.ts';
 import { Missing, type Files } from '../assets/files.ts';
 import { ART, artIndex, Library } from '../assets/library.ts';
+import { MATERIALS, wallKinds, type Kinds } from '../world/kinds.ts';
 import { BLOCK, SLAB } from './blocks.ts';
 
 /** The names of the art's animations, which only this part needs, and which release the art is from. `npm run pack-art` writes it. */
@@ -28,7 +29,7 @@ export class Pack {
   readonly #animations = new Map<string, number>();
   readonly #strikes = new Map<string, number>();
 
-  constructor(index: ArtIndex, { release, animations }: Animations, load?: ConstructorParameters<typeof Library>[4]) {
+  constructor(index: ArtIndex, { release, animations }: Animations, load?: ConstructorParameters<typeof Library>[4], kinds?: Kinds) {
     this.release = release;
     const faces: FaceEntry[] = [
       { name: '', size: 0, crc: 0 }, ...[BLOCK, SLAB].map((png) => ({ name: 'missing', size: png.length, crc: assetCrc(png) })),
@@ -40,7 +41,7 @@ export class Pack {
       this.#animations.set(name, entries.length);
       entries.push({ name, facings, faces: frames.map((frame) => numbers.get(frame) ?? PLAIN) });
     }
-    this.library = new Library(FILES, faces, entries, index, load);
+    this.library = new Library(FILES, faces, entries, index, load, kinds);
   }
 
   /** The number of a picture, or of a plain block; `flat` for what lies on the ground. */
@@ -84,8 +85,8 @@ const FILES: Files = {
 const none = (what: string): never => { throw new Missing(`no ${what}`); };
 
 export async function loadPack(): Promise<Pack> {
-  const [index, animations] = await Promise.all([artIndex(), animationsOf()]);
-  return new Pack(index, animations);
+  const [index, animations, kinds] = await Promise.all([artIndex(), animationsOf(), wallKinds(MATERIALS)]);
+  return new Pack(index, animations, undefined, kinds);
 }
 
 async function animationsOf(): Promise<Animations> {

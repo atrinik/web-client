@@ -2,24 +2,34 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Pixels } from '../src/assets/art.ts';
 import { FITTINGS, masonry, REPEAT } from '../src/assets/masonry.ts';
-import { isDoor, Mason, pieceOf } from '../src/world/walls.ts';
+import { heightOf, isDoor, Mason, pieceOf as pieceOfKind } from '../src/world/walls.ts';
+import { KINDS } from './kinds-table.ts';
+
+const pieceOf = (face: string) => pieceOfKind(KINDS.of(face));
 
 test('the names of the pieces say what stands on which side', () => {
-  assert.deepEqual(pieceOf('wall_stone.d.111'), { stone: '', south: 'wall', east: undefined });
-  assert.deepEqual(pieceOf('wall_stone12.d.131'), { stone: '12', south: undefined, east: 'wall' });
-  assert.deepEqual(pieceOf('wall_stone4.d.141'), { stone: '4', south: 'wall', east: 'wall' });
-  assert.deepEqual(pieceOf('wall_stone4.d.181'), { stone: '4', south: undefined, east: undefined });
+  assert.deepEqual(pieceOf('wall_stone.d.111'), { stone: '', south: 'wall', east: undefined, height: 24 });
+  assert.deepEqual(pieceOf('wall_stone12.d.131'), { stone: '12', south: undefined, east: 'wall', height: 24 });
+  assert.deepEqual(pieceOf('wall_stone4.d.141'), { stone: '4', south: 'wall', east: 'wall', height: 24 });
+  assert.deepEqual(pieceOf('wall_stone4.d.181'), { stone: '4', south: undefined, east: undefined, height: 24 });
   assert.equal(pieceOf('wall_stone4_w.111')?.south, 'window');
   assert.equal(pieceOf('wall_stone4_w1.131')?.east, 'grille');
   assert.equal(pieceOf('wall_stone9_w2.111')?.south, 'framed');
   assert.equal(pieceOf('wall_stone10_w2.111')?.south, 'open');
+  const wall = { layer: 4, face: 1, flags: 0 };
+  assert.deepEqual([heightOf(pieceOf('wall_stone4.d.111')!, wall), heightOf(pieceOf('wall_stone4.d.111')!, { ...wall, double: true }), heightOf(pieceOf('wall_stone4_w.111')!, wall)], [24, 50, 50]);
 });
 
 test('every other piece stays a picture', () => {
-  for (const name of ['', 'x', 'wall_stone_fence.111', 'doorway_stone1.111', 'wall_stone99.d.111', 'wall_stone4.d.121', 'wall_stone4.111', 'wall_wood1.d.111', 'wall_stone4_w3.111', 'xwall_stone4.d.111']) {
+  for (const name of ['', 'x', 'wall_stone_fence.111', 'doorway_stone1.111', 'wall_stone99.d.111', 'wall_stone4.d.121', 'wall_stone4.111', 'wall_wood1.d.111', 'wall_stone4_w3.111', 'xwall_stone4.d.111', 'wall_marble1.d.111', 'wall_high.111', 'fwall_stone.d.101', 'roof_brick.111']) {
     assert.equal(pieceOf(name), undefined, name);
   }
   assert.deepEqual(['door_wood1.111', 'gate_lock1.111', 'curtain1.111', 'door_bar1.111', 'secret_door1.111'].map(isDoor), [true, true, true, false, false]);
+});
+
+test('without the table, walls stay pictures', () => {
+  assert.equal(pieceOfKind(undefined), undefined);
+  assert.equal(new Mason((id) => ({ id }) as never).kinds, undefined);
 });
 
 test('every kind of stone can be drawn, once, below the numbers of the atlases', () => {

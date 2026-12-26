@@ -41,6 +41,9 @@ client is not a source for this repository.
   `atrinik/content`, with their credits; which skin, hair and clothes go with a name
   is documented there. They are not in this repository, and the tests
   use made-up boxes.
+- Which shape a picture of a wall, a roof or a cave slope stands for comes from a table in
+  releases of `atrinik/content`, documented there in `docs/WALL_KINDS.md`. It is not in this
+  repository; the tests use a short one of their own.
 - The new server's part (`web/src/atrinik/`) was written from the MIT-licensed
   `atrinik/protocol`, `atrinik/server` and `tilewright-world`, whose rule of sight it
   follows. Its two grey placeholders are drawn for this client. Its tests use a made-up place.

@@ -161,7 +161,7 @@ export class Game implements WorldView {
     // Nobody waits any longer for a world that was left, so that its renderer goes too.
     const ready = this.#source.ready && Promise.race([this.#source.ready, new Promise<void>((done) => this.#abort.signal.addEventListener('abort', () => done()))]);
     const creating = renderers.create(() => this.#fresh(), this.#options.backend);
-    const [renderer, { client, faces, animations, index, colors, figures }] = await Promise.all([creating, loading, ready]).catch((error: unknown) => {
+    const [renderer, { client, faces, animations, index, colors, figures, kinds }] = await Promise.all([creating, loading, ready]).catch((error: unknown) => {
       void creating.then((unused) => unused.destroy(), () => {});
       throw error;
     });
@@ -187,7 +187,7 @@ export class Game implements WorldView {
       colors,
     }, () => { this.#artReady = true; });
     this.#art = art;
-    this.#scene = new Scene(this.#world, art, animations, this.#source.cover, new Mason(upload), this.#dressing(renderer, upload, figures));
+    this.#scene = new Scene(this.#world, art, animations, this.#source.cover, new Mason(upload, kinds), this.#dressing(renderer, upload, figures));
     this.#finds = new Finds(this.#scene, ({ level, x, y, object }) => this.#source.fixed(level, x, y, object));
     this.#scene.time = this.time;
     if (this.#source.ready) this.#source.view(this.canvas.clientWidth * devicePixelRatio / this.#zoom, this.canvas.clientHeight * devicePixelRatio / this.#zoom);

@@ -2,9 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Pixels } from '../src/assets/art.ts';
 import { ACROSS, DOWN, MARGIN, PERIOD, roofing } from '../src/assets/roofing.ts';
-import { isRoof, Roofer, roofOf, type Fall, type Roof } from '../src/world/roofs.ts';
+import { isRoof, Roofer, roofOf as roofOfKind, type Fall, type Roof } from '../src/world/roofs.ts';
+import { KINDS } from './kinds-table.ts';
 
-const FALLS: Record<string, Fall> = { 1: 'south', 2: 'east end', 3: 'west strip', 4: 'valley', 5: 'north strip', 6: 'south end', 7: 'east', 8: 'hip', p: 'picture' };
+const roofOf = (face: string) => roofOfKind(KINDS.of(face));
+/** A piece of such a roof that falls as it is told to. */
+const roof = (kind: string, fall: Fall): Roof => ({ ...roofOf(`${kind}.111`)!, fall });
+
+const FALLS: Record<string, Fall> = { 1: 'south', 2: 'east-end', 3: 'west-strip', 4: 'valley', 5: 'north-strip', 6: 'south-end', 7: 'east', 8: 'hip', p: 'picture' };
 /** An angled house, as the maps lay its roof. */
 const HOUSE = [
   ' 5555555',
@@ -21,7 +26,7 @@ function drawn(rows: readonly string[], kind = 'roof_brick') {
   const found = new Map<string, ReturnType<Roofer['faces']>>();
   rows.forEach((row, y) => [...row].forEach((_, x) => {
     const fall = at(x, y);
-    if (fall && fall !== 'picture') found.set(`${x},${y}`, roofer().faces({ kind, fall }, x, y, (dx, dy) => at(x + dx, y + dy)));
+    if (fall && fall !== 'picture') found.set(`${x},${y}`, roofer().faces(roof(kind, fall), x, y, (dx, dy) => at(x + dx, y + dy)));
   }));
   return found;
 }
@@ -30,8 +35,8 @@ const covers = (faces: Faces) => faces.filter(({ texture, normal }) => normal![2
 const heights = (faces: Faces) => covers(faces).flatMap(({ corners }) => corners.map(([, , up]) => up));
 
 test('the names of the pieces say which way they fall', () => {
-  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8].map((at) => roofOf(`roof_brick.1${at}1`)?.fall), ['south', 'east end', 'west strip', 'valley', 'north strip', 'south end', 'east', 'hip']);
-  assert.equal(roofOf('roof_thatch.141')?.fall, 'corner strip');
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8].map((at) => roofOf(`roof_brick.1${at}1`)?.fall), ['south', 'east-end', 'west-strip', 'valley', 'north-strip', 'south-end', 'east', 'hip']);
+  assert.equal(roofOf('roof_thatch.141')?.fall, 'corner-strip');
   assert.equal(roofOf('roof_brick_gray.111')?.kind, 'roof_brick_gray');
   for (const name of ['', 'roof_brick.101', 'roof_slate.111', 'roof_brick.191', 'chimney.101', 'xroof_brick.111', 'roof_brick.111x', 'roof_constructor.111']) assert.equal(roofOf(name), undefined, name);
 });
@@ -124,8 +129,10 @@ test('a roof goes on around a chimney', () => {
 
 test('every piece can stand alone, for the rest may not be in sight', () => {
   for (const at of '12345678') for (const kind of ['roof_brick', 'roof_thatch', 'roof_sandstone', 'roof_wood', 'roof_brick_gray', 'roof_brick_brown']) {
-    const roof = roofOf(`${kind}.1${at}1`) as Roof;
-    const faces = roofer().faces(roof, -7, 3, (dx, dy) => (dx === 0 && dy === 0 ? roof.fall : undefined));
+    const piece = roofOf(`${kind}.1${at}1`);
+    // The table has no such piece of flat roofs, for nobody drew one.
+    if (!piece && /thatch|sandstone/.test(kind) && /[26]/.test(at)) continue;
+    const faces = roofer().faces(piece!, -7, 3, (dx, dy) => (dx === 0 && dy === 0 ? piece!.fall : undefined));
     assert.ok(faces.length > 0);
     for (const { corners, uvs } of faces) assert.ok([...corners, ...uvs].flat().every(Number.isFinite));
   }
@@ -145,7 +152,7 @@ test('what covers a roof looks the same in every browser, and repeats', () => {
 /** One piece, by its fall and those of the pieces around it, row by row; `.` is none. */
 const piece = (around: string, kind = 'roof_brick', at: readonly [number, number] = [0, 0], above?: (dx: number, dy: number) => number) => {
   const near = (dx: number, dy: number) => FALLS[around[(dy + 1) * 4 + dx + 1]!];
-  return roofer().faces({ kind, fall: near(0, 0)! }, ...at, near, above);
+  return roofer().faces(roof(kind, near(0, 0)!), ...at, near, above);
 };
 /** The heights of a piece at its corner towards higher x and y. */
 const front = (around: string) => new Set(covers(piece(around)).flatMap(({ corners }) => corners.filter(([x, y]) => x >= 1 && y >= 1).map(([, , up]) => up)));
