@@ -986,6 +986,29 @@ test('whoever first runs in worn things walks in them until the pictures of that
   assert.deepEqual((await go(-1, 8)).slice(0, 2), ['run', true], 'as soon as they have arrived');
 });
 
+test('whoever turns or stops while the pictures to run are missing never shows an old side again', async () => {
+  const scene = start();
+  scene.show(place());
+  const picture = () => scene.people()[0]!['animation'].frames[0].texture.id as number;
+  let x = -6;
+  const go = async (count: number, direction: number, way: number) => {
+    const all: number[] = [];
+    for (let i = 0; i < count; i += 1) {
+      scene.frame([other(1, somebody('human_male', { direction, flags: way === 0 ? 0 : MOVES, gear: STEEL }), (x += way * 0.1), 2)]);
+      if (all.at(-1) !== picture()) all.push(picture());
+      await pause();
+    }
+    return all;
+  };
+  await scene.settle([other(1, somebody('human_male', { gear: STEEL }), x, 2)]);
+  scene.rules.waits = (name) => name.includes('plate.run');
+  // The picture from before the wait shows this side.
+  const first = (await go(40, 4, 1)).at(-1)!;
+  await go(30, 8, -1);
+  for (const [direction, way] of [[6, 1], [2, -1], [3, 0]] as const) assert.ok(!(await go(30, direction, way)).includes(first), `on the way to ${direction}`);
+  scene.rules.waits = () => false;
+});
+
 test('whoever first strikes in worn things stands in them until the pictures of that are there', async () => {
   const { look, other: shown, rules } = await crowd(wearing(STEEL));
   const strikes = (direction: number) => wearing(STEEL, { animated: { speed: 1, direction, flags: STRIKES, state: 0 } });

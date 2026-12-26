@@ -328,18 +328,19 @@ export class People {
    */
   #meanwhile(person: Person, strip: FigureStrip | undefined, action: string, passed: number): FigureStrip | undefined {
     const { facing, look, plain } = person;
-    const isRight = (one: FigureStrip | undefined) => one?.action === action && one.facing === facing;
-    if (person === this.#own || look === plain || !strip || isRight(strip) || action === 'walk' || action === 'idle') {
+    if (person === this.#own || look === plain || !strip || (strip.action === action && strip.facing === facing)) {
       Object.assign(person, { spare: undefined, late: 0 });
       return strip;
     }
-    person.late += passed;
-    if (person.late < LATE_MS) return strip;
-    const { look: shown, size } = person.before ?? person.worn;
-    // One figure can only wait for one picture.
-    person.spare ??= this.#figures.wear(size, shown);
-    const calm = person.spare.figure.strip(person.stood >= STOP_MS ? 'idle' : 'walk', facing);
-    return calm?.facing === facing ? calm : strip;
+    if (!person.spare) {
+      person.late = action === 'walk' || action === 'idle' ? 0 : person.late + passed;
+      if (person.late < LATE_MS) return strip;
+      // One figure can only wait for one picture.
+      const { look: shown, size } = person.before ?? person.worn;
+      person.spare = this.#figures.wear(size, shown);
+    }
+    // Its last picture is newer than that of the other, which may be from long ago.
+    return person.spare.figure.strip(person.stood >= STOP_MS ? 'idle' : 'walk', facing) ?? strip;
   }
 
   #play(id: number, person: Person, strip: FigureStrip, clock: number): void {
