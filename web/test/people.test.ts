@@ -43,7 +43,12 @@ const begun: ReturnType<typeof fakeFigures>[] = [];
 afterEach(() => { for (const { figures } of begun.splice(0)) figures.destroy(); });
 /** Lets happen what can between two frames. What has arrived is unpacked then, however busy the computer is. */
 async function pause(): Promise<void> {
-  do await new Promise((done) => setTimeout(done, 1)); while (begun.some(({ isUnpacking }) => isUnpacking()));
+  const from = performance.now();
+  do {
+    await new Promise((done) => setTimeout(done, 1));
+    // Far more than the slowest computer needs. Only a sheet that cannot be unpacked at all gets here.
+    assert.ok(performance.now() - from < 20_000, 'a sheet that has arrived is never there');
+  } while (begun.some(({ isUnpacking }) => isUnpacking()));
 }
 
 /** A scene with people. A frame asks for their pictures and then checks that every one that shows is there, as the renderer does. */
@@ -135,8 +140,9 @@ test('without pictures of people everybody looks as before', () => {
 test('a picture that takes long to unpack is waited for, not missed', async () => {
   const { show, settle, rules, scene, people } = start();
   show(place());
-  await settle([other(1, somebody('human_male'))]);
   rules.unpacks = 40;
+  await settle([other(1, somebody('human_male'))]);
+  assert.equal(scene.pending, 0);
   await settle([other(1, somebody('human_male', { flags: STRIKES }))]);
   assert.equal(people()[0]!['animation'].frames.length, 8, 'a strike');
   await settle([other(1, somebody('human_male'))], { zoom: 1 });
@@ -826,11 +832,14 @@ test('what cannot be loaded counts as not worn, and shows as soon as it can be',
   const { rules, wear, go, seen, asked } = await dressed();
   const { plain } = seen();
   rules.fails = (name) => name === 'man.2.robe.run.png';
+  const from = performance.now();
   wear(['cloak', 'robe_midnight.1'], ['weapon', 'axe.1']);
   assert.deepEqual(await go(40), ['', 'wood']);
   assert.equal(seen().plain, plain, 'nobody loses the shirt over it');
   const tries = asked.filter((name) => name.includes('robe.run')).length;
-  assert.ok(tries >= 2 && tries < 8, `asked ${tries} times, less and less often`);
+  // After 5 ms, and then after twice as long each time.
+  const most = 1 + Math.log2((performance.now() - from) / 5 + 1);
+  assert.ok(tries >= 2 && tries <= most, `asked ${tries} times, less and less often, and not ${most}`);
   rules.fails = () => false;
   for (let i = 0; i < 300 && seen().worn === 'wood'; i += 1) assert.ok(['wood', 'silver,wood'].includes((await go(1))[0]!));
   assert.equal(seen().worn, 'silver,wood');
