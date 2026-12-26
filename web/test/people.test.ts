@@ -964,6 +964,67 @@ test('others wear what the server says over their plain clothes, and go on in th
   assert.equal(shown().texture, texture, 'as it was');
 });
 
+test('whoever first runs in worn things walks in them until the pictures of that are there, and in the right direction', async () => {
+  const scene = start();
+  scene.show(place());
+  let x = -6;
+  const worn = () => { const { composed, people } = scene; const { texture } = people()[0]!['animation'].frames[0]; return composed.find(({ id }) => id === texture.id)!.layers.some(({ dyes }) => dyes?.some((dye) => dye?.color === COLOURS.steel)); };
+  const go = async (way: number, direction: number) => {
+    for (let i = 0; i < 40; i += 1) {
+      scene.frame([other(1, somebody('human_male', { direction, flags: MOVES, gear: STEEL }), (x += way * 0.1), 2)]);
+      await pause();
+    }
+    return [deed(scene)[0], worn(), scene.people()[0]!['animation'].frames[0].texture.id];
+  };
+  await scene.settle([other(1, somebody('human_male', { gear: STEEL }), x, 2)]);
+  scene.rules.waits = (name) => name.includes('plate.run');
+  const [there, back, again] = [await go(1, 4), await go(-1, 8), await go(1, 4)];
+  assert.deepEqual([there.slice(0, 2), back.slice(0, 2)], [['walk', true], ['walk', true]]);
+  assert.notEqual(back[2], there[2], 'another picture after the turn');
+  assert.deepEqual(again, there);
+  scene.rules.waits = () => false;
+  assert.deepEqual((await go(-1, 8)).slice(0, 2), ['run', true], 'as soon as they have arrived');
+});
+
+test('whoever first strikes in worn things stands in them until the pictures of that are there', async () => {
+  const { look, other: shown, rules } = await crowd(wearing(STEEL));
+  const strikes = (direction: number) => wearing(STEEL, { animated: { speed: 1, direction, flags: STRIKES, state: 0 } });
+  const { texture, moments } = shown();
+  assert.equal(moments, 4);
+  rules.waits = (name) => name.includes('plate.fight');
+  assert.deepEqual(await look(30, strikes(3)), ['steel'], 'in the same things');
+  assert.equal(shown().moments, 4);
+  assert.notEqual(shown().texture, texture, 'and turns to whom they strike');
+  rules.waits = () => false;
+  assert.deepEqual(await look(20, strikes(3)), ['steel']);
+  assert.equal(shown().moments, 8);
+});
+
+test('whoever comes into sight shows after half a second, also if something changes meanwhile', async () => {
+  const more = { shoots: { shoots: true }, gear: { gear: SETS[2]! }, zoom: {} };
+  for (const what of ['shoots', 'gear', 'zoom'] as const) {
+    const { frame, rules, people } = await crowd(wearing(undefined));
+    rules.waits = (name) => ['axe', 'bow', 'cloak', 'helmet'].some((each) => name.includes(each));
+    const comes = (rest = {}) => ({ ...wearing(AXE_AND_BOW, rest), key: 2, who: 2, x: -3, y: -3 });
+    const shows = () => people().find((each) => each.tile[0] === -3 && each['alpha'] !== 0);
+    let at = 0;
+    for (; at < 250 && !shows(); at += 1) { frame([at < 18 ? comes() : comes(more[what])], { zoom: what === 'zoom' && at >= 18 ? 1 : 2 }); await pause(); }
+    assert.ok(at * 16 < 900 && isNew(shows()!), `after ${at * 16} ms, with another ${what}`);
+    rules.waits = () => false;
+  }
+});
+
+test('in a full store whoever changes clothes all the time shows new ones, too', async () => {
+  const scene = start(40_000);
+  scene.show(place(INGO()));
+  await scene.settle();
+  const people = (gear?: Gear) => [wearing(gear, {}, 'Olaf'), ...Array.from({ length: 12 }, (_, at) => other(at + 2, somebody('human_male', { name: `n${at}` }), (at % 6) - 3, 3))];
+  for (let i = 0; i < 60; i += 1) { scene.frame(people()); await pause(); }
+  let at = 0;
+  for (; at < 600 && seen(scene, 2).worn === ''; at += 1) { scene.frame(people(Math.floor(at / 60) % 2 === 0 ? STEEL : AXE_AND_BOW)); await pause(); }
+  assert.notEqual(seen(scene, 2).worn, '', `after ${at} frames`);
+});
+
 test('what people wear who come into sight shows at once if it is there, and else after their plain clothes', async () => {
   const { look, frame, rules, people, world } = await crowd(wearing(STEEL));
   assert.deepEqual(await look(1, wearing(STEEL)), ['steel']);

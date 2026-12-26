@@ -97,7 +97,7 @@ server's folder, types included. Only `servers.ts` may, with `import()`.
 ## The new server
 
 `web/src/atrinik/` follows [`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.43.0/spec/play.md). People
-can make characters and walk through the world so far, see each other and the creatures in it, carry and wear things, fight, talk, do quests and trade: casting, shooting and the time of day are not there.
+can make characters and walk through the world so far, see each other and the creatures in it, carry and wear things, fight, shoot, cast spells, talk, do quests and trade: the time of day is not there.
 It is offered only while developing, by an address given by hand ([README](../README.md#the-new-server)).
 
 | File | What it does |
