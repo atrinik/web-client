@@ -110,7 +110,9 @@ async function click(page: Page, whom: string): Promise<void> {
   throw new Error('nobody there to click');
 }
 /** Taps the sign above somebody, which also shows where a wall hides them. */
-async function tapSign(page: Page, whom: string): Promise<void> {
+async function tapSign(page: Page, whom: string): Promise<void> { await page.touchscreen.tap(...await signOf(page, whom)); }
+async function clickSign(page: Page, whom: string): Promise<void> { await page.mouse.click(...await signOf(page, whom)); }
+async function signOf(page: Page, whom: string): Promise<[number, number]> {
   // It comes with the figure, which waits for its picture, and it moves with the view.
   let at: readonly [number, number] | undefined;
   for (let tries = 0; ; tries += 1) {
@@ -125,7 +127,7 @@ async function tapSign(page: Page, whom: string): Promise<void> {
     at = now;
     await page.waitForTimeout(200);
   }
-  await page.touchscreen.tap(at[0], at[1] - 10);
+  return [at[0], at[1] - 10];
 }
 const open = async (page: Page) => {
   const inventory = page.getByRole('region', { name: 'Inventory' });
@@ -152,8 +154,14 @@ const shut = async (page: Page) => { if (await page.getByRole('region', { name: 
 async function talk(who: Who, whom: string, ...answers: string[]): Promise<void> {
   const page = pages.get(who)!;
   await shut(page);
-  await (who === 'Ada' ? click(page, whom) : tapSign(page, whom));
-  await until(page, `a talk with ${whom}`, ({ text }) => text !== undefined);
+  // Somebody may stand before them, and be clicked instead; the sign above the head is seen then.
+  for (let tries = 0; ; tries += 1) {
+    if (who === 'Bo') await tapSign(page, whom);
+    else if (tries === 0) await click(page, whom);
+    else await clickSign(page, whom);
+    if (await until(page, `a talk with ${whom}`, ({ text }) => text !== undefined, 5).then(() => true, () => false)) break;
+    assert.ok(tries < 3, `a talk with ${whom}`);
+  }
   for (const wanted of answers) {
     const { text } = await until(page, wanted, (now) => now.answers.some((one) => one.startsWith(wanted)) && !now.waits);
     await page.waitForTimeout(500);
