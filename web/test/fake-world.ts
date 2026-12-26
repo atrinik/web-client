@@ -45,6 +45,23 @@ export class FakeWorld {
     const [across, down] = [at((u - v) * 24) / 24, at((u + v) * 12) / 12];
     return { ...camera, center: [(across + down) / 2, (down - across) / 2] };
   }
+  readonly effects = new Map<number, Any>();
+  setEffect(id: number, effect: Any | null) {
+    if (effect) this.effects.set(id, { ...effect });
+    else this.effects.delete(id);
+    return this;
+  }
+  moveEffect(id: number, move: Any) {
+    const effect = this.effects.get(id);
+    if (effect) this.effects.set(id, { ...effect, ...move });
+    return this;
+  }
+  endEffect(id: number, clock: number) {
+    const effect = this.effects.get(id);
+    if (effect) effect['end'] = Math.min(effect['end'] ?? Infinity, clock);
+    return this;
+  }
+  setEffectStyle(style: Any) { (this.set['setEffectStyle'] ??= new Map()).set('', style); return this; }
   setSurface(level: number, surface: number, value: Any | null) {
     assert.ok(Number.isInteger(surface) && surface > 0, `a surface needs a number from 1 up: ${surface}`);
     if (value) checkHeights(value);

@@ -11,6 +11,8 @@ import type { Pieces } from '../src/assets/art.ts';
 import { asShape, mason } from './kinds-table.ts';
 import { Grid } from '../src/world/grid.ts';
 import { fixed } from '../src/world/sky.ts';
+import { Stage } from '../src/world/magic/stage.ts';
+import type { At, Magic } from '../src/world/magic/magic.ts';
 
 const object = (layer: number, face: number, more: Partial<MapObject> = {}): MapObject => ({ layer, face, flags: 0, ...more });
 const tile = (objects: MapObject[], more: Partial<Tile> = {}): Tile => ({
@@ -2048,4 +2050,71 @@ test('of two people on a tile the nearer one stands in front', () => {
   show(state(0, 0, { 0: field() }));
   scene.frame(0, undefined, [{ key: 1, level: 0, x: 3.3, y: 0.3, object: wolf }, { key: 2, level: 0, x: 2.7, y: -0.3, object: object(LIVING, 6) }]);
   assert.ok(drawn(7)[0]!['subLayer'] > drawn(6)[0]!['subLayer']);
+});
+
+/** A scene with effects, whose magic is where the test says. */
+function enchanted() {
+  const all = start(new Set(), { 30: 'firebolt.131', 31: 'level_up', 32: 'smoke' });
+  let at: At[] = [];
+  const magic: Magic = { told() {}, lasting: () => at.map((each, key) => ({ key: `${key}`, look: 'asleep', at: each })), happened: () => [] };
+  all.scene.stage = new Stage(all.world as unknown as World, (file) => ({ file, lengthMillis: 100, longestLifeMillis: 100 }) as never, magic);
+  const cast = (now: number, ...where: At[]) => {
+    at = where;
+    all.scene.frame(now);
+    all.scene.cast(now, now);
+    return [...all.world.effects.values()].filter(({ end }) => end === undefined);
+  };
+  return { ...all, cast };
+}
+
+test('effects take the place of the pictures of spells, and the pictures come back without them', () => {
+  const { scene, show, drawn } = enchanted();
+  show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), me]), '1,0': tile([object(FLOOR, 1), object(EFFECT, 30)]), '2,0': tile([object(FLOOR, 1), object(EFFECT, 32)]) } }));
+  assert.deepEqual([drawn(30).length, drawn(32).length], [1, 1]);
+  scene.enchant('all', 0);
+  assert.deepEqual([drawn(30).length, drawn(32).length], [0, 1], 'what has no effect keeps its picture');
+  scene.enchant('still', 0);
+  assert.equal(drawn(30).length, 0);
+  scene.enchant('off', 0);
+  assert.equal(drawn(30).length, 1);
+});
+
+test('an effect is where its tile or its creature is drawn, and nowhere if that is not', () => {
+  const { scene, show, cast } = enchanted();
+  scene.enchant('all', 0);
+  const rat = object(LIVING, 40, { target: { id: 7, friend: false } });
+  show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), me]), '2,0': tile([object(FLOOR, 1, { height: 30 }), rat]) } }));
+  const [onTile, onRat, ...rest] = cast(2000, { level: 0, x: 2, y: 0, height: 5 }, { who: '7' }, { who: '8' }, { level: 0, x: 9, y: 9 }, { level: 3, x: 2, y: 0 });
+  assert.equal(rest.length, 0);
+  assert.deepEqual([onTile!['position'], onRat!['position']], [[2.5, 0.5], [2.5, 0.5]]);
+  assert.ok(onRat!['height'] > onTile!['height'], 'over the head');
+});
+
+test('another place takes all effects along', () => {
+  const { world, scene, show, cast } = enchanted();
+  scene.enchant('all', 0);
+  show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), me]) } }));
+  assert.equal(cast(100, { level: 0, x: 0, y: 0 }).length, 1);
+  show({ ...state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), me]) } }), generation: 2 }, 200, true);
+  assert.equal(world.effects.size, 0);
+});
+
+test('effects on whoever walks go with the view, and others stay at their exact place', () => {
+  const { world, scene, show, cast } = enchanted();
+  scene.enchant('all', 0);
+  world.whole = true;
+  const at = (x: number) => state(x, 2, { 0: Object.fromEntries([2, 3, 4].map((each) => [`${each},2`, tile([object(FLOOR, 1, { height: 5 }), ...(each === x ? [me] : [])], { height: 5 })])) });
+  let beside = 0;
+  for (let now = 0; now <= 600; now += 10) {
+    if (now % 300 === 0) show(at(2 + now / 300), now);
+    const flight = 2 + now / 703;
+    const [onMe, flies] = cast(now, { who: 'self' }, { level: 0, x: flight, y: 2 });
+    const [u, v] = scene.frame(now);
+    const [x, y] = onMe!['position'];
+    // Both are as high above the ground, so the player is in the middle of the view but for the height.
+    assert.ok(Math.abs((x - y) - (u - v)) < 1e-6, `${now} ms: ${x - y}, not ${u - v}`);
+    assert.deepEqual(flies!['position'], [flight + 0.5, 2.5]);
+    beside = Math.max(beside, Math.abs(y - 2.5));
+  }
+  assert.ok(beside > 0.001, 'the view was never beside its place');
 });

@@ -1,0 +1,7 @@
+{
+  "format": "tilewright.effect/1", "name": "small-fire", "still": 500,
+  "emitters": [
+    { "name": "flames", "births": {"per_second": 26}, "life": [350, 700], "from": {"disc": 0.16}, "rise": [20, 38], "sway": {"tiles": 0.05, "per_second": 1.7}, "size": [[0, 4], [0.3, 8], [1, 2]], "color": [[0, "#ffd26e00"], [0.1, "#ffbe50a6"], [0.5, "#ff60188c"], [1, "#78140800"]], "shine": [[0, 1], [1, 0.8]] },
+    { "name": "smoke", "births": {"per_second": 5}, "life": [900, 1500], "from": {"disc": 0.1}, "height": 14, "rise": [18, 28], "size": [[0, 6], [1, 16]], "color": [[0, "#5a504c00"], [0.3, "#504c4a38"], [1, "#3c3c3e00"]], "lit": true }
+  ]
+}

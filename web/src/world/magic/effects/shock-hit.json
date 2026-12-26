@@ -1,0 +1,8 @@
+{
+  "format": "tilewright.effect/1", "name": "shock-hit", "still": 70,
+  "emitters": [
+    { "name": "arcs", "births": {"per_second": 130, "lasts": 170}, "life": [60, 120], "from": {"disc": 0.2}, "height": 14, "out": [0.5, 2.5], "rise": [-70, 70], "shape": {"streak": 5}, "size": [[0, 14], [1, 8]], "color": [[0, "#ffffffff"], [0.4, "#c0e0ffcc"], [1, "#6090ff00"]], "shine": [[0, 1]] },
+    { "name": "flash", "births": {"burst": 1}, "life": [130, 130], "height": 14, "size": [[0, 8], [0.4, 20], [1, 24]], "color": [[0, "#f0f8ff99"], [1, "#a0c8ff00"]], "shine": [[0, 0.95]] },
+    { "name": "sparks", "births": {"burst": 8}, "life": [180, 400], "from": {"disc": 0.04}, "height": 14, "out": [0.8, 2.6], "rise": [10, 80], "pull": 300, "drag": 2, "ground": "stay", "size": [[0, 3.5], [1, 1]], "color": [[0, "#f0f8ffff"], [0.5, "#a0c8ffcc"], [1, "#5078ff00"]], "shine": [[0, 0.95]] }
+  ]
+}

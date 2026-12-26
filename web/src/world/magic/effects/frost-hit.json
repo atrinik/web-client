@@ -1,0 +1,8 @@
+{
+  "format": "tilewright.effect/1", "name": "frost-hit", "still": 120,
+  "emitters": [
+    { "name": "mist", "births": {"burst": 8}, "life": [400, 700], "from": {"disc": 0.1}, "height": 10, "out": [0.1, 0.5], "size": [[0, 8], [1, 18]], "color": [[0, "#aad2f000"], [0.2, "#aad2f04d"], [1, "#8caadc00"]], "shine": [[0, 0.3]] },
+    { "name": "flash", "births": {"burst": 1}, "life": [130, 130], "height": 14, "size": [[0, 8], [0.4, 20], [1, 24]], "color": [[0, "#f0faff99"], [1, "#96d2ff00"]], "shine": [[0, 0.8]] },
+    { "name": "sparks", "births": {"burst": 13}, "life": [180, 400], "from": {"disc": 0.04}, "height": 14, "out": [0.8, 2.6], "rise": [5, 55], "pull": 300, "drag": 2, "ground": "stay", "size": [[0, 3.5], [1, 1]], "color": [[0, "#f0faffff"], [0.5, "#96d2ffcc"], [1, "#5082f000"]], "shine": [[0, 0.8]] }
+  ]
+}

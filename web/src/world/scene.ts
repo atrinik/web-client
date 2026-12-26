@@ -13,6 +13,9 @@ import { floorOf, floorsOf, footingOf, footingOfEnd, frontOf, groundOf, hasFloor
 import type { Drawn, Stand } from './finds.ts';
 import { fogAround, HIDDEN, WATER } from './look.ts';
 import { Lighting } from './light.ts';
+import type { At } from './magic/magic.ts';
+import { spellNamed, type Spell } from './magic/names.ts';
+import type { Amount, Ground, Stage } from './magic/stage.ts';
 import type { SkyTime } from './sky.ts';
 import type { Label } from './names.ts';
 import type { Figure, Live } from './source.ts';
@@ -54,6 +57,8 @@ const PACE_MS = 200;
 const UNSEEN_MS = 1000;
 /** After so long, somebody who goes up or down a step has gone most of the way. */
 const CLIMB_MS = 60;
+/** How high a head is, for somebody without a picture yet. */
+const HEAD = 34;
 /** More art pixels than this from one frame to the next are a step, and no slope. */
 const STEP = 4;
 
@@ -214,6 +219,10 @@ export class Scene implements Drawn {
   readonly #fades: Fades;
   /** Those who are drawn as new people; nobody where there are no pictures of any. */
   readonly #people: People | undefined;
+  /** Shows magic as effects; without it spells are pictures. */
+  #stage: Stage | undefined;
+  /** How high the heads of creatures are, by their pictures. */
+  readonly #heads = new Map<number, number>();
   #state: MapState | undefined;
   /** How high the open ground was where it was last known. It does not move, but goes out of sight below whoever is upstairs. */
   readonly #seen = new Map<number, number>();
@@ -374,6 +383,57 @@ export class Scene implements Drawn {
     this.#revealed.delete(id);
   }
 
+  set stage(stage: Stage) { this.#stage = stage; }
+
+  /** Which spell an object is, if there is an effect for it. */
+  #spell(object: MapObject): Spell | undefined { return this.#stage?.known(spellNamed(this.#called(object))); }
+
+  /** The name of what an object shows: that of its animation, or of its picture without one. */
+  #called({ animated, face }: MapObject): string { return animated ? this.#animations[face]?.name ?? '' : this.#art.name(face); }
+
+  /** Shows effects as the player wants them, and the pictures of spells again without any. */
+  enchant(amount: Amount, now: number): void {
+    if (!this.#stage?.show(amount) || !this.#state) return;
+    const spells = new Map<number, Set<number>>();
+    for (const [level, tiles] of this.#state.levels) for (const [key, { objects }] of tiles) for (const object of objects.values()) {
+      if (this.#spell(object)) spells.set(level, (spells.get(level) ?? new Set<number>()).add(key));
+    }
+    this.#draw(spells, now, true, true);
+  }
+
+  /** Puts the effects where they are in this frame, after `frame` has moved everybody. `clock` is that of the next submit. */
+  cast(clock: number, now: number): void { this.#stage?.frame(clock, now, (at) => this.#place(at, now)); }
+
+  /** Where something magical is in what is drawn; nothing for a place or somebody that is not. */
+  #place(at: At, now: number): Ground | undefined {
+    if ('who' in at) {
+      const actor = this.#actors.get(at.who);
+      const figure = actor ? undefined : [...this.#figures.values()].find(({ figure: { who } }) => `${who}` === at.who);
+      const id = actor?.id ?? figure?.id;
+      const [drawn, placed] = id === undefined ? [] : [this.#world.get(id), this.#placed.get(id)];
+      if (!drawn || !placed) return undefined;
+      const { x, y } = actor ? this.#along(this.#at(actor, now), at.who === 'self' || !actor.settled) : this.#along(figure!.figure, figure!.moves);
+      const { level = 0, surface = 0, subLayer = 0, z = 0 } = drawn;
+      return { level, surface, x, y, up: z, subLayer, tall: this.#head(placed.object) };
+    }
+    const tile: readonly [number, number] = [Math.round(at.x), Math.round(at.y)];
+    const here = this.#shown(at.level)?.get(tileKey(...tile));
+    if (!here) return undefined;
+    const { surface, lift } = this.#based(at.level, tileKey(...tile), here, at.subLayer === undefined ? topOf(here) : footingOf(here, at.subLayer));
+    return { level: at.level, surface, x: at.x, y: at.y, up: lift + (at.height ?? 0), subLayer: depthOf(at, tile) };
+  }
+
+  /** How high the head of a creature is above its feet, or of somebody of common size until its picture is there. */
+  #head(object: MapObject): number {
+    const known = this.#heads.get(object.face);
+    if (known !== undefined) return known;
+    const heights = this.#picturesOf(object).flatMap((sprite) => sprite?.frame.height ?? []);
+    if (heights.length === 0) return HEAD;
+    const head = Math.max(...heights) - TILE_HEIGHT / 2;
+    this.#heads.set(object.face, head);
+    return head;
+  }
+
   set time(time: SkyTime) { this.#lighting.setTime(time); }
 
   /** Whether a level is drawn at all. */
@@ -398,6 +458,7 @@ export class Scene implements Drawn {
     const state = update.state;
     if (update.reset) this.#clear();
     this.#state = state;
+    this.#stage?.magic.told(update, (object) => this.#spell(object), (object) => this.#called(object), now);
     const { player } = state;
     const top = this.#highest(state);
     const moved = before?.player.level !== player.level || top !== this.#top;
@@ -437,6 +498,7 @@ export class Scene implements Drawn {
       this.#figures.delete(key);
     }
     this.#fades.drop((level) => !state.levels.has(level) || !this.shows(level));
+    this.#stage?.drop((level) => !state.levels.has(level) || !this.shows(level));
     this.#grid.follow(state);
     this.#settings();
     // The ground before those who stand still may have changed, and they are as high as it is drawn there.
@@ -633,6 +695,7 @@ export class Scene implements Drawn {
 
   #clear(): void {
     this.#world.clear();
+    this.#stage?.clear();
     this.#fades.clear();
     this.#lighting.clear();
     for (const level of this.#levels) {
@@ -1042,6 +1105,7 @@ export class Scene implements Drawn {
     if (object.face === 0) return; // Another part carries the picture.
     // An empty picture that marks a floor nobody sees. What stands below would end at it.
     if (this.#isEmpty(object)) return;
+    if (this.#stage?.isOn && this.#spell(object)) return;
     if (this.#build(level, key, tile, object)) return;
     const frames = object.animated
       ? framesOf(this.#animations[object.face], object.animated.direction, object.animated.flags) : [object.face];

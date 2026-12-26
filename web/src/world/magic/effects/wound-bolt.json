@@ -1,0 +1,8 @@
+{
+  "format": "tilewright.effect/1", "name": "wound-bolt", "still": 200,
+  "emitters": [
+    { "name": "trail", "births": {"per_second": 90}, "life": [220, 460], "from": {"disc": 0.05}, "out": [0, 0.22], "rise": [-6, 14], "size": [[0, 5], [1, 2]], "color": [[0, "#fff0b4d9"], [0.4, "#ffc85099"], [1, "#a0641400"]], "shine": [[0, 0.9], [1, 0.81]] },
+    { "name": "head", "births": {"per_second": 40}, "life": [30, 40], "size": [[0, 10]], "color": [[0, "#fff0b4d9"], [1, "#ffc850d9"]], "shine": [[0, 0.9]], "carried": true },
+    { "name": "drops", "births": {"per_second": 24}, "life": [260, 480], "out": [0.05, 0.3], "pull": 160, "size": [[0, 2.5], [1, 1.5]], "color": [[0, "#b41e1ee6"], [1, "#64101000"]] }
+  ]
+}

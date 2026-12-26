@@ -1,0 +1,6 @@
+{
+  "format": "tilewright.effect/1", "name": "poisoned", "still": 1000,
+  "emitters": [
+    { "name": "bubbles", "births": {"per_second": 8}, "life": [900, 1500], "from": {"disc": 0.22}, "height": 14, "rise": [14, 26], "sway": {"tiles": 0.05, "per_second": 0.8}, "size": [[0, 2], [0.7, 6], [0.95, 7], [1, 9]], "color": [[0, "#96e64600"], [0.2, "#82dc3c99"], [0.9, "#96f05a99"], [1, "#beff8c00"]], "shine": [[0, 0.25], [1, 0.4]], "carried": true }
+  ]
+}

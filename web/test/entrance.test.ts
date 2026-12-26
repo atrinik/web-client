@@ -38,3 +38,7 @@ test('damaged settings fall back one by one', () => {
   assert.deepEqual(parseSettings('{"zoom":3,"textSize":"huge","reconnect":false}'), { ...DEFAULTS, zoom: 3, reconnect: false });
   assert.deepEqual([DEFAULTS.smooth, parseSettings('{"smooth":false}').smooth, parseSettings('{"smooth":0}').smooth], [true, false, true]);
 });
+
+test('effects show unless the player says otherwise', () => {
+  assert.deepEqual([DEFAULTS.effects, parseSettings('{"effects":"off"}').effects, parseSettings('{"effects":"loud"}').effects], ['all', 'off', 'all']);
+});

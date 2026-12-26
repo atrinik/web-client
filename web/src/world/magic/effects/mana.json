@@ -1,0 +1,6 @@
+{
+  "format": "tilewright.effect/1", "name": "mana", "still": 500,
+  "emitters": [
+    { "name": "motes", "births": {"per_second": 42}, "life": [500, 900], "from": {"disc": 0.42}, "height": 2, "rise": [14, 40], "spin": [0.3, 0.7], "size": [[0, 3], [0.4, 7], [1, 1]], "color": [[0, "#e6d2ff00"], [0.2, "#c8a0ffcc"], [0.6, "#a060ff99"], [1, "#5a28c800"]], "shine": [[0, 0.9]] }
+  ]
+}
