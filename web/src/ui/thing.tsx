@@ -29,11 +29,12 @@ export function Slots({ things, library, chosen, choose, act = actOn, press, lab
   return (
     <div class="slots" role="group" aria-label={label}>
       {things.map((thing) => {
-        const { id, count, face, called, isUsed } = thing;
+        const { id, count, face, called, isUsed, spots } = thing;
         return (
           <button key={id} class={look(thing)} title={called} onPointerDown={press && ((event) => press(event, id))} aria-pressed={chosen === id}
             aria-label={`${called}${isUsed ? ', in use' : ''}`} onClick={(event) => { choose(id); onSecond(event, () => { leaveField(); act(thing); }); }}>
             <Icon library={library} face={face} size={40} />
+            {spots && <span class="spots" aria-hidden="true">{spots.map((color) => <i key={color} class="spot" style={`background:${color}`} />)}</span>}
             {count > 1 && <b aria-hidden="true">{amount(count)}</b>}
           </button>
         );

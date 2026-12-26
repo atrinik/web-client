@@ -6,6 +6,7 @@ import type { Amount } from '../world/magic/stage.ts';
 import type { MapState } from '../world/map.ts';
 import type { WorldSource } from '../world/source.ts';
 import type { Condition } from './condition.ts';
+import type { Dyeing, Model } from './dyeing.ts';
 import type { Effect } from './effects.ts';
 import type { Exploration } from './exploration.ts';
 import type { Inventory } from './inventory.ts';
@@ -25,6 +26,8 @@ export interface WorldView {
   smooth: boolean;
   /** How much of the effects of magic and fights shows. */
   effects: Amount;
+  /** Draws somebody on another canvas, once their pictures are there, facing 1 to 8. Returns what gives it up. Missing if there are no such pictures. */
+  readonly pose?: ((canvas: HTMLCanvasElement, model: Model, facing: number) => () => void) | undefined;
   stop(): void;
 }
 
@@ -133,6 +136,7 @@ interface Abilities {
   readonly party: Party;
   readonly talk: Talk;
   readonly trade: Trade;
+  readonly dyeing: Dyeing;
   readonly reading: Reading;
   readonly journal: Journal;
   /** A hint that the server shows for a while. */

@@ -42,11 +42,11 @@ export const NAMES = '4 to 20 letters, digits, spaces, hyphens and apostrophes. 
 export const BAD_NAME = 'A name has 4 to 20 letters from A to Z, digits, spaces, hyphens and apostrophes. It begins and ends with a letter or digit, without two spaces in a row.';
 
 /** What the player wanted with an item. */
-export type Errand = 'take' | 'takeAll' | 'drop' | 'put' | 'wear' | 'takeOff' | 'bag' | 'use' | 'read' | 'examine' | 'open' | 'close';
+export type Errand = 'take' | 'takeAll' | 'drop' | 'put' | 'wear' | 'takeOff' | 'bag' | 'use' | 'read' | 'examine' | 'open' | 'close' | 'dye';
 const DID_NOT: Readonly<Record<Errand, string>> = {
   take: 'You cannot take that.', takeAll: 'You cannot take any of that.', drop: 'You cannot drop that here.', put: 'You cannot put that there.', wear: 'You cannot put that on.',
   takeOff: 'You cannot take that off.', bag: 'This bag cannot go there.', use: 'You cannot use that.', read: 'You cannot read that.', examine: 'There is nothing to learn about that.',
-  open: 'You cannot open that.', close: '',
+  open: 'You cannot open that.', close: '', dye: 'You cannot dye that now.',
 };
 
 /** Why somebody cannot be the target. */
@@ -102,6 +102,14 @@ export function dealRefusal(bargain: Bargain, reason: Reason, what: string): str
 
 /** Why something with an item is not possible. `what` is its name, or for a bag that of the group. */
 export function itemRefusal(errand: Errand, reason: Reason, what: string): string {
+  if (errand === 'dye') switch (reason) {
+    case Reason.GONE: return `The pot or the ${what} is not as it was any more, so nothing has happened. Look at it again first.`;
+    case Reason.CANNOT_USE: return 'That is not a pot of dye.';
+    case Reason.CANNOT_DYE: return `This part of the ${what} does not take this dye.`;
+    case Reason.SAME_DYE: return `This part of the ${what} has this dye already.`;
+    case Reason.TOO_MANY_ITEMS: return 'You carry too many different things, and a dyed one is another. Drop some first.';
+    default: return DID_NOT.dye;
+  }
   switch (reason) {
     case Reason.GONE: return errand === 'drop' && what === 'money' ? 'You do not have that much money.' : 'It is not there any more.';
     case Reason.OUT_OF_REACH: return `You cannot reach the ${what} from here. Go closer first.`;

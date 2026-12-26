@@ -42,6 +42,8 @@ export interface Thing {
   /** What is worth telling besides, in a few words each. */
   readonly facts: readonly string[];
   readonly text: string;
+  /** Colours that it was dyed in, to tell it from others with the same picture. The facts have their names. */
+  readonly spots?: readonly string[] | undefined;
   /** What can be done with it; the first is what a second click does, unless it is rash. */
   deeds(): readonly Deed[];
   readonly choice?: Choice | undefined;

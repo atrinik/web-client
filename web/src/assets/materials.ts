@@ -40,6 +40,7 @@ export class Materials {
   get pending(): number { return [...this.#needed].reduce((sum, name) => sum + [0, 1].filter((size) => this.#found.get(`${name} ${size}`) === 'loading').length, 0); }
 
   /** Whether the full size is wanted; the other one is shown until it is there. */
+  get fine(): boolean { return this.#size === 0; }
   set fine(fine: boolean) {
     const size = fine ? 0 : 1;
     if (size === this.#size) return;

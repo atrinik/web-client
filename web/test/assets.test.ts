@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { framesOf, parseAnimations } from '../src/assets/animations.ts';
 import { Art, NO_ART, parseFaces, type ArtIndex, type ArtSource } from '../src/assets/art.ts';
+import { Library } from '../src/assets/library.ts';
 import { cut } from '../src/assets/pieces.ts';
 import { assetCrc } from '../src/assets/crc.ts';
 
@@ -126,4 +127,25 @@ test('refuses a face that is not the listed file', async (t) => {
   await settle();
   assert.equal(other.get(0), undefined);
   assert.equal(find.loading(0), false);
+});
+
+test('the new pictures of items come in two sizes, for the world and for windows', async () => {
+  const file = (name: string, width: number) => ({ file: `${name}.png`, width, height: width, foot: [width / 2, width - 1] as const });
+  const item = { full: file('full', 40), half: file('half', 20) };
+  const faces = [{ name: 'dye_pot_woad', size: 0, crc: 0, item }];
+  const uploaded: number[] = [];
+  const find = new Art(faces, NO_ART, {
+    atlas: () => Promise.reject(), face: () => Promise.reject(), decode: () => Promise.reject(),
+    item: async (name) => ({ width: name === 'items/full.png' ? 40 : 20, height: 20, rgba: new Uint8Array() }),
+    upload: (id) => { uploaded.push(id); return { id } as never; },
+  }, () => {});
+  assert.equal(find.get(0), undefined);
+  await settle();
+  const sprite = find.get(0)!;
+  assert.deepEqual([sprite.fine, sprite.half?.fine, sprite.frame.width, sprite.half?.frame.width], [{ detail: 2, foot: [20, 39] }, { detail: 1, foot: [10, 19] }, 40, 20]);
+  assert.equal(new Set(uploaded).size, 2);
+  const library = new Library({} as never, faces, [], NO_ART, async (url) => `blob:${url}`);
+  library.picture(0);
+  await settle();
+  assert.deepEqual(library.picture(0), { url: 'blob:items/full.png', x: 0, y: 0, width: 40, height: 40 });
 });

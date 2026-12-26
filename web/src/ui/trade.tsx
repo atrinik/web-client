@@ -21,7 +21,7 @@ function Offered({ play: { trade }, library, ware }: Around & { ware: Ware }) {
   const own = most > 1 ? typed.value : undefined;
   const count = own === undefined ? 1 : Number(own);
   const isWrong = own === '' || !Number.isInteger(count) || count < 1 || count > Math.max(1, most);
-  const { label, after, gives, problem, run } = ware.deal(isWrong ? 1 : count, thing?.id);
+  const { label, after, gives, comes, problem, run } = ware.deal(isWrong ? 1 : count, thing?.id);
   // It is forgotten there, so that it does not come back when there is more again.
   useEffect(() => { if (most <= 1) typed.value = undefined; }, [most]);
   // For all of them unless the player says otherwise. It stays at that, also if the stack grows.
@@ -72,7 +72,7 @@ function Offered({ play: { trade }, library, ware }: Around & { ware: Ware }) {
         )}
         <button class="primary" disabled={isWrong || !run} aria-disabled={waits}>{label}</button>
       </form>
-      <p class="quiet">{isWrong ? `Say how many, from 1 to ${most.toLocaleString('en')}.` : [gives && `You also give ${gives}.`, problem || (after && `Then you have ${after}.`)].filter(Boolean).join(' ')}</p>
+      <p class="quiet">{isWrong ? `Say how many, from 1 to ${most.toLocaleString('en')}.` : [comes, gives && `You also give ${gives}.`, problem || (after && `Then you have ${after}.`)].filter(Boolean).join(' ')}</p>
     </Details>
   );
 }
@@ -89,11 +89,11 @@ function Wares({ wares, library, chosen, choose }: { wares: readonly Ware[]; lib
   }, [chosen]);
   return (
     <ul class="wares" ref={list}>
-      {wares.map(({ id, face, name, price, note, most }) => (
+      {wares.map(({ id, face, name, price, note, most, spots }) => (
         <li key={id}>
           <button class={most === 0 ? 'ware gone' : 'ware'} aria-pressed={id === chosen} onClick={() => choose(id)}>
             {face !== undefined && <Icon library={library} face={face} size={32} />}
-            <span class="what">{name}</span>
+            <span class="what">{name}{spots && <span class="spots" aria-hidden="true">{spots.map((color) => <i key={color} class="spot" style={`background:${color}`} />)}</span>}</span>
             <span class="price">{price}{note && <small>{note}</small>}</span>
           </button>
         </li>

@@ -3,6 +3,7 @@ import type { ArtIndex, FaceEntry } from '../assets/art.ts';
 import { assetCrc } from '../assets/crc.ts';
 import { figureFiles, type FigureFiles } from '../assets/figures.ts';
 import { Missing, type Files } from '../assets/files.ts';
+import { itemPictures, NO_ITEMS, type ItemPictures } from '../assets/items.ts';
 import { ART, artIndex, Library } from '../assets/library.ts';
 import { MATERIALS, wallKinds, type Kinds } from '../world/kinds.ts';
 import { BLOCK, SLAB } from './blocks.ts';
@@ -30,11 +31,13 @@ export class Pack {
   readonly #animations = new Map<string, number>();
   readonly #strikes = new Map<string, number>();
 
-  constructor(index: ArtIndex, { release, animations }: Animations, load?: ConstructorParameters<typeof Library>[4], kinds?: Kinds, figures?: FigureFiles) {
+  constructor(index: ArtIndex, { release, animations }: Animations, load?: ConstructorParameters<typeof Library>[4], kinds?: Kinds, figures?: FigureFiles, items: ItemPictures = NO_ITEMS) {
     this.release = release;
     const faces: FaceEntry[] = [
       { name: '', size: 0, crc: 0 }, ...[BLOCK, SLAB].map((png) => ({ name: 'missing', size: png.length, crc: assetCrc(png) })),
       ...Object.entries(index.faces).map(([name, [crc]]) => ({ name, size: 0, crc })),
+      // These take the place of older ones with the same name.
+      ...Object.entries(items).map(([name, item]) => ({ name, size: 0, crc: 0, item })),
     ];
     const numbers = new Map(faces.map(({ name }, number) => [name, number]));
     const entries: AnimationEntry[] = [{ name: '', facings: 1, faces: [] }];
@@ -51,6 +54,12 @@ export class Pack {
     if (known !== undefined) return known;
     this.missing.add(name);
     return flat ? FLAT : PLAIN;
+  }
+
+  /** What stands for a picture in a bag, such as a bunch for a plant that grows. */
+  inBag(face: number): number {
+    const other = this.library.faces[face]?.item?.inBag;
+    return (other === undefined ? undefined : this.library.number(other)) ?? face;
   }
 
   animation(name: string): number | undefined { return this.#animations.get(name); }
@@ -86,8 +95,8 @@ const FILES: Files = {
 const none = (what: string): never => { throw new Missing(`no ${what}`); };
 
 export async function loadPack(): Promise<Pack> {
-  const [index, animations, kinds, figures] = await Promise.all([artIndex(), animationsOf(), wallKinds(MATERIALS, true), figureFiles(location.href)]);
-  return new Pack(index, animations, undefined, kinds, figures);
+  const [index, animations, kinds, figures, items] = await Promise.all([artIndex(), animationsOf(), wallKinds(MATERIALS, true), figureFiles(location.href), itemPictures()]);
+  return new Pack(index, animations, undefined, kinds, figures, items);
 }
 
 async function animationsOf(): Promise<Animations> {

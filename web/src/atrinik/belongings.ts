@@ -6,12 +6,13 @@ import {
 import { kilograms } from '../play/items.ts';
 import type { Deed, Inventory, Outfit, Pile, Place, Shelf, Thing } from '../play/inventory.ts';
 import type { Page } from '../play/talk.ts';
-import { calledOf, coins, factsOf, groupName, groupOf, GROUPS, nameOf, USES } from './facts.ts';
+import { takesDye } from './dyes.ts';
+import { calledOf, coins, factsOf, groupName, groupOf, GROUPS, nameOf, onePiece, spotsOf, USES } from './facts.ts';
 import type { Found } from './found.ts';
 import { HAND_REQUESTS } from './hands.ts';
 import { itemRefusal, type Errand } from './words.ts';
 
-type Case = 'take' | 'takeAll' | 'drop' | 'dropMoney' | 'put' | 'wear' | 'takeOff' | 'useBag' | 'useItem' | 'examine' | 'open' | 'close';
+type Case = 'take' | 'takeAll' | 'drop' | 'dropMoney' | 'put' | 'wear' | 'takeOff' | 'useBag' | 'useItem' | 'examine' | 'open' | 'close' | 'dye';
 /** What the page can ask about items, without the number. */
 export type Asked = { [One in Case]: { case: One; value: Partial<Omit<Extract<ClientMessage['message'], { case: One }>['value'], '$typeName' | '$unknown' | 'request'>> } }[Case];
 
@@ -22,6 +23,8 @@ export interface Holder {
   /** The number of a picture. */
   face(item: Pick<Item, 'image' | 'animation'>): number | undefined;
   note(text: string): void;
+  /** Opens the window for dyeing with a pot, or for something to dye; missing if the server knows no dyeing. */
+  dyes?: ((chosen: { readonly pot: number } | { readonly item: number }) => void) | undefined;
 }
 
 interface Waiting {
@@ -31,6 +34,10 @@ interface Waiting {
   /** Nobody is told if it is refused for one of these reasons. */
   readonly quiet?: readonly Reason[];
   done?(details?: ItemDetails): void;
+  /** The item is dyed, and has this number now; without one nobody knows which it is. */
+  dyed?(item: number | undefined): void;
+  /** Told instead of the player why nothing came of it. */
+  failed?(why: string): void;
   /** Whatever came of it. */
   over?(): void;
   /** What is read, as far as it has come. */
@@ -119,7 +126,7 @@ export class Belongings implements Inventory {
       hinders: () => undefined,
       deeds: ({ id }, place) => {
         const item = this.#own.value.get(id);
-        return item ? this.#wearing(item, place) : [];
+        return item ? [...this.#wearing(item, place), ...this.#dyeing(item)] : [];
       },
       change: this.#change, landed: this.#landed,
     };
@@ -184,13 +191,14 @@ export class Belongings implements Inventory {
   }
 
   /** The answer to a request. Returns whether it was one of these. */
-  answered(request: number, details?: ItemDetails): boolean {
+  answered(request: number, details?: ItemDetails, dyed?: number): boolean {
     const waiting = this.#waiting.get(request);
     if (!waiting) return false;
     this.#waiting.delete(request);
     batch(() => {
       if (waiting.page) this.page.value = waiting.page;
       waiting.done?.(details);
+      waiting.dyed?.(dyed);
       waiting.over?.();
     });
     return true;
@@ -202,7 +210,8 @@ export class Belongings implements Inventory {
     this.#waiting.delete(request);
     batch(() => {
       waiting.over?.();
-      if (waiting.errand !== 'close' && !waiting.quiet?.includes(reason)) this.#tell(itemRefusal(waiting.errand, reason, waiting.what));
+      if (waiting.failed) waiting.failed(itemRefusal(waiting.errand, reason, waiting.what));
+      else if (waiting.errand !== 'close' && !waiting.quiet?.includes(reason)) this.#tell(itemRefusal(waiting.errand, reason, waiting.what));
     });
     return true;
   }
@@ -301,6 +310,15 @@ export class Belongings implements Inventory {
     return [...this.#own.value.values()].sort((a, b) => rank.get(groupOf(a))! - rank.get(groupOf(b))! || a.name.localeCompare(b.name, 'en')).map((item) => ({ item, thing: this.#carried(item) }));
   }
 
+  // For dyeing.
+
+  details(item: Item): ItemDetails | undefined { return this.#details.value.get(item); }
+
+  /** Dyes one part of an item, or of one from a stack, with one pot. Returns whether it was asked. */
+  dye(pot: Item, item: Item, number: number, dyed: (item: number | undefined) => void, failed: (why: string) => void): boolean {
+    return this.#ask({ case: 'dye', value: { pot: pot.id, item: item.id, number, count: item.count } }, { errand: 'dye', what: nameOf(onePiece(item)), dyed, failed });
+  }
+
   show(item: Item): Thing { return this.#thing(item, () => []); }
 
   offered(items: readonly Item[]): void {
@@ -395,6 +413,7 @@ export class Belongings implements Inventory {
     return {
       id, count, deeds, name: nameOf(item), called: calledOf(item), face: this.#holder.face(item), facts: factsOf(item, details), text: details?.description.trim() ?? '',
       isUsed: worn !== Slot.UNSPECIFIED || isLit || (bag?.usedFor ?? 0) !== 0, isBad: curse !== Item_Curse.UNSPECIFIED,
+      ...(spotsOf(item).length > 0 && { spots: spotsOf(item) }),
       curse: curse === Item_Curse.DAMNED ? 'damned' : curse === Item_Curse.CURSED ? 'cursed' : '',
       study: () => this.#study(item),
     };
@@ -419,7 +438,9 @@ export class Belongings implements Inventory {
     const { id, use, bag, isUnusable, worn } = item;
     const [open, what] = [this.#shown, nameOf(item)];
     const deeds: Deed[] = [];
-    if (worn !== Slot.UNSPECIFIED || (item.fits !== Slot.UNSPECIFIED && !isUnusable)) deeds.push(...this.#wearing(item, undefined));
+    const { dyes } = this.#holder;
+    if (item.dye && dyes) deeds.push({ id: 'dye', label: 'Dye…', title: 'Choose what to dye with it. You see it before anything is used up', run: () => dyes({ pot: id }) });
+    if (worn !== Slot.UNSPECIFIED || (item.fits !== Slot.UNSPECIFIED && !isUnusable)) deeds.push(...this.#wearing(item, undefined), ...this.#dyeing(item));
     if (bag?.usedFor) deeds.push({ label: 'Take out', title: `It makes your ${groupName(bag.usedFor)} lighter`, run: () => this.#ask({ case: 'takeOff', value: { item: id } }, { errand: 'takeOff', what }) });
     else if (bag?.onlyFor && !isUnusable) deeds.push(this.#bagging(item, bag.onlyFor));
     // What is held to be lit has that already.
@@ -449,6 +470,12 @@ export class Belongings implements Inventory {
         });
       },
     }];
+  }
+
+  /** For what can be dyed, as soon as the server has told that. */
+  #dyeing(item: Item): readonly Deed[] {
+    const { dyes } = this.#holder;
+    return dyes && takesDye(this.#details.value.get(item)) ? [{ id: 'dye', label: 'Dye…', title: 'Choose a dye and see how it looks', run: () => dyes({ item: item.id }) }] : [];
   }
 
   #bagging(item: Item, group: ItemGroup): Deed {
