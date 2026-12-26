@@ -11,6 +11,7 @@ import { LayerKind, tileKey, tileX, tileY, type MapObject, type MapState, type T
 import type { World as Tilewright } from '@seraphinastudios/tilewright-render';
 import { Cover } from '../../src/world/cover.ts';
 import { Scene } from '../../src/world/scene.ts';
+import { OWN_SIGN } from '../../src/world/signs.ts';
 import { Mason } from '../../src/world/walls.ts';
 import { FILES } from '../fake-figures.ts';
 import { FakeWorld, type Any } from '../fake-world.ts';
@@ -704,6 +705,38 @@ test('others hold the bow for three seconds after a shot', () => {
   assert.deepEqual(seen, [true, true, false]);
   world.fight(strikes(8));
   assert.equal(shoots(), false, 'a blow is none');
+});
+
+test('a sign shows who sits, also for whoever came later, and the clock of the page goes on by itself', () => {
+  const { world, around } = yard([0, 0]);
+  const signs = () => { world.others(around.now); return [...world.signs(around.now)].map(([who, { rests }]) => [who, rests]); };
+  world.see(sight({ tick: 10, things: [wearer(8), wearer(9, { sitting: { from: 1, seated: 5 } }), { ...wearer(7), position: position(0, 10.5, 10.5) }] }));
+  assert.deepEqual([signs(), world.sits], [[[9, true]], false], 'who sat before is down at once');
+  world.see(sight({ tick: 10, sitting: [{ id: 8, sitting: { from: 10, seated: 40 } }, { id: 7, sitting: { from: 10, seated: 40 } }, { id: 99, sitting: { from: 1, seated: 2 } }] }));
+  assert.deepEqual([signs(), world.sits], [[[8, false], [9, true], [OWN_SIGN, false]], true], 'somebody unknown does not matter');
+  // Without a word of the server.
+  around.now += 1700;
+  assert.deepEqual(signs(), [[8, true], [9, true], [OWN_SIGN, true]]);
+  world.says(9, 'Hello');
+  assert.equal(world.signs(around.now).get(9)!.says, 'Hello', 'words come first');
+  world.see(sight({ tick: 45, sitting: [{ id: 8 }, { id: 7 }], gone: [9] }));
+  assert.deepEqual([signs().filter(([who]) => who !== 9), world.sits], [[], false]);
+  world.see(sight({ tick: 46, things: [wearer(8, { sitting: { from: 46, seated: 76 } })] }));
+  world.see(sight({ tick: 47, things: [wearer(8)] }));
+  assert.deepEqual(signs().filter(([who]) => who !== 9), [], 'whoever is told anew without it stands');
+});
+
+test('the player hears that a hit made them stand up, in whichever order that comes, and of nothing else', () => {
+  const { world } = yard([0, 0]);
+  let knocked = 0;
+  world.player = { want: () => undefined, locked() {}, jumped() {}, reaches() {}, knocked: () => { knocked += 1; } };
+  const sits = (tick: number, sitting?: object) => world.see(sight({ tick, sitting: [{ id: 7, ...(sitting && { sitting }) }] }));
+  const hit = (tick: number, on = 7, result: Hit_Result = Hit_Result.HIT) => world.fight(message<Fight>({ case: 'fight', value: { tick, hits: [{ on, result, amount: 3 }] } }));
+  const after = (run: () => void) => { knocked = 0; run(); return knocked; };
+  assert.equal(after(() => { sits(10, { from: 10, seated: 40 }); sits(20); hit(20); }), 1);
+  assert.equal(after(() => { sits(30, { from: 30, seated: 60 }); hit(35); sits(35); }), 1, 'the blow first');
+  assert.equal(after(() => { sits(40, { from: 40, seated: 70 }); hit(41, 7, Hit_Result.MISSED); hit(41, 8); sits(41); }), 0, 'a miss, or a hit on somebody else');
+  assert.equal(after(() => { sits(50, { from: 50, seated: 80 }); sits(55); hit(56); hit(57); }), 0, 'whoever stood up before');
 });
 
 // Fights.

@@ -347,7 +347,7 @@ export class Game implements WorldView {
       this.#names.draw(now, labels, on, size);
       this.#bars.draw(labels, on);
       const signs = this.#source.signs?.(now);
-      if (signs) this.#signs.draw(labels, signs, on);
+      if (signs) this.#signs.draw(labels, signs, on, (key) => this.#names.top(key));
       this.overlay.draw(performance.now(), (at) => this.#place(at, center), spot && { ...target, spot });
       this.#events.drawn?.();
     } catch (error) {

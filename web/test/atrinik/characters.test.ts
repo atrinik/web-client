@@ -686,11 +686,39 @@ test('a fight reaches the game that it belongs to, and only its own requests', a
   assert.equal(game().condition!.health.now, 7);
 });
 
+test('sitting down names the last step, and whoever comes back after a cut may still sit', async (t) => {
+  const { app, lines, server, enter, settle, pass } = await atList(t, (one) => (one.features = [...one.features, Feature.ITEMS, Feature.FIGHTING, Feature.RESTING]));
+  const game = () => app.play.value as unknown as Play;
+  const own = (tick: number, sitting?: { from: number; seated: number }) =>
+    server.line.say({ case: 'sight', value: { tick, things: [{ id: 7, kind: Thing_Kind.PLAYER, name: 'Mira', position: { level: 0, x: 512, y: 512, aboveGround: 0 }, ...(sitting && { sitting }) }] } });
+  await enter();
+  own(2);
+  server.instead = (request) => server.line.say({ case: 'done', value: { request } });
+  game().resting!.toggle();
+  await settle();
+  const [what, value] = server.asked.at(-1)!;
+  assert.deepEqual([what, value['down'], value['lastStep']], ['sit', true, game().world.walk.steps]);
+  assert.equal(game().resting!.sits.value, false);
+  own(3, { from: 3, seated: 33 });
+  assert.equal(game().resting!.sits.value, true);
+  // What is asked next for a fight stands up by itself, so nothing else is sent.
+  game().combat!.fight(true);
+  await settle();
+  assert.deepEqual(server.asked.slice(-2).map(([name]) => name), ['sit', 'target']);
+  lines[0]!.cut();
+  await pass(0);
+  assert.equal(game().resting!.sits.value, false, 'the server tells it anew');
+  own(4, { from: 3, seated: 33 });
+  assert.equal(game().resting!.sits.value, true);
+  server.arrive('Mira');
+  assert.equal(game().resting!.sits.value, false, 'elsewhere it stands');
+});
+
 test('a server without items has no inventory', async (t) => {
   const { app, enter } = await atList(t);
   await enter();
-  const { inventory, takeAll, combat, condition, effects } = app.play.value!;
-  assert.deepEqual([inventory, takeAll, combat, condition, effects], Array(5).fill(undefined));
+  const { inventory, takeAll, combat, condition, effects, resting } = app.play.value!;
+  assert.deepEqual([inventory, takeAll, combat, condition, effects, resting], Array(6).fill(undefined));
 });
 
 const speech = (number: number, text: string) => ({ number, thing: 9, title: 'Mira', parts: [{ text }], answers: [{ number: 4, text: 'Yes' }] });

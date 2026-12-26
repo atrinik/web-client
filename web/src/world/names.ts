@@ -121,6 +121,12 @@ export class Names {
     }
   }
 
+  /** How high the name with a key reaches, in page pixels, if it shows. */
+  top(key: number): number | undefined {
+    const shown = this.#all.get(key);
+    return shown?.isShown ? shown.y - shown.up - shown.height : undefined;
+  }
+
   #add(key: number): Shown {
     const element = document.createElement('span');
     this.element.append(element);

@@ -13,6 +13,7 @@ import { Hands, type Handled } from './hands.ts';
 import { Own } from './own.ts';
 import type { Pack } from './pack.ts';
 import { Quests } from './quests.ts';
+import { Rest } from './rest.ts';
 import { Steering } from './steering.ts';
 import { Talks } from './talks.ts';
 import { Trades } from './trades.ts';
@@ -52,6 +53,8 @@ export interface Link {
   trade?: ((message: (request: number) => Traded) => number) | undefined;
   /** Sends a shot, a spell or a change of a quick slot; missing if the server knows no fighting. Returns the number of the request. */
   act?: ((asked: Handled) => number) | undefined;
+  /** Asks to sit down or to stand up; missing if the server knows no resting. Returns the number of the request. */
+  sit?: ((down: boolean) => number) | undefined;
 }
 
 /** A character on the new server. What it cannot do yet is left out. */
@@ -72,6 +75,7 @@ export class Play implements AnyPlay {
   /** Takes what is open or within reach. */
   readonly takeAll?: () => void;
   readonly combat?: Combat;
+  readonly resting?: Rest;
   /** All of these are the same. */
   readonly hands?: Hands;
   readonly shooting?: Hands;
@@ -99,7 +103,7 @@ export class Play implements AnyPlay {
     this.character = character;
     this.world = world;
     this.#link = link;
-    const { ask, target, talk: speak, trade: deal, act } = link;
+    const { ask, target, talk: speak, trade: deal, act, sit } = link;
     if (ask) {
       const inventory = this.inventory = new Belongings({ ask, face: (item) => this.#pack.value && faceOf(this.#pack.value, item), note: (text) => this.note(text) });
       inventory.lying.value = world.within;
@@ -110,7 +114,10 @@ export class Play implements AnyPlay {
         now: link.now, face: (image) => this.#pack.value?.face(image, false), note: (text) => this.note(text), announce: (text) => (this.announcement.value = { text, color: 'ffe066' }),
       });
       this.combat = new Combat({
-        now: link.now, ask: target, get: (id) => world.being(id), all: () => world.beings(), follow: (goal) => this.moving.follow(goal), note: (text) => this.note(text),
+        now: link.now, ask: (thing, attack) => {
+          if (attack) this.resting?.ends();
+          return target(thing, attack);
+        }, get: (id) => world.being(id), all: () => world.beings(), follow: (goal) => this.moving.follow(goal), note: (text) => this.note(text),
         get spot() { return world.walk.spot; }, get ground() { return world.walkable?.groundNow; }, get own() { return world.id; },
       });
     }
@@ -138,10 +145,25 @@ export class Play implements AnyPlay {
     const { combat: fight, condition: state } = this;
     if (act && things && fight && state) {
       this.hands = this.shooting = this.slots = this.crafts = new Hands({
-        now: link.now, ask: act, get enemy() { return fight.enemy; }, get facing() { return world.facing; }, get mana() { return state.mana.now; }, get skills() { return state.skills; },
+        now: link.now, ask: (asked) => {
+          if (asked.case !== 'setQuickSlot') this.resting?.ends();
+          return act(asked);
+        }, get enemy() { return fight.enemy; }, get facing() { return world.facing; }, get mana() { return state.mana.now; }, get skills() { return state.skills; },
         carried: (id) => things.get(id), worn: (slot) => things.worn(slot), face: (image) => this.#pack.value?.face(image, false), refuse: (text) => things.refuse(text),
       });
       this.cooldown = this.hands.cooldown;
+    }
+    if (sit) {
+      this.resting = new Rest({
+        now: link.now, ask: sit,
+        settle: () => {
+          this.moving.rest();
+          fight?.rest();
+          this.hands?.rest();
+        },
+      });
+      // Whoever comes back into the world may have been sitting all the time.
+      this.resting.saw(world.sits);
     }
     if (deal && things) {
       this.trade = new Trades({
@@ -156,7 +178,10 @@ export class Play implements AnyPlay {
       get spot() { return world.walk.spot; },
       get walkable() { return world.walkable; },
       get settled() { return world.walk.idle; },
-      changed: () => this.#run(),
+      changed: () => {
+        if (this.moving.active) this.resting?.ends();
+        this.#run();
+      },
       use: () => this.use(),
       clicked: () => this.talk?.forget(),
       meant: (who) => this.talk?.goal(who),
@@ -182,7 +207,11 @@ export class Play implements AnyPlay {
     });
     const { combat, condition } = this;
     world.player = {
-      get foe() { return combat?.foe; }, get health() { return condition?.percent; }, saw: () => combat?.saw(),
+      get foe() { return combat?.foe; }, get health() { return condition?.percent; }, knocked: () => this.inventory?.refuse('A hit made you stand up. To strike back, attack again (C).'),
+      saw: () => {
+        combat?.saw();
+        this.resting?.saw(world.sits);
+      },
       want: (at) => this.moving.want(at), locked: (level, x, y) => this.#refuse(`${level} ${x} ${y}`), jumped: () => this.moving.forget(),
       reaches: (found) => { if (this.inventory) this.inventory.lying.value = found; },
     };

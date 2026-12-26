@@ -86,7 +86,7 @@ function Announcement({ play }: { play: Play }) {
 }
 
 function Actions({ play }: { play: Play }) {
-  const { combat, shooting } = play;
+  const { combat, shooting, resting } = play;
   const target = combat?.target.value;
   const waits = shooting?.waits ?? false;
   if (!combat && !play.use) return null;
@@ -98,6 +98,7 @@ function Actions({ play }: { play: Play }) {
       {combat && target && target.kind !== 'friend' && <button onClick={() => combat.attackTarget()}>Attack</button>}
       {shooting?.isReady && <button class={waits ? 'waiting' : ''} title={waits ? `Shoots as soon as you can${shooting.cancel ? '. Press again to take it back' : ''}` : 'Shoot at the target (R)'} onClick={() => shooting.shoot()}>Shoot<Cooling play={play} /></button>}
       {play.use && <button title="Use what you stand on (F)" onClick={() => play.use?.()}>Use</button>}
+      {resting && <button title={resting.sits.value ? 'Walking does the same (Z)' : 'Sit down, so that health and mana come back faster (Z)'} onClick={() => resting.toggle()}>{resting.sits.value ? 'Stand up' : 'Rest'}</button>}
     </div>
   );
 }
@@ -106,7 +107,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
   const open = useSignal<Shown>('');
   const draft = useSignal('');
   const input = useRef<HTMLInputElement>(null);
-  const { talk, reading, items, combat, shooting, slots, party, inventory } = play;
+  const { talk, reading, items, combat, resting, shooting, slots, party, inventory } = play;
   const [page, dialogue, stall] = [reading?.page.value ?? inventory?.page?.value, talk?.dialogue.value, play.trade?.stall.value];
   /** The trade waits behind another window in its place. */
   const trades = stall !== undefined && !page && ['', 'map', 'chat', 'more'].includes(open.value);
@@ -204,6 +205,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
       else if (combat && key === 'c') combat.fight(!combat.fighting.value);
       else if (combat && key === 'x') combat.next(false);
       else if (combat && key === 'y') combat.next(true);
+      else if (resting && key === 'z') resting.toggle();
       else if (shooting && key === 'r') shooting.shoot();
       else if (play.use && key === 'f') play.use();
       else if (play.greet && key === 't') play.greet();

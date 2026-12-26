@@ -170,9 +170,14 @@ with the `MapObject`, the same object for as long as nothing changes, and `world
 others wear plain clothes, and the own character what the inventory says. Whoever comes into sight shows plain clothes if the pictures of the rest take longer than
 half a second. For three seconds after a shot people hold what they shoot with. Magic and conditions are kept, but not drawn yet.
 
+**Resting.** With `FEATURE_RESTING` the character sits down with Z or the button, and stands up the same way or by walking. The page first ends whatever would make it stand up again at
+once, and names its last step. Whether somebody sits is only what `sitting` says, not the answer to the request, which comes before. A small sign above the head shows it, faint until
+they are down; `poseOf` in `atrinik/rest.ts` tells how far they are by the server's ticks, and is the place from which pictures of it can be played once there are any. If a hit and
+standing up come with the same tick, the page says that the character does not strike back by itself.
+
 **Things.** All that is carried comes after each arrival in the world, in parts that show together, and then what has changed. What is open is only
 what the server's messages say, in their order; a window that is closed goes at once, but the messages count until the
-answer. At most 12 requests wait, since the server allows 16, and one each is for choosing a target and for talking, and two are for trading, and six of those are for looking things up, which happens once for each thing that is
+answer. At most 8 of these requests wait, since the server allows 16 of all kinds: one each is for choosing a target, for sitting down and for talking, two are for trading and three for shots, spells and quick slots. Six of the 8 are for looking things up, which happens once for each thing that is
 chosen. A refusal shows for six seconds where the player looks, and stays among the messages. Of the things on a tile the server tells only the newest and
 how many others there are; opening it shows all. A click on a thing walks there and takes or opens it once it is
 within 1.5 tiles with nothing solid between and the server has answered the last step, since a request may overtake steps, and G takes all that is, opening each heap unseen for a moment. Chests and furniture are listed only

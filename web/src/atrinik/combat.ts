@@ -189,6 +189,12 @@ export class Combat implements AnyCombat {
     this.#ask(NOBODY);
   }
 
+  /** The character sits down, which ends the attack. One that waits to be sent would make it stand up again. */
+  rest(): void {
+    this.stop();
+    if (this.#next?.attacks) this.#next = { ...this.#next, attacks: false };
+  }
+
   /** Walks after nobody any more. */
   stop(): void {
     if (this.#chased === undefined) return;
