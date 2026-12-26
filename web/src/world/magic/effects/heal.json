@@ -1,0 +1,6 @@
+{
+  "format": "tilewright.effect/1", "name": "heal", "still": 600,
+  "emitters": [
+    {"name": "lights", "births": {"per_second": 26, "lasts": 900}, "life": [700, 1100], "from": {"ring": 0.42}, "rise": [30, 50], "size": [[0, 2], [0.3, 5], [1, 1]], "color": [[0, "#fffabe00"], [0.2, "#dcff96e6"], [1, "#6ee66e00"]], "shine": [[0, 0.9]], "carried": true}
+  ]
+}

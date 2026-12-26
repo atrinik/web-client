@@ -20,7 +20,11 @@ function file(body: string, pixels: number, runs: boolean) {
   const actions = Object.entries(ACTIONS).filter(([action]) => runs || action !== 'run');
   const sheets = ['move', 'fight', ...(runs ? ['run'] : [])];
   const all = ['', ...Object.keys(WORN).map((name) => `${name}.`)].flatMap((owner) => sheets.map((name) => owner + name));
+  /** Where the axe and the bow are, to the right of the feet and up, in half pixels of the world. Behind the body when somebody looks away; nowhere in the last picture of a blow. */
+  const held = ([x, y]: readonly [number, number]) => Object.fromEntries(actions.map(([action, [count]]) => [action, Array.from({ length: 8 }, (_, facing) =>
+    Array.from({ length: count }, (_, at) => (action === 'strike' && at === count - 1 ? null : [20 + x * pixels / 2, FEET_AT - (y - at) * pixels / 2, facing === 4 ? 0 : 1])))]));
   const art = (at: number, owner = '') => ({
+    ...((owner === 'axe.' || owner === 'bow.') && { points: { grip: held([4, 20]), tip: held([14, 40]) } }),
     frames: Object.fromEntries(actions.map(([action, [count, sheet]]) => [action, Array.from({ length: 8 }, () =>
       Array.from({ length: count }, () => [all.indexOf(owner + sheet), 0, 0, 10, 4, 15, 4 + at * 5]))])),
   });

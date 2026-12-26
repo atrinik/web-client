@@ -1,0 +1,6 @@
+{
+  "format": "tilewright.effect/1", "name": "cast", "still": 300,
+  "emitters": [
+    {"name": "gathers", "births": {"burst": 22}, "life": [350, 600], "from": {"ring": 0.42}, "height": 4, "out": [-0.7, -0.35], "rise": [22, 44], "size": [[0, 2.5], [0.4, 4.5], [1, 1.5]], "color": [[0, "#5a78ff00"], [0.2, "#6e8cffe6"], [1, "#4646f000"]], "shine": [[0, 0.5]], "carried": true}
+  ]
+}

@@ -12,6 +12,8 @@ import { tileKey, type MapObject, type MapState, type Tile } from '../src/world/
 import { Scene } from '../src/world/scene.ts';
 import type { Figure, Live } from '../src/world/source.ts';
 import { Mason } from '../src/world/walls.ts';
+import type { At, Magic } from '../src/world/magic/magic.ts';
+import { Stage } from '../src/world/magic/stage.ts';
 
 const NAMES = ['', 'human_male', 'human_female', 'half_elf_male', 'half_elf_female', 'dwarf_male', 'dwarf_female', 'thelra_male', 'thelra_female', 'guard', 'constructor'];
 /** Every animation has one face for all: a hundred more than its number. */
@@ -1104,6 +1106,65 @@ test('others hold the bow while they have just shot, and keep their clothes at a
   assert.deepEqual(await look(40, wearing(AXE_AND_BOW, { shoots: true })), ['wood', 'brown']);
   assert.deepEqual(await look(20, wearing(AXE_AND_BOW)), ['wood']);
   assert.deepEqual(await look(40, wearing(AXE_AND_BOW), { zoom: 1 }), ['wood']);
+});
+
+test('what burns in a hand is where the picture of this moment has the weapon, and nowhere while another thing is in it', async () => {
+  const scene = await crowd(wearing(undefined));
+  const asked: At[] = [{ who: '7', on: 'weapon' }, { who: '7', on: 'bow' }];
+  const magic: Magic = { told() {}, lasting: () => asked.map((at) => ({ key: 'on' in at ? `${at.on}` : '', look: 'blade-fire', at })), happened: () => [] };
+  scene.scene.stage = new Stage(scene.world as unknown as World, (file) => ({ file, lengthMillis: 100, longestLifeMillis: 100 }) as never, magic);
+  scene.scene.enchant('all', 0);
+  const person = (more: Partial<MapObject> = {}): Figure => ({ ...wearing(AXE_AND_BOW, more), who: 7 });
+  let clock = 0;
+  const burning = async (figure: Figure, count = 40) => {
+    await scene.look(count, figure);
+    // Always at the same of the four pictures of standing.
+    scene.scene.cast(clock += 1200, clock);
+    return [...scene.world.effects.values()].filter(({ end }) => end === undefined).map((one) => one as unknown as { position: [number, number]; height: number; subLayer: number; to: { position: [number, number]; height: number } });
+  };
+  const [axe, ...more] = await burning(person());
+  assert.ok(axe && more.length === 0, 'the bow is on the back');
+  // From the feet, which are in the middle of tile (2, 2): right and up on the screen.
+  const right = ([x, y]: readonly [number, number]) => (x - y) * 24;
+  assert.ok(right(axe.to.position) > right(axe.position) && right(axe.position) > 0, 'to the right of the feet');
+  assert.ok(axe.to.height > axe.height && axe.height > 0, 'and up');
+  assert.equal(axe.position[0] + axe.position[1], 5, 'at the depth of the feet');
+  const facing = async (direction: number) => (await burning(person({ animated: { speed: 1, direction, flags: 0, state: 0 } })))[0]!.subLayer;
+  const orders = [await facing(1), await facing(2), await facing(3), await facing(4), await facing(5), await facing(6), await facing(7), await facing(8)];
+  assert.equal(new Set(orders).size, 2, 'before the body, and behind it when somebody looks away');
+  // The renderer counts heights from the ground under the hand, which may be another than that under the feet.
+  const atEdge = async () => {
+    const [{ height, to }] = await burning({ ...person(), x: 2.48 }) as [Awaited<ReturnType<typeof burning>>[number]];
+    return { height, tip: to.height, body: [...scene.scene.labels()].find(({ who }) => who === 7)!.spot.height };
+  };
+  const flat = await atEdge();
+  /** All ground at one height, but for one tile. */
+  const land = (height: number, [x, y]: readonly [number, number], odd: Tile) => {
+    const state = place(INGO());
+    const tiles = state.levels.get(0) as Map<number, Tile>;
+    for (const [key, each] of tiles) tiles.set(key, key === tileKey(x, y) ? odd : { ...each, ...floors(height, ...[...each.objects.values()].filter(({ layer }) => layer % 7 !== 0)) });
+    scene.show(state);
+  };
+  const floors = (height: number, ...more: MapObject[]): Tile => {
+    const one = tile();
+    const [floor] = one.objects.values();
+    return { ...one, height, objects: new Map([{ ...floor!, height }, ...more].map((each) => [each.layer, each])) };
+  };
+  land(0, [3, 2], floors(10));
+  const step = await atEdge();
+  assert.ok(step.body > flat.body, 'the body is a little higher there');
+  for (const end of ['height', 'tip'] as const) assert.ok(Math.abs(step[end] + 10 - step.body - (flat[end] - flat.body)) < 1e-6, `the ${end} stays at the body`);
+  // Where the ground rises gently, the renderer joins the two floors at their edge, so both ends count from the same height.
+  land(0, [3, 2], floors(8));
+  const slope = await atEdge();
+  for (const end of ['height', 'tip'] as const) assert.ok(Math.abs(slope[end] - flat[end]) < 1e-6, `the ${end} does not fall on a slope: ${slope[end]}`);
+  // Below a bridge that is as high as the bank, the ground of the bank's surface is at 0.
+  const [floor] = tile().objects.values();
+  land(20, [3, 2], { ...floors(0, { ...floor!, layer: 7, height: 20 }), height: 20 });
+  const bridge = await atEdge();
+  for (const end of ['height', 'tip'] as const) assert.ok(Math.abs(bridge[end] - 20 - flat[end]) < 1e-6, `the ${end} does not fall beside a bridge: ${bridge[end]}`);
+  const [bow, ...rest] = await burning(person({ shoots: true }));
+  assert.ok(bow && rest.length === 0, 'now only the bow');
 });
 
 test('names that the pictures do not have, magic and conditions change nothing', async () => {

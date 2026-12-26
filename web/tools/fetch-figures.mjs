@@ -11,8 +11,8 @@ import { readLooks } from '../src/assets/looks.ts';
 import { credit } from './credits.mjs';
 import { archiveOf } from './release.mjs';
 
-const VERSION = '1.63.0';
-const SHA256 = 'a727f4b86c3224030771b1f93fdccf3c2ac97417b63914c157529e426ff8dde5';
+const VERSION = '1.67.0';
+const SHA256 = 'ef5a6ce5155948af9e15eb85a9bfc01e5f73473ed02f00baeb16ba56109f26f4';
 const art = join(import.meta.dirname, '../public/art');
 const out = join(import.meta.dirname, '../public/figures');
 

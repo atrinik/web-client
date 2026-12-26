@@ -1,0 +1,6 @@
+{
+  "format": "tilewright.effect/1", "name": "blade-gleam", "still": 400,
+  "emitters": [
+    {"name": "glints", "births": {"per_second": 6}, "life": [220, 360], "from": "between", "size": [[0, 1], [0.4, 4.5], [1, 1]], "color": [[0, "#ffffff00"], [0.4, "#fffffff2"], [1, "#8cb4ff00"]], "shine": [[0, 0.8]], "carried": true}
+  ]
+}
