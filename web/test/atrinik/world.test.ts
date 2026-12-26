@@ -906,6 +906,9 @@ test('nobody jumps forward to shoot or cast, and nothing flies on in a new place
   world.fight(message<Fight>({ case: 'fight', value: { tick: 3, acts: [{ thing: 9, kind: Act_Kind.SHOOT }, { thing: 10, kind: Act_Kind.CAST }], shots: [{ from: position(0, 4.5, 6.5), to: position(0, 12.5, 6.5), ticks: 200, animation: 'rat' }] } }));
   around.now += 125;
   assert.deepEqual(people(), [[8, 9, 0], [8, 11, 2]], 'only one with pictures of a strike shows them');
+  assert.equal(world.shot, -Infinity, 'the player did not shoot');
+  world.fight(message<Fight>({ case: 'fight', value: { tick: 3, acts: [{ thing: world.id, kind: Act_Kind.SHOOT }] } }));
+  assert.equal(world.shot, around.now);
   world.arrived(arrived(0, 10.5, 10.5));
   world.fill();
   assert.deepEqual(world.others(around.now), []);

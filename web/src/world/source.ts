@@ -47,6 +47,8 @@ export interface WorldSource {
   view(width: number, height: number): void;
   /** Where to draw the player's character and what the view centres on, asked for each frame. Without it both glide from tile to tile. Nobody walks while the view is `dark`. */
   own?(now: number, dark: boolean): Live | undefined;
+  /** When the player's character last shot, in the time of `performance.now()`. */
+  shot?: number;
   /** Who else is there, asked for each frame after `own`. Without it they are objects on the tiles. */
   others?(now: number): readonly Figure[];
   /** Who has something else above the head, by `who`, asked for each frame after `others`. */

@@ -2,6 +2,7 @@ import type { AnimationInput, World, WorldObjectInput } from '@seraphinastudios/
 import { framesOf, type AnimationEntry } from '../assets/animations.ts';
 import type { Outline, Pieces, Sprite } from '../assets/art.ts';
 import type { Figures } from '../assets/figures.ts';
+import type { Gear } from '../assets/looks.ts';
 import { cornerOf, type Part } from '../assets/pieces.ts';
 import { EDGE } from '../assets/outline.ts';
 import { Buildings } from './buildings.ts';
@@ -270,7 +271,10 @@ export class Scene implements Drawn {
   }
 
   /** Gives the new people their pictures; see `People.frame`. */
-  dress(clock: number, zoom: number): void { this.#people?.frame(clock, zoom, (id) => this.#fades.hold(id)); }
+  dress(clock: number, zoom: number, gear?: Gear, shoots?: boolean): void { this.#people?.frame(clock, zoom, (id) => this.#fades.hold(id), gear, shoots); }
+
+  /** Pictures of what the player's character wears are on their way. */
+  get dressing(): boolean { return this.#people?.dressing ?? false; }
 
   /** How many pictures of people are on their way. */
   get pending(): number { return this.#people?.pending ?? 0; }

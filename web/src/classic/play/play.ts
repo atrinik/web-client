@@ -102,7 +102,12 @@ export class Play implements AnyPlay {
     this.combat = new Combat(session, () => this.world.state, () => this.stats.value.get(Stat.TARGET_HEALTH) ?? 100);
     this.items = new Items(session, () => this.self.value?.id, (text) => this.note(text), (item) => this.firing.press(item.id));
     this.firing = new Firing({
-      fire: (id) => { if (session.phase === 'playing') session.command(new PacketWriter(Send.FIRE).u8(0).u32(id).u32(0)); },
+      fire: (id) => {
+        if (session.phase !== 'playing') return;
+        session.command(new PacketWriter(Send.FIRE).u8(0).u32(id).u32(0));
+        // The server does not say that something was shot, and it refuses only what comes too early.
+        if (id === 0 || id === this.ranged) this.world.shot = performance.now();
+      },
       hold: (held) => this.combat.hold(held), release: () => this.combat.release(),
       spell: (id) => this.items.get(id)?.type === Type.SPELL,
       cooldown: () => this.cooldown.value, target: () => this.combat.aim, now: () => performance.now(),

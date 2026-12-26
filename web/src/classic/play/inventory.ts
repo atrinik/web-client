@@ -7,7 +7,7 @@ import { PLACES, type Place as Slot } from './equipment.ts';
 import type { Items } from './items.ts';
 
 const TABS = [{ id: 'all', name: 'All' }, { id: 'worn', name: 'Worn' }, { id: 'food', name: 'Food' }, { id: 'magic', name: 'Magic' }];
-const placeOf = (slot: Slot): Place => ({ id: slot.stat, name: slot.name });
+const placeOf = (slot: Slot): Place => ({ id: slot.stat, name: slot.name, slot: slot.slot });
 const SHOWN = PLACES.map(placeOf);
 const slotOf = (place: Place): Slot => PLACES.find(({ stat }) => stat === place.id)!;
 

@@ -2,28 +2,38 @@ import assert from 'node:assert/strict';
 import { PNG } from 'pngjs';
 import { TilewrightError, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
 import { Figures, type FigureFiles, type Outfits } from '../src/assets/figures.ts';
+import { readLooks } from '../src/assets/looks.ts';
 
 const SHAPES = ['hair', 'shirt', 'sleeves', 'trousers', 'boots', 'gloves', 'sword'];
+/** What is only worn: where, and what goes for it. */
+const WORN = {
+  plate: { place: 'chest' }, greaves: { place: 'legs', takes: ['trousers', 'boots'] }, robe: { place: 'robe', takes: ['shirt', 'legs', 'back'], hides: ['chest'] }, cloak: { place: 'back' },
+  helmet: { place: 'head', takes: ['hair'] }, axe: { place: 'weapon' }, spear: { place: 'weapon' }, bow: { place: 'bow', takes: ['weapon'], hides: ['shield'] }, shield: { place: 'shield' },
+};
 /** The actions with the number of their pictures, and the sheet they are on. */
 const ACTIONS = { idle: [4, 'move'], walk: [8, 'move'], run: [12, 'run'], strike: [8, 'fight'] } as const;
 /** The feet of the made-up figures in their box, and how wide a picture is with its line and a clear pixel on both sides. */
 export const [FEET_AT, WIDTH] = [40, 14];
 
-/** A figure file with a small box for each piece. Like the real ones, it has one sheet for what everybody needs, one for fights and, in the newer ones, one to run. */
+/** A figure file with a small box for each piece. Like the real ones, it has one sheet for what everybody needs, one for fights and, in the newer ones, one to run; and the same for each thing that is only worn. */
 function file(body: string, pixels: number, runs: boolean) {
   const actions = Object.entries(ACTIONS).filter(([action]) => runs || action !== 'run');
   const sheets = ['move', 'fight', ...(runs ? ['run'] : [])];
-  const art = (at: number) => ({
+  const all = ['', ...Object.keys(WORN).map((name) => `${name}.`)].flatMap((owner) => sheets.map((name) => owner + name));
+  const art = (at: number, owner = '') => ({
     frames: Object.fromEntries(actions.map(([action, [count, sheet]]) => [action, Array.from({ length: 8 }, () =>
-      Array.from({ length: count }, () => [sheets.indexOf(sheet), 0, 0, 10, 4, 15, 4 + at * 5]))])),
+      Array.from({ length: count }, () => [all.indexOf(owner + sheet), 0, 0, 10, 4, 15, 4 + at * 5]))])),
   });
   return {
     format: 'tilewright.figure/1', pixels, frame: [40, 50], feet: [20, FEET_AT],
-    sheets: sheets.map((name) => ({ size: [10, 4], color: `${body}.${pixels}.${name}.png` })),
+    sheets: all.map((name) => ({ size: [10, 4], color: `${body}.${pixels}.${name}.png` })),
     actions: Object.fromEntries(actions.map(([action, [count]]) => [action, { millis: Array.from({ length: count }, () => 100), mode: action === 'strike' ? 'once' : 'loop' }])),
-    rest: 'idle', places: SHAPES.map((name) => ({ name, plain: name })),
+    rest: 'idle', places: [...SHAPES.map((name) => ({ name, plain: name })), ...[...new Set(Object.values(WORN).map(({ place }) => place))].map((name) => ({ name }))],
     bodies: { [body]: { build: 'person', areas: ['leather'], art: art(0) } },
-    shapes: Object.fromEntries(SHAPES.map((name, at) => [name, { place: name, areas: ['cloth', 'cloth'], art: { person: art(at) } }])),
+    shapes: Object.fromEntries([
+      ...SHAPES.map((name, at) => [name, { place: name, areas: ['cloth', 'cloth'], art: { person: art(at) } }]),
+      ...Object.entries(WORN).map(([name, shape], at) => [name, { ...shape, areas: ['metal'], art: { person: art(at % 8, `${name}.`) } }]),
+    ]),
   };
 }
 
@@ -39,8 +49,20 @@ export const OUTFITS: Outfits = {
     woman: Array.from({ length: 16 }, (_, at) => ({ shirt: [`dye${at}`], gloves: [`dye${at}`] })),
   },
 };
+/** A few items, each in a colour of its own: 0x2000 and up. */
+export const LOOKS_FILE = {
+  version: 1,
+  colours: { metals: Object.fromEntries(['steel', 'iron', 'wood', 'silver', 'blue', 'gold', 'bronze', 'brown', 'white', 'linen'].map((name, at) => [name, `#${(0x2000 + at).toString(16).padStart(6, '0')}`])) },
+  bodies: { man: { shirt: [['shirt', 0, 1], ['sleeves', 0]] }, woman: { shirt: [['shirt', 1, 0], ['sleeves', 1]] } },
+  items: {
+    plate_mail: [['plate', 'steel']], chausses: [['greaves', 'iron']], leggings_plate: [['greaves', 'bronze']], dress: [['robe', 'blue']], robe_midnight: [['robe', 'silver']], cape: [['cloak', 'gold']],
+    helm: [['helmet', 'iron']], axe: [['axe', 'wood']], spear: [['spear', 'bronze']], bow: [['bow', 'brown']], buckler: [['shield', 'white']], coat: [['shirt', 'linen', 'brown']], high_boots: [['boots', 'brown']],
+    whip: [], crossbow: [], ring_gold: [],
+  },
+};
+export const COLOURS = { steel: 0x2000, iron: 0x2001, wood: 0x2002, silver: 0x2003, blue: 0x2004, gold: 0x2005, bronze: 0x2006, brown: 0x2007, white: 0x2008, linen: 0x2009 } as const;
 const release = (runs: boolean): FigureFiles => ({
-  files: { fine: { man: file('man', 2, runs), woman: file('woman', 2, runs) }, half: { man: file('man', 1, runs), woman: file('woman', 1, runs) } }, outfits: OUTFITS, base: 'http://test/figures/',
+  files: { fine: { man: file('man', 2, runs), woman: file('woman', 2, runs) }, half: { man: file('man', 1, runs), woman: file('woman', 1, runs) } }, outfits: OUTFITS, looks: readLooks(LOOKS_FILE), base: 'http://test/figures/',
 });
 /** `OLDER` is a release without pictures to run. */
 export const [FILES, OLDER] = [release(true), release(false)];
@@ -52,7 +74,7 @@ const SHEET = new Blob([new Uint8Array(PNG.sync.write(png))]);
 /** The library of the renderer over a store that keeps no more than which textures there are. `fails` names the sheets that cannot be loaded, `waits` those on their way. If it `breaks`, it refuses everything. */
 export function fakeFigures(bytes?: number, files = FILES) {
   const textures = new Set<number>();
-  const composed: { readonly id: number; readonly layers: readonly { readonly dyes?: readonly unknown[]; readonly parts: readonly unknown[] }[] }[] = [];
+  const composed: { readonly id: number; readonly layers: readonly { readonly dyes?: readonly ({ readonly color: number } | null)[]; readonly parts: readonly unknown[] }[] }[] = [];
   const store = ({ id }: { readonly id: number }) => {
     assert.ok(!textures.has(id), `texture ${id} is taken`);
     textures.add(id);
@@ -70,6 +92,7 @@ export function fakeFigures(bytes?: number, files = FILES) {
   const asked: string[] = [];
   const figures = new Figures(renderer, (id) => store({ id }), files, {
     ...(bytes !== undefined && { bytes }),
+    again: 5,
     async fetchSheet(address) {
       const name = address.slice(FILES.base.length);
       asked.push(name);

@@ -46,6 +46,11 @@ const MOST_STUDIES = 6;
 /** One place each is for choosing a target and for talking, two for trading, and some for shots and quick slots, which the server counts together with these. */
 export const MOST = MAXIMUM_ITEM_REQUESTS - 4 - HAND_REQUESTS;
 
+/** What others can see. */
+const SEEN: { readonly [One in Slot]?: NonNullable<Place['slot']> } = {
+  [Slot.CLOAK]: 'cloak', [Slot.BODY]: 'body', [Slot.LEGS]: 'legs', [Slot.FEET]: 'feet', [Slot.NECK]: 'neck',
+  [Slot.HEAD]: 'head', [Slot.HANDS]: 'hands', [Slot.SHIELD]: 'shield', [Slot.WEAPON]: 'weapon', [Slot.RANGED]: 'ranged',
+};
 const PLACES: readonly Place[] = ([
   [Slot.NECK, 'Amulet'], [Slot.HEAD, 'Helm'], [Slot.CLOAK, 'Cloak'],
   [Slot.WEAPON, 'Weapon'], [Slot.BODY, 'Armour'], [Slot.SHIELD, 'Shield'],
@@ -53,7 +58,7 @@ const PLACES: readonly Place[] = ([
   [Slot.RIGHT_RING, 'Right ring'], [Slot.LEGS, 'Trousers'], [Slot.LEFT_RING, 'Left ring'],
   [Slot.RANGED, 'Ranged'], [Slot.FEET, 'Boots'], [Slot.AMMUNITION, 'Ammunition'],
   [Slot.LIGHT, 'Light'], [Slot.TOOL, 'Tool'], [Slot.TALISMAN, 'Talisman'],
-] as const).map(([id, name]) => ({ id, name }));
+] as const).map(([id, name]) => ({ id, name, slot: SEEN[id] }));
 /** Places for what is held rather than worn. */
 const HELD: readonly Slot[] = [Slot.WEAPON, Slot.RANGED, Slot.AMMUNITION, Slot.TOOL];
 const fits = ({ fits }: Item, slot: number): boolean => fits === slot || (fits === Slot.RIGHT_RING && slot === Slot.LEFT_RING);

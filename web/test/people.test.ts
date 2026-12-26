@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { isDeepStrictEqual } from 'node:util';
 import type { World } from '@seraphinastudios/tilewright-render';
-import { fakeFigures, FEET_AT, FILES, OLDER, OUTFITS } from './fake-figures.ts';
+import { COLOURS, fakeFigures, FEET_AT, FILES, LOOKS_FILE, OLDER, OUTFITS } from './fake-figures.ts';
 import { FakeWorld, type Any } from './fake-world.ts';
 import { figureFiles, lookOf } from '../src/assets/figures.ts';
+import { partsOf, type Gear } from '../src/assets/looks.ts';
 import type { AnimationEntry } from '../src/assets/animations.ts';
 import { Cover } from '../src/world/cover.ts';
 import { tileKey, type MapObject, type MapState, type Tile } from '../src/world/map.ts';
@@ -44,10 +46,13 @@ function start(bytes?: number, files = FILES) {
   }, ANIMATIONS, new Cover(), new Mason((id) => ({ id }) as never), store.figures);
   let clock = 0;
   const show = (state: MapState, reset = false) => scene.apply({ state, reset: reset || scene.state === undefined, changed: new Map([...state.levels].map(([level, tiles]) => [level, new Set(tiles.keys())])), hits: [] }, new Set(), clock);
+  /** What the own character wears, as [slot, picture]. */
+  const own = { gear: undefined as Gear | undefined, shoots: false };
+  const wear = (...worn: (readonly [slot: string, picture: string])[]) => (own.gear = { parts: worn.flatMap(([slot, picture]) => partsOf(files.looks!, slot, picture)), conditions: [] });
   const frame = (others?: readonly Figure[], { passed = 16, zoom = 2, live = undefined as Live | undefined } = {}) => {
     clock += passed;
     scene.frame(clock, live, others);
-    scene.dress(clock, zoom);
+    scene.dress(clock, zoom, own.gear, own.shoots);
     world.submit();
     for (const { id, texture, animation } of world.objects.values()) for (const each of animation?.frames ?? [{ texture }]) {
       if (each.texture?.id >= 900_000) assert.ok(store.textures.has(each.texture.id), `object ${id} shows texture ${each.texture.id}, which is gone`);
@@ -58,11 +63,11 @@ function start(bytes?: number, files = FILES) {
     for (let calm = 0, left = 500; calm < 5 && left > 0; left -= 1) {
       frame(others, options);
       await new Promise((done) => setTimeout(done, 1));
-      calm = scene.pending === 0 ? calm + 1 : 0;
+      calm = scene.pending === 0 && !scene.dressing ? calm + 1 : 0;
     }
   };
   const people = () => [...world.objects.values()].filter((each) => each['rank'] === LIVING);
-  return { ...store, world, scene, show, frame, settle, people, faces, missing, at: (now: number) => { clock = now; }, now: () => clock };
+  return { ...store, world, scene, own, wear, show, frame, settle, people, faces, missing, at: (now: number) => { clock = now; }, now: () => clock };
 }
 const isNew = ({ animation, texture }: Any): boolean => (animation?.frames[0].texture ?? texture).id >= 1_000_000;
 const isOld = ({ animation, texture }: Any): boolean => (animation?.frames[0].texture ?? texture).id < 900;
@@ -648,20 +653,26 @@ test('no picture that shows is ever gone, with hardly any room and many who come
 });
 
 test('the files of the people are taken whole or not at all', async (context) => {
-  const answers: Record<string, unknown> = { man: FILES.files.fine.man, woman: FILES.files.fine.woman, 'man.half': FILES.files.half.man, 'woman.half': FILES.files.half.woman, outfits: OUTFITS };
+  const answers: Record<string, unknown> = { man: FILES.files.fine.man, woman: FILES.files.fine.woman, 'man.half': FILES.files.half.man, 'woman.half': FILES.files.half.woman, outfits: OUTFITS, looks: LOOKS_FILE };
   context.mock.method(console, 'warn', () => {});
   context.mock.method(globalThis, 'fetch', async (url: string) => {
     const found = answers[/figures\/(.*)\.json$/.exec(url)![1]!];
     // A site without them answers with its page.
     return found ? Response.json(found) : new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } });
   });
-  assert.deepEqual(await figureFiles('https://play.test/x?y'), { ...FILES, base: 'https://play.test/figures/' });
+  // Never `deepEqual` for whole files: to tell how two of them differ takes all memory.
+  assert.ok(isDeepStrictEqual(await figureFiles('https://play.test/x?y'), { ...FILES, base: 'https://play.test/figures/' }), 'the files as they are');
   answers['outfits'] = { ...OUTFITS, version: 2 };
-  assert.equal(await figureFiles('https://play.test/'), undefined, 'a new form of the lists');
+  assert.ok(await figureFiles('https://play.test/') === undefined, 'a new form of the lists');
   answers['outfits'] = OUTFITS;
   assert.ok(await figureFiles('https://play.test/'));
+  for (const looks of [{ ...LOOKS_FILE, version: 2 }, { ...LOOKS_FILE, items: { axe: [['axe', 'no such colour']] } }, undefined]) {
+    answers['looks'] = looks;
+    const { looks: _, ...rest } = FILES;
+    assert.ok(isDeepStrictEqual(await figureFiles('https://play.test/'), { ...rest, base: 'https://play.test/figures/' }), 'without the list of items there are people all the same');
+  }
   delete answers['woman'];
-  assert.equal(await figureFiles('https://play.test/'), undefined);
+  assert.ok(await figureFiles('https://play.test/') === undefined, 'the files of one body are missing');
 });
 
 test('files that never arrive do not keep the game from beginning', async (context) => {
@@ -669,6 +680,190 @@ test('files that never arrive do not keep the game from beginning', async (conte
   context.mock.method(globalThis, 'fetch', (_: string, { signal }: RequestInit = {}) => new Promise((_done, fail) => signal?.addEventListener('abort', () => fail(signal.reason))));
   // Such a clock alone does not keep the test running.
   const running = setTimeout(() => {}, 1000);
-  assert.equal(await figureFiles('https://play.test/', 20), undefined);
+  assert.ok(await figureFiles('https://play.test/', 20) === undefined, 'they take too long');
   clearTimeout(running);
+});
+
+/** What the own character shows: the action, which pictures it has, and the names of the colours of what it wears. Fails if it is not one of the new people. */
+function seen({ people, composed }: ReturnType<typeof start>) {
+  const own = people().find(({ tile: [x, y] }) => x === 0 && y === 0)!;
+  assert.ok(isNew(own), 'it shows');
+  const { texture, frame } = own['animation'].frames[0];
+  const { layers } = composed.find(({ id }) => id === texture.id)!;
+  const names = Object.entries(COLOURS);
+  const plain = layers.flatMap(({ dyes }) => dyes ?? []).filter((dye) => dye !== null && dye.color >= 256 && dye.color < 0x2000).length;
+  const worn = layers.flatMap(({ dyes }) => dyes ?? []).flatMap((dye) => names.filter(([, color]) => dye?.color === color).map(([name]) => name));
+  return { worn: [...new Set(worn)].sort().join(), plain, moments: layers[0]!.parts.length, size: Math.floor(texture.id / 1_000_000), wide: frame.width, texture: texture.id };
+}
+const INGO = (more: Parameters<typeof somebody>[1] = {}) => ({ '0,0': somebody('human_male', { name: 'Ingo', ...more }) });
+const PLATE = ['body', 'plate_mail.101'] as const;
+const pause = () => new Promise((done) => setTimeout(done, 1));
+/** The game has begun, and the own character stands there in its plain clothes. */
+async function dressed(...worn: (readonly [string, string])[]) {
+  const scene = start();
+  scene.show(place(INGO()));
+  if (worn.length > 0) scene.wear(...worn);
+  await scene.settle();
+  for (let i = 0; i < 20; i += 1) { scene.frame(); await pause(); }
+  /** Draws so many frames and tells what the own character wore in each, without repeating it. */
+  const go = async (count: number, options: Parameters<typeof scene.frame>[1] = {}, others?: readonly Figure[]) => {
+    const looks: string[] = [];
+    for (let i = 0; i < count; i += 1) {
+      scene.frame(others, options);
+      const { worn } = seen(scene);
+      if (looks.at(-1) !== worn) looks.push(worn);
+      await pause();
+    }
+    return looks;
+  };
+  return { ...scene, go, seen: () => seen(scene) };
+}
+
+test('the own character wears what it has on over its plain clothes, and nobody else does', async () => {
+  const { seen, wear, go, show, settle, people, composed } = await dressed();
+  const bare = seen();
+  assert.deepEqual([bare.worn, bare.plain], ['', 2], 'a shirt and trousers');
+  wear(PLATE, ['ring', 'ring_gold.101'], ['weapon', 'whip.101'], ['ammunition', 'arrow.101']);
+  assert.deepEqual(await go(30), ['', 'steel']);
+  assert.equal(seen().plain, 2, 'with both under it');
+  wear(PLATE, ['legs', 'chausses.101']);
+  assert.deepEqual([await go(30), seen().plain], [['steel', 'iron,steel'], 1], 'the trousers are gone');
+  wear(['body', 'coat.101']);
+  assert.deepEqual([await go(30), seen().plain], [['iron,steel', 'brown,linen'], 1], 'a coat instead of the shirt');
+  show(place({ ...INGO(), '2,2': somebody('human_male', { name: 'Ingo', target: { id: 5, friend: true } }) }));
+  await settle();
+  const other = people().find(({ tile: [x] }) => x === 2)!;
+  assert.ok(composed.find(({ id }) => id === other['animation'].frames[0].texture.id)!.layers.every(({ dyes }) => dyes!.every((dye) => dye === null || dye.color < 0x2000)));
+  wear();
+  assert.deepEqual(await go(30), ['brown,linen', '']);
+  assert.equal(seen().texture, bare.texture, 'and it is as it was');
+});
+
+test('while the pictures of something new are on their way the own character goes on in what it wore before', async () => {
+  for (const waits of ['move', 'run', 'fight']) {
+    const { rules, wear, go, seen, show, scene } = await dressed(['body', 'coat.101']);
+    wear(['body', 'coat.101'], ['weapon', 'axe.101']);
+    rules.waits = (name) => name === `man.2.axe.${waits}.png`;
+    assert.deepEqual(await go(40), ['brown,linen'], `without ${waits}`);
+    // It turns and strikes meanwhile, and does not stand there as if frozen.
+    const before = seen();
+    show(place(INGO({ direction: 2 })));
+    await go(5);
+    const turned = seen();
+    show(place(INGO({ animated: { speed: 1, direction: 2, flags: STRIKES, state: 0 } })));
+    await go(5);
+    assert.deepEqual([turned.texture !== before.texture, before.moments, seen().moments, seen().worn], [true, 4, 8, 'brown,linen']);
+    show(place(INGO()));
+    assert.ok(scene.dressing);
+    rules.waits = () => false;
+    assert.deepEqual(await go(60), ['brown,linen', 'brown,linen,wood']);
+  }
+});
+
+test('on a new map and at another zoom the own character keeps on what it wears', async () => {
+  const { rules, wear, go, show } = await dressed(PLATE, ['weapon', 'axe.101']);
+  show(place(INGO({ direction: 3 })), true);
+  assert.deepEqual(await go(10), ['steel,wood']);
+  // The death: it is somewhere else, and has less on.
+  rules.waits = (name) => name.includes('spear');
+  wear(PLATE, ['weapon', 'spear.101']);
+  assert.deepEqual(await go(5), ['steel,wood']);
+  show(place(INGO({ direction: 5 })), true);
+  assert.deepEqual(await go(20), ['steel,wood'], 'also if it was just changing');
+  rules.waits = (name) => name.startsWith('man.1.');
+  assert.deepEqual(await go(20, { zoom: 1 }), ['steel,wood']);
+  rules.waits = (name) => name.startsWith('man.1.plate.');
+  assert.deepEqual(await go(40, { zoom: 1 }), ['steel,wood'], 'the smaller plain clothes are there');
+  rules.waits = () => false;
+  assert.deepEqual(await go(60, { zoom: 1 }), ['steel,wood', 'bronze,steel']);
+  for (let i = 0; i < 40; i += 1) assert.deepEqual(await go(1, { zoom: 1 + (i % 2) }), ['bronze,steel']);
+});
+
+test('however often the own character changes, it always shows something that it had on as a whole', async () => {
+  const { wear, go, rules } = await dressed(PLATE);
+  const sets = [[PLATE], [['body', 'coat.1']], [['cloak', 'cape.1'], PLATE], [['weapon', 'axe.1'], ['shield', 'buckler.1']], [], [['cloak', 'robe_midnight.1'], ['body', 'dress.1']], [['head', 'helm.1'], ['weapon', 'spear.1']]] as const;
+  const whole = new Set(['steel', 'brown,linen', 'gold,steel', 'white,wood', '', 'silver', 'bronze,iron']);
+  rules.waits = (name) => name.includes('spear') || name.includes('robe');
+  const all = new Set<string>();
+  for (let i = 0; i < 300; i += 1) {
+    if (i === 200) rules.waits = () => false;
+    wear(...sets[(i * 5) % sets.length]!);
+    for (const look of await go(1 + (i % 4), { zoom: Math.floor(i / 50) % 2 === 1 ? 1 : 2 })) all.add(look);
+  }
+  assert.ok([...all].every((look) => whole.has(look)) && all.size > 3, [...all].join(' | '));
+  wear(['weapon', 'axe.1'], ['shield', 'buckler.1']);
+  assert.equal((await go(60)).at(-1), 'white,wood');
+});
+
+test('what cannot be loaded counts as not worn, and shows as soon as it can be', async () => {
+  const { rules, wear, go, seen, asked } = await dressed();
+  const { plain } = seen();
+  rules.fails = (name) => name === 'man.2.robe.run.png';
+  wear(['cloak', 'robe_midnight.1'], ['weapon', 'axe.1']);
+  assert.deepEqual(await go(40), ['', 'wood']);
+  assert.equal(seen().plain, plain, 'nobody loses the shirt over it');
+  const tries = asked.filter((name) => name.includes('robe.run')).length;
+  assert.ok(tries >= 2 && tries < 8, `asked ${tries} times, less and less often`);
+  rules.fails = () => false;
+  for (let i = 0; i < 300 && seen().worn === 'wood'; i += 1) assert.ok(['wood', 'silver,wood'].includes((await go(1))[0]!));
+  assert.equal(seen().worn, 'silver,wood');
+});
+
+test('with a full store the own character still gets what it puts on, and shows all the time', async () => {
+  // Room for a few strips only, all of which show.
+  const scene = start(40_000);
+  scene.show(place(INGO()));
+  await scene.settle();
+  const crowd = Array.from({ length: 12 }, (_, at) => other(at + 1, somebody('human_male', { name: `n${at}` }), (at % 6) - 3, 3));
+  for (let i = 0; i < 60; i += 1) { scene.frame(crowd); await pause(); }
+  assert.ok(scene.figures.state().fine.man.waitingForRoom > 0, 'it is full');
+  scene.wear(PLATE);
+  let at = 0;
+  for (; at < 400 && seen(scene).worn === ''; at += 1) { scene.frame(crowd); await pause(); }
+  assert.equal(seen(scene).worn, 'steel', `after ${at} frames`);
+});
+
+test('the bow shows for as long as the character shoots, and its pictures are there before', async () => {
+  const { own, go, asked, rules } = await dressed(['weapon', 'axe.1'], ['ranged', 'bow.1']);
+  assert.ok(asked.includes('man.2.bow.fight.png'));
+  rules.waits = () => true;
+  own.shoots = true;
+  assert.deepEqual(await go(15), ['brown'], 'at once');
+  own.shoots = false;
+  assert.deepEqual(await go(15), ['wood']);
+  rules.waits = () => false;
+});
+
+test('before the game begins the own character has everything on, and that is loaded before what others may need', async () => {
+  const scene = start();
+  scene.show(place({ ...INGO(), '2,2': somebody('human_female', { target: { id: 5, friend: true } }) }));
+  scene.wear(PLATE);
+  // While something is still missing of what it wears, nothing that others would need only later is asked for.
+  scene.rules.waits = (name) => name.includes('plate');
+  for (let i = 0; i < 40; i += 1) { scene.frame(); await pause(); }
+  assert.deepEqual([scene.scene.dressing, scene.asked.includes('woman.2.move.png'), scene.asked.includes('woman.2.run.png')], [true, true, false]);
+  scene.rules.waits = () => false;
+  let first: string | undefined;
+  for (let i = 0; i < 300; i += 1) {
+    scene.frame();
+    if (scene.scene.pending === 0 && !scene.scene.dressing) { first = seen(scene).worn; break; }
+    await pause();
+  }
+  assert.equal(first, 'steel');
+  for (let i = 0; i < 40; i += 1) { scene.frame(); await pause(); }
+  assert.ok(scene.asked.includes('woman.2.run.png'), 'and then it is');
+});
+
+test('somebody who puts on what looks the same has the same look', () => {
+  const { figures } = fakeFigures();
+  const plain = figures.look('man', 'Ingo');
+  const [first, second] = ['plate_mail.1', 'plate_mail.2'].map((picture) => figures.dressed('fine', plain, { parts: partsOf(FILES.looks!, 'body', picture), conditions: [] }, false));
+  assert.ok(first === second && first !== plain);
+});
+
+test('with a release that does not say what items look like everybody wears plain clothes', async () => {
+  const { looks: _, ...rest } = FILES;
+  const { figures } = fakeFigures(undefined, rest);
+  const plain = figures.look('man', 'Ingo');
+  assert.equal(figures.dressed('fine', plain, { parts: partsOf(FILES.looks!, 'body', 'plate_mail.1'), conditions: [] }, false), plain);
 });
