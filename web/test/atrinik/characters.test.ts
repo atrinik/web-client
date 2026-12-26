@@ -725,11 +725,13 @@ test('nothing that was under way makes a character stand up again that sits down
   wait();
   combat!.next(false);
   await settle();
-  wait();
-  hands!.shoot();
-  await settle();
-  const [target, shot] = server.asked.slice(-2).map(([, { request }]) => request as number) as [number, number];
-  // Both wait for their answers, and more waits behind them. The player walks, too.
+  for (const _ of [1, 2]) {
+    wait();
+    hands!.shoot();
+    await settle();
+  }
+  const [target, shot] = server.asked.slice(-3).map(([, { request }]) => request as number) as [number, number];
+  // All wait for their answers, and more waits behind them. The player walks, too.
   combat!.fight(true);
   hands!.shoot();
   moving.push(1, -1);
@@ -750,6 +752,31 @@ test('nothing that was under way makes a character stand up again that sits down
   moving.push(0, 0);
   moving.push(1, 0);
   assert.equal(moving.active, true);
+});
+
+test('a step, an attack, a shot and another place each end the wish to sit down', async (t) => {
+  const { app, server, enter, settle, pass } = await atList(t, (one) => (one.features = [...one.features, Feature.ITEMS, Feature.FIGHTING, Feature.RESTING]));
+  await enter();
+  const { combat, hands, moving, resting } = app.play.value as unknown as Play;
+  const endings: Record<string, () => void> = { nothing: () => {}, step: () => moving.push(1, 0), attack: () => combat!.fight(true), shot: () => hands!.shoot(), place: () => server.arrive('Mira') };
+  for (const [what, end] of Object.entries(endings)) {
+    const sits = () => server.asked.filter(([name, { down }]) => name === 'sit' && down === true).length;
+    const before = sits();
+    let request = 0;
+    server.instead = (number) => (request = number);
+    // Down, up, and down again as soon as the first is answered.
+    for (const _ of [1, 2, 3]) resting!.toggle();
+    await settle();
+    server.instead = (number) => server.line.say({ case: 'done', value: { request: number } });
+    end();
+    await pass(200);
+    server.instead = (number) => server.line.say({ case: 'done', value: { request: number } });
+    server.line.say({ case: 'done', value: { request } });
+    await settle();
+    assert.equal(sits() - before, what === 'nothing' ? 2 : 1, what);
+    moving.push(0, 0);
+    await pass(2000);
+  }
 });
 
 test('a server without items has no inventory', async (t) => {
