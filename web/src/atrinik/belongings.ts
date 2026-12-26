@@ -432,7 +432,7 @@ export class Belongings implements Inventory {
 
   #thing(item: Item, deeds: () => readonly Deed[]): Thing {
     const { id, count, worn, bag, isLit, curse } = item;
-    const details = this.#details.value.get(item) ?? this.#older.get(id);
+    const details = this.#told(item);
     return {
       id, count, deeds, name: nameOf(item), called: calledOf(item), face: this.#holder.face(item), facts: factsOf(item, details), text: details?.description.trim() ?? '',
       isUsed: worn !== Slot.UNSPECIFIED || isLit || (bag?.usedFor ?? 0) !== 0, isBad: curse !== Item_Curse.UNSPECIFIED,
@@ -441,6 +441,9 @@ export class Belongings implements Inventory {
       isComing: !details && item.copper === 0n, study: () => this.#study(item),
     };
   }
+
+  /** What is known of an item, or was before it changed. */
+  #told(item: Item): ItemDetails | undefined { return this.#details.value.get(item) ?? this.#older.get(item.id); }
 
   #study(item: Item): void {
     if (this.#studied.has(item) || this.#waiting.size >= MOST_STUDIES || item.copper > 0n) return;
@@ -504,7 +507,7 @@ export class Belongings implements Inventory {
   /** For what can be dyed, as soon as the server has told that. */
   #dyeing(item: Item): readonly Deed[] {
     const { dyes } = this.#holder;
-    return dyes && takesDye(this.#details.value.get(item)) ? [{ id: 'dye', label: 'Dye…', title: 'Choose a dye and see how it looks', run: () => dyes({ item: item.id }) }] : [];
+    return dyes && takesDye(this.#told(item)) ? [{ id: 'dye', label: 'Dye…', title: 'Choose a dye and see how it looks', run: () => dyes({ item: item.id }) }] : [];
   }
 
   #bagging(item: Item, group: ItemGroup): Deed {

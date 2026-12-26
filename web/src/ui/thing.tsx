@@ -76,7 +76,7 @@ export function Details({ name, facts, text, children }: { name: string; facts: 
 
 /** So long buttons wait at most. */
 const WAIT_MS = 500;
-/** Buttons that come together with what is still looked up, which would push them from under the pointer. Once there, they stay. */
+/** Buttons that show together with what is still looked up, which would push them from under the pointer. They have their room from the start, and once there, they stay. */
 export function Settled({ thing, children }: { thing: Pick<Thing, 'isComing'>; children: ComponentChildren }) {
   const [isThere, isLate] = [useRef(false), useSignal(false)];
   useEffect(() => {
@@ -84,7 +84,7 @@ export function Settled({ thing, children }: { thing: Pick<Thing, 'isComing'>; c
     return () => clearTimeout(timer);
   }, []);
   if (!thing.isComing || isLate.value) isThere.current = true;
-  return isThere.current ? <>{children}</> : null;
+  return <div class={isThere.current ? 'settled' : 'settled waits'}>{children}</div>;
 }
 
 /** A thing with all that can be done with it. */

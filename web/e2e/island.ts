@@ -136,11 +136,13 @@ const open = async (page: Page) => {
 /** Uses something in the inventory, by its button. */
 async function use(page: Page, thing: RegExp): Promise<void> {
   const inventory = await open(page);
+  const chosen = Date.now();
   await inventory.getByRole('button', { name: thing }).first().click();
   const button = page.locator('.details').getByRole('button', { name: 'Use', exact: true });
-  // The buttons wait for the description, which would push them away otherwise.
+  // The buttons wait for the description, which would push them away otherwise, but not for ever.
   await button.waitFor();
-  assert.ok(await page.locator('.details p').count() > 0, 'a button came before the description');
+  const isEarly = Date.now() - chosen < 450;
+  assert.ok(!isEarly || await page.locator('.details p').count() > 0, 'a button came before the description');
   await button.click();
   await page.waitForTimeout(700);
 }
