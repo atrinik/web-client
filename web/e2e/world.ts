@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import type { Page } from 'playwright-core';
 import account from '../test/local-account.json' with { type: 'json' };
-import { atMost, BROWSERS, command, go, pageWith, point, screenshots, still, where } from './local.ts';
+import { atMost, BROWSERS, command, go, pageWith, point, screenshots, secret, still, where } from './local.ts';
 
 const out = screenshots(process.argv[2] ?? 'e2e/screenshots');
 atMost(100_000);
@@ -23,7 +23,7 @@ async function enter(query: Readonly<Record<string, string>>): Promise<Page> {
   await page.getByRole('button', { name: 'Local test server' }).click();
   const logIn = async () => {
     await page.fill('[name=account]', account.account);
-    await page.fill('[name=password]', account.password);
+    await secret(page, 'password', account.password);
   };
   await logIn();
   const play = page.getByRole('button', { name: account.character });
@@ -42,7 +42,7 @@ async function enter(query: Readonly<Record<string, string>>): Promise<Page> {
   if (unknown) {
     await page.getByRole('button', { name: 'New account' }).click();
     await logIn();
-    await page.fill('[name=again]', account.password);
+    await secret(page, 'again', account.password);
     await page.getByRole('button', { name: 'Create account' }).click();
     await page.getByRole('button', { name: 'Half-elf' }).click();
     await page.getByLabel('Character name').fill(account.character);

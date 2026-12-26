@@ -229,6 +229,11 @@ class AtrinikConnection implements Connection {
         this.#send(message(request));
         return request;
       } : undefined,
+      act: this.#fights ? ({ case: what, value }) => {
+        const request = this.#requests += 1;
+        this.#send({ case: what, value: { ...value, request } } as Sent);
+        return request;
+      } : undefined,
     });
     void this.#pack!.then((pack) => {
       if (this.#over) return;
@@ -401,17 +406,19 @@ class AtrinikConnection implements Connection {
 
   /** What the server says about the character. */
   #tell(message: ItemMessage | FightMessage | TalkMessage | TradeMessage): void {
-    const { inventory: things, combat, condition, talk, trade, journal } = this.#play!;
+    const { inventory: things, combat, condition, hands, talk, trade, journal } = this.#play!;
     const inventory = things!;
     switch (message.case) {
-      case 'own': return condition!.receive(message.value);
+      case 'own':
+        hands!.receive(message.value);
+        return condition!.receive(message.value);
       case 'targeted': return combat!.targeted(message.value);
       case 'died': return this.#play!.died(message.value.by);
       case 'inventory': return inventory.inventory(message.value);
       case 'contents': return inventory.contents(message.value);
       case 'closed': return inventory.closed(message.value.thing);
       case 'reading': return inventory.reading(message.value);
-      case 'done': return void (combat?.answered(message.value.request) || talk?.answered(message.value.request) || trade?.answered(message.value.request) || inventory.answered(message.value.request));
+      case 'done': return void (combat?.answered(message.value.request) || hands?.answered(message.value.request) || talk?.answered(message.value.request) || trade?.answered(message.value.request) || inventory.answered(message.value.request));
       case 'itemDetails': return void inventory.answered(message.value.request, message.value);
       case 'speech': return talk!.speech(message.value);
       case 'talkEnded': return talk!.ended();
@@ -526,7 +533,7 @@ class AtrinikConnection implements Connection {
   }
 
   #denied({ request, reason, retrySeconds }: Refused): void {
-    if (this.#play?.combat?.denied(request, reason) || this.#play?.talk?.denied(request, reason) || this.#play?.trade?.denied(request, reason) || this.#play?.inventory?.denied(request, reason)) return;
+    if (this.#play?.combat?.denied(request, reason) || this.#play?.hands?.denied(request, reason) || this.#play?.talk?.denied(request, reason) || this.#play?.trade?.denied(request, reason) || this.#play?.inventory?.denied(request, reason)) return;
     const wish = this.#wish;
     if (!wish || wish.request !== request) return;
     this.#wish = undefined;

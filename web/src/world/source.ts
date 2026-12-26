@@ -26,6 +26,8 @@ export interface Figure extends Omit<Live, 'jump'> {
   readonly canBeAttacked?: boolean;
   /** The player can talk to them, which a sign tells. */
   readonly canTalk?: boolean;
+  /** It flies, so high above the ground in art pixels, and is there and gone at once. */
+  readonly flies?: number;
   /** The same one for as long as they look the same. */
   readonly object: MapObject;
 }

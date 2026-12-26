@@ -65,13 +65,16 @@ test('a thing of a piece stands where the same one of a Classic server does', ()
       player: { x: 0, y: 0, level: 0, subLayer: 0 }, position: [0, 0], levels: new Map([[0, new Map([[tileKey(1, 1), tile]])]]),
     };
     scene.apply({ state, reset: true, changed: new Map(), hits: [] }, new Set(), 0);
-    const [{ tile: at, footprint, pivot, offset }] = [...world.objects.values()] as [Any];
-    return { at, footprint, pivot, offset };
+    const [{ tile: at, footprint, pivot, offset, rotation }] = [...world.objects.values()] as [Any];
+    return { at, footprint, pivot, offset, ...(rotation && { rotation }) };
   };
   // Classic names each part, of which the last one has the picture.
   const theirs: MapObject = { layer: LayerKind.WALL, face: ours!.object.face, flags: 0, align: 5, part: 0x10 };
   assert.deepEqual(drawn(ours!.object), { at: [1, 1], footprint: [1, 2], pivot: [24 + 4, 50], offset: [5, 0] });
   assert.deepEqual(drawn(ours!.object), drawn(theirs));
+  // Both count degrees anticlockwise, and Tilewright clockwise.
+  const [turned] = one({ things: [{ layer: 'wall', fields: { image: 'wall', rotation_degrees: 20 } }] }).shown;
+  assert.equal(drawn(turned!.object).rotation, -20);
 });
 
 test('several things of a kind get layers above each other', () => {
@@ -872,4 +875,38 @@ test('a slower character is told by the server and foreseen by the page', () => 
   assert.equal(world.walkable!.speed, 4);
   see(world, { tick: 2, speed: { fromStep: 1, speed: 2 } });
   assert.equal(world.walkable!.speed, 2);
+});
+
+// What flies.
+test('an arrow flies from one to the other and is gone, turned along its way', () => {
+  const { world, around } = yard([0, 0]);
+  const flying = () => world.others(around.now).filter(({ flies }) => flies !== undefined);
+  world.fight(message<Fight>({ case: 'fight', value: { tick: 3, shots: [
+    { from: position(0, 4.5, 6.5), to: position(0, 12.5, 6.5), ticks: 10, animation: 'rat' }, { from: position(0, 4.5, 6.5), to: position(0, 4.5, 2.5), ticks: 5, image: 'slime.1' },
+  ] } }));
+  assert.deepEqual(flying().map(({ level, x, y, who, object }) => [level, x, y, who, object.animated?.direction]), [[0, 4, 6, undefined, 4], [0, 4, 6, undefined, undefined]]);
+  const keys = flying().map(({ key }) => key);
+  assert.equal(new Set(keys).size, 2);
+  assert.ok(keys.every((key) => key >= 2 ** 40), 'none has the key of a person');
+  around.now += 125;
+  assert.deepEqual(flying().map(({ x, y }) => [x, y]), [[6, 6], [4, 4]]);
+  around.now += 125;
+  assert.deepEqual(flying().map(({ x, y, key }) => [x, y, key]), [[8, 6, keys[0]]], 'the shorter one has arrived');
+  around.now += 250;
+  assert.deepEqual(flying(), []);
+});
+
+test('nobody jumps forward to shoot or cast, and nothing flies on in a new place', () => {
+  const { world, around } = yard([0, 0]);
+  around.now = 1000;
+  world.see(comesTo(9, 8.5, 9.5));
+  world.see(comesTo(10, 8.5, 11.5, 'guard'));
+  const people = () => world.others(around.now).filter(({ flies }) => flies === undefined).map(({ x, y, object }) => [x, y, object.animated!.flags]);
+  people();
+  world.fight(message<Fight>({ case: 'fight', value: { tick: 3, acts: [{ thing: 9, kind: Act_Kind.SHOOT }, { thing: 10, kind: Act_Kind.CAST }], shots: [{ from: position(0, 4.5, 6.5), to: position(0, 12.5, 6.5), ticks: 200, animation: 'rat' }] } }));
+  around.now += 125;
+  assert.deepEqual(people(), [[8, 9, 0], [8, 11, 2]], 'only one with pictures of a strike shows them');
+  world.arrived(arrived(0, 10.5, 10.5));
+  world.fill();
+  assert.deepEqual(world.others(around.now), []);
 });

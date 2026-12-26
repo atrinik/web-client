@@ -1,0 +1,674 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { World } from '@seraphinastudios/tilewright-render';
+import { fakeFigures, FEET_AT, FILES, OLDER, OUTFITS } from './fake-figures.ts';
+import { FakeWorld, type Any } from './fake-world.ts';
+import { figureFiles, lookOf } from '../src/assets/figures.ts';
+import type { AnimationEntry } from '../src/assets/animations.ts';
+import { Cover } from '../src/world/cover.ts';
+import { tileKey, type MapObject, type MapState, type Tile } from '../src/world/map.ts';
+import { Scene } from '../src/world/scene.ts';
+import type { Figure, Live } from '../src/world/source.ts';
+import { Mason } from '../src/world/walls.ts';
+
+const NAMES = ['', 'human_male', 'human_female', 'half_elf_male', 'half_elf_female', 'dwarf_male', 'dwarf_female', 'thelra_male', 'thelra_female', 'guard', 'constructor'];
+/** Every animation has one face for all: a hundred more than its number. */
+const ANIMATIONS: AnimationEntry[] = NAMES.map((name, at) => ({ name, facings: 25, faces: Array.from({ length: 25 }, () => 100 + at) }));
+const [LIVING, EFFECT] = [5, 6];
+const [MOVES, STRIKES] = [1, 2];
+const somebody = (animation: string, { direction = 6, flags = 0, ...more }: Partial<MapObject> & { direction?: number } = {}): MapObject =>
+  ({ layer: LIVING, face: NAMES.indexOf(animation), flags: 0, animated: { speed: 1, direction, flags, state: 0 }, ...more });
+const FLOOR: MapObject = { layer: 0, face: 1, flags: 0 };
+const tile = (...objects: MapObject[]): Tile => ({
+  height: 0, fog: false, light: [0], local: [0], occluder: { bits: 0, sides: 0, down: 0 }, objects: new Map([FLOOR, ...objects].map((each) => [each.layer, each])),
+});
+/** The player is at 0,0 of level 0, on ground of 17 by 17 tiles. */
+const place = (people: Record<string, MapObject> = {}, levels = [0]): MapState => ({
+  generation: 1, info: { name: '', music: '', weather: '', region: '', regionId: '', path: '' }, width: 17, height: 17, player: { x: 0, y: 0, level: 0, subLayer: 0 }, position: [0, 0],
+  levels: new Map(levels.map((level) => [level, new Map(Array.from({ length: 17 * 17 }, (_, at) => {
+    const [x, y] = [at % 17 - 8, Math.floor(at / 17) - 8];
+    const who = level === 0 ? people[`${x},${y}`] : undefined;
+    return [tileKey(x, y), tile(...(who ? [who] : []))];
+  }))])),
+});
+
+/** A scene with people. A frame asks for their pictures and then checks that every one that shows is there, as the renderer does. */
+function start(bytes?: number, files = FILES) {
+  const store = fakeFigures(bytes, files);
+  const world = new FakeWorld();
+  const missing = new Set<number>();
+  const faces = new Set<number>();
+  const scene = new Scene(world as unknown as World, {
+    get: (face) => { faces.add(face); return missing.has(face) ? undefined : { texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 60 } }; },
+    loading: (face) => missing.has(face), outline: () => undefined, pieces: () => undefined, name: () => 'x',
+  }, ANIMATIONS, new Cover(), new Mason((id) => ({ id }) as never), store.figures);
+  let clock = 0;
+  const show = (state: MapState, reset = false) => scene.apply({ state, reset: reset || scene.state === undefined, changed: new Map([...state.levels].map(([level, tiles]) => [level, new Set(tiles.keys())])), hits: [] }, new Set(), clock);
+  const frame = (others?: readonly Figure[], { passed = 16, zoom = 2, live = undefined as Live | undefined } = {}) => {
+    clock += passed;
+    scene.frame(clock, live, others);
+    scene.dress(clock, zoom);
+    world.submit();
+    for (const { id, texture, animation } of world.objects.values()) for (const each of animation?.frames ?? [{ texture }]) {
+      if (each.texture?.id >= 900_000) assert.ok(store.textures.has(each.texture.id), `object ${id} shows texture ${each.texture.id}, which is gone`);
+    }
+  };
+  /** Draws until nothing is on its way. */
+  const settle = async (others?: readonly Figure[], options: { passed?: number; zoom?: number; live?: Live } = {}) => {
+    for (let calm = 0, left = 500; calm < 5 && left > 0; left -= 1) {
+      frame(others, options);
+      await new Promise((done) => setTimeout(done, 1));
+      calm = scene.pending === 0 ? calm + 1 : 0;
+    }
+  };
+  const people = () => [...world.objects.values()].filter((each) => each['rank'] === LIVING);
+  return { ...store, world, scene, show, frame, settle, people, faces, missing, at: (now: number) => { clock = now; }, now: () => clock };
+}
+const isNew = ({ animation, texture }: Any): boolean => (animation?.frames[0].texture ?? texture).id >= 1_000_000;
+const isOld = ({ animation, texture }: Any): boolean => (animation?.frames[0].texture ?? texture).id < 900;
+const other = (key: number, object: MapObject, x = 2, y = 2, level = 0): Figure => ({ key, who: key, level, x, y, object, ...(object.name && { label: object.name }) });
+
+test('a name always gives the same skin, hair and clothes, as the content says', () => {
+  const picks = (body: 'man' | 'woman', name: string) => {
+    const { dyes, parts } = lookOf(OUTFITS, body, name);
+    return [dyes![0], parts!.map(({ shape, dyes }) => [shape, dyes![0]])];
+  };
+  // The three examples of `docs/FIGURES.md` in atrinik/content: porcelain with blond hair and the outfit 9, dark with 14, and dark with 4.
+  assert.deepEqual(picks('woman', 'Ingrid'), [1, [['hair', 15], ['shirt', 256 + 9], ['gloves', 256 + 9]]]);
+  const [borin, asta] = [picks('man', 'Borin'), picks('woman', 'Ásta')] as [any, any];
+  assert.deepEqual([borin[0], borin[1][1], borin[1][2]], [6, ['shirt', 256 + 14], ['trousers', 256 + 14]]);
+  assert.deepEqual([asta[0], asta[1][1]], [6, ['shirt', 256 + 4]]);
+  assert.deepEqual(picks('man', 'BORIN'), borin, 'however it is written');
+});
+
+test('humans and half-elves are new people, and all others keep their pictures', async () => {
+  const { show, settle, people, faces } = start();
+  show(place(Object.fromEntries(NAMES.slice(1).map((name, at) => [`${at - 5},2`, somebody(name, { target: { id: at + 1, friend: true } })]))));
+  await settle();
+  assert.deepEqual(people().map(isNew), [true, true, true, true, false, false, false, false, false, false]);
+  assert.deepEqual([101, 102, 103, 104].filter((face) => faces.has(face)), [], 'and nobody loads the old ones for nothing');
+  assert.deepEqual(new Set(people().slice(0, 4).map(({ animation }) => Math.floor(animation.frames[0].texture.id / 1_000_000))), new Set([1, 2]), 'men and women');
+});
+
+test('what flies past people is a thing, whatever its pictures are called', async () => {
+  const { show, settle, world } = start();
+  const living = somebody('human_male');
+  const flying: MapObject = { ...living, layer: EFFECT };
+  show(place());
+  await settle([other(1, living), { ...other(2, flying, 3), flies: 24 }]);
+  const at = (x: number) => [...world.objects.values()].find(({ rank, tile }) => rank !== 0 && tile[0] === x)!;
+  assert.deepEqual([isNew(at(2)), isNew(at(3)), isOld(at(3))], [true, false, true]);
+  assert.deepEqual([at(3)['z'] - at(2)['z'], at(3)['alpha'] ?? 1], [24, 1], 'it is above the ground, and there at once');
+});
+
+test('without pictures of people everybody looks as before', () => {
+  const world = new FakeWorld();
+  const scene = new Scene(world as unknown as World, { get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 60 } }), loading: () => false, outline: () => undefined, pieces: () => undefined, name: () => 'x' },
+    ANIMATIONS, new Cover(), new Mason((id) => ({ id }) as never));
+  scene.apply({ state: place({ '1,1': somebody('human_male') }), reset: true, changed: new Map(), hits: [] }, new Set(), 0);
+  scene.dress(16, 2);
+  assert.deepEqual([scene.pending, [...world.objects.values()].filter(({ rank }) => rank === LIVING).map(({ texture }) => texture.id)], [0, [101]]);
+});
+
+test('people face where the server says, and the viewer without a direction', async () => {
+  const { show, settle, people } = start();
+  const all8 = place(Object.fromEntries(Array.from({ length: 10 }, (_, direction) => [`${direction - 5},1`, somebody('human_male', { direction, target: { id: direction + 1, friend: true } })])));
+  show(all8);
+  await settle();
+  const all = people();
+  // Equal looks on the same side share their picture.
+  const texture = (direction: number) => all.find(({ tile: [x] }) => x === direction - 5)!['animation'].frames[0].texture.id;
+  assert.equal(new Set(Array.from({ length: 8 }, (_, at) => texture(at + 2))).size, 8);
+  assert.deepEqual([texture(0), texture(1)], [texture(5), texture(5)], '5 on the wire is south-east, towards the viewer');
+});
+
+test('the feet are in the middle of the tile, and shadow, name and offset do not move with the pictures', async () => {
+  const { show, settle, world, scene } = start();
+  show(place());
+  const [calm, wild] = [somebody('human_male', { name: 'Borin' }), somebody('human_male', { name: 'Borin', flags: STRIKES })];
+  const look = (object: MapObject) => [other(1, object, 2.25, 2)];
+  const seen = () => {
+    const each = [...world.objects.values()].find(({ rank }) => rank === LIVING)!;
+    return { ...each, up: (each['animation'].frames[0].pivot[1] - (FEET_AT - 2)) * each['scale'][1], spot: [...scene.labels()][0]!.spot };
+  };
+  await settle(look(calm));
+  const before = seen() as Any;
+  // The strip is cut two pixels above its highest piece, at 4.
+  assert.deepEqual([before['up'], before['scale'], before['offset'], before['tile']], [12, [0.5, 0.5], [6, 3], [2, 2]]);
+  assert.ok(before['contact'] && before['shadow']);
+  await settle(look(wild));
+  const after = seen() as Any;
+  assert.equal(after['animation'].frames.length, 8, 'a strike');
+  for (const name of ['up', 'scale', 'offset', 'shadow', 'contact', 'spot']) assert.deepEqual(after[name], before[name], name);
+  await settle(look(calm), { zoom: 1 });
+  const small = seen() as Any;
+  assert.deepEqual([small['up'], small['scale'], Math.floor(small['animation'].frames[0].texture.id / 1_000_000)], [12, [1, 1], 3], 'the half-size set at zoom 1');
+  assert.deepEqual([small['shadow'], small['spot']], [before['shadow'], before['spot']]);
+});
+
+test('somebody who is larger stands on the same place', async () => {
+  const { show, settle, people } = start();
+  show(place({ '1,1': somebody('human_male', { zoom: [200, 200] }) }));
+  await settle();
+  const [{ scale, animation }] = people() as [Any];
+  assert.deepEqual([scale, (animation.frames[0].pivot[1] - (FEET_AT - 2)) * scale[1]], [[1, 1], 12]);
+});
+
+test('a strike begins with its first picture, however long the page is open, and is finished', async () => {
+  const { show, settle, frame, people, at, now } = start();
+  show(place());
+  const [calm, wild] = [somebody('human_male'), somebody('human_male', { flags: STRIKES })];
+  await settle([other(1, calm)]);
+  await settle([other(1, wild)]);
+  await settle([other(1, calm)], { passed: 100 });
+  /** The picture that the renderer shows of a loop. */
+  const picture = () => {
+    const { frames, phaseMillis = 0, mode } = people()[0]!['animation'];
+    assert.ok(Number.isInteger(phaseMillis) && phaseMillis >= 0 && mode === undefined);
+    const length = frames.reduce((sum: number, { millis }: Any) => sum + millis, 0);
+    let left = (now() + phaseMillis) % length;
+    return [frames.length, frames.findIndex(({ millis }: Any) => (left -= millis) < 0)];
+  };
+  for (const clock of [1_000_007, 2_345_678]) {
+    at(clock - 10);
+    frame([other(1, wild)], { passed: 10 });
+    const seen = [picture()];
+    // The server says it for a moment only.
+    for (let i = 0; i < 7; i += 1) {
+      frame([other(1, calm)], { passed: 63 });
+      seen.push(picture());
+    }
+    assert.deepEqual(seen, Array.from({ length: 8 }, (_, at) => [8, at]));
+    frame([other(1, calm)], { passed: 63 });
+    assert.equal(picture()[0], 4, 'and then they stand');
+  }
+  at(3_000_000);
+  frame([other(1, wild)]);
+  for (let i = 0; i < 8; i += 1) frame([other(1, wild)], { passed: 63 });
+  assert.deepEqual(picture(), [8, 0], 'whoever goes on striking begins the next one');
+});
+
+const kinds = (seen: readonly (readonly [string, number])[]) => seen.map(([kind]) => kind).filter((kind, at, all) => kind !== all[at - 1]);
+/** What the first of the people does, and which picture of it shows. How many were put together with that one tells which strip it is from. */
+function deed({ people, composed }: Pick<ReturnType<typeof start>, 'people' | 'composed'>): readonly [string, number] {
+  const { frames } = people()[0]!['animation'];
+  const { texture, frame } = frames[0];
+  const { length } = composed.find(({ id }) => id === texture.id)!.layers[0]!.parts;
+  return [frames.length > 1 ? 'idle' : { 8: 'walk', 12: 'run' }[length]!, Math.round(frame.x / frame.width)];
+}
+
+/** Somebody of the new server, moved from frame to frame. Tells which pictures of steps showed: how many their round has, and which one it was. */
+async function walks(files = FILES) {
+  const scene = start(undefined, files);
+  scene.show(place());
+  const walker = somebody('human_female', { flags: MOVES });
+  await scene.settle([other(1, walker, 0, 2)]);
+  let x = 0;
+  /** At so many tiles a second for so many frames of 10 ms. With `every` they get on only in each second or third of them. */
+  const go = async (pace: number, frames: number, every = 1) => {
+    const seen: (readonly [string, number])[] = [];
+    for (let i = 0; i < frames; i += 1) {
+      if (i % every === every - 1) x = (x + (pace * every) / 100) % 6;
+      scene.frame([other(1, walker, x, 2)], { passed: 10 });
+      const next = deed(scene);
+      if (seen.at(-1)?.join() !== next.join()) seen.push(next);
+      await new Promise((done) => setTimeout(done, 0));
+    }
+    return seen;
+  };
+  // The first time, the pictures have to be made.
+  await go(1, 30);
+  await go(6, 30);
+  await go(0, 30);
+  return { ...scene, go, x: (to = x) => (x = to) };
+}
+
+test('steps go with the way: nobody walks on the spot, and whoever is quicker takes quicker steps', async () => {
+  const { go } = await walks();
+  assert.deepEqual(kinds(await go(0, 20)), ['idle'], 'the server says that they move, but they do not');
+  await go(1, 10);
+  const slow = await go(1, 160);
+  assert.ok(slow.length >= 16 && slow.length <= 17, `two rounds of eight pictures on 1.6 tiles, not ${slow.length}`);
+  assert.ok(slow.every(([kind, at], i) => kind === 'walk' && (i === 0 || at === (slow[i - 1]![1] + 1) % 8)), 'one after the other');
+  await go(5, 60);
+  const quick = await go(5, 136);
+  assert.ok(quick.length >= 24 && quick.length <= 25, `two rounds of twelve pictures on 6.8 tiles, not ${quick.length}`);
+  assert.ok(quick.every(([kind, at], i) => kind === 'run' && (i === 0 || at === (quick[i - 1]![1] + 1) % 12)));
+  const most = await go(20, 90);
+  assert.ok(most.length >= 24 && most.length <= 25, `not more than a round in 0.45 s, or nobody could see the steps: ${most.length} pictures in 0.9 s`);
+  assert.deepEqual(kinds(await go(0, 20)), ['run', 'idle'], 'whoever stops does not walk first');
+});
+
+test('whoever is fast runs, with a margin, and the same foot stays in front', async () => {
+  const { go } = await walks();
+  assert.deepEqual(kinds(await go(3, 100)), ['walk'], 'not yet');
+  const up = await go(5, 60);
+  assert.deepEqual(kinds(up), ['walk', 'run']);
+  const at = up.findIndex(([kind]) => kind === 'run');
+  const [before, after] = [up[at - 1]![1] / 8, up[at]![1] / 12];
+  const apart = Math.abs(before - after);
+  assert.ok(Math.min(apart, 1 - apart) <= 1 / 8, `from ${before} to ${after} of a round`);
+  assert.deepEqual(kinds(await go(1.7, 100)), ['run'], 'still');
+  assert.deepEqual(kinds(await go(1.3, 100)), ['run', 'walk']);
+  await go(0, 20);
+  assert.deepEqual(kinds(await go(2.4, 100, 3)), ['idle', 'walk'], 'frames without any way between the steps make nobody faster');
+  await go(4, 60, 3);
+  assert.deepEqual(kinds(await go(4, 100, 3)), ['run'], 'or slower');
+});
+
+test('nobody runs before they have walked 1.5 tiles, and whoever is fast does right after that', async () => {
+  const { go } = await walks();
+  // At 6.8 tiles a second that takes 0.22 seconds.
+  assert.deepEqual(kinds(await go(6.8, 22)), ['walk']);
+  assert.deepEqual(kinds(await go(6.8, 3)), ['run']);
+});
+
+test('whoever runs goes on running after a pause without frames', async () => {
+  for (const pace of [3.4, 6.8]) {
+    const { frame, go, x } = await walks();
+    await go(pace, 100);
+    // The page hangs for a second, and they are more than three tiles further.
+    frame([other(1, somebody('human_female', { flags: MOVES }), x() + pace, 2)], { passed: 1000 });
+    x(x() + pace);
+    assert.deepEqual(kinds(await go(pace, 60)), ['run'], `at ${pace} tiles a second`);
+  }
+});
+
+test('whoever runs goes on running while the smaller pictures are on their way', async () => {
+  const { go, rules, frame, people, composed, x } = await walks();
+  await go(6.8, 60);
+  rules.waits = (name) => name.startsWith('woman.1.');
+  for (let i = 0; i < 40; i += 1) {
+    frame([other(1, somebody('human_female', { flags: MOVES }), x(x() + 0.07), 2)], { passed: 10, zoom: 1 });
+    assert.equal(deed({ people, composed })[0], 'run');
+    await new Promise((done) => setTimeout(done, 0));
+  }
+});
+
+test('until the pictures to run are there people walk, and in the right direction', async () => {
+  for (const rule of ['waits', 'fails'] as const) {
+    const scene = start();
+    scene.rules[rule] = (name) => name.includes('run');
+    scene.show(place());
+    await scene.settle([other(1, somebody('human_male'))]);
+    let x = -6;
+    const go = async (way: number, direction: number) => {
+      for (let i = 0; i < 40; i += 1) {
+        scene.frame([other(1, somebody('human_male', { direction, flags: MOVES }), (x += way * 0.1), 2)]);
+        await new Promise((done) => setTimeout(done, 1));
+      }
+      return [deed(scene)[0], scene.people()[0]!['animation'].frames[0].texture.id];
+    };
+    const [there, back, again] = [await go(1, 4), await go(-1, 8), await go(1, 4)];
+    assert.deepEqual([there[0], back[0]], ['walk', 'walk'], rule);
+    assert.notEqual(back[1], there[1], 'another picture after the turn');
+    assert.deepEqual(again, there);
+    if (rule === 'fails') continue;
+    scene.rules.waits = () => false;
+    assert.equal((await go(-1, 8))[0], 'run', 'as soon as they have arrived');
+  }
+});
+
+/** Somebody of the live server, who gets a tile further, or `way`, each time after so many milliseconds. Tells what they did in each frame. */
+async function glides(way: readonly [number, number], times: readonly number[]) {
+  const scene = start();
+  const who = somebody('human_male', { target: { id: 7, friend: true } });
+  const at = (tiles: number) => place({ [[-6 + tiles * way[0], -6 + tiles * way[1]].join()]: { ...who } });
+  scene.show(at(0));
+  await scene.settle();
+  const seen: (readonly [string, number])[] = [];
+  for (const [tiles, time] of [...times, 700].entries()) {
+    if (tiles > 0) scene.show(at(tiles));
+    for (let passed = 0; passed < time; passed += 12.5) {
+      scene.frame(undefined, { passed: 12.5 });
+      seen.push(deed(scene));
+      await new Promise((done) => setTimeout(done, 0));
+    }
+  }
+  return seen;
+}
+
+test('on the live server nobody runs for a single step, but whoever hurries on does', async () => {
+  for (const way of [[1, 0], [1, 1]] as const) {
+    assert.deepEqual(kinds(await glides(way, [100])), ['idle', 'walk', 'idle'], `one step of ${way}`);
+    assert.deepEqual(kinds(await glides(way, [100, ...Array(5).fill(800)])), Array.from({ length: 13 }, (_, at) => (at % 2 ? 'walk' : 'idle')), 'one now and then');
+    assert.deepEqual(kinds(await glides(way, [100, ...Array(11).fill(250)])), ['idle', 'walk', 'run', 'idle'], 'on and on');
+  }
+  // A tile takes two ticks of the server or three, and with an uneven connection it seems to be one or four at times. That is close to the pace at which people begin to run.
+  for (const times of [[250, 375], [250, 250, 375], [250, 375, 375], [250, 375, 250, 500, 125, 375]]) {
+    assert.deepEqual(kinds(await glides([1, 0], [100, ...Array.from({ length: 12 }, (_, at) => times[at % times.length]!)])), ['idle', 'walk', 'run', 'idle'], `once, and not back and forth: ${times}`);
+  }
+});
+
+test('a round of the run takes no longer than 0.7 seconds, and no less than 0.45', async () => {
+  const { go } = await walks();
+  await go(6, 60);
+  // At 4.9 tiles a second a round covers all of its 3.4 tiles for the first time.
+  for (const [pace, round] of [[3.2, 0.7], [4.5, 0.7], [4.9, 3.4 / 4.9], [6.8, 0.5], [7.5, 3.4 / 7.5], [12, 0.45]] as const) {
+    await go(pace, 60);
+    const seen = await go(pace, 210);
+    const due = (2.1 / round) * 12;
+    assert.ok(seen.every(([kind]) => kind === 'run') && Math.abs(seen.length - due) <= 1.5, `${seen.length} pictures and not ${due.toFixed(1)} at ${pace} tiles a second`);
+  }
+});
+
+test('whoever runs faster or slower, turns back or is suddenly elsewhere goes on with the next picture', async () => {
+  const { go } = await walks();
+  await go(6, 60);
+  let last = (await go(6, 10)).at(-1)!;
+  // With a pace below zero they go back. Every 6 tiles they are put back to the start, which is no way.
+  for (const pace of [2.5, 6.8, 2.5, 20, 3.2, 4.5, 3.2, -6.8, 6.8, -3.2]) {
+    for (const next of await go(pace, 40)) {
+      assert.equal(next[0], 'run');
+      assert.ok(next[1] === last[1] || next[1] === (last[1] + 1) % 12, `from ${last[1]} to ${next[1]} at ${pace} tiles a second`);
+      last = next;
+    }
+  }
+  assert.deepEqual(kinds(await go(0, 20)), ['run', 'idle']);
+  const again = await go(6, 60);
+  assert.deepEqual(kinds(again), ['walk', 'run'], 'and after standing they set out as before');
+  assert.ok(again.every(([, at]) => Number.isInteger(at)));
+});
+
+test('with a release that has no pictures to run everybody walks', async () => {
+  const { go, scene, asked } = await walks(OLDER);
+  const quick = await go(6.8, 160);
+  assert.deepEqual([kinds(quick), scene.pending], [['walk'], 0]);
+  assert.ok(quick.length >= 39 && quick.length <= 42, `a round in 0.32 s at most: ${quick.length} pictures in 1.6 s`);
+  assert.deepEqual(asked.filter((name) => name.startsWith('woman')).sort(), ['woman.2.fight.png', 'woman.2.move.png']);
+});
+
+test('on a slow device, too, people walk and do not slide', async () => {
+  const { show, settle, frame, people } = start();
+  show(place());
+  const walker = somebody('human_female', { flags: MOVES });
+  let x = -6;
+  await settle([other(1, walker, x, 2)]);
+  const seen: number[] = [];
+  // Five frames a second at the full pace of the new server.
+  for (let i = 0; i < 9; i += 1) {
+    frame([other(1, walker, (x += 1.36), 2)], { passed: 200 });
+    seen.push(people()[0]!['animation'].frames.length);
+  }
+  assert.deepEqual(seen.slice(2), Array(7).fill(1));
+});
+
+test('on the live server people walk while they glide from tile to tile', async () => {
+  const { show, settle, frame, people } = start();
+  const who = somebody('human_male', { target: { id: 7, friend: true } });
+  show(place({ '1,1': who }));
+  await settle();
+  show(place({ '2,1': { ...who } }));
+  const counts = new Set<number>();
+  for (let i = 0; i < 12; i += 1) {
+    frame();
+    counts.add(people()[0]!['animation'].frames.length);
+  }
+  assert.ok(counts.has(1), 'a picture of a step');
+  await settle(undefined, { passed: 100 });
+  assert.deepEqual([people().length, people()[0]!['animation'].frames.length, people()[0]!['tile']], [1, 4, [2, 1]]);
+});
+
+test('the own character walks where the player steers it, with the name at rest above the head', async () => {
+  const { show, settle, frame, people, scene } = start();
+  show(place({ '0,0': somebody('human_male', { name: 'Ingo' }) }));
+  const live = (x: number) => ({ level: 0, x, y: 0, jump: 0, label: 'Ingo' });
+  await settle([], { live: live(0) });
+  const label = () => [...scene.labels()].map(({ key, text }) => [key, text]);
+  assert.deepEqual([people().length, isNew(people()[0]!), label().length], [1, true, 1]);
+  const height = [...scene.labels()][0]!.spot.height;
+  const seen = new Set<number>();
+  for (let i = 1; i <= 25; i += 1) {
+    frame([], { live: live(i / 60) });
+    seen.add(people()[0]!['animation'].frames.length);
+    assert.equal([...scene.labels()][0]!.spot.height, height);
+  }
+  assert.ok(seen.has(1), 'steps');
+  await settle([], { live: live(25 / 60), passed: 50 });
+  assert.equal(people()[0]!['animation'].frames.length, 4);
+});
+
+test('before the game begins the pictures to stand and walk of both bodies are waited for, and those to run and strike follow', async () => {
+  const { rules, scene, frame, settle, asked, figures } = start();
+  rules.waits = (name) => name.startsWith('woman');
+  for (let i = 0; i < 20; i += 1) {
+    frame();
+    await new Promise((done) => setTimeout(done, 1));
+  }
+  assert.deepEqual([scene.pending > 0, asked.sort()], [true, ['man.2.move.png', 'woman.2.move.png']]);
+  rules.waits = () => false;
+  await settle();
+  for (let i = 0; i < 20; i += 1) {
+    frame();
+    await new Promise((done) => setTimeout(done, 1));
+  }
+  assert.deepEqual([scene.pending, asked.sort()], [0, ['man.2.fight.png', 'man.2.move.png', 'man.2.run.png', 'woman.2.fight.png', 'woman.2.move.png', 'woman.2.run.png']], 'and nothing for zoom 1');
+  assert.equal(figures.state().fine.man.sheets, 3);
+});
+
+test('a game that begins without those pictures, as they take too long, shows the old ones after a while', async () => {
+  const { rules, show, frame, people, figures, scene } = start();
+  rules.waits = () => true;
+  show(place({ '1,1': somebody('human_male') }));
+  for (let i = 0; i < 300; i += 1) frame();
+  assert.deepEqual([people().map(isOld), people().map(isNew), scene.pending], [[false], [false], 2]);
+  figures.opened = true;
+  for (let i = 0; i < 190; i += 1) frame();
+  assert.deepEqual([people().map(isOld), scene.pending], [[true], 0]);
+  rules.waits = () => false;
+});
+
+test('without the pictures of a body its people show the old ones at once', async () => {
+  const { rules, show, settle, people } = start();
+  rules.fails = (name) => name.startsWith('woman');
+  show(place({ '1,1': somebody('human_female', { target: { id: 1, friend: true } }), '2,2': somebody('human_male', { target: { id: 2, friend: true } }) }));
+  await settle();
+  assert.deepEqual(people().map(({ animation }) => animation.frames[0].texture.id === 102), [true, false]);
+  assert.deepEqual(people()[0]!['animation'].frames[0].pivot, [24, 60], 'where the old picture always stood');
+});
+
+test('while the pictures to stand cannot be loaded people show the old ones at once, though those to strike are there', async () => {
+  const { rules, show, settle, frame, people } = start();
+  rules.fails = (name) => name === 'woman.2.move.png';
+  show(place());
+  await settle([]);
+  for (let i = 0; i < 20; i += 1) {
+    frame([]);
+    await new Promise((done) => setTimeout(done, 1));
+  }
+  for (let i = 0; i < 3; i += 1) frame([other(1, somebody('human_female', { name: 'Ingrid' }))]);
+  assert.deepEqual(people().map(isOld), [true]);
+});
+
+test('the own character shows in every frame, also on a new map and with others who wait', async () => {
+  const { show, settle, frame, people } = start();
+  const own = (direction: number) => ({ '0,0': somebody('human_male', { name: 'Ingo', direction }) });
+  show(place(own(4)));
+  await settle();
+  show(place({ ...own(5), ...Object.fromEntries(Array.from({ length: 12 }, (_, at) => [`${at - 6},2`, somebody('human_male', { name: `n${at}`, target: { id: at + 1, friend: true } })])) }), true);
+  for (let i = 0; i < 30; i += 1) {
+    frame(undefined, { passed: 100 });
+    assert.ok(isNew(people().find(({ tile: [x, y] }) => x === 0 && y === 0)!), `frame ${i}`);
+  }
+});
+
+test('people keep their look when the server marks their name, and get another one with another name', async () => {
+  const { show, settle, people } = start();
+  const texture = async (name: string) => {
+    show(place({ '1,1': somebody('human_male', { name, target: { id: 1, friend: true } }) }));
+    await settle();
+    return people()[0]!['animation'].frames[0].texture.id;
+  };
+  const borin = await texture('Borin');
+  for (const name of ['Borin [AFK]', 'Borin [OP]', 'Borin [OP] [AFK]']) assert.equal(await texture(name), borin, name);
+  assert.notEqual(await texture('Ingo'), borin);
+});
+
+test('the size that does not show keeps little', async () => {
+  const { show, settle, figures } = start();
+  show(place({ '1,1': somebody('human_male') }));
+  await settle();
+  const { library } = figures.wear('fine', figures.look('man', '')).wardrobe;
+  const most = library.maximumBytes;
+  await settle(undefined, { zoom: 1 });
+  assert.ok(library.maximumBytes <= most / 8);
+  await settle();
+  assert.equal(library.maximumBytes, most);
+});
+
+test('the pictures can be let go of after the renderer broke down', async () => {
+  const { show, settle, figures, rules, asked } = start();
+  show(place({ '1,1': somebody('human_male') }));
+  await settle();
+  rules.breaks = true;
+  figures.destroy();
+  rules.breaks = false;
+  const before = asked.length;
+  figures.wear('half', figures.look('man', '')).figure.strip('idle', 1);
+  figures.work('half');
+  assert.equal(asked.length, before, 'and nothing is loaded any more');
+});
+
+test('whoever gets no picture for three seconds shows the old one, the own character sooner, and nobody goes back to it', async () => {
+  const { show, settle, frame, people, composed, figures, faces, missing } = start();
+  await settle();
+  // From now on nothing new can be made, as when the store is full.
+  const before = composed.length;
+  const state = figures.state().fine.man.bytes;
+  assert.ok(before > 0 && state > 0);
+  const { library } = figures.wear('fine', figures.look('man', '')).wardrobe;
+  const work = library.work.bind(library);
+  (library as { work: unknown }).work = () => {};
+  const other1 = { '1,1': somebody('human_male', { name: 'Borin', target: { id: 1, friend: true } }), '0,0': somebody('human_male', { name: 'Ingo' }) };
+  show(place(other1));
+  const old = () => people().map((each) => [each['tile'][0], isOld(each)]).sort();
+  frame();
+  assert.deepEqual(old(), [[0, false], [1, false]]);
+  missing.add(101);
+  for (let i = 0; i < 10; i += 1) frame();
+  assert.deepEqual([old(), faces.has(101)], [[[0, false], [1, false]], true], 'the old picture has to arrive as well');
+  missing.delete(101);
+  frame();
+  assert.deepEqual(old(), [[0, true], [1, false]]);
+  for (let i = 0; i < 160; i += 1) frame();
+  assert.deepEqual(old(), [[0, true], [1, false]]);
+  // A tab in the background draws no frames for a while.
+  frame(undefined, { passed: 60_000 });
+  assert.deepEqual(old(), [[0, true], [1, false]]);
+  for (let i = 0; i < 10; i += 1) frame();
+  assert.deepEqual(old(), [[0, true], [1, true]]);
+  (library as { work: unknown }).work = work;
+  await settle();
+  assert.deepEqual(people().map(isNew), [true, true]);
+  // Another direction without a picture shows the one before it.
+  (library as { work: unknown }).work = () => {};
+  show(place({ ...other1, '1,1': somebody('human_male', { direction: 3, name: 'Borin', target: { id: 1, friend: true } }) }));
+  for (let i = 0; i < 400; i += 1) frame();
+  assert.deepEqual(people().map(isNew), [true, true]);
+});
+
+test('a newcomer fades in from the first picture on', async () => {
+  const { show, settle, frame, people, rules } = start();
+  show(place());
+  await settle([]);
+  rules.waits = () => true;
+  const small = { zoom: 1 };
+  frame([], small);
+  for (let i = 0; i < 30; i += 1) frame([other(1, somebody('human_male'))], small);
+  const [waiting] = people() as [Any];
+  assert.deepEqual([isNew(waiting), waiting['alpha']], [false, 0], 'the smaller pictures are on their way');
+  rules.waits = () => false;
+  const seen: number[] = [];
+  for (let i = 0; i < 100 && seen.at(-1) !== 1; i += 1) {
+    frame([other(1, somebody('human_male'))], small);
+    if (isNew(people()[0]!)) seen.push(people()[0]!['alpha']);
+    await new Promise((done) => setTimeout(done, 1));
+  }
+  assert.ok(seen[0]! < 0.2 && seen.at(-1) === 1, `from ${seen[0]} to ${seen.at(-1)}`);
+});
+
+test('at another zoom people keep their pictures until those of the other size are there', async () => {
+  const { show, settle, frame, people, rules, figures } = start();
+  show(place({ '1,1': somebody('human_male') }));
+  await settle();
+  const size = () => Math.floor(people()[0]!['animation'].frames[0].texture.id / 1_000_000);
+  rules.waits = () => true;
+  for (let i = 0; i < 400; i += 1) {
+    frame(undefined, { zoom: i % 7 === 0 ? 2 : 1 });
+    assert.equal(size(), 1);
+  }
+  rules.waits = () => false;
+  await settle(undefined, { zoom: 1 });
+  for (let i = 0; i < 50 && size() === 1; i += 1) {
+    frame(undefined, { zoom: 1 });
+    await new Promise((done) => setTimeout(done, 1));
+  }
+  assert.equal(size(), 3);
+  assert.ok(figures.state().half.man.strips > 0);
+});
+
+test('a name that the pictures do not have draws nothing in its place', async () => {
+  const { figures, frame, settle, composed } = start();
+  await settle();
+  const look = { body: 'man', dyes: [1], parts: [{ shape: 'sword_flaming', place: 'sword', dyes: [2] }, { shape: '__proto__' }, { shape: 'No name!' }, { shape: 'boots', dyes: [3] }] } as const;
+  const { figure } = figures.wear('fine', look);
+  figure.strip('idle', 1);
+  frame();
+  assert.deepEqual(composed.at(-1)!.layers.length, 2, 'the body and the boots');
+});
+
+test('no picture that shows is ever gone, with hardly any room and many who come, go, fade, turn, walk, change level and size', async () => {
+  // Room for a handful: one strip of eight pictures takes about 12 kB.
+  const { show, frame, scene, textures, figures, people } = start(60_000);
+  let seed = 7;
+  const random = (below: number) => { seed = (seed * 48271) % 2147483647; return seed % below; };
+  const levels = [0, 1];
+  show(place({}, levels));
+  const kinds = NAMES.slice(1, 6);
+  const crowd = new Map<number, { x: number; y: number; level: number; object: MapObject }>();
+  let [key, most, news, clear] = [0, 0, 0, 0];
+  for (let i = 0; i < 1500; i += 1) {
+    if (crowd.size < 40 && random(3) === 0) crowd.set((key += 1), { x: random(14) - 7, y: random(14) - 7, level: random(2), object: somebody(kinds[random(5)]!, { name: `n${random(30)}` }) });
+    for (const [who, each] of crowd) {
+      if (random(120) === 0) crowd.delete(who);
+      if (random(20) === 0) each.object = somebody(kinds[random(5)]!, { direction: random(10), flags: random(4), name: each.object.name! });
+      if (random(200) === 0) each.level = 1 - each.level;
+      if (random(3) === 0) each.x = Math.max(-7, Math.min(7, each.x + (random(9) - 4) / 20));
+    }
+    // Others live on the tiles, as on the live server, and glide.
+    if (i % 9 === 0) show(place(Object.fromEntries(Array.from({ length: 12 }, (_, at) => [`${random(3) + at - 6},${random(3)}`, somebody(kinds[random(5)]!, { direction: random(10), flags: random(4), name: `t${at}`, target: { id: 1000 + at, friend: true } })])), i % 90 === 0 ? [0] : levels), i % 400 === 0);
+    frame([...crowd].map(([who, { object, x, y, level }]) => other(who, object, x, y, level)), { zoom: Math.floor(i / 100) % 3 === 1 ? 1 : 2, passed: random(40) });
+    most = Math.max(most, figures.state().fine.man.bytes);
+    news += people().filter(isNew).length;
+    clear += scene.pending > 0 ? 1 : 0;
+    if (i % 10 === 0) await new Promise((done) => setTimeout(done, 0));
+  }
+  assert.ok(most <= 60_000 && news > 5000 && clear > 100, `${most} bytes, ${news} new people, ${clear} frames with somebody waiting`);
+  assert.ok([...textures].some((id) => id > 1_000_100), 'and many pictures were made');
+});
+
+test('the files of the people are taken whole or not at all', async (context) => {
+  const answers: Record<string, unknown> = { man: FILES.files.fine.man, woman: FILES.files.fine.woman, 'man.half': FILES.files.half.man, 'woman.half': FILES.files.half.woman, outfits: OUTFITS };
+  context.mock.method(console, 'warn', () => {});
+  context.mock.method(globalThis, 'fetch', async (url: string) => {
+    const found = answers[/figures\/(.*)\.json$/.exec(url)![1]!];
+    // A site without them answers with its page.
+    return found ? Response.json(found) : new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } });
+  });
+  assert.deepEqual(await figureFiles('https://play.test/x?y'), { ...FILES, base: 'https://play.test/figures/' });
+  answers['outfits'] = { ...OUTFITS, version: 2 };
+  assert.equal(await figureFiles('https://play.test/'), undefined, 'a new form of the lists');
+  answers['outfits'] = OUTFITS;
+  assert.ok(await figureFiles('https://play.test/'));
+  delete answers['woman'];
+  assert.equal(await figureFiles('https://play.test/'), undefined);
+});
+
+test('files that never arrive do not keep the game from beginning', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  context.mock.method(globalThis, 'fetch', (_: string, { signal }: RequestInit = {}) => new Promise((_done, fail) => signal?.addEventListener('abort', () => fail(signal.reason))));
+  // Such a clock alone does not keep the test running.
+  const running = setTimeout(() => {}, 1000);
+  assert.equal(await figureFiles('https://play.test/', 20), undefined);
+  clearTimeout(running);
+});

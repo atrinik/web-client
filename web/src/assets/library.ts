@@ -4,6 +4,7 @@ import { Colors } from './colors.ts';
 import { check, decode } from './pixels.ts';
 import { parseRegion, type Region } from './region.ts';
 import { isFace, NO_ART, packedPlace, parseFaces, type ArtIndex, type FaceEntry } from './art.ts';
+import { figureFiles, type FigureFiles } from './figures.ts';
 import { Missing, type Files } from './files.ts';
 import { MATERIALS, wallKinds, type Kinds } from '../world/kinds.ts';
 
@@ -41,6 +42,8 @@ export class Library {
   readonly animations: readonly AnimationEntry[];
   readonly index: ArtIndex;
   readonly colors: Colors;
+  /** The new pictures of people, where the page has them. */
+  readonly figures: FigureFiles | undefined;
   /** What the pictures of walls and roofs show, where the page has the table that tells it. */
   readonly kinds: Kinds | undefined;
   readonly #regions = new Map<string, Promise<RegionMap>>();
@@ -53,9 +56,10 @@ export class Library {
   readonly #arrived = signal(0);
   #gone = false;
 
-  constructor(client: Files, faces: readonly FaceEntry[], animations: readonly AnimationEntry[], index: ArtIndex, load = own, kinds?: Kinds) {
+  constructor(client: Files, faces: readonly FaceEntry[], animations: readonly AnimationEntry[], index: ArtIndex, load = own, kinds?: Kinds, figures?: FigureFiles) {
     this.kinds = kinds;
     this.#own = load;
+    this.figures = figures;
     this.client = client;
     this.faces = faces;
     this.animations = animations;
@@ -65,10 +69,10 @@ export class Library {
   }
 
   static async load(client: Files): Promise<Library> {
-    const [faces, animations, index, kinds] = await Promise.all([
-      client.text('bmaps').then(parseFaces), client.text('anims').then(parseAnimations), artIndex(), wallKinds(MATERIALS),
+    const [faces, animations, index, figures, kinds] = await Promise.all([
+      client.text('bmaps').then(parseFaces), client.text('anims').then(parseAnimations), artIndex(), figureFiles(location.href), wallKinds(MATERIALS),
     ]);
-    return new Library(client, faces, animations, index, own, kinds);
+    return new Library(client, faces, animations, index, own, kinds, figures);
   }
 
   /** The map of a region by its short name. What fails is asked for again the next time. */

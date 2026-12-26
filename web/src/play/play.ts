@@ -8,10 +8,10 @@ import type { Condition } from './condition.ts';
 import type { Effect } from './effects.ts';
 import type { Exploration } from './exploration.ts';
 import type { Inventory } from './inventory.ts';
-import type { Item, Items } from './items.ts';
+import type { Items } from './items.ts';
 import type { Journal } from './journal.ts';
 import type { Party } from './party.ts';
-import type { Stats } from './stats.ts';
+import type { Crafts, QuickSlots, Shooting } from './quick.ts';
 import type { NoticeSignal, Reading, Talk } from './talk.ts';
 import type { Trade } from './trade.ts';
 
@@ -56,13 +56,6 @@ export interface Combat {
 
 /** The last start of the time that every action shares, in the time of `performance.now()`. */
 export interface Cooldown { readonly since: number; readonly seconds: number }
-
-/** What waits for the end of that time. */
-export interface Firing {
-  /** The item. */
-  readonly waiting: ReadonlySignal<number | undefined>;
-  cancel(): void;
-}
 
 /** What the line for typing accepts. */
 export interface Typing {
@@ -111,25 +104,17 @@ interface Always {
 interface Abilities {
   /** How the character is, as the windows show it. */
   readonly condition: Condition;
-  /** The same as Classic tells it, which the quick slots and the spells still need. */
-  readonly stats: ReadonlySignal<Stats>;
   readonly effects: { readonly now: ReadonlySignal<readonly Effect[]> };
   readonly combat: Combat;
   /** The last one, which may be over. All actions share it. */
   readonly cooldown: ReadonlySignal<Cooldown | undefined>;
-  readonly firing: Firing;
-  /** The readied bow, rod, wand or thrown weapon, or 0. */
-  readonly ranged: number;
-  /** Shoots with it: at the target, or ahead without one. */
-  shoot(): void;
+  readonly shooting: Shooting;
+  readonly slots: QuickSlots;
+  readonly crafts: Crafts;
   /** What the player carries, wears and can reach, as the windows show it. */
   readonly inventory: Inventory;
-  /** The same as Classic tells it, which the quick slots and the spells still need. */
+  /** The same as Classic tells it, for links to things and for maps that the player has. */
   readonly items: Items;
-  /** Uses what is in a quick slot. */
-  quick(item: Item): void;
-  /** Whether a press on a quick slot casts or shoots. */
-  fires(item: Item): boolean;
   readonly exploration: Exploration;
   readonly party: Party;
   readonly talk: Talk;

@@ -177,6 +177,9 @@ export class Talks implements Talk {
     else this.#end();
   }
 
+  /** Whoever is to be talked to next is not wanted any more. */
+  forget(): void { this.#next = undefined; }
+
   #end(): void {
     this.#speech = undefined;
     this.#wait({ request: this.#hall.end(), what: 'end', name: '' });

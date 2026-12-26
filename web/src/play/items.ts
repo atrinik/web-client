@@ -2,9 +2,6 @@ import type { ReadonlySignal, Signal } from '@preact/signals';
 import { Stat, type Stats } from './stats.ts';
 
 export const GROUND = 0;
-/** Quick slots in a row, and rows; one row shows. */
-export const QUICK_SLOTS = 8;
-export const QUICK_ROWS = 4;
 export const Flag = { WORN: 1, UNPAID: 2, MAGICAL: 4, CURSED: 8, DAMNED: 16, LOCKED: 64, TRAPPED: 128, TWO_HANDED: 256 } as const;
 export const Type = { REGION_MAP: 7, SPELL: 29, SKILL: 43, SKILL_ITEM: 52, POISON: 105, FORCE: 114, CONTAINER: 122 } as const;
 

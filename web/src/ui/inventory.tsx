@@ -6,7 +6,7 @@ import { has, type Having } from '../play/play.ts';
 import { change, settings } from '../settings.ts';
 import { carry } from './drag.ts';
 import { Icon } from './icon.tsx';
-import { QuickChoice } from './items.tsx';
+import { QuickChoice } from './quick.tsx';
 import { letGo, Window } from './parts.tsx';
 import { About, amount, Amount, Details, leaveField, look, Slots } from './thing.tsx';
 import { onSecond } from './twice.ts';
@@ -19,7 +19,7 @@ const LIST_PX = 90;
 const REFUSED_MS = 6000;
 
 /** Lets the player drag things to the quick slots, where there are any. */
-const carrying = (play: Around['play']) => (has(play, 'items') ? (event: PointerEvent, id: number) => carry(event, play.items, id) : undefined);
+const carrying = (play: Around['play']) => (has(play, 'slots') ? (event: PointerEvent, id: number) => carry(event, play.slots, { kind: 'item', id }) : undefined);
 
 /** The places on the body, what is in them and what could be. */
 function Worn({ play, library }: Around) {
@@ -170,7 +170,7 @@ export function InventoryWindow({ play, library, close }: Around & { close: () =
           {spare.length > 0 && <Slots label={`Bags for ${shelf.name.toLowerCase()}`} things={spare} library={library} chosen={undefined} choose={(id) => (chosen.value = id)} />}
         </Details>
       )}
-      {thing && <About key={thing.id} thing={thing}>{has(play, 'items') && <QuickChoice play={play} id={thing.id} />}</About>}
+      {thing && <About key={thing.id} thing={thing}>{has(play, 'slots') && <QuickChoice play={play} what={{ kind: 'item', id: thing.id }} />}</About>}
       {money && <Purse money={money} load={load} />}
     </>
   );

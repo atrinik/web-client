@@ -37,6 +37,10 @@ client is not a source for this repository.
   Atrinik's roofs.
 - The rock of the caves (`web/src/assets/rock.ts`) is drawn the same way, under
   the same licence, without any of Atrinik's art.
+- The pictures of people that play.atrinik.com serves come from releases of
+  `atrinik/content`, with their credits; which skin, hair and clothes go with a name
+  is documented there. They are not in this repository, and the tests
+  use made-up boxes.
 - Which shape a picture of a wall, a roof or a cave slope stands for comes from a table in
   releases of `atrinik/content`, documented there in `docs/WALL_KINDS.md`. It is not in this
   repository; the tests use a short one of their own.

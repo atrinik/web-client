@@ -5,12 +5,10 @@ import { letter, takesKeys } from '../controls.ts';
 import { pressBeside } from '../fingers.ts';
 import type { Version } from '../net/version.ts';
 import { has, type Having, type Play } from '../play/play.ts';
-import { Stat } from '../play/stats.ts';
 import { CharacterWindow, Companions, Me } from './character.tsx';
 import { Cooling, EffectsBar } from './effects.tsx';
-import { QUICK_ROWS, QUICK_SLOTS } from '../play/items.ts';
+import { QUICK_ROWS, QUICK_SLOTS } from '../play/quick.ts';
 import { InventoryWindow, Nearby, Refused } from './inventory.tsx';
-import { QuickSlots, SkillsWindow } from './items.tsx';
 import { JournalWindow } from './journal.tsx';
 import { Fresh, Log } from './log.tsx';
 import { MapWindow, MiniMap } from './map.tsx';
@@ -18,6 +16,7 @@ import { Menu, windowsOf, type Shown } from './menu.tsx';
 import { Bar, keyOf } from './parts.tsx';
 import { PartyWindow } from './party.tsx';
 import { phone } from './phone.ts';
+import { CraftsWindow, QuickBar } from './quick.tsx';
 import type { RichContext } from './rich.tsx';
 import { DialogueWindow, HelpWindow, Notice, PageWindow } from './talk.tsx';
 import { SettingsWindow } from './settings.tsx';
@@ -32,6 +31,8 @@ const DARK_MS = 2400;
 
 /** What is said as a trade opens comes so soon after it. */
 const TOGETHER_MS = 500;
+/** Two presses of a number so soon after another mean the same. */
+const TWICE_MS = 400;
 
 /** Holds the canvas, which belongs to the game and not to the page. */
 function World({ play }: { play: Play }) {
@@ -85,10 +86,9 @@ function Announcement({ play }: { play: Play }) {
 }
 
 function Actions({ play }: { play: Play }) {
-  const { combat } = play;
-  const [target, stats, waiting] = [combat?.target.value, play.stats?.value, play.firing?.waiting.value];
-  const waits = waiting !== undefined && waiting === play.ranged;
-  const ranged = (stats?.get(Stat.RANGED_WEAPON) ?? 0) !== 0 || (stats?.get(Stat.AMMUNITION) ?? 0) !== 0;
+  const { combat, shooting } = play;
+  const target = combat?.target.value;
+  const waits = shooting?.waits ?? false;
   if (!combat && !play.use) return null;
   return (
     <div class="actions panel" role="toolbar" aria-label="Actions">
@@ -96,7 +96,7 @@ function Actions({ play }: { play: Play }) {
       {combat && <button title="Target the nearest enemy (X)" onClick={() => combat.next(false)}>Next enemy</button>}
       {play.greet && target && target.kind !== 'enemy' && target.canTalk !== false && <button title="Walk there and talk (T)" onClick={() => play.greet?.()}>Talk</button>}
       {combat && target && target.kind !== 'friend' && <button onClick={() => combat.attackTarget()}>Attack</button>}
-      {play.shoot && ranged && <button class={waits ? 'waiting' : ''} title={waits ? 'Shoots as soon as you can. Press again to take it back' : 'Shoot at the target (R)'} onClick={() => play.shoot?.()}>Shoot<Cooling play={play} /></button>}
+      {shooting?.isReady && <button class={waits ? 'waiting' : ''} title={waits ? `Shoots as soon as you can${shooting.cancel ? '. Press again to take it back' : ''}` : 'Shoot at the target (R)'} onClick={() => shooting.shoot()}>Shoot<Cooling play={play} /></button>}
       {play.use && <button title="Use what you stand on (F)" onClick={() => play.use?.()}>Use</button>}
     </div>
   );
@@ -106,7 +106,7 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
   const open = useSignal<Shown>('');
   const draft = useSignal('');
   const input = useRef<HTMLInputElement>(null);
-  const { talk, reading, items, combat, firing, party, inventory } = play;
+  const { talk, reading, items, combat, shooting, slots, party, inventory } = play;
   const [page, dialogue, stall] = [reading?.page.value ?? inventory?.page?.value, talk?.dialogue.value, play.trade?.stall.value];
   /** The trade waits behind another window in its place. */
   const trades = stall !== undefined && !page && ['', 'map', 'chat', 'more'].includes(open.value);
@@ -185,32 +185,36 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
     open.value = 'chat';
   };
   useEffect(() => {
+    let answered = -Infinity;
     const keys = (event: KeyboardEvent) => {
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || takesKeys(event.target)) return;
       const key = letter(event);
       const digit = /^Digit([1-8])$/.exec(event.code)?.[1];
-      // Only answers of servers that have no quick slots under these keys meanwhile.
+      // Numbers are for the answers of a talk while it has some, and the second of two quick presses is as well, though the first has ended it.
       const number = event.shiftKey ? undefined : /^Digit([1-9])$/.exec(event.code)?.[1];
-      const answer = number === undefined ? undefined : talk?.dialogue.value?.answers[Number(number) - 1]?.give;
+      const answers = talk?.dialogue.value?.answers.flatMap(({ give }) => give ?? []) ?? [];
+      const isAnswer = number !== undefined && (answers.length > 0 || performance.now() - answered < TWICE_MS);
       // Enter presses a button or a link in focus.
       if (play.typing && event.code === 'Enter' && !(event.target as Element).closest?.('a, button, summary')) type(draft.value);
       else if (play.typing && event.key === '/') type('/');
-      else if (answer) answer();
+      else if (isAnswer) {
+        if (answers.length > 0) answered = performance.now();
+        answers[Number(number) - 1]?.();
+      }
       else if (combat && key === 'c') combat.fight(!combat.fighting.value);
       else if (combat && key === 'x') combat.next(false);
       else if (combat && key === 'y') combat.next(true);
-      else if (play.shoot && key === 'r') play.shoot();
+      else if (shooting && key === 'r') shooting.shoot();
       else if (play.use && key === 'f') play.use();
       else if (play.greet && key === 't') play.greet();
       else if (play.takeAll && key === 'g') play.takeAll();
-      else if (items && play.quick && digit !== undefined) {
+      else if (slots && digit !== undefined) {
         const number = Number(digit) - 1;
-        const item = items.inSlot(items.row.value * QUICK_SLOTS + number);
-        if (!event.shiftKey) { if (item) play.quick(item); }
-        else if (number < QUICK_ROWS) items.row.value = number;
+        if (!event.shiftKey) slots.press(slots.row.value * QUICK_SLOTS + number);
+        else if (number < QUICK_ROWS) slots.row.value = number;
       }
       else if (event.code === 'Escape') {
-        if (firing && firing.waiting.value !== undefined) firing.cancel();
+        if (shooting?.cancel?.()) { /* That was all. */ }
         else if (talk?.dialogue.value) talk.close();
         else if (reading?.page.value || inventory?.page?.value || open.value === 'quests') closePage();
         else if (open.value) close();
@@ -262,14 +266,14 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
       <div class="bottom">
         {phone.value && <Fresh play={play} context={context} open={() => toggle('chat')} />}
         <Actions play={play} />
-        {has(play, 'items', 'firing', 'stats', 'quick', 'fires') && <QuickSlots play={play} library={library} />}
+        {has(play, 'slots') && <QuickBar play={play} library={library} />}
       </div>
       {open.value === 'map' && <MapWindow key={keyOf(play)} play={play} library={library} close={close} />}
       {has(play, 'talk') && <DialogueWindow play={play} library={library} context={spoken} />}
       {has(play, 'notice') && <Notice play={play} context={context} />}
       <div class={`windows${open.value === 'inventory' ? ' with-ground' : ''}${raised.value ? ' raised' : ''}`}>
         {open.value === 'inventory' && has(play, 'inventory') && <InventoryWindow key={keyOf(play)} play={play} library={library} close={close} />}
-        {open.value === 'skills' && has(play, 'items', 'firing', 'stats') && <SkillsWindow key={keyOf(play)} play={play} library={library} rules={app.rules.value} close={close} />}
+        {open.value === 'skills' && has(play, 'crafts') && <CraftsWindow key={keyOf(play)} play={play} library={library} close={close} />}
         {open.value === 'character' && has(play, 'condition') && <CharacterWindow play={play} close={close} />}
         {open.value === 'party' && has(play, 'party') && <PartyWindow key={keyOf(play)} play={play} type={type} close={close} />}
         {open.value === 'journal' && has(play, 'journal') && <JournalWindow key={keyOf(play)} play={play} library={library} context={context} close={close} />}

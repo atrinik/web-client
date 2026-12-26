@@ -109,8 +109,8 @@ export async function begin(player: Page, its: string, password: string, called:
   await player.getByRole('button', { name: 'Local test server' }).click();
   await player.getByRole('button', { name: 'New account' }).click();
   await player.fill('[name=account]', its);
-  await player.fill('[name=password]', password);
-  await player.fill('[name=again]', password);
+  await secret(player, 'password', password);
+  await secret(player, 'again', password);
   // The server lets only a few log in at once.
   for (const race = player.getByRole('button', { name: 'Half-elf' }); !(await race.isVisible());) {
     await player.getByRole('button', { name: 'Create account' }).click();

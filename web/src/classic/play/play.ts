@@ -27,6 +27,7 @@ import { Firing } from './firing.ts';
 import { Inventory } from './inventory.ts';
 import { Items } from './items.ts';
 import { Party } from './party.ts';
+import { Crafts, Shooting, Slots, type Hands } from './quick.ts';
 import { readStats } from './stats.ts';
 import { Talk } from './talk.ts';
 
@@ -68,6 +69,9 @@ export class Play implements AnyPlay {
   readonly combat: Combat;
   readonly items: Items;
   readonly firing: Firing;
+  readonly slots: Slots;
+  readonly crafts: Crafts;
+  readonly shooting: Shooting;
   readonly exploration: Exploration;
   /** What was seen of the places around since the page was opened. */
   chart = new Chart();
@@ -104,6 +108,10 @@ export class Play implements AnyPlay {
       cooldown: () => this.cooldown.value, target: () => this.combat.aim, now: () => performance.now(),
       later: (run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer); },
     });
+    const hands: Hands = {
+      items: this.items, firing: this.firing, rules, stats: () => this.stats.value, quick: (item) => this.quick(item), fires: (item) => this.fires(item), ranged: () => this.ranged,
+    };
+    [this.slots, this.crafts, this.shooting] = [new Slots(hands), new Crafts(hands), new Shooting(hands)];
     this.exploration = new Exploration(session);
     this.dressing = new Dressing(this.items, () => this.stats.value);
     this.inventory = new Inventory(this.items, this.dressing, () => this.stats.value, () => this.takeAll());
@@ -241,9 +249,6 @@ export class Play implements AnyPlay {
 
   /** The readied bow, rod, wand or thrown weapon, or 0. */
   get ranged(): number { return this.stats.value.get(Stat.RANGED_WEAPON) ?? 0; }
-
-  /** Shoots with it: at the target, or ahead without one. */
-  shoot(): void { this.firing.press(this.ranged); }
 
   /** Someone in the world was clicked. */
   creature({ object, x, y, level }: Placed): void {

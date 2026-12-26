@@ -1,0 +1,252 @@
+import type { AnimationInput, FigureStrip, World, WorldObjectInput } from '@seraphinastudios/tilewright-render';
+import { Flag, type AnimationEntry } from '../assets/animations.ts';
+import type { Sprite } from '../assets/art.ts';
+import { FEET, type Body, type Figures, type Look, type Size, type Worn } from '../assets/figures.ts';
+import { LayerKind, type MapObject } from './map.ts';
+
+/** Who is drawn as one of the new people, by the name of the animation. All others keep their pictures. */
+const BODIES: Readonly<Record<string, Body>> = { human_male: 'man', half_elf_male: 'man', human_female: 'woman', half_elf_female: 'woman' };
+/** Without a direction people face the viewer. */
+const VIEWER = 4;
+/** How many tiles the feet go in one round, two steps, and how quick a round can be. Whoever is faster than that slides, but still has steps. */
+const GAITS = { walk: { stride: 0.8, round: 320 }, run: { stride: 3.4, round: 450 } } as const;
+/** How long a round of the run may take. At the paces of the live server the feet would otherwise move in slow motion, so the steps are shorter there. */
+const LONGEST_MS = 700;
+/** Whoever is faster than the first, in tiles a second, runs, until they are slower than the second. The pace is a mean over about so long. On the live server
+ *  it goes up and down with each tile, and more so when the tiles come unevenly, so the two are far apart. */
+const [RUNS, WALKS, PACE_MS] = [3.2, 1.5, 120];
+/** But first they walk so many tiles, so that nobody runs for a single step: the live server's go over 1.41 tiles at most, in 0.3 seconds. */
+const SET_OUT = 1.5;
+/** Whoever has not moved for so long stands. Between two steps there may be a frame without any way. */
+const STOP_MS = 120;
+/** How long each picture of a strike shows. */
+const STRIKE_MS = 63;
+/** How long somebody may be without a picture before the old one shows; the player's own character is not to be missing. */
+const [PATIENCE_MS, OWN_PATIENCE_MS] = [3000, 100];
+/** Whoever is so many tiles away at once did not walk. Slow devices draw five frames a second, and people go more than a tile in between. */
+const JUMP = 3;
+/** What the live server puts behind the names of some, which are still the same people. */
+const MARKS = /( \[(OP|AFK)\])+$/;
+/** Time without frames, as in a background tab, does not count. */
+const FRAME_MS = 100;
+
+interface Person {
+  look: Look;
+  size: Size;
+  /** What they wear, and what they wore before while there is no picture of that yet. */
+  worn: Worn;
+  before: Worn | undefined;
+  facing: number;
+  strikes: boolean;
+  isOwn: boolean;
+  zoom: readonly [number, number];
+  /** Their old picture, once it has arrived. */
+  old: () => AnimationInput | undefined;
+  /** Where they are, how far they have come since the last frame, how much of a round of steps they have done, and for how long they have stood. */
+  x: number;
+  y: number;
+  way: number;
+  step: number;
+  stood: number;
+  /** How fast they are, in tiles a second, when they last came on, how far they have come since they stood, and whether they run. */
+  pace: number;
+  moved: number;
+  come: number;
+  runs: boolean;
+  /** They are elsewhere since the last frame, without a way that could be told. */
+  jumps: boolean;
+  /** When the strike that shows ends. */
+  until: number;
+  waited: number;
+  /** What the world shows of them: a strip at one of its moments, the old picture, or nothing. */
+  shows: FigureStrip | 'old' | 'nothing';
+  moment: number;
+  /** The world was given that picture once more, which may be of another size or side by now. */
+  again: boolean;
+  picture: Pick<WorldObjectInput, 'animation' | 'scale'>;
+}
+
+/**
+ * Everybody in the world who is drawn as one of the new people. The scene says who they are, where they stand and what they
+ * do; this gives them their pictures, all in one place: the renderer refuses a frame with a picture that the library has taken back.
+ */
+export class People {
+  readonly #world: World;
+  readonly #figures: Figures;
+  readonly #animations: readonly AnimationEntry[];
+  readonly #all = new Map<number, Person>();
+  #clock = 0;
+  #size: Size = 'fine';
+  /** The player's own character, which has another number on each map. */
+  #own: Person | undefined;
+  /** How many pictures are waited for: of those who do not show yet, and before the game begins those that all need. */
+  pending = 0;
+
+  constructor(world: World, figures: Figures, animations: readonly AnimationEntry[]) {
+    this.#world = world;
+    this.#figures = figures;
+    this.#animations = animations;
+  }
+
+  #body({ layer, animated, face }: MapObject): Body | undefined {
+    const name = layer % 7 === LayerKind.LIVING && animated ? this.#animations[face]?.name : undefined;
+    return name !== undefined && Object.hasOwn(BODIES, name) ? BODIES[name] : undefined;
+  }
+
+  /** What stands in for the picture of an object while its size is worked out; nothing if it is none of the new people. */
+  still(object: MapObject): Sprite | undefined {
+    const body = this.#body(object);
+    return body && this.#figures.still(body);
+  }
+
+  /** Gives an object its picture, now and in every frame until it is gone. Any other object stays as it is. */
+  dress(input: WorldObjectInput, object: MapObject, isOwn: boolean, old: () => AnimationInput | undefined): WorldObjectInput {
+    const body = this.#body(object);
+    if (!body) {
+      this.#all.delete(input.id);
+      return input;
+    }
+    const look = this.#figures.look(body, (object.name ?? '').replace(MARKS, ''));
+    const direction = object.animated!.direction;
+    const now = { facing: direction > 1 ? Math.min(8, direction - 1) : VIEWER, strikes: (object.animated!.flags & Flag.ATTACKING) !== 0, isOwn, zoom: input.scale ?? [1, 1], old };
+    const { texture: _, frame: __, pivot: ___, ...rest } = input;
+    let person = this.#all.get(input.id);
+    if (!person) {
+      const size = this.#size;
+      person = {
+        ...now, look, size, worn: this.#figures.wear(size, look, isOwn ? this.#own?.worn : undefined), before: undefined, x: NaN, y: NaN, way: 0, step: (input.id * 0.618) % 1, stood: Infinity,
+        pace: 0, moved: 0, come: 0, runs: false, jumps: false, until: 0, waited: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(look),
+      };
+      this.#all.set(input.id, person);
+    } else {
+      Object.assign(person, now);
+      if (person.look !== look) this.#change(person, look, person.size);
+      person.again = true;
+    }
+    if (isOwn) this.#own = person;
+    return { ...rest, ...person.picture };
+  }
+
+  /** Tells where somebody is, between tiles as well. Objects that are none of the new people may be told of, too. */
+  at(id: number, x: number, y: number): void {
+    const person = this.#all.get(id);
+    if (!person) return;
+    const way = Math.hypot(x - person.x, y - person.y);
+    if (way < JUMP) person.way += way;
+    else person.jumps = true;
+    [person.x, person.y] = [x, y];
+  }
+
+  /** Puts together another look, or another size. What shows until then stays asked for. */
+  #change(person: Person, look: Look, size: Size): void {
+    const last = person.before ?? person.worn;
+    const worn = this.#figures.wear(size, look, last);
+    Object.assign(person, { look, size, worn, before: worn.wardrobe === last.wardrobe ? undefined : last });
+  }
+
+  /**
+   * Asks for the picture of everybody and shows it. Call it just before the frame is drawn, with the same clock: the renderer takes no
+   * picture that nobody asked for since the last frame. `hold` is told of all who cannot show yet, so that they do not appear meanwhile.
+   */
+  frame(clock: number, zoom: number, hold: (id: number) => void): void {
+    const passed = Math.max(0, Math.min(FRAME_MS, clock - this.#clock));
+    this.#clock = clock;
+    this.#size = zoom <= 1 ? 'half' : 'fine';
+    this.#figures.work(this.#size);
+    this.pending = 0;
+    for (const [id, person] of this.#all) {
+      if (!this.#world.get(id)) {
+        this.#all.delete(id);
+        continue;
+      }
+      if (person.size !== this.#size) this.#change(person, person.look, this.#size);
+      person.stood = person.way > 0 ? 0 : person.stood + passed;
+      this.#hurry(person, clock);
+      // The picture that shows says how far a step goes. In both gaits the same foot is in front at the same moment, so one goes over into the other.
+      const runs = typeof person.shows === 'object' && person.shows.action === 'run';
+      const { stride, round } = GAITS[runs ? 'run' : 'walk'];
+      // Each frame adds its share of a round as long as it is now, so the feet go on from where they are when the pace changes.
+      const length = runs ? Math.min(stride, Math.max(GAITS.walk.stride, (person.pace * LONGEST_MS) / 1000)) : stride;
+      person.step = (person.step + Math.min(person.way / length, passed / round)) % 1;
+      person.way = 0;
+      const strip = this.#strip(person, clock);
+      if (strip) this.#play(id, person, strip, clock);
+      else if (!this.#wait(id, person, passed)) {
+        this.pending += 1;
+        hold(id);
+      }
+    }
+    if (!this.#figures.opened) this.pending += 1;
+  }
+
+  /** Works out how fast somebody is, and whether they run. A frame without any way says nothing yet: the next step may only not have come. */
+  #hurry(person: Person, clock: number): void {
+    // The time up to a jump does not count for the way after it, or whoever runs would seem to be slow.
+    if (person.jumps) person.moved = clock;
+    else if (person.way > 0) {
+      const took = Math.max(1, clock - person.moved);
+      person.pace += ((person.way * 1000) / took - person.pace) * (1 - Math.exp(-took / PACE_MS));
+      person.moved = clock;
+      person.come += person.way;
+    } else if (person.stood >= STOP_MS) [person.pace, person.come] = [0, 0];
+    person.jumps = false;
+    person.runs = person.come > SET_OUT && person.pace > (person.runs ? WALKS : RUNS);
+  }
+
+  #strip(person: Person, clock: number): FigureStrip | undefined {
+    // A blow that has begun is finished. Whoever is fast walks until the pictures to run are there: the last one may face another way.
+    const action = person.strikes || clock < person.until ? 'strike' : person.stood >= STOP_MS ? 'idle' : person.runs && (person.before ?? person.worn).wardrobe.ran ? 'run' : 'walk';
+    const strip = person.worn.figure.strip(action, person.facing);
+    if (strip) person.before = undefined;
+    return strip ?? person.before?.figure.strip(action, person.facing);
+  }
+
+  #play(id: number, person: Person, strip: FigureStrip, clock: number): void {
+    const { frames } = strip.animation;
+    const count = frames.length;
+    person.waited = 0;
+    let moment = 0;
+    const steps = strip.action === 'walk' || strip.action === 'run';
+    if (steps) moment = Math.floor(person.step * count);
+    else if (strip.action === 'strike') {
+      // Its pictures may have come after the blow began, and each blow shows from the first one on.
+      if (clock >= person.until) person.until = clock + count * STRIKE_MS;
+      moment = person.until;
+    }
+    if (person.shows === strip && person.moment === moment && !person.again) return;
+    const [wide, high] = [strip.scale[0] * person.zoom[0], strip.scale[1] * person.zoom[1]];
+    const stand = ({ pivot, ...frame }: (typeof frames)[number], millis: number) => ({ ...frame, millis, pivot: [pivot![0], pivot![1] + FEET / high] as const });
+    let animation: AnimationInput;
+    // Steps go with the way, so that they are as quick as whoever makes them.
+    if (steps) animation = { frames: [stand(frames[moment]!, 1)] };
+    // The renderer's own way to play something once begins with the page. A round that starts now is the same for as long as it lasts.
+    else if (strip.action === 'strike') animation = { frames: frames.map((frame) => stand(frame, STRIKE_MS)), phaseMillis: until(moment, count * STRIKE_MS) };
+    else animation = { frames: frames.map((frame) => stand(frame, frame.millis!)), phaseMillis: (id * 618) % 10_000 };
+    this.#show(id, person, strip, { animation, scale: [wide, high] }, moment);
+  }
+
+  /** Whoever has no new picture for too long shows the old one. Returns whether anything shows. */
+  #wait(id: number, person: Person, passed: number): boolean {
+    if (this.#figures.opened) person.waited += passed;
+    const isLate = person.shows === 'old' || person.worn.wardrobe.failed || person.waited >= (person.isOwn ? OWN_PATIENCE_MS : PATIENCE_MS);
+    if (person.shows === 'old' && !person.again) return true;
+    const animation = isLate ? person.old() : undefined;
+    if (animation) this.#show(id, person, 'old', { animation, scale: person.zoom });
+    // What it showed may be gone.
+    else if (typeof person.shows === 'object') this.#show(id, person, 'nothing', this.#nothing(person.look));
+    return person.shows !== 'nothing';
+  }
+
+  #nothing({ body }: Look): Person['picture'] {
+    const { texture, frame } = this.#figures.still(body);
+    return { animation: { frames: [{ texture, frame, pivot: [frame.width / 2, frame.height], millis: 1 }] }, scale: [1, 1] };
+  }
+
+  #show(id: number, person: Person, shows: Person['shows'], picture: Person['picture'], moment = 0): void {
+    Object.assign(person, { shows, picture, moment, again: false });
+    this.#world.update(id, picture);
+  }
+}
+
+/** How far into a loop of this length its clock has to begin for a round to end at `end`. */
+const until = (end: number, length: number): number => (length - (end % length)) % length;
