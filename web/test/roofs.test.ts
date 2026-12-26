@@ -201,3 +201,15 @@ test('pieces meet although the ground below them is uneven', () => {
   const sides = piece('... .8. ...', 'roof_wood', [0, 0], () => 5).filter(({ normal }) => normal![2] === 0);
   assert.deepEqual(sides.map(({ corners }) => corners.map(([, , up]) => up)), [[8, 8, 0, 0], [8, 8, 0, 0]], 'and sides still reach the wall');
 });
+
+test('a picture as large as those of walls is odd on a roof, but can be drawn', () => {
+  for (const size of [0, 1] as const) {
+    const [width, height] = [384 / (size + 1), 200 / (size + 1)];
+    const made = new Roofer((_, make) => {
+      const pixels = make();
+      assert.equal(pixels.rgba.length, pixels.width * pixels.height * 4);
+      return {} as never;
+    }, () => ({ size, pixels: { width, height, rgba: new Uint8ClampedArray(width * height * 4).fill(120) } }));
+    assert.ok(made.faces(roofOf('roof_brick.181')!, 0, 0, () => undefined).length > 0);
+  }
+});

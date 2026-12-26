@@ -21,8 +21,8 @@ export class Materials {
   readonly #ready: () => void;
   readonly #found = new Map<string, Pixels | 'loading' | 'missing'>();
   #size: 0 | 1 = 0;
-  /** How many are on their way. */
-  pending = 0;
+  /** The materials that something on the map is made of, or was. */
+  readonly #needed = new Set<string>();
   /** Changes when something that is shown would now look finer or coarser. */
   version = 0;
   /** How many materials turned out to have no picture. */
@@ -34,6 +34,9 @@ export class Materials {
     this.#load = load;
     this.#ready = ready;
   }
+
+  /** How many are on their way that something on the map is made of. Nobody waits for the others. */
+  get pending(): number { return [...this.#needed].reduce((sum, name) => sum + [0, 1].filter((size) => this.#found.get(`${name} ${size}`) === 'loading').length, 0); }
 
   /** Whether the full size is wanted; the other one is shown until it is there. */
   set fine(fine: boolean) {
@@ -50,6 +53,11 @@ export class Materials {
 
   /** The picture of a material; undefined while it is on its way or if there is none. */
   get(name: string): Found | undefined {
+    this.#needed.add(name);
+    return this.#get(name);
+  }
+
+  #get(name: string): Found | undefined {
     if (!this.has(name)) return undefined;
     const other = this.#size === 0 ? 1 : 0;
     const wanted = this.#ask(name, this.#size);
@@ -60,7 +68,7 @@ export class Materials {
 
   /** Asks for all that nobody needed yet, so that nothing changes its look later. */
   rest(): void {
-    for (const name of Object.keys(this.#files)) this.get(name);
+    for (const name of Object.keys(this.#files)) this.#get(name);
   }
 
   #ask(name: string, size: 0 | 1): Pixels | 'loading' | 'missing' {
@@ -68,7 +76,6 @@ export class Materials {
     const known = this.#found.get(key);
     if (known !== undefined) return known;
     this.#found.set(key, 'loading');
-    this.pending += 1;
     this.#load(this.#files[name]![size]).then((pixels) => {
       if (!SIZES.some(([width, height]) => pixels.width * (size + 1) === width && pixels.height * (size + 1) === height)) throw new Error('it has another size');
       this.#found.set(key, pixels);
@@ -77,10 +84,7 @@ export class Materials {
       this.#found.set(key, 'missing');
       if (!this.has(name)) this.lost += 1;
       console.warn(`no picture of ${name}:`, error);
-    }).finally(() => {
-      this.pending -= 1;
-      this.#ready();
-    });
+    }).finally(() => this.#ready());
     return 'loading';
   }
 }

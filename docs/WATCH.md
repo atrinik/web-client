@@ -51,8 +51,9 @@ Walls, roofs and the slopes of caves have a shape of their own if the page has t
 folder `materials/` of an [atrinik/content](https://github.com/atrinik/content)
 release: unpack `atrinik-content-VERSION-materials.tar.gz`, serve the folder as it is,
 and give its address as `materials`. Asked for are its `kinds.json`, which has to come
-as `application/json`, and of the stone, wood and roofs that show `NAME.png` and
-`NAME-half.png`. Take the release whose pictures the page shows.
+as `application/json`, and the pictures of all stone, wood and roofs that it names,
+also of those that do not show: `NAME.png`, or `NAME-half.png` at the smallest zoom.
+Take the release whose pictures the page shows.
 
 Without `materials`, they are flat pictures, and nothing is asked for. They are also
 if the table or a picture cannot be read; the browser's console then says why. From another origin,

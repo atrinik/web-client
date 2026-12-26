@@ -27,6 +27,17 @@ test('a picture is asked for once, and is there after that', async () => {
   assert.equal(it.materials.version, 0, 'nothing that is shown looks different now');
 });
 
+test('nobody waits for a picture that nothing on the map needs', async () => {
+  const it = store();
+  it.materials.rest();
+  assert.deepEqual([[...it.asked.keys()], it.materials.pending], [['full', 'roof full'], 0]);
+  it.materials.get('stone');
+  assert.deepEqual([it.asked.size, it.materials.pending], [2, 1], 'it is on its way already');
+  it.asked.get('full')!.done(picture(384, 200));
+  await it.settle();
+  assert.equal(it.materials.pending, 0);
+});
+
 test('another size shows until the wanted one is there', async () => {
   const it = store();
   it.materials.fine = false;

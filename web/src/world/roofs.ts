@@ -114,7 +114,7 @@ export class Roofer {
     const { pixels, size } = this.#find(material)!;
     const name = `${material} ${size} ${dye ?? ''}`;
     const level = roof.low === roof.high;
-    const cover = this.#upload(`roof ${name}`, () => framed(dyed(pixels, dye), [0, 0, (pixels.width * ART.margin) / ART.across, (pixels.height * ART.margin) / ART.down]));
+    const cover = this.#upload(`roof ${name}`, () => framed(dyed(pixels, dye), [0, 0, Math.round((pixels.width * ART.margin) / ART.across), Math.round((pixels.height * ART.margin) / ART.down)]));
     const edge = this.#upload(`roof edge ${name}`, () => strip(meanOf(pixels, dye).map((each) => each * EDGE) as unknown as Three, 12, false));
     const out: FaceInput[] = [];
     const slope = (way: Way, points: readonly [Point, Point, Point, Point]) => {

@@ -18,13 +18,20 @@ const name = `atrinik-content-${VERSION}-materials`;
 const out = join(import.meta.dirname, '../public/materials');
 /** What the page draws of it. Ground and rock are not yet. */
 const DRAWN = ['wall', 'smooth', 'wood', 'cap', 'roof'];
+/** The width and height of the full pictures: of what lies on a wall or a roof, and of walls. */
+const sizeOf = (kind) => (['cap', 'roof'].includes(kind) ? [192, 224] : [384, 200]);
 const hashOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 const directory = mkdtempSync(join(tmpdir(), 'atrinik-materials-'));
 try {
   const archive = await archiveOf(`https://github.com/atrinik/content/releases/download/v${VERSION}/${name}.tar.gz`, SHA256, directory, process.argv[2]);
   execFileSync('tar', ['-xzf', archive, 'materials'], { cwd: directory });
-  new Kinds(JSON.parse(readFileSync(join(directory, 'materials/kinds.json'), 'utf8'))); // The page would go on without a table that it refuses.
+  let made = [];
+  // The page would go on without a table that it refuses.
+  new Kinds(JSON.parse(readFileSync(join(directory, 'materials/kinds.json'), 'utf8')), (names) => {
+    made = names;
+    return {};
+  });
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   const from = join(directory, 'materials');
@@ -42,12 +49,15 @@ try {
       const [picture, about] = Object.entries(files).find(([, { use, scale: own }]) => use === 'color' && own === scale) ?? [];
       const png = picture && readFileSync(join(from, picture));
       if (!png || hashOf(png) !== about.sha256) throw new Error(`${material} has no such picture`);
+      if (sizeOf(kind).some((side, at) => png.readUInt32BE(16 + 4 * at) !== side * scale)) throw new Error(`the picture of ${material} has another size`);
       const as = `${about.sha256.slice(0, 16)}.png`;
       writeFileSync(join(out, as), png);
       bytes += png.length;
       return as;
     });
   }
+  const missing = made.filter((each) => !Object.hasOwn(materials, each));
+  if (missing.length > 0) throw new Error(`no pictures of ${missing.join(', ')}`);
   writeFileSync(join(out, 'index.json'), JSON.stringify({ schema: 'atrinik-web-materials-v1', release: VERSION, materials }));
   const read = (file) => readFileSync(join(from, file), 'utf8').trim();
   credit(join(import.meta.dirname, '../public/art/credits.txt'), 'Materials of walls and roofs',
