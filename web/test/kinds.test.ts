@@ -24,6 +24,7 @@ test('a picture is a wall, a block, rock or a roof by its name and number', () =
   assert.deepEqual(KINDS.of('wall_stone4.d.181'), { ...stone, south: false });
   assert.deepEqual(KINDS.of('wall_stone4_w.131'), { ...stone, name: 'wall_stone4_w', south: false, east: true, height: 50, opening: 'window' });
   assert.deepEqual(KINDS.of('wall_high.111'), { ...stone, name: 'wall_high', south: false, east: true, height: 66, top: 'battlements' }, 'the numbers of some are the other way round');
+  assert.deepEqual(KINDS.of('wall_high_c.111'), { ...KINDS.of('wall_high.111'), name: 'wall_high_c', bottom: 48 }, 'the upper end of a wall');
   assert.deepEqual(KINDS.of('fwall_stone.d.101'), { name: 'fwall_stone.d', material: 'stone', planned: false, cap: 'coping', height: 24, shape: 'block' });
   assert.deepEqual(KINDS.of('fwall_stone2.d.101'), { name: 'fwall_stone2.d', material: 'stone', planned: false, cap: 'coping', height: 24, shape: 'cut', without: 'left' });
   assert.deepEqual(KINDS.of('wall_round.104'), { name: 'wall_round', material: 'stone', planned: false, cap: 'coping', height: 24, shape: 'round', without: 'front' });
@@ -83,6 +84,8 @@ test('a broken table is refused as a whole', () => {
     ['a wall up to the sky', table((each) => { (each.families[0] as any).height = 1e9; })],
     ['no thickness', table((each) => { (each.families[0] as any).thickness = 0; })],
     ['an edge above the roof', table((each) => { (each.families.find(({ family }) => family === 'tiles') as any).eave = 25; })],
+    ...([undefined, 0, 66, 47.5, '48'] as const).map((bottom) => [`an upper end from ${bottom}`, table((each) => { (each.families.find(({ family }) => family === 'fortress-wall') as any).except[0].bottom = bottom; })] as [string, unknown]),
+    ...['wall', 'picture', 'block'].map((shape) => [`a bottom of a ${shape}`, table((each) => { (each.families.find(({ family }) => family === 'fortress-wall') as any).except[0].shape = shape; })] as [string, unknown]),
     ['a hole that is no word', table((each) => { (each.families[0] as any).except[0].opening = 1; })],
   ];
   for (const [what, value] of wrong) assert.throws(() => new Kinds(value), /the table of walls is wrong/, what);

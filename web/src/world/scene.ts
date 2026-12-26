@@ -8,7 +8,7 @@ import { Buildings } from './buildings.ts';
 import type { Cover } from './cover.ts';
 import type { Spot } from './overlay.ts';
 import { Fades } from './fades.ts';
-import { floorOf, floorsOf, footingOf, frontOf, groundOf, hasFloor, isDeck, SLOPE, topOf, type Footing } from './ground.ts';
+import { floorOf, floorsOf, footingOf, footingOfEnd, frontOf, groundOf, hasFloor, isDeck, SLOPE, topOf, type Footing } from './ground.ts';
 import type { Drawn, Stand } from './finds.ts';
 import { fogAround, HIDDEN, WATER } from './look.ts';
 import { Lighting } from './light.ts';
@@ -840,8 +840,10 @@ export class Scene implements Drawn {
     }
     this.#art.get(object.face); // The small map takes its colour from the picture.
     const subLayer = Math.floor(object.layer / LAYER_KINDS);
-    const foot = this.#rest(level, key) + floorOf(tile, subLayer) + (object.height ?? 0) + level * STOREY;
-    const { surface, lift } = this.#footingOf(level, key, tile, object);
+    const bottom = (shape && 'bottom' in shape && shape.bottom) || 0;
+    const above = floorOf(tile, subLayer) + (object.height ?? 0) + bottom;
+    const foot = this.#rest(level, key) + above + level * STOREY;
+    const { surface, lift } = bottom > 0 ? this.#based(level, key, tile, footingOfEnd(tile, above)) : this.#footingOf(level, key, tile, object);
     const id = this.#next++;
     const rest: WorldObjectInput = {
       id, level, surface, tile: [tileX(key), tileY(key)], anchor: 'standing', rank: object.layer % LAYER_KINDS, subLayer: subLayer * 2, z: lift, ...(object.align && { offset: [object.align, 0] }),

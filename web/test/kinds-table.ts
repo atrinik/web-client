@@ -37,7 +37,7 @@ export const TABLE = {
       family: 'marble-wall', pictures: ['wall_marble1.d'], shape: 'wall', sides: 'swapped', thickness: 0.25, height: 24, material: 'marble', dye: 'sandstone', colours: { '01': 'sand', '02': 'blue' },
       except: [{ pictures: ['wall_marble1_wb'], opening: 'window', height: 50, sides: 'usual' }],
     },
-    { family: 'fortress-wall', pictures: ['wall_high'], shape: 'wall', sides: 'swapped', thickness: 0.25, height: 66, material: 'stone', top: 'battlements' },
+    { family: 'fortress-wall', pictures: ['wall_high'], shape: 'wall', sides: 'swapped', thickness: 0.25, height: 66, material: 'stone', top: 'battlements', except: [{ pictures: ['wall_high_c'], shape: 'upper-wall', bottom: 48 }] },
     { family: 'spiked-wall', pictures: ['wall_spiked'], shape: 'wall', sides: 'usual', thickness: 0.25, height: 66, material: 'stone', top: 'spikes' },
     { family: 'new-stone', pictures: ['wall_stone99.d'], shape: 'wall', sides: 'usual', thickness: 0.25, height: 24, material: 'granite' },
     { family: 'block', pictures: ['fwall_stone.d'], shape: 'block', height: 24, material: 'stone', except: [{ pictures: ['fwall_stone2.d'], shape: 'cut', sides: 'cut-left' }, { pictures: ['wall_round'], shape: 'round', sides: 'rounded' }] },

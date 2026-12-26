@@ -185,7 +185,7 @@ const look = (faces: string[], tiles: Record<string, Tile>, upstairs: Record<str
   return { ...it, on: (x: number, y: number, level = 0) => [...it.world.objects.values()].filter((each) => each['tile'][0] === x && each['tile'][1] === y && each['level'] === level) };
 };
 const SOUTH = 'wall_stone4.d.111';
-const SETS = ['', 'wall_stone4.d.111', 'wall_stone4.d.131', 'door_wood1.111', 'door_wood1.112', 'wall_high.111', 'wall_high.131', 'fwall_stone.d.101'];
+const SETS = ['', 'wall_stone4.d.111', 'wall_stone4.d.131', 'door_wood1.111', 'door_wood1.112', 'wall_high.111', 'wall_high.131', 'fwall_stone.d.101', 'wall_high_c.131'];
 const one = (face: string, more: Partial<MapObject> = {}): MapObject => ({ layer: WALL, face: SETS.indexOf(face), flags: 0, ...more });
 const south = () => tileOf(one(SOUTH, { double: true }));
 
@@ -230,4 +230,13 @@ test('walls and blocks that a map calls items are shapes as well, but nothing wi
     '0,0': tileOf(one(SOUTH, { layer: ITEM, double: true })), '2,0': tileOf(one('fwall_stone.d.101', { layer: ITEM })), '4,0': tileOf(one(SOUTH, { layer: ITEM, name: 'A model of a wall' })), '6,0': tileOf(one(SOUTH, { layer: 6 })),
   });
   assert.deepEqual([0, 2, 4, 6].map((x) => on(x, 0).some((each) => each['shapes'] || each['faces'])), [true, true, false, false]);
+});
+
+test('the upper end of a wall begins above its foot, and stands on a road there before the walls below that', () => {
+  const at0 = { layer: 0, face: 1, flags: 0 }, road = { layer: 7, face: 1, flags: 0, height: 50 };
+  const upper = (more: Partial<MapObject> = {}) => one('wall_high_c.131', more);
+  const below = one(SOUTH, { layer: 11, height: -26 });
+  const { on } = look(SETS, { '0,0': tileOf(upper()), '2,0': tileOf(at0, road, upper()), '4,0': tileOf(at0, road, below, upper({ layer: 25, height: 2 })), '6,0': tileOf(upper({ double: true })) });
+  const walls = (x: number) => on(x, 0).filter((each) => each['shapes']).map(({ surface, z, shapes }) => [surface, z, shapes[0].height, shapes[0].base]);
+  assert.deepEqual([0, 2, 4, 6].map(walls), [[[0, 48, 15, 48]], [[1, -2, 15, 48]], [[1, -26, 24, 24], [1, 0, 15, 50]], []], 'a doubled one stays a picture');
 });

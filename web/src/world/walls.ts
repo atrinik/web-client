@@ -55,6 +55,8 @@ export interface Piece {
   /** Tiles. */
   readonly thickness: number;
   readonly battlements?: true;
+  /** How far above the foot of its object it begins, for the upper end of a wall alone. */
+  readonly bottom?: number;
   /** Art pixels to the right by which it is moved from its place, mostly to the back edge of its tile. */
   readonly shift?: number;
 }
@@ -73,7 +75,8 @@ const makeOf = ({ name, material, dye, planned, cap }: Kind): Make => {
 export const pieceOf = (kind: Kind | undefined): Piece | undefined => {
   if (kind?.shape !== 'wall' || (kind.top !== undefined && kind.top !== 'battlements')) return undefined;
   const what = kind.opening ?? 'wall';
-  return { make: makeOf(kind), south: kind.south ? what : undefined, east: kind.east ? what : undefined, height: kind.height, thickness: kind.thickness, ...(kind.top && { battlements: true }) };
+  const { bottom = 0 } = kind;
+  return { make: makeOf(kind), south: kind.south ? what : undefined, east: kind.east ? what : undefined, height: kind.height - bottom, thickness: kind.thickness, ...(bottom > 0 && { bottom }), ...(kind.top && { battlements: true }) };
 };
 /** The block that a picture shows. */
 export const solidOf = (kind: Kind | undefined): Solid | undefined => (kind?.shape === 'block' ? { make: makeOf(kind), height: kind.height }

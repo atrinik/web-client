@@ -31,14 +31,16 @@ interface Made {
   readonly height: number;
 }
 export type Kind = Made & (
-  | { readonly shape: 'wall'; readonly south: boolean; readonly east: boolean; /** Tiles. */ readonly thickness: number; readonly opening?: Opening; /** What stands on it. */ readonly top?: string }
+  | { readonly shape: 'wall'; readonly south: boolean; readonly east: boolean; /** Tiles. */ readonly thickness: number; readonly opening?: Opening; /** What stands on it. */ readonly top?: string; /** How far above its foot it begins, if it is only the upper end of a wall. */ readonly bottom?: number }
   | { readonly shape: 'block' }
   | { readonly shape: 'cut' | 'round'; readonly without: Corner }
   | { readonly shape: 'slope'; readonly high: ReadonlySet<Corner> }
   | { readonly shape: 'roof'; readonly fall: Falls; /** How high its outer edge is. */ readonly eave: number }
 );
 
-const SHAPES = ['wall', 'block', 'cut', 'round', 'slope', 'roof'] as const;
+const SHAPES = ['wall', 'upper-wall', 'block', 'cut', 'round', 'slope', 'roof'] as const;
+/** Those that this knows and leaves pictures. */
+const OTHERS = ['rock', 'picture'];
 const CORNERS = ['back', 'right', 'front', 'left'] as const;
 const OPENINGS = ['window', 'framed', 'grille', 'open'] as const;
 const FALLS = ['south', 'east', 'hip', 'valley', 'south-end', 'east-end', 'west-strip', 'north-strip', 'corner-strip'] as const;
@@ -131,6 +133,7 @@ export class Kinds {
   #read(picture: string, number: string, colour: string): Kind | undefined {
     const fields = this.#entries.get(picture)?.fields;
     const shape = SHAPES.find((each) => each === fields?.['shape']);
+    if (fields?.['bottom'] !== undefined && shape !== 'upper-wall' && (shape || OTHERS.includes(String(fields['shape'])))) wrong(`${picture} has a bottom`);
     if (!fields || !shape) return undefined;
     const sides = fields['sides'] === undefined ? {} : under(fieldsOf(under(this.#sides, String(fields['sides'])), picture), number);
     if (sides === undefined) return undefined;
@@ -159,13 +162,15 @@ export class Kinds {
         const [fall, eave] = [oneOf(side['fall'], FALLS, picture), numberOf(fields['eave'], 0, made.height, picture)];
         return fall && { ...made, shape, fall, eave };
       }
-      case 'wall': {
+      case 'wall': case 'upper-wall': {
         const edges = listOf(side['edges'], picture).map((edge) => oneOf(edge, ['south', 'east'], picture));
         const opening = fields['opening'] === undefined ? undefined : oneOf(fields['opening'], OPENINGS, picture);
+        const bottom = shape === 'wall' ? undefined : numberOf(fields['bottom'], 1, made.height - 1, picture);
+        if (bottom !== undefined && !Number.isInteger(bottom)) wrong(picture);
         const thickness = numberOf(fields['thickness'], 0.01, 1, picture);
         if (edges.includes(undefined) || (fields['opening'] !== undefined && !opening)) return undefined;
         return {
-          ...made, shape, south: edges.includes('south'), east: edges.includes('east'), thickness,
+          ...made, shape: 'wall', ...(bottom !== undefined && { bottom }), south: edges.includes('south'), east: edges.includes('east'), thickness,
           ...(opening && { opening }), ...(fields['top'] !== undefined && { top: textOf(fields['top'], picture) }),
         };
       }

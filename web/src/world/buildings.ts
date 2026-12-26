@@ -87,6 +87,12 @@ export class Buildings {
 
   /** What an object is as a shape, though its pictures may still be on their way. */
   shape(object: MapObject): Piece | Solid | undefined {
+    const shape = this.#shape(object);
+    // The upper end of a wall has no height as a doubled one.
+    return shape && 'bottom' in shape && object.double ? undefined : shape;
+  }
+
+  #shape(object: MapObject): Piece | Solid | undefined {
     if (object.align) {
       const moved = isBare(object) ? pieceOf(this.kind(object)) : undefined;
       return moved && this.#mason.makes(moved.make) ? { ...moved, shift: object.align } : undefined;
@@ -117,7 +123,8 @@ export class Buildings {
     const walls = [...tile.objects.values()].filter(({ layer }) => layer % LAYER_KINDS === LayerKind.WALL);
     const pieces = walls.flatMap((object) => {
       const what = this.shape(object);
-      return what && 'thickness' in what && !what.shift ? what : [];
+      // An upper end alone leaves the light below it as the server says.
+      return what && 'thickness' in what && !what.shift && !what.bottom ? what : [];
     });
     // The blocks on top of a tower have nothing beside them to keep the light from, but it has to reach their tops.
     const flat = walls.length > 0 && walls.every((object) => object.roof && this.shape(object));
