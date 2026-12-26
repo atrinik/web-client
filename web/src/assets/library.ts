@@ -70,7 +70,7 @@ export class Library {
 
   static async load(client: Files): Promise<Library> {
     const [faces, animations, index, figures, kinds] = await Promise.all([
-      client.text('bmaps').then(parseFaces), client.text('anims').then(parseAnimations), artIndex(), figureFiles(location.href), wallKinds(MATERIALS),
+      client.text('bmaps').then(parseFaces), client.text('anims').then(parseAnimations), artIndex(), figureFiles(location.href), wallKinds(MATERIALS, true),
     ]);
     return new Library(client, faces, animations, index, own, kinds, figures);
   }

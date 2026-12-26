@@ -17,8 +17,6 @@ export interface Drawn {
   outline(id: number): Outline | undefined;
   /** Shows something through what covers it, or no longer. */
   reveal(id: number, shown: { readonly outline: Outline | undefined } | undefined): void;
-  /** Keeps these doors from showing through walls, for then nothing would show through them. */
-  solid(doors: ReadonlySet<number>): void;
 }
 
 export interface Screen {
@@ -45,8 +43,7 @@ export class Finds {
   readonly #world: Drawn;
   /** Whether a thing belongs to the place, or undefined where nobody knows. */
   readonly #fixed: (placed: Placed) => boolean | undefined;
-  /** What is hidden, with the doors that hide it. */
-  readonly #hidden = new Map<number, { readonly placed: Placed; readonly doors: readonly number[] }>();
+  readonly #hidden = new Map<number, Placed>();
   /** What has been looked at in this round. */
   readonly #done = new Set<number>();
 
@@ -71,17 +68,16 @@ export class Finds {
       this.#done.add(id);
       const fixed = this.#fixed(placed);
       if (fixed !== true) left -= 1;
-      const doors = fixed === true ? undefined : this.#covered(placed, screen);
-      if (doors) this.#hidden.set(id, { placed, doors });
+      const covered = fixed !== true && this.#covered(placed, screen);
+      if (covered) this.#hidden.set(id, placed);
       else this.#hidden.delete(id);
       // Where furniture cannot be told from loot, an outline around all of it would be too much.
-      this.#world.reveal(id, doors && { outline: fixed === false ? this.#world.outline(id) : undefined });
+      this.#world.reveal(id, covered ? { outline: fixed === false ? this.#world.outline(id) : undefined } : undefined);
     }
     for (const id of this.#hidden.keys()) if (!there.has(id)) {
       this.#hidden.delete(id);
       this.#world.reveal(id, undefined);
     }
-    this.#world.solid(new Set([...this.#hidden.values()].flatMap(({ doors }) => doors)));
     if (all) this.#done.clear();
     return all;
   }
@@ -96,7 +92,7 @@ export class Finds {
     };
     // They are drawn on their own level only, and a door is clicked for itself.
     if (!front.object.door && front.object.layer % 7 >= 2) for (const one of this.#world.living?.() ?? []) if (one.level === front.level && this.#before(front, one) && inside(one.id)) return one.id;
-    for (const [id, { placed }] of this.#hidden) {
+    for (const [id, placed] of this.#hidden) {
       // Something beside or behind a thing may show within its box, as may the ground around it.
       if (!this.#before(front, placed) || (front.level === placed.level && front.object.layer % 7 < 2)) continue;
       if (inside(id)) return id;
@@ -127,26 +123,25 @@ export class Finds {
     return foot ? foot.x + foot.y - 1 : x + y;
   }
 
-  /** The doors that cover a thing if more than half of it is covered, by whatever; else nothing. */
-  #covered(placed: Placed, screen: Screen): readonly number[] | undefined {
+  /** Whether more than half of a thing is covered. */
+  #covered(placed: Placed, screen: Screen): boolean {
     const { id } = placed;
     const box = this.#box(id, screen);
     // Off the screen nothing is known, so it stays as it was.
-    if (!box || box.left + box.width < 0 || box.top + box.height < 0 || box.left > screen.width || box.top > screen.height) return this.#hidden.get(id)?.doors;
+    if (!box || box.left + box.width < 0 || box.top + box.height < 0 || box.left > screen.width || box.top > screen.height) return this.#hidden.has(id);
     const cover = (across: number, down: number) => {
       const found = screen.pick(box.left + across * screen.zoom, box.top + down * screen.zoom);
-      return found && found.id !== id && this.#before(found, placed) ? found : undefined;
+      return found !== undefined && found.id !== id && this.#before(found, placed);
     };
     const { width, height } = this.#world.stand(id)!;
     // Most things lie in the open, and need no closer look.
-    if (!PARTS.some((down) => PARTS.some((across) => cover(across * width, down * height)))) return undefined;
+    if (!PARTS.some((down) => PARTS.some((across) => cover(across * width, down * height)))) return false;
     const outline = this.#world.outline(id);
-    if (!outline) return this.#hidden.get(id)?.doors;
+    if (!outline) return this.#hidden.has(id);
     const [wide, high] = [width / (outline.sprite.frame.width - 2 * EDGE), height / (outline.sprite.frame.height - 2 * EDGE)];
-    const covers = outline.points.flatMap(([x, y]) => cover((x + 0.5) * wide, (y + 0.5) * high) ?? []);
+    const covers = outline.points.filter(([x, y]) => cover((x + 0.5) * wide, (y + 0.5) * high));
     // What is half hidden stays as it is, lest it flickers.
     const [twice, all] = [2 * covers.length, outline.points.length];
-    if (twice < all || (twice === all && !this.#hidden.has(id))) return undefined;
-    return covers.filter(({ object }) => object.door).map((one) => one.id);
+    return twice > all || (twice === all && this.#hidden.has(id));
   }
 }

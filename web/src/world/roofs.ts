@@ -1,28 +1,17 @@
 import type { FaceInput, TextureHandle } from '@seraphinastudios/tilewright-render';
 import type { Pixels } from '../assets/art.ts';
-import { ACROSS, DOWN, MARGIN, PERIOD, roofing, strip, type Roofing } from '../assets/roofing.ts';
-import { TILE_HEIGHT } from './grid.ts';
+import { dyed, framed, meanOf, type Found, type Stuff, type Three } from '../assets/materials.ts';
+import { strip } from '../assets/roofing.ts';
+import { TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
 import type { Falls, Kind } from './kinds.ts';
 import { LayerKind, type MapObject } from './map.ts';
 
-type Three = readonly [number, number, number];
-
-interface Cover {
-  readonly cover: Roofing;
-  /** What its edges and the caps on its hips are made of. */
-  readonly edge: Three;
-  readonly cap?: Three;
-}
-
-/** How the roofs look that the maps know, by the names of their pieces. */
-const KINDS: Readonly<Record<string, Cover>> = {
-  roof_brick: { cover: { kind: 'tiles', color: [142, 40, 30] }, edge: [140, 134, 124], cap: [134, 40, 30] },
-  roof_brick_brown: { cover: { kind: 'tiles', color: [98, 55, 34] }, edge: [120, 112, 100], cap: [92, 51, 32] },
-  roof_brick_gray: { cover: { kind: 'tiles', color: [74, 76, 80] }, edge: [124, 124, 124], cap: [72, 74, 78] },
-  roof_thatch: { cover: { kind: 'thatch', color: [128, 108, 52] }, edge: [104, 84, 38], cap: [114, 94, 44] },
-  roof_wood: { cover: { kind: 'boards', color: [104, 77, 46] }, edge: [78, 57, 34], cap: [92, 67, 40] },
-  roof_sandstone: { cover: { kind: 'slabs', color: [178, 148, 122] }, edge: [160, 130, 106] },
-};
+/** Art pixels of a tile's length down a slope, as it seems to rise. Along the eaves it is half a tile's width. */
+const DOWN = 36;
+/** Tiles that the pictures of roofs cover, whose full size has two pixels for each of the screen at zoom 1, and by how much they go on. */
+const ART = { across: 4, down: 224 / (2 * DOWN), margin: 2 } as const;
+/** The upright edge of a roof is so much darker than its top. */
+const EDGE = 0.8;
 
 /**
  * Which way the pieces fall: south, east, both around a hip, or both into a valley. A hip can end above the edge of another
@@ -30,17 +19,18 @@ const KINDS: Readonly<Record<string, Cover>> = {
  */
 export type Fall = Falls | 'picture';
 
-export interface Roof {
-  readonly kind: string;
+export interface Roof extends Stuff {
   readonly fall: Fall;
   /** Art pixels of the lower edge and of the surface behind it above the walls; the same for a level roof. */
   readonly low: number;
   readonly high: number;
+  /** The caps on its hips. */
+  readonly hip?: Kind['hip'] & {};
 }
 
 /** The piece of roof that a picture shows, or nothing for all others, which stay pictures. */
-export const roofOf = (kind: Kind | undefined): Roof | undefined =>
-  (kind?.shape === 'roof' && Object.hasOwn(KINDS, kind.name) ? { kind: kind.name, fall: kind.fall, low: kind.eave, high: kind.height } : undefined);
+export const roofOf = (kind: Kind | undefined): Roof | undefined => (kind?.shape === 'roof'
+  ? { material: kind.material, ...(kind.dye && { dye: kind.dye }), fall: kind.fall, low: kind.eave, high: kind.height, ...(kind.hip && { hip: kind.hip }) } : undefined);
 
 /** Whether an object is nothing but a roof. */
 export const isRoof = (object: MapObject): boolean => object.roof === true && object.layer % 7 === LayerKind.WALL && object.flags === 0
@@ -55,8 +45,6 @@ export type Above = (dx: number, dy: number) => number;
 /** Tiles a roof reaches past the walls at its lower edges, and over them behind it. */
 const OVER = 0.15;
 const BEHIND = 0.32;
-/** Half the width of the caps on a hip, in tiles. */
-const CAP = 0.055;
 /** Art pixels a slope seems to rise for each tile. */
 const STEEP = 24;
 /** Art pixels as high as a tile is wide. */
@@ -68,6 +56,8 @@ const isStrip = (fall: Fall | undefined) => fall === 'west-strip' || fall === 'n
 
 type Point = readonly [x: number, y: number, up: number];
 type Way = 'south' | 'east';
+/** The cap along a hip: half its width in tiles, and its art. */
+interface Cap { readonly half: number; readonly texture: TextureHandle }
 
 /**
  * Whether the corners of a piece are up, from the back one with the sun: towards lower x and y, higher x, both, higher y.
@@ -104,12 +94,14 @@ function even(faces: readonly FaceInput[], above: Above): readonly FaceInput[] {
   return faces.map((face) => ({ ...face, corners: face.corners.map(raise) as unknown as FaceInput['corners'] }));
 }
 
-/** Makes roofs out of their pieces, and what covers them when it is first seen. */
+/** Makes roofs out of their pieces, and the textures for them when they are first needed. */
 export class Roofer {
   readonly #upload: (name: string, make: () => Pixels) => TextureHandle;
+  readonly #find: (material: string) => Found | undefined;
 
-  constructor(upload: (name: string, make: () => Pixels) => TextureHandle) {
+  constructor(upload: (name: string, make: () => Pixels) => TextureHandle, find: (material: string) => Found | undefined) {
     this.#upload = upload;
+    this.#find = find;
   }
 
   /**
@@ -118,10 +110,12 @@ export class Roofer {
    */
   faces(roof: Roof, x: number, y: number, beside: Near, above: Above = () => 0): readonly FaceInput[] {
     const near: Near = (dx, dy) => (dx === 0 && dy === 0 ? roof.fall : beside(dx, dy));
-    const kind = KINDS[roof.kind]!;
+    const { material, dye } = roof;
+    const { pixels, size } = this.#find(material)!;
+    const name = `${material} ${size} ${dye ?? ''}`;
     const level = roof.low === roof.high;
-    const cover = this.#upload(`roof ${roof.kind}`, () => roofing(kind.cover, 11));
-    const edge = this.#upload(`roof edge ${roof.kind}`, () => strip(kind.edge, 12, false));
+    const cover = this.#upload(`roof ${name}`, () => framed(dyed(pixels, dye), [0, 0, Math.round((pixels.width * ART.margin) / ART.across), Math.round((pixels.height * ART.margin) / ART.down)]));
+    const edge = this.#upload(`roof edge ${name}`, () => strip(meanOf(pixels, dye).map((each) => each * EDGE) as unknown as Three, 12, false));
     const out: FaceInput[] = [];
     const slope = (way: Way, points: readonly [Point, Point, Point, Point]) => {
       const laid = points.map(([px, py, up]): [number, number] => {
@@ -131,10 +125,11 @@ export class Roofer {
         const across = along - down - rise;
         return [way === 'south' ? across : -across, -rise];
       });
-      const start = [0, 1].map((i) => Math.floor(Math.min(...laid.map((each) => each[i]!)) / PERIOD + 1e-6) * PERIOD);
+      const periods = [ART.across, ART.down] as const;
+      const start = periods.map((period, i) => Math.floor(Math.min(...laid.map((each) => each[i]!)) / period + 1e-6) * period);
       out.push({
         texture: cover, corners: points as FaceInput['corners'],
-        uvs: laid.map((each) => each.map((value, i) => Math.max(0, Math.min(1, (value - start[i]!) / (PERIOD + MARGIN))))) as unknown as FaceInput['uvs'],
+        uvs: laid.map((each) => each.map((value, i) => Math.max(0, Math.min(1, (value - start[i]!) / (periods[i]! + ART.margin))))) as unknown as FaceInput['uvs'],
         normal: level ? [0, 0, 1] : way === 'south' ? [0, STEEP / UPWARD, 1] : [STEEP / UPWARD, 0, 1],
       });
     };
@@ -148,12 +143,16 @@ export class Roofer {
       });
     };
     if (isStrip(roof.fall)) this.#strip(roof, near, slope, side);
-    else this.#piece(roof, kind.cap, near, slope, side, out);
+    else {
+      const { hip } = roof;
+      const cap = hip && { half: hip[0] / (4 * TILE_WIDTH), texture: this.#upload(`roof cap ${name}`, () => strip(meanOf(pixels, dye).map((each) => each * hip[1]) as unknown as Three, 13, true)) };
+      this.#piece(roof, cap, near, slope, side, out);
+    }
     return even(out, above);
   }
 
   #piece(
-    { kind: name, fall, low, high }: Roof, cap: Three | undefined, near: Near, slope: (way: Way, points: readonly [Point, Point, Point, Point]) => void,
+    { fall, low, high }: Roof, cap: Cap | undefined, near: Near, slope: (way: Way, points: readonly [Point, Point, Point, Point]) => void,
     side: (way: Way, from: Point, to: Point) => void, out: FaceInput[],
   ): void {
     const goesOn = (dx: number, dy: number) => near(dx, dy) !== undefined && !isStrip(near(dx, dy));
@@ -174,7 +173,7 @@ export class Roofer {
       slope(first, [back, front, left, left]);
       slope(second, [back, right, front, front]);
     }
-    if (fall !== 'south' && fall !== 'east' && fall !== 'valley' && cap) this.#cap(name, cap, near, back, front, up[2], out);
+    if (fall !== 'south' && fall !== 'east' && fall !== 'valley' && cap) this.#cap(cap, near, back, front, up[2], out);
     if (south) side('south', left, front);
     if (east) side('east', front, right);
   }
@@ -183,11 +182,10 @@ export class Roofer {
    * The caps along a hip. The tiles beside a hip are drawn after its own, but before the next one along it, so each
    * draws from the middle of the last to its own middle, and the lowest goes on to the edge.
    */
-  #cap(name: string, color: Three, near: Near, back: Point, front: Point, goesOn: boolean, out: FaceInput[]): void {
-    const texture = this.#upload(`roof cap ${name}`, () => strip(color, 13, true));
+  #cap({ half, texture }: Cap, near: Near, back: Point, front: Point, goesOn: boolean, out: FaceInput[]): void {
     const middle: Point = [(back[0] + front[0]) / 2, (back[1] + front[1]) / 2, (back[2] + front[2]) / 2];
     const band = (from: Point, to: Point, long: number) => out.push({
-      texture, corners: [[from[0] - CAP, from[1] + CAP, from[2]], [to[0] - CAP, to[1] + CAP, to[2]], [to[0] + CAP, to[1] - CAP, to[2]], [from[0] + CAP, from[1] - CAP, from[2]]],
+      texture, corners: [[from[0] - half, from[1] + half, from[2]], [to[0] - half, to[1] + half, to[2]], [to[0] + half, to[1] - half, to[2]], [from[0] + half, from[1] - half, from[2]]],
       uvs: [[0, 0], [long, 0], [long, 1], [0, 1]], normal: [STEEP / UPWARD / 2, STEEP / UPWARD / 2, 1],
     });
     if (near(-1, -1) === 'hip') band([-0.5, -0.5, back[2]], back, 0.5);
@@ -219,7 +217,5 @@ export class Roofer {
   }
 }
 
-/** How much of the art a piece may cover, for the tests. */
-export const LENGTHS = { across: (PERIOD + MARGIN) * ACROSS, down: (PERIOD + MARGIN) * DOWN } as const;
 /** How high a roof stands, to tell whether two pieces belong together. */
 export const heightOfRoof = ({ high }: Roof): number => high;

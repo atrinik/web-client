@@ -86,7 +86,7 @@ const FILES: Files = {
 const none = (what: string): never => { throw new Missing(`no ${what}`); };
 
 export async function loadPack(): Promise<Pack> {
-  const [index, animations, kinds, figures] = await Promise.all([artIndex(), animationsOf(), wallKinds(MATERIALS), figureFiles(location.href)]);
+  const [index, animations, kinds, figures] = await Promise.all([artIndex(), animationsOf(), wallKinds(MATERIALS, true), figureFiles(location.href)]);
   return new Pack(index, animations, undefined, kinds, figures);
 }
 

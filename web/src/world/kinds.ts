@@ -1,14 +1,16 @@
-/** What the pictures of walls, rocks and roofs are of, by the table that comes with the art (`docs/WALL_KINDS.md` of `atrinik/content`). */
+// What the pictures of walls, rocks and roofs are of, by the table that comes with the art (`docs/WALL_KINDS.md` of `atrinik/content`).
+import type { Pictures } from '../assets/materials.ts';
 
-/** Where the client's own page has the table. */
+/** Where the client's own page has the table and the pictures it needs. `npm run fetch-materials` puts them there. */
 export const MATERIALS = 'materials/';
+const PICTURES = 'atrinik-web-materials-v1';
 /** How long the table may take. The game starts after it, or without it. */
 const TABLE_MS = 15_000;
 /** The form of the table that this reads. */
 const VERSION = 1;
 
 type Three = readonly [number, number, number];
-type Corner = 'back' | 'right' | 'front' | 'left';
+export type Corner = 'back' | 'right' | 'front' | 'left';
 export type Opening = 'window' | 'framed' | 'grille' | 'open';
 /** Which way a piece of roof falls. A strip covers the wall behind a roof. */
 export type Falls = 'south' | 'east' | 'hip' | 'valley' | 'south-end' | 'east-end' | 'west-strip' | 'north-strip' | 'corner-strip';
@@ -21,18 +23,24 @@ interface Made {
   readonly dye?: Three;
   /** There are no pictures of this material yet. */
   readonly planned: boolean;
+  /** What lies on a wall of it: another material, its `own` or `none`. */
+  readonly cap: string;
+  /** How wide the caps on the hips of such a roof are, in pixels of its full picture, and how bright. */
+  readonly hip?: readonly [wide: number, bright: number];
   /** Art pixels, unless the server sends it as doubled: then it is as high as a storey. */
   readonly height: number;
 }
 export type Kind = Made & (
-  | { readonly shape: 'wall'; readonly south: boolean; readonly east: boolean; /** Tiles. */ readonly thickness: number; readonly opening?: Opening; /** What stands on it. */ readonly top?: string }
+  | { readonly shape: 'wall'; readonly south: boolean; readonly east: boolean; /** Tiles. */ readonly thickness: number; readonly opening?: Opening; /** What stands on it. */ readonly top?: string; /** How far above its foot it begins, if it is only the upper end of a wall. */ readonly bottom?: number }
   | { readonly shape: 'block' }
   | { readonly shape: 'cut' | 'round'; readonly without: Corner }
   | { readonly shape: 'slope'; readonly high: ReadonlySet<Corner> }
   | { readonly shape: 'roof'; readonly fall: Falls; /** How high its outer edge is. */ readonly eave: number }
 );
 
-const SHAPES = ['wall', 'block', 'cut', 'round', 'slope', 'roof'] as const;
+const SHAPES = ['wall', 'upper-wall', 'block', 'cut', 'round', 'slope', 'roof'] as const;
+/** Those that this knows and leaves pictures. */
+const OTHERS = ['rock', 'picture'];
 const CORNERS = ['back', 'right', 'front', 'left'] as const;
 const OPENINGS = ['window', 'framed', 'grille', 'open'] as const;
 const FALLS = ['south', 'east', 'hip', 'valley', 'south-end', 'east-end', 'west-strip', 'north-strip', 'corner-strip'] as const;
@@ -57,15 +65,25 @@ interface Entry { readonly fields: Fields; readonly name: string }
 /** The table, checked as a whole, so that a broken one shows at once and not in some far place. */
 export class Kinds {
   readonly #entries = new Map<string, Entry>();
-  readonly #materials = new Map<string, { readonly planned: boolean }>();
+  readonly #materials = new Map<string, Pick<Made, 'planned' | 'cap' | 'hip'>>();
   readonly #dyes = new Map<string, Three>();
   readonly #sides: Fields;
   readonly #found = new Map<string, Kind | undefined>();
 
-  constructor(table: unknown) {
+  /** The files of the materials that the page has. */
+  readonly pictures: Pictures;
+
+  /** `pictures` may go by the names of the materials that walls, blocks and roofs are made of. */
+  constructor(table: unknown, pictures: Pictures | ((made: readonly string[]) => Pictures) = {}) {
     const { version, materials, dyes, sides, families } = fieldsOf(table, 'no table');
     if (version !== VERSION) wrong(`version ${String(version)}`);
-    for (const [name, value] of Object.entries(fieldsOf(materials, 'materials'))) this.#materials.set(name, { planned: fieldsOf(value, name)['planned'] === true });
+    for (const [name, value] of Object.entries(fieldsOf(materials, 'materials'))) {
+      const { planned, cap, hip } = fieldsOf(value, name);
+      const [wide, bright, ...more] = hip === undefined ? [] : listOf(hip, name);
+      if (more.length > 0) wrong(name);
+      this.#materials.set(name, { planned: planned === true, cap: textOf(cap, name), ...(hip !== undefined && { hip: [numberOf(wide, 1, 48, name), numberOf(bright, 0, 2, name)] as const }) });
+    }
+    for (const [name, { cap }] of this.#materials) if (cap !== 'own' && cap !== 'none' && !this.#materials.has(cap)) wrong(`${name} has a cap of ${cap}`);
     for (const [name, value] of Object.entries(fieldsOf(dyes, 'dyes'))) {
       const parts = listOf(value, name).map((part) => numberOf(part, 0, 1, name));
       if (parts.length !== 3) wrong(name);
@@ -89,12 +107,17 @@ export class Kinds {
       }
     }
     // Every piece once, with all of its sides and colours.
+    const made = new Set<string>();
     for (const { fields, name } of this.#entries.values()) {
       const table = under(this.#sides, String(fields['sides']));
       if (fields['sides'] !== undefined && table === undefined) wrong(`${name} has no sides`);
       const colours = fields['colours'] === undefined ? [] : Object.keys(fieldsOf(fields['colours'], name));
-      for (const side of table === undefined ? ['101'] : Object.keys(fieldsOf(table, name))) for (const dye of ['', ...colours.map((colour) => `-${colour}`)]) this.#read(name, side, dye.slice(1));
+      for (const side of table === undefined ? ['101'] : Object.keys(fieldsOf(table, name))) for (const dye of ['', ...colours.map((colour) => `-${colour}`)]) {
+        const kind = this.#read(name, side, dye.slice(1));
+        if (kind && kind.shape !== 'slope' && !kind.planned) for (const each of [kind.material, kind.cap]) if (each !== 'own' && each !== 'none') made.add(each);
+      }
     }
+    this.pictures = typeof pictures === 'function' ? pictures([...made]) : pictures;
   }
 
   /** What a face shows, or nothing if that stays a picture. */
@@ -110,6 +133,7 @@ export class Kinds {
   #read(picture: string, number: string, colour: string): Kind | undefined {
     const fields = this.#entries.get(picture)?.fields;
     const shape = SHAPES.find((each) => each === fields?.['shape']);
+    if (fields?.['bottom'] !== undefined && shape !== 'upper-wall' && (shape || OTHERS.includes(String(fields['shape'])))) wrong(`${picture} has a bottom`);
     if (!fields || !shape) return undefined;
     const sides = fields['sides'] === undefined ? {} : under(fieldsOf(under(this.#sides, String(fields['sides'])), picture), number);
     if (sides === undefined) return undefined;
@@ -122,7 +146,7 @@ export class Kinds {
       if (dye === undefined) return undefined;
     }
     const tone = dye === undefined ? undefined : this.#dyes.get(textOf(dye, picture)) ?? wrong(`${picture} has the dye ${String(dye)}`);
-    const made: Made = { name: picture, material, planned: known.planned, height: numberOf(fields['height'], 1, HIGHEST, picture), ...(tone && { dye: tone }) };
+    const made: Made = { name: picture, material, ...known, height: numberOf(fields['height'], 1, HIGHEST, picture), ...(tone && { dye: tone }) };
     const side = fieldsOf(sides, picture);
     switch (shape) {
       case 'block': return { ...made, shape };
@@ -138,13 +162,15 @@ export class Kinds {
         const [fall, eave] = [oneOf(side['fall'], FALLS, picture), numberOf(fields['eave'], 0, made.height, picture)];
         return fall && { ...made, shape, fall, eave };
       }
-      case 'wall': {
+      case 'wall': case 'upper-wall': {
         const edges = listOf(side['edges'], picture).map((edge) => oneOf(edge, ['south', 'east'], picture));
         const opening = fields['opening'] === undefined ? undefined : oneOf(fields['opening'], OPENINGS, picture);
+        const bottom = shape === 'wall' ? undefined : numberOf(fields['bottom'], 1, made.height - 1, picture);
+        if (bottom !== undefined && !Number.isInteger(bottom)) wrong(picture);
         const thickness = numberOf(fields['thickness'], 0.01, 1, picture);
         if (edges.includes(undefined) || (fields['opening'] !== undefined && !opening)) return undefined;
         return {
-          ...made, shape, south: edges.includes('south'), east: edges.includes('east'), thickness,
+          ...made, shape: 'wall', ...(bottom !== undefined && { bottom }), south: edges.includes('south'), east: edges.includes('east'), thickness,
           ...(opening && { opening }), ...(fields['top'] !== undefined && { top: textOf(fields['top'], picture) }),
         };
       }
@@ -152,16 +178,32 @@ export class Kinds {
   }
 }
 
+/** Which pictures the client's own page has, by their addresses; none if its list is not one that this can read. */
+export function picturesOf(list: unknown, folder: string): Pictures {
+  const { schema, materials } = fieldsOf(list, 'no list of pictures');
+  if (schema !== PICTURES) wrong(`its pictures are ${String(schema)}`);
+  return Object.fromEntries(Object.entries(fieldsOf(materials, 'pictures')).map(([name, files]) => {
+    const [full, half] = listOf(files, name).map((file) => (/^[0-9a-f]{16}\.png$/.test(textOf(file, name)) ? folder + (file as string) : wrong(name)));
+    return [name, [full ?? wrong(name), half ?? wrong(name)] as const];
+  }));
+}
+
 /**
- * Loads the table from the address of the folder `materials/` of a content release. Nothing if it has none that this can read, or if there
- * is no such folder, and nothing is asked for then: walls and roofs stay the pictures they always were.
+ * Loads the table from the address of the folder `materials/`: that of a content release as it is, or that of `npm run fetch-materials`, whose
+ * pictures are `listed` as their names change with them. Nothing if it has no table or list that this can read, or if there is no such folder,
+ * and nothing is asked for then: walls and roofs stay the pictures they always were.
  */
-export async function wallKinds(folder: string | undefined, limit = TABLE_MS): Promise<Kinds | undefined> {
-  if (folder === undefined) return undefined;
+export async function wallKinds(address: string | undefined, listed: boolean, limit = TABLE_MS): Promise<Kinds | undefined> {
+  if (address === undefined) return undefined;
+  const folder = address.replace(/\/?$/, '/');
+  const json = async (name: string): Promise<unknown> => {
+    const response = await fetch(folder + name, { signal: AbortSignal.timeout(limit) });
+    if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error(`there is no ${name}`);
+    return response.json();
+  };
   try {
-    const response = await fetch(`${folder.replace(/\/?$/, '/')}kinds.json`, { signal: AbortSignal.timeout(limit) });
-    if (!response.ok || !response.headers.get('content-type')?.includes('json')) throw new Error('there is no table');
-    return new Kinds(await response.json());
+    const [table, list] = await Promise.all([json('kinds.json'), listed ? json('index.json') : undefined]);
+    return new Kinds(table, listed ? picturesOf(list, folder) : (made) => Object.fromEntries(made.map((name) => [name, [`${folder}${name}.png`, `${folder}${name}-half.png`]])));
   } catch (error) {
     console.warn('walls and roofs stay pictures:', error);
     return undefined;

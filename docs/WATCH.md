@@ -50,11 +50,13 @@ fits the whole view, and `watch.stop()` ends it.
 Walls, roofs and the slopes of caves have a shape of their own if the page has the
 folder `materials/` of an [atrinik/content](https://github.com/atrinik/content)
 release: unpack `atrinik-content-VERSION-materials.tar.gz`, serve the folder as it is,
-and give its address as `materials`. So far only its `kinds.json` is asked for, which
-has to come as `application/json`. Take the release whose pictures the page shows.
+and give its address as `materials`. Asked for are its `kinds.json`, which has to come
+as `application/json`, and the pictures of all stone, wood and roofs that it names,
+also of those that do not show: `NAME.png`, or `NAME-half.png` at the smallest zoom.
+Take the release whose pictures the page shows.
 
 Without `materials`, they are flat pictures, and nothing is asked for. They are also
-if the table cannot be read; the browser's console then says why. From another origin,
+if the table or a picture cannot be read; the browser's console then says why. From another origin,
 the folder needs CORS headers.
 
 ## Records

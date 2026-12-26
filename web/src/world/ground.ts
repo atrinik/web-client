@@ -37,6 +37,15 @@ export function footingOf(tile: Tile, subLayer: number, height = 0): Footing {
   return { surface, lift: height - (floors[surface] ?? 0) };
 }
 
+/** Art pixels by which such an end may begin below the floor that it belongs to. */
+const UNEVEN = 8;
+/** What the upper end of a wall stands on: the highest floor at about its foot or below, whichever its sub-layer is. */
+export function footingOfEnd(tile: Tile, foot: number): Footing {
+  const floors = floorsOf(tile);
+  const surface = highest(floors, foot + UNEVEN);
+  return { surface, lift: foot - (floors[surface] ?? 0) };
+}
+
 /** The highest floor up to a height, the upper one of two as high; the first sub-layer if there is none. */
 function highest(floors: readonly (number | undefined)[], upTo = Infinity): number {
   let found: number | undefined;

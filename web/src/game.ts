@@ -1,6 +1,7 @@
 import type { TilewrightRenderer, World } from '@seraphinastudios/tilewright-render';
 import { Art, type Pixels } from './assets/art.ts';
 import { Figures, type FigureFiles } from './assets/figures.ts';
+import { Materials } from './assets/materials.ts';
 import { decode } from './assets/pixels.ts';
 import { ART, type Library } from './assets/library.ts';
 import { BOW_MS, partsOf, type Gear } from './assets/looks.ts';
@@ -98,6 +99,7 @@ export class Game implements WorldView {
   readonly #veil = new Veil();
   #art: Art | undefined;
   #figures: Figures | undefined;
+  #materials: Materials | undefined;
   /** What worn things show, by the number of their picture. */
   #partsOf: ((worn: Worn) => Gear['parts']) | undefined;
   #worn: readonly Worn[] | undefined;
@@ -146,6 +148,8 @@ export class Game implements WorldView {
   get state(): MapState | undefined { return this.#source.state; }
   get zoom(): number { return this.#zoom; }
   set zoom(zoom: number) { this.#zoom = zoom; }
+  /** How many pictures are on their way. */
+  get pending(): number { return (this.#art?.pending ?? 0) + (this.#materials?.pending ?? 0) + (this.#scene?.pending ?? 0); }
   get running(): boolean { return this.#running; }
 
   #resize(step: 1 | -1): void {
@@ -179,6 +183,7 @@ export class Game implements WorldView {
       projection: { kind: 'isometric', tileWidth: TILE_WIDTH, tileHeight: TILE_HEIGHT },
       clearColor: [0, 0, 0, 1], stretch: STRETCH, cutAtFloors: true,
     });
+    const arrived = () => { this.#artReady = true; };
     const upload = (id: number, pixels: Pixels) => renderer.uploadTexture({ id, ...pixels });
     const atlas = async (file: string) => {
       const response = await fetch(ART + file);
@@ -193,10 +198,17 @@ export class Game implements WorldView {
       decode: (png) => decode(new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' })),
       upload,
       colors,
-    }, () => { this.#artReady = true; });
+    }, arrived);
     this.#art = art;
+    const materials = this.#materials = new Materials(kinds?.pictures ?? {}, async (file) => {
+      const response = await fetch(file);
+      if (!response.ok) throw new Error(`no picture ${file}`);
+      return decode(await response.blob());
+    }, arrived);
+    materials.fine = this.#zoom > 1;
+    const mason = new Mason(upload, kinds, materials);
     if (figures?.looks) this.#partsOf = ({ slot, face }) => partsOf(figures.looks!, slot, faces[face]?.name ?? '');
-    this.#scene = new Scene(this.#world, art, animations, this.#source.cover, new Mason(upload, kinds), this.#dressing(renderer, upload, figures));
+    this.#scene = new Scene(this.#world, art, animations, this.#source.cover, mason, this.#dressing(renderer, upload, figures));
     this.#finds = new Finds(this.#scene, ({ level, x, y, object }) => this.#source.fixed(level, x, y, object));
     this.#scene.time = this.time;
     if (this.#source.ready) this.#source.view(this.canvas.clientWidth * devicePixelRatio / this.#zoom, this.canvas.clientHeight * devicePixelRatio / this.#zoom);
@@ -207,12 +219,13 @@ export class Game implements WorldView {
     // Nobody is to begin in an old picture and change it before the player's eyes. Whoever waits for the whole place also wants its pictures to show together.
     for (const since = performance.now(); this.#running && performance.now() - since < PICTURES_MS;) {
       this.#dress(performance.now());
-      if (!this.#scene.dressing && this.#scene.pending + (this.#source.ready ? art.pending : 0) === 0) break;
+      if (!this.#scene.dressing && (this.#source.ready ? this.pending : this.#scene.pending) === 0) break;
       await new Promise((done) => setTimeout(done, PICTURES_LOOK_MS));
     }
     if (!this.#running) return;
     // Whoever is still without a picture has the old one soon.
     if (this.#figures) this.#figures.opened = true;
+    materials.rest();
     requestAnimationFrame(this.#frame);
   }
 
@@ -252,7 +265,7 @@ export class Game implements WorldView {
     if (!this.#running) return;
     requestAnimationFrame(this.#frame);
     const { dark } = this.#veil;
-    this.#veil.frame(now, this.#source.hidden === true, (this.#art?.pending ?? 0) + (this.#scene?.pending ?? 0));
+    this.#veil.frame(now, this.#source.hidden === true, this.pending);
     if (dark !== this.#veil.dark) this.canvas.style.opacity = this.#names.element.style.opacity = this.#bars.element.style.opacity = this.#signs.element.style.opacity = this.#veil.dark === 0 ? '' : `${1 - this.#veil.dark}`;
     const all = now - this.#filled > FILL_MS;
     if ((all || this.#source.rest) && this.#veil.fills) {
@@ -288,7 +301,9 @@ export class Game implements WorldView {
       if (width !== renderer.width || height !== renderer.height) renderer.resize(width!, height!);
       this.#source.view(width! / this.#zoom, height! / this.#zoom);
       rendering = false;
-      if (this.#artReady) {
+      const { version } = this.#materials!;
+      this.#materials!.fine = this.#zoom > 1;
+      if (this.#artReady || this.#materials!.version !== version) {
         this.#artReady = false;
         scene.refresh(performance.now());
       }

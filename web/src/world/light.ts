@@ -161,9 +161,11 @@ export class Lighting {
     const level = this.#state?.player.level ?? 0;
     if (level !== this.#ownLevel) this.#ownAt = '';
     this.#ownLevel = level;
-    // A sixteenth of a tile is finer than its shadows show.
-    const position: [number, number] = [Math.round(x * 16) / 16, Math.round(y * 16) / 16];
     const carried = this.#own && this.#own.radius > 0 ? this.#own : undefined;
+    // A sixteenth of a tile is finer than its shadows show. Each step costs the renderer all of its light anew,
+    // and the faint light does with an eighth; at a quarter it jumps in dark rooms.
+    const steps = carried ? 16 : 8;
+    const position: [number, number] = [Math.round(x * steps) / steps, Math.round(y * steps) / steps];
     const at = `${position} ${carried?.radius} ${carried?.color}`;
     if (at !== this.#ownAt) {
       this.#ownAt = at;

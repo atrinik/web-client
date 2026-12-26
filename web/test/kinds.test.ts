@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { Kinds, wallKinds } from '../src/world/kinds.ts';
+import { Kinds, picturesOf, wallKinds } from '../src/world/kinds.ts';
 import { KINDS, TABLE } from './kinds-table.ts';
 // @ts-expect-error: a plain script of the build
 import { credit } from '../tools/credits.mjs';
@@ -19,17 +19,18 @@ const table = (change: (table: Record<string, any> & Table) => void): unknown =>
 };
 
 test('a picture is a wall, a block, rock or a roof by its name and number', () => {
-  const stone = { name: 'wall_stone4.d', material: 'stone', planned: false, height: 24, shape: 'wall', south: true, east: false, thickness: 0.25 } as const;
+  const stone = { name: 'wall_stone4.d', material: 'stone', planned: false, cap: 'coping', height: 24, shape: 'wall', south: true, east: false, thickness: 0.25 } as const;
   assert.deepEqual(KINDS.of('wall_stone4.d.111'), stone);
   assert.deepEqual(KINDS.of('wall_stone4.d.181'), { ...stone, south: false });
   assert.deepEqual(KINDS.of('wall_stone4_w.131'), { ...stone, name: 'wall_stone4_w', south: false, east: true, height: 50, opening: 'window' });
   assert.deepEqual(KINDS.of('wall_high.111'), { ...stone, name: 'wall_high', south: false, east: true, height: 66, top: 'battlements' }, 'the numbers of some are the other way round');
-  assert.deepEqual(KINDS.of('fwall_stone.d.101'), { name: 'fwall_stone.d', material: 'stone', planned: false, height: 24, shape: 'block' });
-  assert.deepEqual(KINDS.of('fwall_stone2.d.101'), { name: 'fwall_stone2.d', material: 'stone', planned: false, height: 24, shape: 'cut', without: 'left' });
-  assert.deepEqual(KINDS.of('wall_round.104'), { name: 'wall_round', material: 'stone', planned: false, height: 24, shape: 'round', without: 'front' });
+  assert.deepEqual(KINDS.of('wall_high_c.111'), { ...KINDS.of('wall_high.111'), name: 'wall_high_c', bottom: 48 }, 'the upper end of a wall');
+  assert.deepEqual(KINDS.of('fwall_stone.d.101'), { name: 'fwall_stone.d', material: 'stone', planned: false, cap: 'coping', height: 24, shape: 'block' });
+  assert.deepEqual(KINDS.of('fwall_stone2.d.101'), { name: 'fwall_stone2.d', material: 'stone', planned: false, cap: 'coping', height: 24, shape: 'cut', without: 'left' });
+  assert.deepEqual(KINDS.of('wall_round.104'), { name: 'wall_round', material: 'stone', planned: false, cap: 'coping', height: 24, shape: 'round', without: 'front' });
   assert.equal(KINDS.of('fwall_ice.101')?.planned, true);
-  assert.deepEqual(KINDS.of('roof_thatch.141'), { name: 'roof_thatch', material: 'thatch', planned: false, height: 10, shape: 'roof', fall: 'corner-strip', eave: 5 });
-  assert.deepEqual(KINDS.of('wall_cave1b.121'), { name: 'wall_cave1b', material: 'rock', planned: false, height: 24, shape: 'slope', high: new Set(['back', 'right', 'front']) });
+  assert.deepEqual(KINDS.of('roof_thatch.141'), { name: 'roof_thatch', material: 'thatch', planned: false, cap: 'none', height: 10, shape: 'roof', fall: 'corner-strip', eave: 5 });
+  assert.deepEqual(KINDS.of('wall_cave1b.121'), { name: 'wall_cave1b', material: 'rock', planned: false, cap: 'none', height: 24, shape: 'slope', high: new Set(['back', 'right', 'front']) });
 });
 
 test('two more digits are a dye', () => {
@@ -70,8 +71,10 @@ test('a broken table is refused as a whole', () => {
     ['another version', table((each) => { each.version = 2; })],
     ['a picture twice', table((each) => { each.families.push(each.families[4]!); })],
     ['no such material', table((each) => { (each.families[4] as any).material = 'cheese'; })],
-    ['no such dye', table((each) => { (each.families[1] as any).dye = 'plaid'; })],
-    ['a colour of no dye', table((each) => { (each.families[1] as any).colours['01'] = 'plaid'; })],
+    ['a cap of nothing', table((each) => { (each.materials as any).stone.cap = 'hat'; })],
+    ['a wrong hip', table((each) => { (each.materials as any).clay.hip = [8]; })],
+    ['no such dye', table((each) => { (each.families.find(({ family }) => family === 'marble-wall') as any).dye = 'plaid'; })],
+    ['a colour of no dye', table((each) => { (each.families.find(({ family }) => family === 'marble-wall') as any).colours['01'] = 'plaid'; })],
     ['no such sides', table((each) => { (each.families[0] as any).sides = 'toString'; })],
     ['an edge that is no word', table((each) => { (each.sides.usual[111] as any).edges = [1]; })],
     ['sides of another shape', table((each) => { (each.families[0] as any).sides = 'cave'; })],
@@ -81,6 +84,8 @@ test('a broken table is refused as a whole', () => {
     ['a wall up to the sky', table((each) => { (each.families[0] as any).height = 1e9; })],
     ['no thickness', table((each) => { (each.families[0] as any).thickness = 0; })],
     ['an edge above the roof', table((each) => { (each.families.find(({ family }) => family === 'tiles') as any).eave = 25; })],
+    ...([undefined, 0, 66, 47.5, '48'] as const).map((bottom) => [`an upper end from ${bottom}`, table((each) => { (each.families.find(({ family }) => family === 'fortress-wall') as any).except[0].bottom = bottom; })] as [string, unknown]),
+    ...['wall', 'picture', 'block'].map((shape) => [`a bottom of a ${shape}`, table((each) => { (each.families.find(({ family }) => family === 'fortress-wall') as any).except[0].shape = shape; })] as [string, unknown]),
     ['a hole that is no word', table((each) => { (each.families[0] as any).except[0].opening = 1; })],
   ];
   for (const [what, value] of wrong) assert.throws(() => new Kinds(value), /the table of walls is wrong/, what);
@@ -88,18 +93,21 @@ test('a broken table is refused as a whole', () => {
 
 test('without a table that it can read, the page goes on', async (context) => {
   context.mock.method(console, 'warn', () => {});
-  const answers: (() => Promise<Response>)[] = [
-    async () => Response.json(TABLE), async () => new Response('', { status: 404 }), async () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } }),
-    async () => Response.json({ ...TABLE, version: 2 }), async () => new Response('{', { headers: { 'content-type': 'application/json' } }), () => Promise.reject(new TypeError('offline')),
-  ];
-  const asked: string[] = [];
-  const answered: boolean[] = [];
-  for (const answer of answers) {
-    context.mock.method(globalThis, 'fetch', (url: string) => { asked.push(url); return answer(); });
-    answered.push(await wallKinds('materials/') !== undefined);
+  const LIST = { schema: 'atrinik-web-materials-v1', release: '1.0.0', materials: { stone: ['0123456789abcdef.png', 'fedcba9876543210.png'] } };
+  const ask = (files: Readonly<Record<string, () => Promise<Response>>>) => {
+    context.mock.method(globalThis, 'fetch', (url: string) => files[url.replace('materials/', '')]!());
+    return wallKinds('materials', true);
+  };
+  const [table, list] = [async () => Response.json(TABLE), async () => Response.json(LIST)];
+  assert.deepEqual((await ask({ 'kinds.json': table, 'index.json': list }))?.pictures, { stone: LIST.materials.stone.map((file) => `materials/${file}`) });
+  for (const bad of [
+    async () => new Response('', { status: 404 }), async () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } }),
+    async () => Response.json({ version: 2, schema: 'atrinik-web-materials-v2' }), async () => new Response('{', { headers: { 'content-type': 'application/json' } }), () => Promise.reject(new TypeError('offline')),
+  ]) {
+    assert.equal(await ask({ 'kinds.json': bad, 'index.json': list }), undefined);
+    assert.equal(await ask({ 'kinds.json': table, 'index.json': bad }), undefined);
   }
-  assert.deepEqual(answered, [true, false, false, false, false, false]);
-  assert.deepEqual([...new Set(asked)], ['materials/kinds.json']);
+  for (const files of [['0123456789abcdef.png'], ['../0123456789abcdef.png', 'fedcba9876543210.png'], 'x']) assert.throws(() => picturesOf({ ...LIST, materials: { stone: files } }, ''));
 });
 
 test('each tool replaces its own credits only, whichever runs first', () => {

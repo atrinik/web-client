@@ -6,8 +6,7 @@ import type { World } from '@seraphinastudios/tilewright-render';
 import { Cover, type Structure } from '../../src/world/cover.ts';
 import { tileKey, tileX, tileY } from '../../src/world/map.ts';
 import { Scene, type Sprites } from '../../src/world/scene.ts';
-import { Mason } from '../../src/world/walls.ts';
-import { KINDS } from '../kinds-table.ts';
+import { mason } from '../kinds-table.ts';
 import { FakeWorld } from '../fake-world.ts';
 import { Receive } from '../../src/classic/protocol/commands.ts';
 import { readCover } from '../../src/classic/world/cover.ts';
@@ -148,14 +147,14 @@ function follow(names: readonly string[]): void {
     get: (face) => ({ texture: { id: face } as never, frame: { x: 0, y: 0, width: 48, height: 23 } }), loading: () => false, outline: () => undefined, pieces: () => undefined, name: (face) => names[face % names.length] ?? 'x',
   };
   // The numbers of textures depend on what was seen first, so both scenes share them.
-  const mason = new Mason((id) => ({ id }) as never, KINDS);
+  const walls = mason();
   let shapes = 0;
   // Every animation has the same single picture, so that creatures and the player show too.
   const animations = Array.from({ length: 65_536 }, () => ({ name: '', facings: 1, faces: [1] }));
   const map = new MapDecoder(17, 17);
   const cover = new Cover();
   const world = new FakeWorld();
-  const scene = new Scene(world as unknown as World, art, animations, cover, mason);
+  const scene = new Scene(world as unknown as World, art, animations, cover, walls);
   let structure: Structure | undefined;
   let now = 0;
   let palace = 0;
@@ -171,13 +170,13 @@ function follow(names: readonly string[]): void {
     // The palace stands beside the player: its storeys must not roof over the open sky around it.
     const { player, levels } = update.state;
     if (update.state.info.path.endsWith('world_5_44') && cover.get(player.level, tileKey(player.x, player.y)) === 0) {
-      const walls = world.set['setWalls']!.get(player.level + 2);
-      const covered = [...walls.floors].flatMap((value, at) => value === 0 ? [] : [tileKey(walls.origin[0] + (at % walls.width), walls.origin[1] + Math.floor(at / walls.width))]);
+      const solid = world.set['setWalls']!.get(player.level + 2);
+      const covered = [...solid.floors].flatMap((value, at) => value === 0 ? [] : [tileKey(solid.origin[0] + (at % solid.width), solid.origin[1] + Math.floor(at / solid.width))]);
       assert.ok(covered.every((key) => levels.get(player.level + 1)!.has(key) || levels.get(player.level + 2)?.has(key)), 'a roof over nothing');
       palace += 1;
     }
     const afresh = new FakeWorld();
-    const other = new Scene(afresh as unknown as World, art, animations, cover, mason);
+    const other = new Scene(afresh as unknown as World, art, animations, cover, walls);
     other.apply({ ...update, reset: true }, new Set(), now);
     other.frame(now + 10_000);
     const [ours, theirs] = [told(world), told(afresh)];
