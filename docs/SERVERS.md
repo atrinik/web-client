@@ -197,8 +197,14 @@ the size. A plant has another picture in the bag (`inBag`) than where it grows.
 
 **Resting.** With `FEATURE_RESTING` the character sits down with Z or the button, and stands up the same way or by walking. The page first ends whatever would make it stand up again at
 once, and names its last step. Whether somebody sits is only what `sitting` says, not the answer to the request, which comes before. A small sign above the head shows it, faint until
-they are down; `poseOf` in `atrinik/rest.ts` tells how far they are by the server's ticks, and is the place from which pictures of it can be played once there are any. If a hit and
+they are down. If a hit and
 standing up come with the same tick, the page says that the character does not strike back by itself.
+
+**Sitting.** People who rest are drawn sitting. `world/poses.ts` says which action and picture, only from the name, the two ticks in `sitting` and the tick of now: a pose that is drawn by
+chance, another one every 20 to 40 seconds, and the way between. So every page shows the same, and whoever comes later, too; other clients of this world count the same way. A source tells who
+sits with `seats`. The pictures are in files of their own, which are loaded when somebody in sight sits for the first time; until then, and with older content, people stand. `People` plays
+them one picture at a time. Sitting down keeps the server's time, and catches up in small steps if the pictures come late. Standing up is the same way back in 0.4 seconds, only for show: a step
+or a blow ends it at once. The next pictures are asked for two seconds before they show. Names and signs come down with the head.
 
 **Things.** All that is carried comes after each arrival in the world, in parts that show together, and then what has changed. What is open is only
 what the server's messages say, in their order; a window that is closed goes at once, but the messages count until the

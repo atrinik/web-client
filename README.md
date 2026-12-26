@@ -209,7 +209,7 @@ variables, and the head of `e2e/dyes.ts` says what the command is to give everyb
 `npm run e2e:fitting -- chromium` looks at goods on the new server before buying them: two people, one of them on a small screen with a finger and with keys, see armour and
 dyes for sale on themselves. It needs the same as `e2e:dyes`, and the head of `e2e/fitting.ts` says beside whom the command is to put everybody.
 
-`npm run e2e:rest -- chromium` lets two people on the new server sit down and stand up again, by the key, the button, a walk and a hit, and over a cut.
+`npm run e2e:rest -- chromium` lets two people on the new server sit down and stand up again, by the key, the button, a walk and a hit, and over a cut. It also checks that they are drawn sitting, for which the page needs `npm run fetch-figures`.
 The server has to know resting. It needs the same two variables, and the command puts everybody beside rats in the sewers.
 
 The gateway's `-record DIRECTORY` keeps what a local server sends, for decoder

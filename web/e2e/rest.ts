@@ -33,6 +33,8 @@ const PEOPLE = ['Ada', 'Bo'] as const;
 type Who = (typeof PEOPLE)[number];
 const links = new Map<Who, WebSocketRoute>();
 const pages = new Map<Who, Page>();
+/** The files of people who sit that each page has loaded. */
+const sitting = new Map<Who, Set<string>>(PEOPLE.map((who) => [who, new Set()]));
 const shot = (who: Who, what: string) => pages.get(who)!.screenshot({ path: `${out}/${name}-rest-${what}-${who}.png` });
 
 const inWorld = (page: Page) => page.waitForFunction(() => window.atrinik?.game?.scene?.state !== undefined && window.atrinik.app.stage.value === 'game' && !window.atrinik.app.lost.value && window.atrinik.app.play.value!.loading.value === '');
@@ -42,6 +44,8 @@ const state = (page: Page) => page.evaluate(() => {
   const { spot: { x, y } } = world.walk;
   return {
     sits: resting!.sits.value, at: [x, y] as const, health: condition!.health.now, fighting: combat!.fighting.value,
+    // How high the name of Ada is, which comes down only with the pictures.
+    head: [...window.atrinik.game!.scene!.labels()].find(({ text }) => text?.startsWith('Ada '))?.spot.height ?? NaN,
     signs: [...document.querySelectorAll('.signs .rests')].map((one) => (one.classList.contains('settled') ? 'settled' : 'sitting down')),
     foes: [...world.beings()].filter((one) => one.canBeAttacked).map(({ at }) => Math.hypot(at.x - x, at.y - y) / 1024),
     said: lines.value.map(({ text }) => text),
@@ -73,6 +77,7 @@ try {
     pages.set(who, page);
     page.setDefaultTimeout(20_000);
     page.on('pageerror', (error) => errors.push(error.message));
+    page.on('response', (response) => { if (response.ok() && /\/figures\/.*\.sit\b.*\.json$/.test(response.url())) sitting.get(who)!.add(response.url().split('/').at(-1)!); });
     // Without WebTransport, whose connections this could not cut.
     await page.addInitScript(() => { delete (window as { WebTransport?: unknown }).WebTransport; });
     await page.routeWebSocket(/\/v1\/play/, (route) => {
@@ -85,6 +90,9 @@ try {
     await page.getByRole('button', { name: 'New account' }).click();
     for (const [field, value] of Object.entries({ account: `${who} ${letters}`, password, again: password, invite: readFileSync(inviteFile, 'utf8').trim() })) await secret(page, field, value);
     await page.getByRole('button', { name: 'Create account' }).click();
+    // Only humans and half-elves have pictures of sitting.
+    await page.getByRole('button', { name: 'Human', exact: true }).click();
+    await page.getByRole('button', { name: who === 'Ada' ? 'Female' : 'Male', exact: true }).click();
     await page.getByLabel('Character name').fill(`${who} ${letters}`);
     await page.getByRole('button', { name: 'Create character' }).click();
     await enter(page);
@@ -95,19 +103,23 @@ try {
   await bo.waitForTimeout(500);
   await bo.keyboard.up('ArrowLeft');
 
+  assert.deepEqual(PEOPLE.map((who) => sitting.get(who)!.size), [0, 0], 'nothing is loaded before somebody sits');
+  const high = await Promise.all([ada, bo].map(async (page) => (await state(page)).head));
   await ada.keyboard.press('z');
   await until(ada, 'Ada sits down', ({ sits, signs }) => sits && signs.join() === 'sitting down', 3);
   await until(bo, 'Bo sees it', ({ signs }) => signs.length === 1, 3);
   await shot('Bo', 'sitting-down');
   await Promise.all([ada, bo].map((page) => until(page, 'she sits', ({ signs }) => signs.join() === 'settled', 5)));
-  await ada.waitForTimeout(700);
+  await Promise.all([ada, bo].map((page, at) => until(page, 'she is drawn sitting', ({ head }) => high[at]! - head === 12)));
+  assert.deepEqual(PEOPLE.map((who) => [...sitting.get(who)!].join()), ['woman.sit.json', 'woman.sit.json'], 'and then only what she needs');
   await Promise.all(PEOPLE.map((who) => shot(who, 'sits')));
   const stand = ada.getByRole('button', { name: 'Stand up', exact: true });
   await stand.waitFor();
   await ada.keyboard.press('z');
   await until(ada, 'Ada stands', ({ sits, signs }) => !sits && signs.length === 0, 2);
   await until(bo, 'for Bo, too', ({ signs }) => signs.length === 0, 2);
-  ok('the key sits down and stands up, and both see the sign');
+  await Promise.all([ada, bo].map((page, at) => until(page, 'she is drawn standing', ({ head }) => head === high[at], 2)));
+  ok('the key sits down and stands up, and both see her and the sign');
 
   await ada.getByRole('button', { name: 'Rest', exact: true }).click();
   const { at } = await until(ada, 'the button sits down', ({ sits }) => sits, 3);
