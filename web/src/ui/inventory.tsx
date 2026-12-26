@@ -8,7 +8,7 @@ import { carry } from './drag.ts';
 import { Icon } from './icon.tsx';
 import { QuickChoice } from './quick.tsx';
 import { letGo, Window } from './parts.tsx';
-import { About, amount, Amount, Details, leaveField, look, Slots } from './thing.tsx';
+import { About, amount, Amount, Details, leaveField, look, Settled, Slots } from './thing.tsx';
 import { onSecond } from './twice.ts';
 
 interface Around { readonly play: Having<'inventory'>; readonly library: Library | undefined }
@@ -92,12 +92,12 @@ function Worn({ play, library }: Around) {
       {/* Above the lists, which grow and shrink, so that no button moves from under the pointer. */}
       <div class={thing || place ? 'about-worn' : ''} ref={about}>
         {thing && (
-          <Details key={thing.id} name={thing.called} facts={thing.facts} text={thing.text}>
+          <Details key={thing.id} name={thing.called} facts={thing.facts} text={thing.text}><Settled thing={thing}>
             <div class="row">
               {main && <button class="primary" aria-disabled={changing !== undefined} onClick={(event) => act(thing, event)}>{main.label}</button>}
               {rest.map(({ label, run }) => <button key={label} onClick={() => run(0)}>{label}</button>)}
             </div>
-          </Details>
+          </Settled></Details>
         )}
         {place && !thing && <p class="quiet">{place.name}: empty.{fitting.length === 0 && ' You carry nothing for it.'}</p>}
         {/* Always there, so that what appears inside is read out. */}

@@ -829,11 +829,21 @@ test('what is said shows among the messages: aloud with the speaker, the rest as
   say({ kind: Line_Kind.ALOUD, thing: 9, name: 'Mira', text: 'Fresh [b]fish[/b]!', color: 'green' });
   say({ kind: Line_Kind.TOLD, text: 'It echoes.', color: 'url(x)' });
   say({ kind: Line_Kind.HINT, text: 'Press T.', seconds: 3 });
+  say({ kind: Line_Kind.HINT, text: 'Tutorial Available: Weight', help: 'basics_weight', seconds: 60 });
   say({ kind: Line_Kind.TOLD, text: '  ' });
   say({ kind: 77, text: 'Later.' });
   assert.deepEqual(play.lines.value.map(({ kind, text }) => [kind, text]), [[4, 'Mira says: Fresh [b]fish[/b]!'], [2, 'It echoes.'], [2, 'Press T.'], [2, 'Later.']]);
   assert.match(play.lines.value[1]!.color, /^[0-9a-f]{6}$/, 'a wrong colour is none');
   assert.deepEqual([play.notice.value?.text, play.notice.value?.milliseconds], ['Press T.', 3000]);
+  // What comes of using something also shows over the inventory.
+  assert.equal(play.inventory!.refused.value, undefined);
+  server.instead = () => {};
+  server.line.say({ case: 'inventory', value: { isStart: true, items: [{ id: 5, name: 'saw', group: ItemGroup.KEYS, count: 1 }] } });
+  play.inventory!.shelves().flatMap(({ things }) => things).find(({ name }) => name === 'saw')!.deeds().find(({ label }) => label === 'Use')!.run(0);
+  say({ kind: Line_Kind.ALOUD, thing: 9, name: 'Mira', text: 'Hello!' });
+  assert.equal(play.inventory!.refused.value, undefined);
+  say({ kind: Line_Kind.TOLD, text: 'You cut [b]ten[/b] branches.' });
+  assert.deepEqual(play.inventory!.refused.value, { text: 'You cut ten branches.' });
 });
 
 test('the server may begin a talk with the arrival, and a cut ends it without a word', async (t) => {
