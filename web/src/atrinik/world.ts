@@ -123,7 +123,7 @@ export class World implements WorldSource {
   readonly #flights = new Flights();
   readonly magic = new AtrinikMagic(this.#company());
   /** Whom the player's fights have hurt in this tick of the server. */
-  #hurt: { readonly tick: number; readonly who: Set<number> } = { tick: 0, who: new Set() };
+  #wounded: { readonly tick: number; readonly who: Set<number> } = { tick: 0, who: new Set() };
   /** Those who were drawn last, and how. */
   #met: ReadonlyMap<number, { readonly look: Look; readonly direction: number; readonly flags: number; readonly shoots: boolean; readonly object: MapObject }> = new Map();
   /** Whose picture it is. */
@@ -247,7 +247,7 @@ export class World implements WorldSource {
     this.#others.clear();
     this.#flights.clear();
     this.magic.clear();
-    this.#hurt = { tick, who: new Set() };
+    this.#wounded = { tick, who: new Set() };
     this.finds.clear();
     this.#others.heard(tick, this.#link.now());
     // The player's own may be less, with much to carry.
@@ -301,7 +301,7 @@ export class World implements WorldSource {
     }
     for (const id of gone) {
       // Whoever goes in the very tick of a blow has died of it. Of other deaths the server does not tell.
-      const last = this.#hurt.tick === tick && this.#hurt.who.has(id) ? this.#others.get(id) : undefined;
+      const last = this.#wounded.tick === tick && this.#wounded.who.has(id) ? this.#others.get(id) : undefined;
       if (last) this.magic.dies(last.at, now);
       this.#others.forget(id);
       this.finds.forget(id);
@@ -351,7 +351,7 @@ export class World implements WorldSource {
       if (thing === this.#id) this.#struck = now;
       else this.#others.strikes(thing, now);
     }
-    if (this.#hurt.tick !== tick) this.#hurt = { tick, who: new Set() };
+    if (this.#wounded.tick !== tick) this.#wounded = { tick, who: new Set() };
     const shown = hits.flatMap(({ on, result, amount, damage }): Hit[] => {
       const isOwn = on === this.#id;
       const at = isOwn ? this.walk.shown(now) : this.#others.get(on)?.at;
@@ -360,7 +360,7 @@ export class World implements WorldSource {
       if (at && result === Hit_Result.HIT) {
         const { animation, image } = this.look(on) ?? NOBODY;
         this.magic.hurts(at, damage, animation || image || STAND_IN, now);
-        this.#hurt.who.add(on);
+        this.#wounded.who.add(on);
       }
       return at && kind ? [{ x: at.x / UNITS_PER_TILE - 0.5, y: at.y / UNITS_PER_TILE - 0.5, level: at.level, kind, value: amount, isOwn }] : [];
     });
