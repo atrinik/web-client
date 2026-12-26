@@ -804,6 +804,70 @@ test('the view is on the player, also between two tiles', () => {
   assert.deepEqual(scene.frame(9000), [2.25, 2.25]);
 });
 
+/** Some heights and zooms leave the player between two pixels where they stand, so what stands still is tested too. */
+test('the view goes by whole pixels, and the player with it, walking and standing still', () => {
+  const near = (a: number, b: number, why: string) => assert.ok(Math.abs(a - b) < 1e-6, `${why}: ${a}, not ${b}`);
+  for (const zoom of [1, 1.5, 2, 3]) for (const way of ['live', 'from tile to tile']) {
+    const { show, scene, drawn, world } = start();
+    world.whole = true;
+    const at = (x: number) => state(x, 2, { 0: Object.fromEntries([2, 3, 4].map((each) => [`${each},2`, tile([object(FLOOR, 1, { height: 5 }), ...(each === x ? [me] : [])], { height: 5 })])) });
+    let [turned, moved] = [0, 0], last: number | undefined;
+    for (let now = 0; now <= 3000; now += 10) {
+      if (now % 300 === 0 && now <= 600) show(at(2 + now / 300), now);
+      const live = { level: 0, x: 2 + Math.min(2, now / 703), y: 2, jump: 1, label: 'Ingo' };
+      const [u, v] = scene.frame(now, way === 'live' ? live : undefined, undefined, zoom);
+      const why = `${way}, zoom ${zoom}, ${now} ms`;
+      const view = [(u - v) * 24, (u + v) * 12] as const;
+      for (const each of view) near(each * zoom, Math.round(each * zoom), `a whole pixel, ${why}`);
+      assert.deepEqual(world.set['setRoundFog']!.get('').center, [u, v], `the fog, ${why}`);
+      const { tile: [x, y], offset: [right, down], z = 0 } = drawn(9)[0]! as { tile: [number, number]; offset: [number, number]; z?: number };
+      near((x - y) * 24 + right, view[0], `across, ${why}`);
+      near((x + y + 1) * 12 + down - z - 5, view[1], `down, ${why}`);
+      const [name] = [...scene.labels()].filter(({ text }) => text === 'Ingo');
+      assert.equal(name !== undefined, way === 'live', why);
+      if (name) near((name.spot.x - name.spot.y) * 24, view[0], `the name, ${why}`);
+      if (last !== undefined && last !== u) [turned, moved] = [turned + 1, now];
+      last = u;
+    }
+    assert.ok(turned > 40 && moved < 2500, `${way}, zoom ${zoom}: ${turned} moves, the last at ${moved} ms`);
+  }
+});
+
+test('whoever keeps pace with the player keeps still in the view, and whoever stands does so on the ground', () => {
+  const near = (a: readonly number[], b: readonly number[], why: string) => assert.ok(a.every((each, at) => Math.abs(each - b[at]!) < 1e-6), `${why}: ${a}, not ${b}`);
+  const onScreen = (x: number, y: number) => [(x - y) * 24, (x + y) * 12] as const;
+  const [mate, idler] = [object(LIVING, 7, { target: { id: 42, friend: true } }), object(LIVING, 8, { target: { id: 43, friend: true } })];
+  for (const zoom of [1, 1.5, 2, 3]) for (const isLive of [true, false]) {
+    const { show, scene, drawn, world } = start();
+    world.whole = true;
+    // At this height the view is beside its place also where everybody has stopped.
+    const at = (x: number) => state(x, 2, { 0: Object.fromEntries([2, 3, 4].flatMap((i) => [2, 3, 4].map((j) => {
+      const people = [...(i === x && j === 2 ? [me] : []), ...(!isLive && i === x && j === 3 ? [mate] : []), ...(!isLive && i === 3 && j === 4 ? [idler] : [])];
+      return [`${i},${j}`, tile([object(FLOOR, 1, { height: 5 }), ...people], { height: 5 })];
+    }))) });
+    const place = (face: number) => {
+      const { tile: [x, y], offset: [right, down], z = 0 } = drawn(face)[0]! as { tile: [number, number]; offset: [number, number]; z?: number };
+      const [across, along] = onScreen(x, y);
+      return [across + right, along + down - z] as const;
+    };
+    for (let now = 0; now <= 3000; now += 10) {
+      if (now % 300 === 0 && now <= 600) show(at(2 + now / 300), now);
+      const x = 2 + Math.min(1.93, now / 703);
+      const others = [{ key: 1, who: 42, level: 0, x: x + 0.31, y: 2.52, object: mate, label: 'Berta' }, { key: 2, who: 43, level: 0, x: 3.3, y: 4.2, object: idler, label: 'Kim' }];
+      if (isLive) scene.frame(now, { level: 0, x, y: 2, jump: 1, label: 'Ingo' }, others, zoom);
+      else scene.frame(now, undefined, undefined, zoom);
+      const why = `${isLive ? 'live' : 'from tile to tile'}, zoom ${zoom}, ${now} ms`;
+      const [here, own, still] = [place(7), place(9), place(8)];
+      near(still, isLive ? onScreen(3.3, 4.2) : onScreen(3, 4), `on the ground, ${why}`);
+      if (isLive ? now > 0 && now < 1350 : now >= 300 && now < 900) near([here[0] - own[0], here[1] - own[1]], isLive ? onScreen(0.31, 0.52) : onScreen(0, 1), `in step, ${why}`);
+      if (now > 1400) near(here, isLive ? onScreen(4.24, 2.52) : onScreen(4, 3), `on the ground again, ${why}`);
+      if (!isLive) continue;
+      const across = [scene.actor(42)!, ...['Berta', 'Kim'].map((name) => [...scene.labels()].find(({ text }) => text === name)!.spot)].map((spot) => onScreen(spot.x, spot.y)[0]);
+      near(across, [here[0], here[0], still[0]], `the mark and the names, ${why}`);
+    }
+  }
+});
+
 test('creatures and items fade in and out, and what is going cannot be picked or marked', () => {
   const { show, drawn, scene, world } = start();
   const wolf = object(LIVING, 7, { target: { id: 42, friend: false } });

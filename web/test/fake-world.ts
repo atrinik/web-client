@@ -36,6 +36,15 @@ export class FakeWorld {
   get(id: number) { return this.objects.get(id); }
   remove(id: number) { return this.objects.delete(id); }
   clear() { this.objects.clear(); return this; }
+  /** Set to put views on whole pixels, as Tilewright does. Without it they stay where they are, which is easier to test. */
+  whole = false;
+  onWholePixels(camera: Any): Any {
+    if (!this.whole) return camera;
+    const { center: [u, v], zoom } = camera as { center: readonly [number, number]; zoom: number };
+    const at = (pixels: number) => Math.round(pixels * zoom) / zoom;
+    const [across, down] = [at((u - v) * 24) / 24, at((u + v) * 12) / 12];
+    return { ...camera, center: [(across + down) / 2, (down - across) / 2] };
+  }
   setSurface(level: number, surface: number, value: Any | null) {
     assert.ok(Number.isInteger(surface) && surface > 0, `a surface needs a number from 1 up: ${surface}`);
     if (value) checkHeights(value);
