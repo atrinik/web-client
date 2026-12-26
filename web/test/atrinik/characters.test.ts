@@ -720,6 +720,8 @@ test('nothing that was under way makes a character stand up again that sits down
   const done = (request: number) => server.line.say({ case: 'done', value: { request } });
   await enter();
   server.line.say({ case: 'sight', value: { tick: 2, things: [{ id: 9, kind: Thing_Kind.CREATURE, name: 'rat', position: { level: 0, x: 5632, y: 512, aboveGround: 0 }, canBeAttacked: true, danger: Thing_Danger.GREEN, healthPercent: 100 }] } });
+  // The only piece is far away, so there is ground to walk on at once.
+  server.line.say({ case: 'pieces', value: { chunks: [{ level: 0, x: 50, y: 50, names: [new Uint8Array(16).fill(1)] }] } });
   const { combat, hands, moving, resting, world } = game();
   const wait = () => { server.instead = () => {}; };
   wait();
@@ -741,6 +743,7 @@ test('nothing that was under way makes a character stand up again that sits down
   resting!.toggle();
   await settle();
   const { steps } = world.walk;
+  assert.ok(steps > 0);
   done(target);
   done(shot);
   moving.push(1, 0);
@@ -757,6 +760,8 @@ test('nothing that was under way makes a character stand up again that sits down
 test('a step, an attack, a shot and another place each end the wish to sit down', async (t) => {
   const { app, server, enter, settle, pass } = await atList(t, (one) => (one.features = [...one.features, Feature.ITEMS, Feature.FIGHTING, Feature.RESTING]));
   await enter();
+  // The only piece is far away, so there is ground to walk on at once.
+  server.line.say({ case: 'pieces', value: { chunks: [{ level: 0, x: 50, y: 50, names: [new Uint8Array(16).fill(1)] }] } });
   const { combat, hands, moving, resting } = app.play.value as unknown as Play;
   const endings: Record<string, () => void> = { nothing: () => {}, step: () => moving.push(1, 0), attack: () => combat!.fight(true), shot: () => hands!.shoot(), place: () => server.arrive('Mira') };
   for (const [what, end] of Object.entries(endings)) {
