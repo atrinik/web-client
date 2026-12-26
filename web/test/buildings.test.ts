@@ -449,6 +449,17 @@ test('another zoom changes the wall over a door too', async () => {
   assert.notEqual(textures(), coarse);
 });
 
+test('the slab of a wall ends at a block, and is closed where nobody but its cut corner is beside it', () => {
+  const end = (wall: string, spot: string, block: string) => {
+    const [{ faces }] = look(FACES, { '0,0': tileOf(thing(wall)), [spot]: tileOf(thing(block)) }).on(0, 0) as [Record<string, any>];
+    const axis = spot === '1,0' ? 0 : 1;
+    const closed = faces.some(({ normal, corners }: any) => normal?.[axis] === 1 && corners.every((each: number[]) => each[axis] === 1.04) && corners[0][2] === 50);
+    return [Math.max(...faces.filter(({ wallTop }: any) => wallTop).flatMap(({ corners }: any) => corners.map((each: number[]) => each[axis]))), closed];
+  };
+  assert.deepEqual(['fwall_stone.d.101', 'wall_round.104', 'fwall_stone2.d.101'].map((block) => end('wall_stone4.d.111', '1,0', block)), [[1, false], [1, false], [1.04, true]]);
+  assert.deepEqual(['fwall_stone.d.101', 'wall_round.104', 'wall_round.102'].map((block) => end('wall_stone4.d.131', '0,1', block)), [[1, false], [1, false], [1.04, true]]);
+});
+
 test('both parts of a wall that rises through a road are found', () => {
   const it = look(SETS, { '0,0': tileOf(ground(), ground(48, 1), one('wall_high.131')) });
   const walls = it.on(0, 0).filter((each) => each['shapes']);

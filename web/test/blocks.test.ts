@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { FaceInput, OpeningInput } from '@seraphinastudios/tilewright-render';
+import type { Pixels } from '../src/assets/art.ts';
+import type { Materials } from '../src/assets/materials.ts';
 import { block, hides, type Form } from '../src/world/blocks.ts';
 import { LayerKind } from '../src/world/map.ts';
-import { heightOf, Mason, pieceOf, solidOf, type Piece } from '../src/world/walls.ts';
+import { heightOf, Mason, pieceOf, solidOf, type Ends, type Piece } from '../src/world/walls.ts';
 import { roofOf } from '../src/world/roofs.ts';
 import { KINDS, mason, MATERIALS } from './kinds-table.ts';
 
@@ -74,7 +77,7 @@ test('what has no picture yet stays as it was, but for the stone that the page d
 });
 
 const ALONE = { west: false, right: false, far: false, near: false };
-const build = (face: string, above: 'wall' | 'roof' | 'nothing', ends = ALONE) => mason().wall(pieceOf(KINDS.of(face))!, 50, 0, { south: false, east: false }, above, ends, [3, 4]);
+const build = (face: string, above: 'wall' | 'roof' | 'nothing', ends: Ends = ALONE) => mason().wall(pieceOf(KINDS.of(face))!, 50, 0, { south: false, east: false }, above, ends, [3, 4]);
 
 test('a wall ends at its height, with a cap if nothing is on it', () => {
   const top = ({ shapes, faces }: ReturnType<typeof build>) => Math.max(shapes?.[0].height ?? 0, ...faces.flatMap(({ corners }) => corners.map(([, , up]) => up)));
@@ -93,7 +96,13 @@ test('caps stick out where a wall ends, and meet the next where it goes on', () 
     return [Math.min(...all), Math.max(...all)];
   };
   assert.deepEqual(reach(ALONE), [-0.04, 1.04]);
-  assert.deepEqual(reach({ west: true, right: true, far: true, near: true }), [0, 1]);
+  const GOES_ON = { west: true, right: true, far: true, near: true };
+  assert.deepEqual(reach(GOES_ON), [0, 1]);
+  // Their edge is over the corner of the tile everywhere: a block or a higher wall behind it has none, and one would see through there.
+  const edge = (face: string, ends: Ends) => Math.max(...build(face, 'nothing', ends).faces.filter(({ corners }) => corners.every(([x, y]) => (face.endsWith('111') ? y : x) === 1.04))
+    .flatMap(({ corners }) => corners.map(([x, y]) => (face.endsWith('111') ? x : y))));
+  const TURNS = { ...GOES_ON, turns: true };
+  assert.deepEqual(['wall_stone4.d.111', 'wall_stone4.d.131'].flatMap((face) => [ALONE, GOES_ON, TURNS].map((ends) => edge(face, ends))), Array(6).fill(1.04));
 });
 
 test('textures are made once, for each dye and size', () => {
@@ -133,4 +142,53 @@ test('a wall without openings looks as a shape of Tilewright: its art goes on fr
   const [near, far] = [wall('wall_stone4.d.131', [0, 5], 0)[0]!, wall('wall_stone4.d.131', [0, 4], 0)[0]!];
   assert.deepEqual([near.uvs![1][0], far.uvs![0][0]], [3 / 8, 3 / 8]);
   assert.deepEqual(near.corners.slice(0, 2), [[1, 1, 47.5], [1, 0, 47.5]]);
+});
+
+test('the sides of a wall have the light before them and the art for their way, and its ends are as wide as it is thick', () => {
+  const sheets = new Map<unknown, Pixels>();
+  const walls = new Mason((id, pixels) => { sheets.set(id, pixels); return { id } as never; }, KINDS, MATERIALS);
+  const round = (value: number) => Math.round(value * 1e6) / 1e6;
+  for (const thickness of [0.25, 0.45]) for (const [face, ...lengths] of [['wall_stone4.d.111', 1, thickness], ['wall_stone4.d.131', thickness, 1]] as const) {
+    const [south, east] = walls.wall({ ...pieceOf(KINDS.of(face))!, thickness }, 50, 0, { south: false, east: false }, 'nothing', ALONE, [3, 5]).faces;
+    const seen = [south!, east!].map(({ corners, uvs, normal, lightTile, shade, texture, frame }) => {
+      const { width, rgba } = sheets.get((texture as unknown as { id: number }).id)!;
+      return { corners: [corners[0], corners[2]].map((each) => each!.map(round)), along: [uvs![0][0], uvs![1][0]].map((each) => round(each * 8)), normal, lightTile, foot: round(shade![2]), bright: rgba[((frame!.y + 9) * width + frame!.x) * 4] };
+    });
+    assert.deepEqual(seen, [
+      { corners: [[round(1 - lengths[0]), 1, 47.5], [1, 1, -1]], along: [round(4 - lengths[0]), 4], normal: [0, 1, 0], lightTile: [0, 1], foot: 0.86, bright: 182 },
+      { corners: [[1, 1, 47.5], [1, round(1 - lengths[1]), -1]], along: [2, round(2 + lengths[1])], normal: [1, 0, 0], lightTile: [1, 0], foot: 0.86, bright: 245 },
+    ], `${face} ${thickness}`);
+  }
+});
+
+test('each part of a wall finds its own picture among those of the wall', () => {
+  const sheets = new Map<unknown, Pixels>();
+  const walls = new Mason((id, pixels) => { sheets.set(id, pixels); return { id } as never; }, KINDS, MATERIALS);
+  const wall = (face: string, above: 'roof' | 'nothing', more: Partial<Piece> = {}) => walls.wall({ ...pieceOf(KINDS.of(face))!, ...more }, 50, 0, { south: true, east: true }, above, ALONE, [0, 0]).faces;
+  const slabs = (all: readonly FaceInput[]) => all.filter(({ wallTop }) => wallTop).map(({ frame }) => [frame!.width, frame!.height]);
+  // Art goes on around the slab, by a quarter of a tile on each side.
+  assert.deepEqual(slabs(wall('wall_stone4.d.111', 'nothing')), [[192 + 24, 224 + 28]]);
+  const planks = { make: { material: 'planks', cap: 'own' } };
+  assert.deepEqual([111, 131].map((side) => slabs(wall(`wall_stone4.d.${side}`, 'nothing', planks))), [[[192 + 24, 200 + 26]], [[200 + 26, 192 + 24]]], 'along the wall');
+  const first = ({ texture, frame }: FaceInput, channel: number, row = 0) => {
+    const { width, rgba } = sheets.get((texture as unknown as { id: number }).id)!;
+    return rgba[((frame!.y + row) * width + frame!.x) * 4 + channel]!;
+  };
+  const shade = (above: 'roof' | 'nothing') => first(wall('wall_stone4.d.111', above).find(({ normal }) => normal === undefined)!, 3);
+  assert.ok(shade('nothing') > 0 && shade('roof') > shade('nothing'), 'a roof throws more shade');
+  assert.equal(first(walls.lid(pieceOf(KINDS.of('wall_stone4.d.111'))!, 50), 0, 9), 154, 'a bare top is of its stone, and not of the slab');
+});
+
+test('a finer picture of the wall or of its cap is taken when it comes, by the frames of windows too', () => {
+  const size: Record<string, 0 | 1> = { stone: 1, coping: 1 };
+  const materials = { ...MATERIALS, get: (name: string) => ({ ...MATERIALS.get(name), size: size[name] ?? 0 }) } as unknown as Materials;
+  const walls = new Mason((id) => ({ id }) as never, KINDS, materials);
+  const textures = () => {
+    const [{ material, south }] = walls.wall(pieceOf(KINDS.of('wall_stone9_w2.111'))!, 50, 0, { south: false, east: false }, 'nothing', ALONE, [0, 0]).shapes!;
+    return [material.texture, (south as OpeningInput).frame!.material.texture].map((each) => (each as unknown as { id: number }).id);
+  };
+  const seen = [textures()];
+  for (const name of ['stone', 'coping']) { size[name] = 0; seen.push(textures()); }
+  for (const [wall, frame] of seen) assert.equal(frame, wall, 'one texture for all of it');
+  assert.equal(new Set(seen.map(([wall]) => wall)).size, 3);
 });

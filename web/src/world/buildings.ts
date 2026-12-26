@@ -1,7 +1,7 @@
 import type { World, WorldObjectInput } from '@seraphinastudios/tilewright-render';
 import { hides, towards } from './blocks.ts';
 import { STOREY } from './grid.ts';
-import type { Kind } from './kinds.ts';
+import type { Corner, Kind } from './kinds.ts';
 import { LayerKind, SUB_LAYERS, tileKey, type MapObject, type Tile } from './map.ts';
 import { isRoof } from './roofs.ts';
 import { heightOf, isBare, isMasonry, isShut, LINTEL, pieceOf, solidOf, type Above, type Ends, type Mason, type Piece, type Solid } from './walls.ts';
@@ -268,15 +268,15 @@ export class Buildings {
     return BEHIND.find(free) ?? [0, 0];
   }
 
-  /** Where the top of a wall goes on into another wall, into a block or over a door. */
+  /** Where the top of a wall goes on into another wall, into a block or over a door. Nobody sees its end at a block, but where the corner before it is cut off. */
   #ends({ south, east, shift = 0 }: Piece, top: number, level: number, x: number, y: number): Ends {
-    const at = (dx: number, dy: number, ...sides: ('south' | 'east' | 'post')[]) => (!shift && this.#site.door(level, x + dx, y + dy))
+    const at = (dx: number, dy: number, sides: readonly ('south' | 'east' | 'post')[], cut?: Corner) => (!shift && this.#site.door(level, x + dx, y + dy))
       || this.#on(level, x + dx, y + dy, shift).some(({ what, top: other }) => other >= top - 1
-        && (!('thickness' in what) || sides.some((side) => (side === 'post' ? !what.south && !what.east : what[side] !== undefined))));
-    const [right, near] = [at(1, 0, 'south'), at(0, 1, 'east')];
+        && (!('thickness' in what) ? cut === undefined || what.without !== cut : sides.some((side) => (side === 'post' ? !what.south && !what.east : what[side] !== undefined))));
+    const [right, near] = [at(1, 0, ['south'], 'left'), at(0, 1, ['east'], 'right')];
     return {
-      west: at(-1, 0, 'south', 'east', 'post') || at(-1, 1, 'east'), right: right || near, near: near || right,
-      far: at(0, -1, 'south', 'east', 'post') || at(1, -1, 'south'),
+      west: at(-1, 0, ['south', 'east', 'post']) || at(-1, 1, ['east']), right: right || near, near: near || right,
+      far: at(0, -1, ['south', 'east', 'post']) || at(1, -1, ['south']),
       turns: (south === undefined) !== (east === undefined) && (south === undefined ? right && !near : near && !right),
     };
   }

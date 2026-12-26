@@ -746,6 +746,17 @@ test('creatures glide from tile to tile and keep their identity', () => {
   assert.equal(drawn(7).length, 0);
 });
 
+test('the faint light around the player moves in eighths of a tile, and what they carry in sixteenths', () => {
+  const light = (more: Partial<MapObject>) => {
+    const { show, scene, world } = start();
+    const at = state(0, 0, { 0: { '0,0': tile([object(LIVING, 9, { off: [0.2, 0], ...more })]) } });
+    show({ ...at, player: { ...at.player, off: [0.2, 0] } });
+    scene.frame(5000);
+    return world.set['setLight']!.get(1).position;
+  };
+  assert.deepEqual([light({}), light({ emitter: { radius: 5, flicker: false, color: [255, 200, 100] } })], [[0.75, 0.5], [0.6875, 0.5]]);
+});
+
 test('what is between two tiles is drawn there, and walks from there', () => {
   const { show, drawn, scene, world } = start();
   const light = { radius: 5, flicker: false, color: [255, 200, 100] as const };

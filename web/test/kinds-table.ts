@@ -65,7 +65,10 @@ export const MATERIALS = {
 /** Makes walls and roofs with all of that. */
 export const mason = () => new Mason((id) => ({ id }) as never, KINDS, MATERIALS);
 
-/** Something drawn, where a wall that is made of faces is told as the shape that it looks like, with its slab and shade as its faces. */
+/**
+ * Something drawn, where a wall that is made of faces is told as the shape that it looks like, with its slab and shade as its faces.
+ * It leaves out the art, light and ends of its sides: `blocks.test.ts` looks at those.
+ */
 export function asShape(each: Record<string, any>): Record<string, any> {
   // The foot of a wall goes on into the ground, and only that.
   const sides = (each['faces'] ?? []).filter(({ corners, normal }: any) => normal?.[2] === 0 && Math.max(...corners.flatMap(([x, y]: number[]) => [x, y])) === 1);

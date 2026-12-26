@@ -258,8 +258,6 @@ export class Mason {
     };
     const [start, end] = [ends.west ? 0 : -CAP.out, ends.right && !ends.turns ? 1 : front];
     const [far, near] = [ends.far ? 0 : -CAP.out, ends.near && !ends.turns ? 1 : front];
-    // The next wall has the rest of the edge.
-    const round = ends.turns ? 1 : front;
     if (south && east) {
       level(start, back, front, front, true, toSouth);
       level(back, far, front, back, false, toEast);
@@ -267,12 +265,12 @@ export class Mason {
       upright('east', far, front);
     } else if (south) {
       level(start, back, end, front, true, toSouth);
-      upright('south', start, end);
-      if (!ends.right || ends.turns) upright('east', back, round);
+      upright('south', start, front);
+      if (!ends.right || ends.turns) upright('east', back, front);
     } else if (east) {
       level(back, far, front, near, false, toEast);
-      upright('east', far, near);
-      if (!ends.near || ends.turns) upright('south', back, round);
+      upright('east', far, front);
+      if (!ends.near || ends.turns) upright('south', back, front);
     } else {
       level(back, back, front, front, true, toSouth);
       if (!joins.south) upright('south', back, front);
@@ -335,14 +333,20 @@ export class Mason {
     return this.materials!.get(material)!;
   }
 
+  /** What its pictures go by: those of the wall and of its cap come one by one, each in two sizes. */
+  #key(make: Make): string {
+    const cap = make.cap === 'own' ? undefined : this.materials?.get(make.cap);
+    return `${make.drawn ?? make.material} ${this.#found(make).size} ${make.dye ?? ''} ${make.cap} ${cap?.size ?? ''}`;
+  }
+
   /** A picture of what a wall is made of. All of them are one texture: each change of texture between two faces costs a draw call. */
   #art(make: Make, name: string): Art {
-    const { pixels, size } = this.#found(make);
-    const own = make.cap === 'own';
-    const cap = own ? undefined : this.materials?.get(make.cap);
-    const key = `${make.drawn ?? make.material} ${size} ${make.dye ?? ''} ${make.cap} ${cap?.size ?? ''}`;
+    const key = this.#key(make);
     let sheet = this.#sheets.get(key);
     if (sheet === undefined) {
+      const { pixels } = this.#found(make);
+      const own = make.cap === 'own';
+      const cap = own ? undefined : this.materials?.get(make.cap);
       const [side, slab] = [(by: number) => dyed(pixels, make.dye, by), (art: Pixels) => {
         const [across, down] = [art.width, art.height].map((length) => Math.round((length / SLAB.tiles) * SLAB.margin)) as [number, number];
         return framed(art, [across, down, across, down]);
@@ -377,7 +381,7 @@ export class Mason {
   }
 
   #hole(what: Opening, make: Make): OpeningInput {
-    const key = what === 'framed' ? `${what} ${make.drawn ?? make.material} ${make.dye ?? ''} ${this.#found(make).size}` : what;
+    const key = what === 'framed' ? `${what} ${this.#key(make)}` : what;
     let hole = this.#holes.get(key);
     if (hole === undefined) {
       const glass = [{ material: this.#fitting('glow'), alpha: 0.3, shade: 1.6, inside: true }, { material: this.#fitting('glass'), alpha: 0.5, shade: 1.4 }];
