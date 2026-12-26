@@ -60,6 +60,10 @@ says itself whether it `isHarmful`. The numbers of a fight come as `hits` of a m
 `crafts` are the spells, and skills, as the window shows them. `slots` are the quick slots, wherever they are kept: what is in one, what a press of it does,
 and what is put into it. `cooldown` is the time until the character can act again. Who sends a request early, and whom it is aimed at, is the server's part's.
 
+**People.** Whoever has the animation of a human or a half-elf is put together from pieces, whichever server says so. `world/people.ts` gives them
+their pictures just before each frame. What they look like is a `Look` (`assets/figures.ts`): a body, the parts on it, and colours. For now it follows from
+the name alone. A server that tells what people wear would make a `Look` of that and hand it on in the same way.
+
 **Between tiles.** An object, and the player, belongs to its nearest tile, and `off`
 says how far from the middle of it it is. Without `off`, as in all that Classic sends,
 it stands in the middle. A source with `own` says for each frame where the player is; the character and

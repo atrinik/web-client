@@ -1,5 +1,6 @@
 import type { TilewrightRenderer, World } from '@seraphinastudios/tilewright-render';
 import { Art, type Pixels } from './assets/art.ts';
+import { Figures, type FigureFiles } from './assets/figures.ts';
 import { decode } from './assets/pixels.ts';
 import { ART, type Library } from './assets/library.ts';
 import { Controls, type Moving, type Target } from './controls.ts';
@@ -21,8 +22,8 @@ import { Scene, type Placed } from './world/scene.ts';
 import { TILE_HEIGHT, TILE_WIDTH } from './world/grid.ts';
 import { Veil } from './veil.ts';
 
-/** How long the first view waits for its pictures. */
-const PICTURES_MS = 15_000;
+/** How long the first view waits for its pictures, and how often it looks for them. */
+const [PICTURES_MS, PICTURES_LOOK_MS] = [15_000, 16];
 /** Milliseconds between two takings-up of more of the world, which cast the shadows anew. */
 const FILL_MS = 100;
 /** And between two rounds of looking at what is hidden behind the scenery. */
@@ -92,6 +93,7 @@ export class Game implements WorldView {
   #artReady = false;
   readonly #veil = new Veil();
   #art: Art | undefined;
+  #figures: Figures | undefined;
   /** Something was drawn, so there is something to point at. */
   #drawn = false;
   #zoom: number = 2;
@@ -159,7 +161,7 @@ export class Game implements WorldView {
     // Nobody waits any longer for a world that was left, so that its renderer goes too.
     const ready = this.#source.ready && Promise.race([this.#source.ready, new Promise<void>((done) => this.#abort.signal.addEventListener('abort', () => done()))]);
     const creating = renderers.create(() => this.#fresh(), this.#options.backend);
-    const [renderer, { client, faces, animations, index, colors }] = await Promise.all([creating, loading, ready]).catch((error: unknown) => {
+    const [renderer, { client, faces, animations, index, colors, figures }] = await Promise.all([creating, loading, ready]).catch((error: unknown) => {
       void creating.then((unused) => unused.destroy(), () => {});
       throw error;
     });
@@ -169,7 +171,6 @@ export class Game implements WorldView {
       projection: { kind: 'isometric', tileWidth: TILE_WIDTH, tileHeight: TILE_HEIGHT },
       clearColor: [0, 0, 0, 1], stretch: STRETCH, cutAtFloors: true,
     });
-    let complete = () => {};
     const upload = (id: number, pixels: Pixels) => renderer.uploadTexture({ id, ...pixels });
     const atlas = async (file: string) => {
       const response = await fetch(ART + file);
@@ -184,12 +185,9 @@ export class Game implements WorldView {
       decode: (png) => decode(new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' })),
       upload,
       colors,
-    }, () => {
-      this.#artReady = true;
-      if (art.pending === 0) complete();
-    });
+    }, () => { this.#artReady = true; });
     this.#art = art;
-    this.#scene = new Scene(this.#world, art, animations, this.#source.cover, new Mason(upload));
+    this.#scene = new Scene(this.#world, art, animations, this.#source.cover, new Mason(upload), this.#dressing(renderer, upload, figures));
     this.#finds = new Finds(this.#scene, ({ level, x, y, object }) => this.#source.fixed(level, x, y, object));
     this.#scene.time = this.time;
     if (this.#source.ready) this.#source.view(this.canvas.clientWidth * devicePixelRatio / this.#zoom, this.canvas.clientHeight * devicePixelRatio / this.#zoom);
@@ -197,13 +195,26 @@ export class Game implements WorldView {
     const { state } = this;
     // Whatever arrived while loading shows at once.
     if (state) this.#show({ state, reset: true, changed: new Map(), hits: [] }, new Set());
-    // Whoever waits for the whole place also wants its pictures to show together.
-    if (this.#source.ready && art.pending > 0) await new Promise<void>((done) => {
-      complete = done;
-      setTimeout(done, PICTURES_MS);
-    });
+    // Nobody is to begin in an old picture and change it before the player's eyes. Whoever waits for the whole place also wants its pictures to show together.
+    for (const since = performance.now(); this.#running && performance.now() - since < PICTURES_MS;) {
+      this.#scene.dress(Math.floor(performance.now()), this.#zoom);
+      if (this.#scene.pending + (this.#source.ready ? art.pending : 0) === 0) break;
+      await new Promise((done) => setTimeout(done, PICTURES_LOOK_MS));
+    }
     if (!this.#running) return;
+    // Whoever is still without a picture has the old one soon.
+    if (this.#figures) this.#figures.opened = true;
     requestAnimationFrame(this.#frame);
+  }
+
+  /** The pictures of people, unless the page has none or this device cannot show them. */
+  #dressing(renderer: TilewrightRenderer, upload: ConstructorParameters<typeof Figures>[1], files: FigureFiles | undefined): Figures | undefined {
+    try {
+      return this.#figures = files && new Figures(renderer, upload, files);
+    } catch (error) {
+      console.warn('people keep their old pictures:', error);
+      return undefined;
+    }
   }
 
   stop(): void {
@@ -212,6 +223,7 @@ export class Game implements WorldView {
     this.#names.stop();
     this.#renderer?.destroy();
     this.#renderer = undefined;
+    this.#figures?.destroy();
   }
 
   /** Where sun and moon stand now. */
@@ -231,7 +243,7 @@ export class Game implements WorldView {
     if (!this.#running) return;
     requestAnimationFrame(this.#frame);
     const { dark } = this.#veil;
-    this.#veil.frame(now, this.#source.hidden === true, this.#art?.pending ?? 0);
+    this.#veil.frame(now, this.#source.hidden === true, (this.#art?.pending ?? 0) + (this.#scene?.pending ?? 0));
     if (dark !== this.#veil.dark) this.canvas.style.opacity = this.#names.element.style.opacity = this.#bars.element.style.opacity = this.#signs.element.style.opacity = this.#veil.dark === 0 ? '' : `${1 - this.#veil.dark}`;
     const all = now - this.#filled > FILL_MS;
     if ((all || this.#source.rest) && this.#veil.fills) {
@@ -272,6 +284,7 @@ export class Game implements WorldView {
       const center = scene.frame(performance.now(), own, this.#source.others?.(now));
       world.setCamera({ center, zoom: this.#zoom, sampling: 'nearest' });
       rendering = true;
+      scene.dress(Math.floor(now), this.#zoom);
       renderer.submitWorld(world, { clockMillis: Math.floor(now) });
       renderer.render();
       rendering = false;

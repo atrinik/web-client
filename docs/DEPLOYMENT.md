@@ -47,6 +47,9 @@ The API token of the build needs, besides what Cloudflare gives it by default,
 beside it. Raise the version and the hash there for new art; the page asks the
 server for pictures it does not have.
 
+`web/tools/fetch-figures.mjs` gets the pictures of people from a pinned content
+release in the same way, and adds their credits to `/art/credits.txt`.
+
 It gets the music the same way with `web/tools/fetch-music.mjs`, from a pinned
 release of [`atrinik/sound`](https://github.com/atrinik/sound). Only tracks whose
 licence review there says `allowed` are put on the site, with the release's notice
