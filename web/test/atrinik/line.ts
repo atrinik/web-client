@@ -90,7 +90,7 @@ export function start(t: TestContext, { prepare = normal as (line: Line) => void
   const app = new App({
     servers: async () => [], extra: [SERVER], page: 'http://test/',
     part: async () => part,
-    world: () => ({ view: undefined as never, zoom: 1, stop() {} }), now: () => around.now,
+    world: () => ({ view: undefined as never, zoom: 1, smooth: false, stop() {} }), now: () => around.now,
     later(run, milliseconds) {
       const entry = { run, at: around.now + milliseconds };
       later.push(entry);

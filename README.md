@@ -62,6 +62,9 @@ goes to the chat line first, to be looked at and sent with Enter.
 **Sort by kind** in the inventory keeps weapons, armour, food and so on together;
 this is remembered on the device.
 
+**Smooth edges** in the settings draws walls, roofs and other shapes without steps at their edges. It is on at
+first. Where drawing is too slow or fails, the page turns it off until it is opened anew (`web/src/slow.ts` says when).
+
 | Key | Does |
 |---|---|
 | Enter, / | type a message or a command |

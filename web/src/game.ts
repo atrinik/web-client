@@ -11,6 +11,7 @@ import type { WorldView } from './play/play.ts';
 import type { Worn } from './play/worn.ts';
 import { renderers, type Backend } from './renderer.ts';
 import { ZOOMS } from './settings.ts';
+import { slow, type Frame } from './slow.ts';
 import { Finds, type Screen } from './world/finds.ts';
 import { STRETCH } from './world/ground.ts';
 import { LayerKind, type MapState, type MapUpdate } from './world/map.ts';
@@ -58,6 +59,8 @@ export interface GameEvents {
   /** Takes the wheel and two fingers over: one step larger, 1, or smaller, -1. */
   resize?(step: 1 | -1): void;
   failed(reason: string): void;
+  /** Another frame begins; tells how the one before went. */
+  framed?(frame: Frame): void;
   /** A frame has just been drawn, and can still be copied from the canvas. */
   drawn?(): void;
 }
@@ -109,13 +112,20 @@ export class Game implements WorldView {
   /** Something was drawn, so there is something to point at. */
   #drawn = false;
   #zoom: number = 2;
+  /** Whether edges are to be smooth, and what the renderer was told last. */
+  smooth = false;
+  #smoothed = false;
+  /** Milliseconds that the page worked for the world since the last frame began. */
+  #worked = 0;
   readonly #abort = new AbortController();
 
   constructor(source: WorldSource, moving: Moving, options: GameOptions, events: GameEvents) {
     this.#source = source;
     source.shows = (update, covered) => {
+      const since = performance.now();
       if (this.#scene) this.#scene.time = this.time;
       this.#show(update, covered);
+      this.#worked += performance.now() - since;
     };
     const surface = this.#surface;
     surface.className = 'surface';
@@ -174,7 +184,8 @@ export class Game implements WorldView {
   async start(loading: Promise<Library>): Promise<void> {
     // Nobody waits any longer for a world that was left, so that its renderer goes too.
     const ready = this.#source.ready && Promise.race([this.#source.ready, new Promise<void>((done) => this.#abort.signal.addEventListener('abort', () => done()))]);
-    const creating = renderers.create(() => this.#fresh(), this.#options.backend);
+    this.#smoothed = this.smooth;
+    const creating = renderers.create(() => this.#fresh(), this.#options.backend, this.smooth);
     const [renderer, { client, faces, animations, index, colors, figures, kinds }] = await Promise.all([creating, loading, ready]).catch((error: unknown) => {
       void creating.then((unused) => unused.destroy(), () => {});
       throw error;
@@ -266,8 +277,12 @@ export class Game implements WorldView {
   readonly #frame = (now: number): void => {
     if (!this.#running) return;
     requestAnimationFrame(this.#frame);
+    const since = performance.now();
     const { dark } = this.#veil;
-    this.#veil.frame(now, this.#source.hidden === true, this.pending);
+    const { pending } = this;
+    this.#veil.frame(now, this.#source.hidden === true, pending);
+    this.#events.framed?.({ now, own: this.#worked, away: !this.#drawn || this.#veil.dark > 0 || document.hidden, loading: pending > 0 });
+    this.#worked = 0;
     if (dark !== this.#veil.dark) this.canvas.style.opacity = this.#names.element.style.opacity = this.#bars.element.style.opacity = this.#signs.element.style.opacity = this.#veil.dark === 0 ? '' : `${1 - this.#veil.dark}`;
     const all = now - this.#filled > FILL_MS;
     if ((all || this.#source.rest) && this.#veil.fills) {
@@ -281,6 +296,7 @@ export class Game implements WorldView {
       if (all && !this.#source.hidden) this.#veil.filled(now);
     }
     this.draw(now);
+    this.#worked += performance.now() - since;
   };
 
   /** Gives people their pictures, and the player's character what it wears. */
@@ -300,6 +316,7 @@ export class Game implements WorldView {
       const scale = devicePixelRatio;
       const [width, height] = [this.canvas.clientWidth, this.canvas.clientHeight].map((side) => Math.max(1, Math.round(side * scale)));
       rendering = true;
+      if (this.smooth !== this.#smoothed) renderer.setSmoothEdges(this.#smoothed = this.smooth);
       if (width !== renderer.width || height !== renderer.height) renderer.resize(width!, height!);
       this.#source.view(width! / this.#zoom, height! / this.#zoom);
       rendering = false;
@@ -336,7 +353,10 @@ export class Game implements WorldView {
       this.overlay.draw(performance.now(), (at) => this.#place(at, center), spot && { ...target, spot });
       this.#events.drawn?.();
     } catch (error) {
-      if (rendering) renderers.broke(renderer.backend);
+      if (rendering) {
+        renderers.broke(renderer.backend);
+        slow.giveUp();
+      }
       this.stop();
       this.#events.failed(error instanceof Error ? error.message : 'drawing failed');
       console.error(error);
