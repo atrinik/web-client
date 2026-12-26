@@ -599,6 +599,18 @@ test('a picture with a zoom below 0 has its size', () => {
   assert.deepEqual([scale([-100, 0]), scale([-50, -200]), scale([150, -3000])], [[1, 1], [0.5, 2], [1.5, 16]]);
 });
 
+test('the game turns things anticlockwise, and Tilewright clockwise', () => {
+  const look = (rotate: number) => {
+    const { show, drawn } = start();
+    show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), object(ITEM, 2, { rotate })]) } }));
+    const [{ rotation, pivot }] = drawn(2) as [Record<string, unknown>];
+    return { rotation, pivot };
+  };
+  const [left, right] = [look(50), look(-50)];
+  assert.deepEqual([left.rotation, right.rotation], [-50, 50]);
+  assert.deepEqual(left.pivot, right.pivot, 'the box around it is the same');
+});
+
 test('a half wall gets its upper half, and loses it with the wall', () => {
   const { show, drawn, world, scene } = start();
   show(state(0, 0, { 0: { '0,0': tile([object(WALL, 2, { double: true })]) } }));

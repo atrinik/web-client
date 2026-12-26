@@ -32,6 +32,7 @@ export interface MapObject {
   readonly infravision?: boolean;
   readonly double?: boolean;
   readonly alpha?: number;
+  /** Degrees anticlockwise, on both kinds of server. */
   readonly rotate?: number;
   /** Percent of its size across and up; 0 is as drawn, and below 0 it is mirrored. */
   readonly zoom?: readonly [number, number];
