@@ -78,6 +78,8 @@ const release = (runs: boolean): FigureFiles => ({
 export const [FILES, OLDER] = [release(true), release(false)];
 /** With files for those who sit. */
 export const SITTING: FigureFiles = { ...FILES, sitting: async (size, body) => file(body, size === 'fine' ? 2 : 1, true, SITTING_ACTIONS[body]) };
+/** The same, but the small ones know only one pose. */
+export const OLD_AND_NEW: FigureFiles = { ...FILES, sitting: async (size, body) => file(body, size === 'fine' ? 2 : 1, true, size === 'fine' ? SITTING_ACTIONS[body] : { sit: 8, rest: 4 }) };
 
 const png = new PNG({ width: 10, height: 4 });
 png.data.fill(255);

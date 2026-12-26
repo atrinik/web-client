@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import type { World } from '@seraphinastudios/tilewright-render';
-import { COLOURS, fakeFigures, FEET_AT, FILES, LOOKS_FILE, OLDER, OUTFITS, SITTING, WIDTH, WOMAN_SITS } from './fake-figures.ts';
+import { COLOURS, fakeFigures, FEET_AT, FILES, LOOKS_FILE, OLD_AND_NEW, OLDER, OUTFITS, SITTING, WIDTH, WOMAN_SITS } from './fake-figures.ts';
 import { FakeWorld, type Any } from './fake-world.ts';
 import { figureFiles, lookOf } from '../src/assets/figures.ts';
 import { partsOf, type Gear } from '../src/assets/looks.ts';
@@ -1380,4 +1380,35 @@ test('a thing that has no pictures for those who sit does not keep its wearer fr
   own.seats = new Map([[OWN_SIGN, sitting(100)]]);
   await settle(undefined, { live, passed: 50 });
   assert.equal(libraryOf([...world.objects.values()].find(({ tile, rank }) => rank === LIVING && tile[0] === 0)!), 6);
+});
+
+test('files of two releases can meet, of which one knows fewer poses', async () => {
+  for (const [from, to] of [[1, 2], [2, 1]] as const) for (const rises of [false, true]) {
+    const { rules, show, frame, settle, own, people } = start(undefined, OLD_AND_NEW);
+    const anna = other(7, somebody('human_female', { name: 'Anna' }));
+    const sits = () => libraryOf(people()[0]!) > 4;
+    show(place());
+    own.seats = new Map([[7, sitting(100)]]);
+    // The pictures of the other size take longer than their file.
+    rules.waits = (name) => name === `woman.${to}.sit.png`;
+    await settle([anna], { zoom: from, passed: 50 });
+    for (let left = 30; left > 0; left -= 1) {
+      frame([anna], { zoom: from, passed: 50 });
+      await pause();
+    }
+    assert.ok(sits());
+    for (let left = 5; left > 0; left -= 1) {
+      frame([anna], { zoom: to });
+      await pause();
+      if (rises) own.seats = undefined;
+    }
+    if (rises) continue;
+    rules.waits = () => false;
+    for (let left = 10; left > 0; left -= 1) {
+      frame([anna], { zoom: to });
+      await pause();
+    }
+    await settle([anna], { zoom: to });
+    assert.ok(sits());
+  }
 });
