@@ -2,6 +2,7 @@ import { UNITS_PER_TILE } from '@seraphinastudios/tilewright-pack/walk';
 import { Thing_Kind, type Health, type Moved, type Thing } from '@atrinik/play-protocol';
 import type { Gear } from '../assets/looks.ts';
 import { gearAfter, gearOf, type News } from './gear.ts';
+import type { Sitting } from './rest.ts';
 import { spotOf, STEP_MS, type Spot } from './walk.ts';
 
 /** Others are drawn this many ticks late, so that one message that is lost or late does not show. */
@@ -85,6 +86,8 @@ interface Person {
   /** When they last struck, and when they last shot. */
   struck: number;
   shot: number;
+  /** Missing for whoever stands. */
+  sitting: Sitting | undefined;
 }
 
 /** Somebody as they are to be drawn now. */
@@ -133,13 +136,13 @@ export class Others {
   clear(): void { this.#people.clear(); }
 
   /** Somebody comes into sight, or looks different now. */
-  see(tick: number, { id, kind, name, image, animation, position, facing, healthPercent = 0, danger = 0, canBeAttacked = false, canTalk = false, figure, conditions }: Pick<Thing, 'id' | 'kind' | 'name' | 'image' | 'animation' | 'position' | 'facing'> & Partial<Thing>, now: number): void {
+  see(tick: number, { id, kind, name, image, animation, position, facing, healthPercent = 0, danger = 0, canBeAttacked = false, canTalk = false, figure, conditions, sitting }: Pick<Thing, 'id' | 'kind' | 'name' | 'image' | 'animation' | 'position' | 'facing'> & Partial<Thing>, now: number): void {
     const known = this.#people.get(id);
     const gear = gearOf(known?.look.gear, { figure, conditions });
     const look: Look = { name, image, animation, isCreature: kind === Thing_Kind.CREATURE, ...(gear && { gear }) };
     const being = { name, isCreature: look.isCreature, canBeAttacked, canTalk, danger, health: healthPercent };
-    if (known) [known.look, known.being] = [isSameLook(known.look, look) ? known.look : look, being];
-    else this.#people.set(id, { look, being, paces: [0, 0], samples: [], glide: STILL, drawn: -Infinity, walked: -Infinity, struck: -Infinity, shot: -Infinity });
+    if (known) [known.look, known.being, known.sitting] = [isSameLook(known.look, look) ? known.look : look, being, sitting];
+    else this.#people.set(id, { look, being, paces: [0, 0], samples: [], glide: STILL, drawn: -Infinity, walked: -Infinity, struck: -Infinity, shot: -Infinity, sitting });
     this.move(tick, { id, position, facing }, now, true);
   }
 
@@ -180,6 +183,20 @@ export class Others {
     const gear = gearAfter(person.look.gear, news);
     if (gear !== person.look.gear) person.look = { ...person.look, gear };
   }
+
+  /** Somebody has begun to sit down, or has stood up. */
+  sits(id: number, sitting: Sitting | undefined): void {
+    const person = this.#people.get(id);
+    if (person) person.sitting = sitting;
+  }
+
+  /** Those who sit. */
+  *sitting(): Generator<readonly [id: number, sitting: Sitting]> {
+    for (const [id, { sitting }] of this.#people) if (sitting) yield [id, sitting];
+  }
+
+  /** The tick that is to be drawn now, with its fraction. It goes on without a word of the server. */
+  tick(now: number): number { return this.#clock.at(now); }
 
   shoots(id: number, now: number): void {
     const person = this.#people.get(id);

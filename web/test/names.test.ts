@@ -32,3 +32,31 @@ test('names keep their lines while others move a little', () => {
   assert.deepEqual(arrange([tag(0, 0, 0), tag(66, 0, 1)], MIDDLE), [0, 1]);
   assert.deepEqual(arrange([tag(0, 0, 0), tag(90, 0, 1)], MIDDLE), [0, 0]);
 });
+
+test('a sign can stand above a name, as high as that is drawn, and only while it shows', async () => {
+  class Element {
+    style = { transform: '' };
+    classList = { toggle() {} };
+    append() {}
+    remove() {}
+  }
+  let measure = () => {};
+  Object.assign(globalThis, {
+    document: { createElement: () => new Element() }, devicePixelRatio: 1,
+    ResizeObserver: class {
+      readonly #run: (entries: object[]) => void;
+      constructor(run: (entries: object[]) => void) { this.#run = run; }
+      observe(target: object) { measure = () => this.#run([{ target, borderBoxSize: [{ inlineSize: 60, blockSize: 16 }] }]); }
+      unobserve() {}
+    },
+  });
+  const { Names } = await import('../src/world/names.ts');
+  const names = new Names();
+  const draw = (now: number, ...keys: number[]) => names.draw(now, keys.map((key) => ({ key, text: `p${key}`, spot: { x: 100, y: 90, height: 0 } })), ({ x, y }) => [x, y], { width: 200, height: 200 });
+  draw(0, 1);
+  measure();
+  draw(300, 1);
+  assert.deepEqual([names.top(1), names.top(2)], [74, undefined]);
+  draw(600);
+  assert.equal(names.top(1), undefined);
+});

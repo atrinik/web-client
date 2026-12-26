@@ -43,8 +43,8 @@ interface Load { readonly grams: number; readonly limitGrams: number }
 
 /** So many places are kept for what the player asks for; looking something up uses the others. */
 const MOST_STUDIES = 6;
-/** One place each is for choosing a target and for talking, two for trading, and some for shots and quick slots, which the server counts together with these. */
-export const MOST = MAXIMUM_ITEM_REQUESTS - 4 - HAND_REQUESTS;
+/** One place each is for choosing a target, for sitting down and for talking, two for trading, and some for shots and quick slots, which the server counts together with these. */
+export const MOST = MAXIMUM_ITEM_REQUESTS - 5 - HAND_REQUESTS;
 
 /** What others can see. */
 const SEEN: { readonly [One in Slot]?: NonNullable<Place['slot']> } = {

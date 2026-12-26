@@ -129,6 +129,9 @@ export class Hands implements Shooting, QuickSlots, Crafts {
   get waits(): boolean { return this.#waiting.value?.action.case === 'shoot'; }
   shoot(): void { this.#act({ case: 'shoot' }); }
 
+  /** The character sits down. What waits to be sent would make it stand up again. */
+  rest(): void { this.#next = undefined; }
+
   get #isBusy(): boolean {
     const { since, seconds } = this.cooldown.value ?? { since: 0, seconds: 0 };
     return this.#reach.now() < since + seconds * 1000;

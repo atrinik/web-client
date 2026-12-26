@@ -53,6 +53,8 @@ export class Steering implements Moving {
   readonly #wheel: Wheel;
   #pushed: Direction = [0, 0];
   #aimed: Direction | undefined;
+  /** The character has sat down while something was held to walk. Until that is let go of, it does not count: how far the keys pushed, and whether the pointer or a finger did. */
+  #muted: { keys: number; aims: boolean } = { keys: 0, aims: false };
   #way: Way | undefined;
   /** What was clicked, to be used at the end of the way. */
   #thing: TileXY | undefined;
@@ -68,7 +70,12 @@ export class Steering implements Moving {
 
   /** On the screen, up is north-west and right is north-east. */
   push(right: number, down: number): void {
-    const [x, y] = [right + down, down - right];
+    const [x, y, far] = [right + down, down - right, Math.abs(right) + Math.abs(down)];
+    // Less than before means that one of the keys was let go of, and more that another one was pressed. Only for two
+    // keys that point against each other that is not so.
+    const isMuted = far > 0 && far < this.#muted.keys;
+    this.#muted.keys = isMuted ? far : 0;
+    if (isMuted) return;
     if (x === this.#pushed[0] && y === this.#pushed[1]) return;
     this.#pushed = [x, y];
     if (x !== 0 || y !== 0) this.#drop();
@@ -77,8 +84,11 @@ export class Steering implements Moving {
 
   /** Any direction, by pixels on the screen. */
   aim(right: number, down: number): void {
+    const stops = right === 0 && down === 0;
+    if (this.#muted.aims && !stops) return;
+    this.#muted.aims = false;
     const [across, along] = [right / TILE_WIDTH, down / TILE_HEIGHT];
-    this.#aimed = right === 0 && down === 0 ? undefined : towards({ x: 0, y: 0 }, { x: across + along, y: along - across });
+    this.#aimed = stops ? undefined : towards({ x: 0, y: 0 }, { x: across + along, y: along - across });
     this.#drop();
     this.#wheel.changed();
   }
@@ -150,6 +160,15 @@ export class Steering implements Moving {
     [this.#pushed, this.#aimed] = [[0, 0], undefined];
     this.#drop();
     this.#wheel.changed();
+  }
+
+  /** The character sits down. What is still held to walk does not make it stand up again; what is pressed from now on does. */
+  sit(): void {
+    const [x, y] = this.#pushed;
+    // Back to the way it was pushed on the screen.
+    if (x !== 0 || y !== 0) this.#muted.keys = Math.abs(x - y) / 2 + Math.abs(x + y) / 2;
+    if (this.#aimed) this.#muted.aims = true;
+    this.rest();
   }
 
   /** Whether what the player came for is close enough by now. It is done once the server knows that, too: a request may overtake steps. */

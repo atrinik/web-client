@@ -148,6 +148,8 @@ class AtrinikConnection implements Connection {
   #fights = false;
   /** The server knows talking and quests. */
   #talks = false;
+  /** The server knows sitting down to rest. */
+  #rests = false;
   /** The server knows trade. */
   #trades = false;
   /** What came about the character before the page had taken the game. */
@@ -232,6 +234,12 @@ class AtrinikConnection implements Connection {
       act: this.#fights ? ({ case: what, value }) => {
         const request = this.#requests += 1;
         this.#send({ case: what, value: { ...value, request } } as Sent);
+        return request;
+      } : undefined,
+      sit: this.#rests ? (down) => {
+        const request = this.#requests += 1;
+        // Later steps make the character stand up again.
+        this.#send({ case: 'sit', value: { request, down, lastStep: down ? world.walk.steps : 0 } });
         return request;
       } : undefined,
     });
@@ -323,7 +331,7 @@ class AtrinikConnection implements Connection {
     socket.binaryType = 'arraybuffer';
     socket.onopen = () => {
       opened?.();
-      this.#send({ case: 'hello', value: { features: [Feature.WORLD, Feature.WALKING, Feature.CORRECTIONS, Feature.CHARACTERS, Feature.ITEMS, Feature.FIGHTING, Feature.SPEED, Feature.TALKING, Feature.TRADE, Feature.FIGURES] } });
+      this.#send({ case: 'hello', value: { features: [Feature.WORLD, Feature.WALKING, Feature.CORRECTIONS, Feature.CHARACTERS, Feature.ITEMS, Feature.FIGHTING, Feature.SPEED, Feature.TALKING, Feature.TRADE, Feature.FIGURES, Feature.RESTING] } });
     };
     socket.onmessage = ({ data }) => this.#receive(data);
     socket.onclose = () => this.#end(this.#reached ? 'the connection was cut' : 'the server cannot be reached', 'cut');
@@ -368,6 +376,7 @@ class AtrinikConnection implements Connection {
         this.#world.arrived(message.value);
         this.#play?.inventory?.arrived();
         this.#play?.combat?.arrived();
+        this.#play?.resting?.arrived();
         this.#play?.talk?.arrived();
         this.#play?.trade?.ended();
         this.#early = this.#early.filter(({ case: what }) => !['targeted', 'speech', 'talkEnded', 'trade', 'tradeEnded'].includes(what));
@@ -406,7 +415,7 @@ class AtrinikConnection implements Connection {
 
   /** What the server says about the character. */
   #tell(message: ItemMessage | FightMessage | TalkMessage | TradeMessage): void {
-    const { inventory: things, combat, condition, hands, talk, trade, journal } = this.#play!;
+    const { inventory: things, combat, resting, condition, hands, talk, trade, journal } = this.#play!;
     const inventory = things!;
     switch (message.case) {
       case 'own':
@@ -418,7 +427,7 @@ class AtrinikConnection implements Connection {
       case 'contents': return inventory.contents(message.value);
       case 'closed': return inventory.closed(message.value.thing);
       case 'reading': return inventory.reading(message.value);
-      case 'done': return void (combat?.answered(message.value.request) || hands?.answered(message.value.request) || talk?.answered(message.value.request) || trade?.answered(message.value.request) || inventory.answered(message.value.request));
+      case 'done': return void (combat?.answered(message.value.request) || resting?.answered(message.value.request) || hands?.answered(message.value.request) || talk?.answered(message.value.request) || trade?.answered(message.value.request) || inventory.answered(message.value.request));
       case 'itemDetails': return void inventory.answered(message.value.request, message.value);
       case 'speech': return talk!.speech(message.value);
       case 'talkEnded': return talk!.ended();
@@ -438,6 +447,7 @@ class AtrinikConnection implements Connection {
     this.#lists = features.includes(Feature.CHARACTERS);
     this.#hasItems = this.#lists && features.includes(Feature.ITEMS);
     this.#fights = this.#hasItems && features.includes(Feature.FIGHTING);
+    this.#rests = this.#fights && features.includes(Feature.RESTING);
     this.#talks = this.#hasItems && features.includes(Feature.TALKING);
     this.#trades = this.#talks && features.includes(Feature.TRADE);
     if (!features.includes(Feature.WORLD)) return this.#end('this server has no world to show', 'broken');
@@ -533,7 +543,7 @@ class AtrinikConnection implements Connection {
   }
 
   #denied({ request, reason, retrySeconds }: Refused): void {
-    if (this.#play?.combat?.denied(request, reason) || this.#play?.hands?.denied(request, reason) || this.#play?.talk?.denied(request, reason) || this.#play?.trade?.denied(request, reason) || this.#play?.inventory?.denied(request, reason)) return;
+    if (this.#play?.combat?.denied(request, reason) || this.#play?.resting?.denied(request) || this.#play?.hands?.denied(request, reason) || this.#play?.talk?.denied(request, reason) || this.#play?.trade?.denied(request, reason) || this.#play?.inventory?.denied(request, reason)) return;
     const wish = this.#wish;
     if (!wish || wish.request !== request) return;
     this.#wish = undefined;
