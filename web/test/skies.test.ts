@@ -75,6 +75,13 @@ test('weather that is only at the edge of what the player sees is found', () => 
   }
 });
 
+test('weather that only an upper level has is found', () => {
+  const { skies, shown } = start();
+  const [rains, none] = [air({ rain: 60 }), air({})];
+  skies.frame(place(3, [0, 1]), () => true, { air: (level) => (level === 1 ? rains : none), isDry: () => false }, 1000, 'all');
+  assert.ok(shown().length > 0 && shown().every(({ level }) => level === 1));
+});
+
 test('in a new place it has always rained, and what begins in view begins now', () => {
   const { shown, frame, going } = start();
   frame(place(), everywhere({ rain: 60 }), 5000);

@@ -155,7 +155,7 @@ function squaresIn(state: MapState, levels: readonly number[], climes: Climes, v
   });
 }
 
-/** Whether there is enough of anything in the air that a square around the player may show it. It looks at every tile that `surroundings` may ask for. */
+/** Whether there is enough of anything in the air that a square around the player may show it. It looks at every fourth tile, like `surroundings`. An area that has none of these, a few tiles wide at most, only counts if others around have weather too. */
 function isFalling(climes: Climes, level: number, { x, y }: { readonly x: number; readonly y: number }): boolean {
   const reach = REACH + SIDES[0]! + FADE;
   const first = (at: number) => Math.ceil((at - reach) / COARSE) * COARSE;
