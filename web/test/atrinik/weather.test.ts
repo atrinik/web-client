@@ -165,6 +165,21 @@ test('what was told long ago is forgotten, and the ground stays right', () => {
   assert.deepEqual(climate.ground('here', 300_500), whole.ground('here', 300_500));
 });
 
+test('weather that somebody calls begins from what there is, and so does what comes after it', () => {
+  const climate = new Climate();
+  climate.calendar(calendarOf(CALENDAR));
+  climate.weather(told({ start: { ground: { tick: 0, snow: 500 } }, lines: [line('RAIN', [0, 40], [90_000, 40]), line('WIND', [0, 50, 10])] }));
+  const all = (tick: number) => [climate.at('here', tick), climate.ground('here', tick)];
+  const before = all(5050);
+  const { snow, wet } = climate.ground('here', 5050)!;
+  // As the server cuts its lines for snow: at once, without a jump.
+  climate.weather(told({ start: { ground: { tick: 5000, snow, wet } }, lines: [line('RAIN', [5050, 40], [6250, 0]), line('SNOW', [5050, 0], [6250, 0], [7450, 60], [19_450, 60], [20_650, 0]), line('WIND', [5050, 50, 10], [6250, 30, 10])] }));
+  assert.deepEqual(all(5050), before);
+  // The clock of the page may be a little behind.
+  assert.equal(climate.at('here', 5049).rain, 40);
+  assert.deepEqual([climate.at('here', 5650).rain, climate.at('here', 6850).snow, climate.at('here', 8000)], [20, 30, { rain: 0, snow: 60, fog: 0, wind: 30, direction: 10 }]);
+});
+
 test('clouds come before the rain, as far ahead as it is told', () => {
   const climate = new Climate();
   climate.calendar(calendarOf(CALENDAR));

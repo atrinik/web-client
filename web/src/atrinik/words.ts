@@ -1,5 +1,5 @@
-/** What the page says for the reasons that the server gives. */
-import { LoginRefused_Reason as Login, Refused_Reason as Reason } from '@atrinik/play-protocol';
+/** What the page says for the reasons that the server gives, and of whoever has called the weather. */
+import { LoginRefused_Reason as Login, Refused_Reason as Reason, WeatherCalled_Call as Call } from '@atrinik/play-protocol';
 
 /** So many seconds, in words. */
 const lasting = (seconds: number): string => {
@@ -100,8 +100,23 @@ export function dealRefusal(bargain: Bargain, reason: Reason, what: string): str
   }
 }
 
-/** Why something with an item is not possible. `what` is its name, or for a bag that of the group. */
-export function itemRefusal(errand: Errand, reason: Reason, what: string): string {
+/** Rounded up, so that nobody who waits as long as it says is too early again. */
+const skyRests = (seconds: number): string => {
+  const minutes = Math.max(1, Math.ceil(seconds / 60));
+  return `The sky needs rest. Try again in ${minutes === 1 ? 'a minute' : `${minutes} minutes`}.`;
+};
+/** Who has called the weather; nothing for a call that this page does not know. */
+export function callOf(by: string, call: Call): string {
+  switch (call) {
+    case Call.RAIN: return `${by} has called the rain.`;
+    case Call.SNOW: return `${by} has called the snow.`;
+    case Call.CLEAR: return `${by} has cleared the sky.`;
+    default: return '';
+  }
+}
+
+/** Why something with an item is not possible. `what` is its name, or for a bag that of the group, and `seconds` how long to wait if the server says so. */
+export function itemRefusal(errand: Errand, reason: Reason, what: string, seconds = 0): string {
   if (errand === 'dye') switch (reason) {
     case Reason.GONE: return `The pot or the ${what} is not as it was any more, so nothing has happened. Look at it again first.`;
     case Reason.CANNOT_USE: return 'That is not a pot of dye.';
@@ -125,6 +140,8 @@ export function itemRefusal(errand: Errand, reason: Reason, what: string): strin
     // Of a scroll whose spell flies.
     case Reason.NO_TARGET: return `The ${what} cannot be used without a target. Choose an enemy first.`;
     case Reason.WRONG_TARGET: return `The ${what} cannot be used on them. Choose an enemy first.`;
+    case Reason.WEATHER_CALLED: return skyRests(seconds);
+    case Reason.NO_WEATHER_HERE: return 'Nothing happens. It only works under the open sky, outside of towns.';
     case Reason.CANNOT_USE: return `Nothing comes of using the ${what} now.`;
     case Reason.LOCKED: return `The ${what} is locked, and you do not have the right key.`;
     case Reason.TRAPPED: return `There was a trap on the ${what}! It has gone off. You can open it now.`;
