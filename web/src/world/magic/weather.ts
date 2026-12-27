@@ -1,6 +1,7 @@
 import type { Effect, EffectInput } from '@seraphinastudios/tilewright-render';
 import fog from './skies/fog.json' with { type: 'json' };
 import snow from './skies/snow.json' with { type: 'json' };
+import { tileKey } from '../map.ts';
 import type { EffectWorld } from './stage.ts';
 
 /** What the names of a server look like. It has more of them, but no place that players come to has those. */
@@ -123,11 +124,19 @@ export interface Square { readonly key: string; readonly level: number; readonly
 export function squaresOf(land: Land): Square[] {
   const { level, reach } = land;
   const found: Square[] = [];
+  // Each smaller square asks again for what is on its tiles.
+  const asked = new Map<number, boolean>();
+  const isCovered = (x: number, y: number): boolean => {
+    const key = tileKey(x, y);
+    let is = asked.get(key);
+    if (is === undefined) asked.set(key, (is = land.isCovered(x, y)));
+    return is;
+  };
   const split = (x: number, y: number, size: number): void => {
     const side = SIDES[size]!;
     let [covered, known] = [0, false];
     for (let dy = 0; dy < side; dy += 1) for (let dx = 0; dx < side; dx += 1) {
-      if (land.isCovered(x + dx, y + dy)) covered += 1;
+      if (isCovered(x + dx, y + dy)) covered += 1;
       else known ||= land.has(x + dx, y + dy);
     }
     if (!known) return;

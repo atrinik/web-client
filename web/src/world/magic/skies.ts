@@ -134,6 +134,40 @@ export function isInView({ center, width, height }: View, { x, y }: { readonly x
     && down - low >= -height / 2 - (wide * TILE_HEIGHT) / 2;
 }
 
+/** The squares around the player that weather can fall on, or only those in a view. */
+function squaresIn(state: MapState, levels: readonly number[], climes: Climes, view: View | undefined): Square[] {
+  const { x, y } = state.player;
+  return levels.flatMap((level) => {
+    const tiles = state.levels.get(level)!;
+    // Storeys stand on the open ground below them, which is not always known. So it counts as high as the highest around.
+    let rest = 0;
+    if (view && level > (state.ground ?? 0)) for (const { height } of state.levels.get(state.ground ?? 0)?.values() ?? []) rest = Math.max(rest, height);
+    const squares = squaresOf({ level, x, y, reach: REACH, has: (x, y) => (tiles.get(tileKey(x, y))?.objects.size ?? 0) > 0, isCovered: (x, y) => climes.isDry(level, x, y) });
+    return !view ? squares : squares.filter((square) => {
+      const side = SIDES[square.size]!;
+      let [low, high] = [Infinity, -Infinity];
+      for (let dy = 0; dy < side; dy += 1) for (let dx = 0; dx < side; dx += 1) {
+        const up = tiles.get(tileKey(square.x + dx, square.y + dy))?.height;
+        if (up !== undefined) [low, high] = [Math.min(low, up), Math.max(high, up)];
+      }
+      return isInView(view, square, side, low + level * STOREY, high + rest + level * STOREY);
+    });
+  });
+}
+
+/** Whether there is enough of anything in the air that a square around the player may show it. It looks at every fourth tile, like `surroundings`. An area that has none of these, a few tiles wide at most, only counts if others around have weather too. */
+function isFalling(climes: Climes, level: number, { x, y }: { readonly x: number; readonly y: number }): boolean {
+  const reach = REACH + SIDES[0]! + FADE;
+  const first = (at: number) => Math.ceil((at - reach) / COARSE) * COARSE;
+  let last: Air | undefined;
+  for (let ty = first(y); ty <= y + reach; ty += COARSE) for (let tx = first(x); tx <= x + reach; tx += COARSE) {
+    const air = climes.air(level, tx, ty);
+    if (air && air !== last && KINDS.some((kind) => air[kind] >= FROM[0])) return true;
+    last = air;
+  }
+  return false;
+}
+
 interface Patch { readonly id: number; readonly level: number; readonly look: string; readonly square: string }
 
 /**
@@ -148,8 +182,8 @@ export class Skies {
   readonly #patches = new Map<string, Patch>();
   #ending: { readonly id: number; readonly level: number; readonly over: number }[] = [];
   #next = FIRST;
-  /** The squares that were looked at last. */
-  #squares = new Set<string>();
+  /** The squares that were looked at last. Without weather nobody needs them, so they are found only once some begins. */
+  #squares: () => ReadonlySet<string> = () => new Set();
   #state: MapState | undefined;
   /** The levels that were drawn last. */
   #levels = '';
@@ -168,7 +202,8 @@ export class Skies {
    */
   frame(state: MapState, shows: (level: number) => boolean, climes: Climes | undefined, clock: number, share: Share, thinned = 1, view?: View): void {
     if (state.generation !== this.#state?.generation) this.clear();
-    const levels = [...state.levels.keys()].filter(shows).join();
+    const shown = [...state.levels.keys()].filter(shows);
+    const levels = shown.join();
     // A roof opens without another state, and the renderer refuses effects on levels that it does not have.
     if (levels !== this.#levels) this.#drop((level) => !state.levels.has(level) || !shows(level));
     const isMoved = state !== this.#state || levels !== this.#levels;
@@ -182,11 +217,14 @@ export class Skies {
     // Banks of fog would take a while to go, and where nothing moves they would stay.
     if (share === 'off') return this.#empty();
     const before = this.#squares;
-    this.#squares = new Set();
-    const wanted = this.#wanted(state, shows, climes, (share === 'calm' ? CALM : 1) / thinned, view);
+    const isDry = !shown.some((level) => isFalling(climes, level, state.player));
+    const squares = isDry ? [] : squaresIn(state, shown, climes, view);
+    let names: ReadonlySet<string> | undefined;
+    this.#squares = () => (names ??= new Set((isDry ? squaresIn(state, shown, climes, view) : squares).map(({ key }) => key)));
+    const wanted = this.#wanted(state, squares, climes, (share === 'calm' ? CALM : 1) / thinned);
     const keys = new Set(wanted.map(({ key }) => key));
     // What is not looked at any more, because the player has gone or a roof was found, goes at once.
-    for (const [key, patch] of this.#patches) if (!keys.has(key)) this.#end(key, patch, clock, !this.#squares.has(patch.square));
+    for (const [key, patch] of this.#patches) if (!keys.has(key)) this.#end(key, patch, clock, !this.#squares().has(patch.square));
     for (const { key, form, square } of wanted) {
       const { level, x, y } = square;
       const [known, look] = [this.#patches.get(key), lookOf(form)];
@@ -202,47 +240,34 @@ export class Skies {
       this.#world.setEffect(id, {
         effect, position: [x + form.side / 2 - right * aside, y + form.side / 2 - down * aside], level, rank: 6, seed: seedOf(x, y), importance: 0,
         // What comes into view has been there all the time. What was in view without it begins now.
-        startMillis: this.#isNew || !before.has(square.key) ? 0 : clock,
+        startMillis: this.#isNew || !before().has(square.key) ? 0 : clock,
       });
     }
     for (const { id } of this.#ending.splice(0, Math.max(0, this.count - MOST))) this.#world.setEffect(id, null);
     this.#isNew = false;
   }
 
-  #wanted(state: MapState, shows: (level: number) => boolean, climes: Climes, density: number, view: View | undefined): { readonly key: string; readonly form: Form; readonly square: Square }[] {
-    const { x, y } = state.player;
+  #wanted(state: MapState, squares: readonly Square[], climes: Climes, density: number): { readonly key: string; readonly form: Form; readonly square: Square }[] {
     const found: { key: string; form: Form; square: Square }[] = [];
-    for (const [level, tiles] of state.levels) if (shows(level)) {
-      const around = surroundings(climes, level);
-      // Storeys stand on the open ground below them, which is not always known. So it counts as high as the highest around.
-      let rest = 0;
-      if (view && level > (state.ground ?? 0)) for (const { height } of state.levels.get(state.ground ?? 0)?.values() ?? []) rest = Math.max(rest, height);
-      const squares = squaresOf({ level, x, y, reach: REACH, has: (x, y) => (tiles.get(tileKey(x, y))?.objects.size ?? 0) > 0, isCovered: (x, y) => climes.isDry(level, x, y) });
-      for (const square of squares) {
-        const side = SIDES[square.size]!;
-        if (view) {
-          let [low, high] = [Infinity, -Infinity];
-          for (let dy = 0; dy < side; dy += 1) for (let dx = 0; dx < side; dx += 1) {
-            const up = tiles.get(tileKey(square.x + dx, square.y + dy))?.height;
-            if (up !== undefined) [low, high] = [Math.min(low, up), Math.max(high, up)];
-          }
-          if (!isInView(view, square, side, low + level * STOREY, high + rest + level * STOREY)) continue;
-        }
-        this.#squares.add(square.key);
-        const air = around(square.x + side / 2, square.y + side / 2);
-        if (!air) continue;
-        // Its own part of the 256 that a seed ends in.
-        const apart = ((seedOf(square.x, square.y) >>> 8) % 256) / 128 - 1;
-        for (const kind of KINDS) {
-          // Banks lie on the ground: on roofs one would see where they end.
-          const isLow = level <= state.player.level && side >= WIDEST_FOG;
-          if (kind === 'fog' && !isLow) continue;
-          const strength = air[kind];
-          const step = strength < FROM[0] ? 0 : Math.max(1, FROM.filter((from) => strength + apart * APART >= from).length);
-          if (step === 0) continue;
-          const wind = kind === 'fog' || air.wind < BREEZE ? 0 : air.wind < GALE ? 1 : 2;
-          found.push({ key: `${kind} ${square.key}`, square, form: { kind, step, side, wind, toward: wind === 0 ? 0 : Math.round(air.direction / 32) % 8, density, isHazy: kind !== 'fog' && step > CLEAR && isLow } });
-        }
+    const levels = new Map<number, ReturnType<typeof surroundings>>();
+    for (const square of squares) {
+      const { level } = square;
+      let around = levels.get(level);
+      if (!around) levels.set(level, (around = surroundings(climes, level)));
+      const side = SIDES[square.size]!;
+      const air = around(square.x + side / 2, square.y + side / 2);
+      if (!air) continue;
+      // Its own part of the 256 that a seed ends in.
+      const apart = ((seedOf(square.x, square.y) >>> 8) % 256) / 128 - 1;
+      for (const kind of KINDS) {
+        // Banks lie on the ground: on roofs one would see where they end.
+        const isLow = level <= state.player.level && side >= WIDEST_FOG;
+        if (kind === 'fog' && !isLow) continue;
+        const strength = air[kind];
+        const step = strength < FROM[0] ? 0 : Math.max(1, FROM.filter((from) => strength + apart * APART >= from).length);
+        if (step === 0) continue;
+        const wind = kind === 'fog' || air.wind < BREEZE ? 0 : air.wind < GALE ? 1 : 2;
+        found.push({ key: `${kind} ${square.key}`, square, form: { kind, step, side, wind, toward: wind === 0 ? 0 : Math.round(air.direction / 32) % 8, density, isHazy: kind !== 'fog' && step > CLEAR && isLow } });
       }
     }
     return found.sort((a, b) => a.square.far - b.square.far).slice(0, MOST);
@@ -305,7 +330,7 @@ export class Skies {
   /** Takes all of it away at once. When it comes back, it has always been there. */
   #empty(): void {
     this.#drop(() => true);
-    [this.#isNew, this.#squares] = [true, new Set()];
+    [this.#isNew, this.#squares] = [true, () => new Set()];
   }
 }
 
