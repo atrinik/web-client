@@ -4,7 +4,7 @@
 //   npm run fetch-figures [-- path/to/the/release.tar.gz]
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readChoices } from '../src/assets/choices.ts';
@@ -24,7 +24,8 @@ try {
   const from = join(directory, 'figures');
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  for (const body of ['man', 'woman']) for (const size of ['', '.half', '.sit', '.sit.half']) {
+  const bodies = readdirSync(from, { withFileTypes: true }).filter((each) => each.isDirectory()).map(({ name }) => name);
+  for (const body of bodies) for (const size of ['', '.half', '.sit', '.sit.half']) {
     const figure = JSON.parse(readFileSync(join(from, body, `${body}${size}.figure.json`), 'utf8'));
     // A picture is named by its content, so that browsers may keep it for good.
     const named = (file) => {
@@ -38,7 +39,7 @@ try {
   for (const list of ['outfits.json', 'looks.json', 'choices.json']) cpSync(join(from, list), join(out, list));
   // The page would show nobody's gear, or nobody's chosen look, with a list that it cannot read.
   readLooks(JSON.parse(readFileSync(join(out, 'looks.json'), 'utf8')));
-  readChoices(JSON.parse(readFileSync(join(out, 'choices.json'), 'utf8')));
+  readChoices(JSON.parse(readFileSync(join(out, 'choices.json'), 'utf8')), bodies);
 
   const texts = ['COPYING', 'credits.md'].map((file) => `==== figures/${file} ====\n\n${readFileSync(join(from, file), 'utf8').trim()}\n`).join('\n');
   credit(join(art, 'credits.txt'), 'The pictures of people', `Credits and licences, from content release ${VERSION}\nhttps://github.com/atrinik/content\n\n${texts}`);

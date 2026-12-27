@@ -165,9 +165,9 @@ function Face({ library, character, pictures: { view, isOut } }: { library: Libr
   const choices = library?.figures?.choices;
   const model = useMemo((): Model | undefined => {
     const body = look && bodyOf(look.animation, look.chosen, choices);
-    return body && { body, name, gear: { parts: [], conditions: [], ...(look.chosen && { chosen: look.chosen }) }, shoots: false };
+    return !look || body === undefined ? undefined : { body, name, gear: { parts: [], conditions: [], ...(look.chosen && { chosen: look.chosen }) }, shoots: false };
   }, [look, name, choices]);
-  if (!model || isOut) return <Icon library={library} face={library?.still(character.animation)} size={64} />;
+  if (!model || isOut || library?.figures?.bodies.isMissing(model.body)) return <Icon library={library} face={library?.still(character.animation)} size={64} />;
   return <span class="likeness" aria-hidden="true">{view && <Portrait play={{ view }} model={model} facing={FRONT} />}</span>;
 }
 
@@ -230,7 +230,8 @@ function Create({ app, pictures: { view }, done }: { app: App; pictures: Picture
           <button type="button" aria-disabled={!looks.hasPicked} onClick={() => looks.reset()}>By name</button>
         </div>
       )}
-      {race && offers && !canChoose && <p class="quiet">{offers.some(({ people }) => people === race.people) ? 'The pictures to choose a look by are not there. Load the page again to choose one.' : `You cannot choose a look for this people yet. That comes with their new pictures.`}</p>}
+      {race && looks.isComing && <p class="quiet">The pictures to choose a look by are on their way.</p>}
+      {race && offers && !canChoose && !looks.isComing && <p class="quiet">{offers.some(({ people }) => people === race.people) ? 'The pictures to choose a look by are not there. Load the page again to choose one.' : `You cannot choose a look for this people yet. That comes with their new pictures.`}</p>}
       <Problem app={app} />
       <div class="row spread">
         {done ? <button type="button" onClick={done}>Back</button> : <button type="button" onClick={() => app.leave()}>Log out</button>}

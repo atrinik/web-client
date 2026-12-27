@@ -1,7 +1,7 @@
 import type { AnimationInput, FigurePoint, FigureStrip, World, WorldObjectInput } from '@seraphinastudios/tilewright-render';
 import { Flag, type AnimationEntry } from '../assets/animations.ts';
 import type { Sprite } from '../assets/art.ts';
-import { FEET, type Body, type Figures, type Look, type Seated, type Size, type Trying, type Worn } from '../assets/figures.ts';
+import { buildOf, FEET, type Body, type Figures, type Look, type Seated, type Size, type Trying, type Worn } from '../assets/figures.ts';
 import type { Gear } from '../assets/looks.ts';
 import { LayerKind, type MapObject } from './map.ts';
 import { type Course, doneOf, newCourse, poseAt, type Posture, restAt, type Shot, wayTo } from './poses.ts';
@@ -25,6 +25,10 @@ const STRIKE_MS = 63;
 const [PATIENCE_MS, OWN_PATIENCE_MS] = [3000, 100];
 /** Whoever comes into sight shows plain clothes if the pictures of what they wear take longer than this. */
 const PLAIN_MS = 500;
+/** Whoever has a body whose pictures are not there yet shows the old one after this. On a fast line nobody sees that. */
+const ABSENT_MS = 500;
+/** For how long the own character then stays in the old one at most, so that it changes only once. */
+const WHOLE_MS = 15_000;
 /** For how long others may show their last picture while the right one is not there yet. Most come in the next frame. */
 const LATE_MS = 150;
 /** Whoever is so many tiles away at once did not walk. Slow devices draw five frames a second, and people go more than a tile in between. */
@@ -98,7 +102,9 @@ interface Person {
   /** When the strike that shows ends. */
   until: number;
   seat: Seat | undefined;
+  /** For how long they have been waiting for a picture since those of their body are there, and for how long for these. */
   waited: number;
+  absent: number;
   /** What the world shows of them: a strip at one of its moments, the old picture, or nothing. */
   shows: FigureStrip | 'old' | 'nothing';
   moment: number;
@@ -147,7 +153,7 @@ export class People {
   /** What stands in for the picture of an object while its size is worked out; nothing if it is none of the new people. */
   still(object: MapObject): Sprite | undefined {
     const body = this.#body(object);
-    return body && this.#figures.still(body);
+    return body === undefined ? undefined : this.#figures.still(body);
   }
 
   /** Gives an object its picture, now and in every frame until it is gone. Any other object stays as it is. */
@@ -169,10 +175,10 @@ export class People {
       const look = isOwn || !now.gear ? plain : this.#figures.dressed(size, plain, now.gear, now.shoots);
       person = {
         ...now, plain, look, size, worn: this.#figures.wear(size, look), before: undefined, spare: undefined, late: 0, known: undefined, changing: 0, tries: [], x: NaN, y: NaN, way: 0, step: (input.id * 0.618) % 1, stood: Infinity,
-        pace: 0, moved: 0, come: 0, runs: false, jumps: false, until: 0, seat: undefined, waited: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(plain),
+        pace: 0, moved: 0, come: 0, runs: false, jumps: false, until: 0, seat: undefined, waited: 0, absent: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(plain),
       };
       // It goes on with what it had on, also if it was just changing.
-      if (own) Object.assign(person, { look: own.look, size: own.size, tries: own.tries, worn: this.#again(own.worn), before: own.before && this.#again(own.before), seat: own.seat });
+      if (own) Object.assign(person, { look: own.look, size: own.size, tries: own.tries, worn: this.#again(own.worn), before: own.before && this.#again(own.before), seat: own.seat, waited: own.waited, absent: own.absent });
       this.#all.set(input.id, person);
     } else {
       Object.assign(person, now, { plain });
@@ -182,6 +188,14 @@ export class People {
     const look = this.#lookOf(person);
     if (person.look !== look) this.#change(person, look, person.size);
     return { ...rest, ...person.picture };
+  }
+
+  /** Tells of others who are to show as soon as the game begins. */
+  expect(others: Iterable<MapObject>, zoom: number): void {
+    for (const object of others) {
+      const body = this.#body(object);
+      if (body !== undefined) this.#figures.expect(sizeOf(zoom), body);
+    }
   }
 
   /** Tells where somebody is, between tiles as well. Objects that are none of the new people may be told of, too. */
@@ -243,11 +257,13 @@ export class People {
 
   /** Puts together another look, or another size. What shows until then stays asked for. */
   #change(person: Person, look: Look, size: Size): void {
-    const last = person.before ?? person.worn;
+    const worn = person.before ?? person.worn;
+    // The files of the body may only just have come, and then nothing has shown.
+    const last = worn.wardrobe.library ? worn : look === person.plain ? undefined : this.#figures.wear(size, person.plain);
     if (person === this.#own) {
       // The library would go on showing the last picture, whatever the character does meanwhile, and leave out what it cannot load.
       const worn = this.#figures.wear(size, look);
-      Object.assign(person, { look, size, worn, before: last, tries: this.#figures.tries(worn) });
+      Object.assign(person, { look, size, worn, before: last, tries: last ? this.#figures.tries(worn) : [] });
       this.#tried = 0;
       return;
     }
@@ -265,7 +281,7 @@ export class People {
   frame(clock: number, zoom: number, hold: (id: number) => void, gear?: Gear, shoots = false, seats?: ReadonlyMap<number, Posture>): void {
     const passed = Math.max(0, Math.min(FRAME_MS, clock - this.#clock));
     this.#clock = clock;
-    this.#size = zoom <= 1 ? 'half' : 'fine';
+    this.#size = sizeOf(zoom);
     [this.#gear, this.#shoots] = [gear, shoots];
     this.#figures.work(this.#size, this.dressing);
     const isNews = this.#figures.version !== this.#version;
@@ -284,7 +300,7 @@ export class People {
         const isResized = person.size !== this.#size;
         person.size = this.#size;
         const look = this.#lookOf(person);
-        if (isResized || person.look !== look) this.#change(person, look, this.#size);
+        if (isResized || person.look !== look || this.#figures.isStale(person.worn)) this.#change(person, look, this.#size);
       }
       person.stood = person.way > 0 ? 0 : person.stood + passed;
       this.#hurry(person, clock);
@@ -295,7 +311,16 @@ export class People {
       const length = runs ? Math.min(stride, Math.max(GAITS.walk.stride, (person.pace * LONGEST_MS) / 1000)) : stride;
       person.step = (person.step + Math.min(person.way / length, passed / round)) % 1;
       person.way = 0;
-      const strip = this.#strip(person, clock, passed);
+      // Without the files of the body nothing is known of what is worn either.
+      if (!person.worn.wardrobe.library && !person.before) {
+        if (this.#wait(id, person, passed)) continue;
+        this.pending += 1;
+        hold(id);
+        continue;
+      }
+      let strip = this.#strip(person, clock, passed);
+      // Its body came late, and what it wears is only a moment behind. If the old picture shows by now, that stays until all of it is there.
+      if (person === this.#own && person.absent > 0 && person.tries.length > 0 && person.waited < (person.absent >= ABSENT_MS ? WHOLE_MS : PLAIN_MS)) strip = undefined;
       if (person !== this.#own) this.#help(person, passed, strip !== undefined);
       const posture = seats?.get(id);
       const sits = this.#sit(person, posture, clock, passed);
@@ -306,18 +331,18 @@ export class People {
         hold(id);
       }
     }
-    if (!this.#figures.opened) this.pending += 1;
+    if (this.#figures.isOpening) this.pending += 1;
   }
 
   /** How much lower the head of somebody is who sits, in art pixels. */
   lower(id: number): number {
     const { seat, look, zoom } = this.#all.get(id) ?? {};
-    return seat && seat.way.length > 0 ? LOWER[look!.body] * Math.min(1, seat.down / seat.way.length) * zoom![1] : 0;
+    return seat && seat.way.length > 0 ? LOWER[buildOf(look!.body)] * Math.min(1, seat.down / seat.way.length) * zoom![1] : 0;
   }
 
-  /** Whether somebody who has just come into sight sits already, and shows as soon as there are pictures of that. */
+  /** Whether somebody who has just come into sight, or was in the old picture, sits already, and shows as soon as there are pictures of that. */
   #isSeatComing(person: Person, { seated, tick }: Posture, passed: number): boolean {
-    if (person.isOwn || person.shows !== 'nothing' || tick < seated || person.waited + passed >= SEAT_MS) return false;
+    if (person.isOwn || typeof person.shows === 'object' || tick < seated || person.waited + passed >= SEAT_MS) return false;
     return this.#figures.seats(person.size, person.look);
   }
 
@@ -344,7 +369,7 @@ export class People {
     const have = (action: string) => worn.pictures.get(action);
     let shot: Shot;
     if (posture) {
-      const way = wayTo(look.body, poseAt(look.body, posture, seat!.course).is, have);
+      const way = wayTo(buildOf(look.body), poseAt(buildOf(look.body), posture, seat!.course).is, have);
       if (!way) return (person.seat = undefined);
       // Who is down stays down, although another pose has a longer way.
       if (seat!.way.length > 0 && seat!.down >= seat!.way.length) seat!.down = way.length;
@@ -352,7 +377,7 @@ export class People {
       this.#ask(seat!, ahead, look.body, posture, facing, have);
       // Who comes into sight sitting has not just sat down.
       const down = person.shows === 'nothing' && posture.tick >= posture.seated ? way.length : Math.min(doneOf(posture, way.length), Math.max(seat!.down, 0) + passed / LEAST_MS);
-      shot = down >= way.length ? restAt(look.body, posture, have, seat!.course) : way[Math.floor(down)]!;
+      shot = down >= way.length ? restAt(buildOf(look.body), posture, have, seat!.course) : way[Math.floor(down)]!;
       const strip = worn.figure.strip(shot[0], facing);
       const isThere = strip?.action === shot[0] && strip.facing === facing;
       if (isThere) [seat!.down, seat!.before] = [down, undefined];
@@ -384,7 +409,7 @@ export class People {
     const at = Math.floor(posture.tick / LOOK);
     if (seat.soon.at !== at) {
       const course = { ...seat.course };
-      const later = Array.from({ length: AHEAD / LOOK }, (_, step) => restAt(body, { ...posture, tick: Math.max(posture.seated, posture.tick) + (step + 1) * LOOK }, have, course)[0]);
+      const later = Array.from({ length: AHEAD / LOOK }, (_, step) => restAt(buildOf(body), { ...posture, tick: Math.max(posture.seated, posture.tick) + (step + 1) * LOOK }, have, course)[0]);
       seat.soon = { at, actions: [...new Set([...(posture.tick < posture.seated ? seat.way.map(([action]) => action) : []), ...later])] };
     }
     // One figure can only wait for one picture.
@@ -398,8 +423,8 @@ export class People {
   #help(person: Person, passed: number, isThere: boolean): void {
     const { before, worn, look, plain, size } = person;
     if (!before) {
-      // Better in plain clothes, and with the hair of the body, than not at all.
-      if (isThere || person.waited < PLAIN_MS) return;
+      // Better in plain clothes, and with the hair of the body, than not at all. The old picture stays until the right one is there.
+      if (isThere || person.shows === 'old' || person.waited < PLAIN_MS) return;
       const bare = this.#figures.bare(plain.body, person.name, person.gear?.chosen);
       if (look !== bare) Object.assign(person, { before: this.#figures.wear(size, bare), changing: 0 });
       return;
@@ -421,7 +446,7 @@ export class People {
     const isResized = own.size !== this.#size;
     own.size = this.#size;
     const look = this.#ownLook(own);
-    if (isResized || own.look !== look) this.#change(own, look, this.#size);
+    if (isResized || own.look !== look || this.#figures.isStale(own.worn)) this.#change(own, look, this.#size);
     const rest = (tries: readonly Trying[]) => tries.filter(({ figure, action }) => figure.strip(action, own.facing)?.action !== action);
     own.tries = rest(own.tries);
     this.#tried += passed;
@@ -433,7 +458,7 @@ export class People {
       return;
     }
     const other = (own.gear ?? this.#gear) && this.#known?.other;
-    if (!other || other === look) return;
+    if (!other || other === look || !own.worn.wardrobe.library) return;
     if (this.#other?.look !== other || this.#other.size !== own.size) this.#other = { look: other, size: own.size, tries: this.#figures.tries(this.#figures.wear(own.size, other)) };
     this.#other.tries = rest(this.#other.tries);
   }
@@ -485,7 +510,7 @@ export class People {
   #play(id: number, person: Person, strip: FigureStrip, clock: number, only?: number): void {
     const { frames } = strip.animation;
     const count = frames.length;
-    person.waited = 0;
+    [person.waited, person.absent] = [0, 0];
     let moment = 0;
     const steps = strip.action === 'walk' || strip.action === 'run';
     if (only !== undefined) moment = only;
@@ -509,8 +534,10 @@ export class People {
 
   /** Whoever has no new picture for too long shows the old one. Returns whether anything shows. */
   #wait(id: number, person: Person, passed: number): boolean {
-    if (this.#figures.opened) person.waited += passed;
-    const isLate = person.shows === 'old' || person.worn.wardrobe.failed || person.waited >= (person.isOwn ? OWN_PATIENCE_MS : PATIENCE_MS);
+    const { stands, failed } = person.worn.wardrobe;
+    if (this.#figures.opened) person[stands ? 'waited' : 'absent'] += passed;
+    // The own character is not in a hurry if its body has only just come.
+    const isLate = person.shows === 'old' || failed || person.absent >= ABSENT_MS || person.waited >= (person.isOwn && person.absent === 0 ? OWN_PATIENCE_MS : PATIENCE_MS);
     if (person.shows === 'old' && !person.again) return true;
     const animation = isLate ? person.old() : undefined;
     if (animation) this.#show(id, person, 'old', { animation, scale: person.zoom });
@@ -530,5 +557,6 @@ export class People {
   }
 }
 
+const sizeOf = (zoom: number): Size => (zoom <= 1 ? 'half' : 'fine');
 /** How far into a loop of this length its clock has to begin for a round to end at `end`. */
 const until = (end: number, length: number): number => (length - (end % length)) % length;

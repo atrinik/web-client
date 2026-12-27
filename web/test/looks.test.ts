@@ -61,7 +61,7 @@ test('a list that is not as known is refused as a whole', () => {
   for (const [what, file] of Object.entries({
     'no object': null, 'a page': '<!doctype html>', 'a list': [], 'a newer one': { ...LOOKS_FILE, version: 2 }, 'no version': { items }, 'no items': { ...LOOKS_FILE, items: undefined },
     'no such colour': { ...LOOKS_FILE, items: { axe: [['axe', 'pink']] } }, 'a colour that is none': { ...LOOKS_FILE, colours: { metals: { steel: 'red' } } }, 'an item without a list': { ...LOOKS_FILE, items: { axe: 'axe' } },
-    'a part without a name': { ...LOOKS_FILE, items: { axe: [[]] } }, 'a body that is missing': { ...LOOKS_FILE, bodies: { man: bodies.man } }, 'an area that is none': { ...LOOKS_FILE, bodies: { ...bodies, man: { shirt: [['shirt', -1]] } } },
+    'a part without a name': { ...LOOKS_FILE, items: { axe: [[]] } }, 'no bodies': { ...LOOKS_FILE, bodies: undefined }, 'an area that is none': { ...LOOKS_FILE, bodies: { ...bodies, man: { shirt: [['shirt', -1]] } } },
     'too many colours': { ...LOOKS_FILE, items: { axe: [['axe', 'wood', 'wood', 'wood', 'wood', 'wood']] } },
   })) assert.throws(() => readLooks(file), /looks\.json/, what);
 });

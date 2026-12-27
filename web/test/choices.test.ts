@@ -4,7 +4,7 @@ import { bodyFor, chosenLook, readChoices, valueOf, withValues } from '../src/as
 import { lookOf } from '../src/assets/figures.ts';
 import { CHOICES_FILE, OUTFITS } from './fake-figures.ts';
 
-const CHOICES = readChoices(CHOICES_FILE);
+const CHOICES = readChoices(CHOICES_FILE, ['man', 'woman']);
 const PLAIN = lookOf(OUTFITS, 'man', 'Mira');
 const look = (pairs: number[], { people = 1, has = () => true, plain = PLAIN }: { people?: number; has?: (shape: string) => boolean; plain?: typeof PLAIN } = {}) => chosenLook(CHOICES, plain, { people, pairs }, has);
 const hair = ({ parts }: ReturnType<typeof look>) => parts!.find(({ shape }) => shape.startsWith('hair'));
@@ -50,14 +50,14 @@ test('an option of a kind that the page does not know is left out', () => {
 });
 
 test('a list that is not as known is refused', () => {
-  const changed = (change: (file: any) => void) => { const file = structuredClone(CHOICES_FILE); change(file); return () => readChoices(file); };
+  const changed = (change: (file: any) => void) => { const file = structuredClone(CHOICES_FILE); change(file); return () => readChoices(file, []); };
   assert.throws(changed((file) => (file.version = 2)), /version 2/);
   assert.throws(changed((file) => (file.options[1].values[0].colour = 'red')), /the colour ivory/);
   assert.throws(changed((file) => delete file.options[3].values[0].shape), /shape of long/);
   assert.throws(changed((file) => (file.options[1].number = 1)), /twice/);
   assert.throws(changed((file) => (file.peoples[0].bodies = {})), /no list/);
   assert.throws(changed((file) => (file.options[2].values[0].number = 0)), /no number/);
-  assert.throws(() => readChoices(null), /no object/);
+  assert.throws(() => readChoices(null, []), /no object/);
 });
 
 test('choices are put together in the order of their options', () => {

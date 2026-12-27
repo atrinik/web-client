@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { PNG } from 'pngjs';
 import { TilewrightError, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
 import { Figures, type FigureFiles, type Outfits } from '../src/assets/figures.ts';
+import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
 import { readLooks } from '../src/assets/looks.ts';
 
 const SHAPES = ['hair', 'shirt', 'sleeves', 'trousers', 'boots', 'gloves', 'sword'];
@@ -17,6 +18,7 @@ const SITTING_ACTIONS = {
   man: { sit_1: 8, sit_1_3: 3, sit_2: 8, turn_1_3: 4, turn_3_2: 6, rest_1: 4, rest_2: 4, rest_3: 4, sit: 8, rest: 4 },
   woman: { sit_2: 8, turn_2_4: 4, turn_2_5: 4, turn_4_6: 4, rest_2: 4, rest_4: 4, rest_5: 4, rest_6: 4, sit: 8, rest: 4 },
 } as const;
+const sittingOf = (body: string): Readonly<Record<string, number>> => SITTING_ACTIONS[body as 'man' | 'woman'];
 export const WOMAN_SITS: Readonly<Record<string, number>> = SITTING_ACTIONS.woman;
 /** The feet of the made-up figures in their box, and how wide a picture is with its line and a clear pixel on both sides. */
 export const [FEET_AT, WIDTH] = [40, 14];
@@ -87,15 +89,19 @@ export const LOOKS_FILE = {
   },
 };
 export const COLOURS = { steel: 0x2000, iron: 0x2001, wood: 0x2002, silver: 0x2003, blue: 0x2004, gold: 0x2005, bronze: 0x2006, brown: 0x2007, white: 0x2008, linen: 0x2009 } as const;
+/** The files of bodies that are all there already. */
+export const bodiesOf = (files: Readonly<Record<string, BodyFile>>) => new Bodies(Object.keys(files), () => Promise.reject(new Error('not in this test')), Object.entries(files));
+const both = (body: string, runs: boolean): BodyFile => ({ fine: file(body, 2, runs), half: file(body, 1, runs) });
+export const BODY_FILES = { man: both('man', true), woman: both('woman', true) };
 const release = (runs: boolean): FigureFiles => ({
-  files: { fine: { man: file('man', 2, runs), woman: file('woman', 2, runs) }, half: { man: file('man', 1, runs), woman: file('woman', 1, runs) } }, outfits: OUTFITS, looks: readLooks(LOOKS_FILE), base: 'http://test/figures/',
+  bodies: bodiesOf(runs ? BODY_FILES : { man: both('man', false), woman: both('woman', false) }), outfits: OUTFITS, looks: readLooks(LOOKS_FILE), base: 'http://test/figures/',
 });
 /** `OLDER` is a release without pictures to run. */
 export const [FILES, OLDER] = [release(true), release(false)];
 /** With files for those who sit. */
-export const SITTING: FigureFiles = { ...FILES, sitting: async (size, body) => file(body, size === 'fine' ? 2 : 1, true, SITTING_ACTIONS[body]) };
+export const SITTING: FigureFiles = { ...FILES, sitting: async (size, body) => file(body, size === 'fine' ? 2 : 1, true, sittingOf(body)) };
 /** The same, but the small ones know only one pose. */
-export const OLD_AND_NEW: FigureFiles = { ...FILES, sitting: async (size, body) => file(body, size === 'fine' ? 2 : 1, true, size === 'fine' ? SITTING_ACTIONS[body] : { sit: 8, rest: 4 }) };
+export const OLD_AND_NEW: FigureFiles = { ...FILES, sitting: async (size, body) => file(body, size === 'fine' ? 2 : 1, true, size === 'fine' ? sittingOf(body) : { sit: 8, rest: 4 }) };
 
 const png = new PNG({ width: 10, height: 4 });
 png.data.fill(255);
