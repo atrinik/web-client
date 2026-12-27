@@ -68,8 +68,8 @@ async function pick(who: Who, option: string, value: string): Promise<void> {
 }
 /** The figure of the character in the list. */
 async function listed(page: Page): Promise<string> {
-  await page.locator('.face canvas').waitFor();
-  return (await drawn(page, 1, { which: '.face canvas' }))[0]!;
+  await page.locator('.likeness canvas').waitFor();
+  return (await drawn(page, 1, { which: '.likeness canvas' }))[0]!;
 }
 async function enter(page: Page): Promise<void> {
   await page.waitForFunction(() => window.atrinik.app.busy.value === '' && window.atrinik.app.characters.value.length > 0);
@@ -194,7 +194,7 @@ try {
     const first = await listed(page);
     for (let i = 0; i < 20; i += 1) {
       await page.evaluate(() => { window.atrinik.app.stage.value = 'login'; });
-      await page.locator('.face').waitFor({ state: 'detached' });
+      await page.locator('.likeness').waitFor({ state: 'detached' });
       await page.evaluate(() => { window.atrinik.app.stage.value = 'characters'; });
       // Some are closed before they have begun to draw.
       if (i % 4 === 0) assert.equal(await listed(page), first);

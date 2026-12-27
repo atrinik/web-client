@@ -283,6 +283,14 @@ export class Figures {
     return look;
   }
 
+  /** The same without the pieces that were chosen, which may still have to be loaded; their colours are there. */
+  bare(body: Body, name: string, chosen?: Chosen): Look {
+    const plain = this.look(body, name);
+    if (!chosen || !this.#choices) return plain;
+    const own = chosenLook(this.#choices, plain, chosen, () => false);
+    return own === plain ? plain : this.#same(own);
+  }
+
   /** Whether a picture of a piece cannot be loaded for now. Those of people who sit count as well, or the wearer would never be seen to. */
   #isLost(size: Size, body: Body, shape: string): boolean {
     return this.#lost.size > 0 && [this.#wardrobes[size][body].sheets, this.#chairs[size][body].stock?.sheets].some((each) => each?.get(shape)?.some((address) => this.#lost.has(address)));

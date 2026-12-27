@@ -35,11 +35,27 @@ const NOTHING: ReadonlyMap<number, number> = new Map();
 const css = (colour: number | undefined): string | undefined => (colour === undefined ? undefined : `#${colour.toString(16).padStart(6, '0')}`);
 const signed = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1).replaceAll('_', ' ');
 
-/** Whether the page has pictures of a shape for a body. */
+/** Whether the page has pictures of a shape for a body, near and far. */
 const hasShape = ({ files }: FigureFiles, body: Look['body'], shape: string): boolean => {
-  const { shapes } = files.fine[body] as { readonly shapes?: object };
-  return shapes !== undefined && Object.hasOwn(shapes, shape);
+  return Object.values(files).every((size) => {
+    const { shapes } = size[body] as { readonly shapes?: object };
+    return shapes !== undefined && Object.hasOwn(shapes, shape);
+  });
 };
+
+/** The colours to choose from, whether one can do without or not. */
+const palette = ({ kind, values }: Choice): string => (kind === 'colour' ? values.filter(({ number }) => number > 0).map(({ color }) => color).sort().join() : '');
+/** Puts together what has the same colours, where the first of it is. */
+export function grouped(choices: readonly Choice[]): readonly (readonly Choice[])[] {
+  const groups = new Map<string, Choice[]>();
+  for (const choice of choices) {
+    const key = palette(choice) || `${choice.option}`;
+    const group = groups.get(key);
+    if (group) group.push(choice);
+    else groups.set(key, [choice]);
+  }
+  return [...groups.values()];
+}
 
 /** Choosing how a character looks, for a new one or later. Nothing here asks the server. */
 export class Choosing {
@@ -69,8 +85,8 @@ export class Choosing {
   /** The character as before, and with what is chosen now. Nothing if there is no picture. */
   get now(): Model | undefined { return this.#now.value; }
   get then(): Model | undefined { return this.#then.value; }
-  /** Whether the player has picked anything here. */
-  get hasPicked(): boolean { return this.#mine.value.size > 0; }
+  /** Whether the player has picked anything here that is not so already. */
+  get hasPicked(): boolean { return this.pairs.length > 0; }
 
   pick(option: number, value: number): void { this.#picked.value = new Map(this.#picked.value).set(option, value); }
   /** Takes back all that was picked here. */

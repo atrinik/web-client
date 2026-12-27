@@ -46,10 +46,10 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 .choices button:hover { background: #20262c; }
 
 .choices .character { grid-template-columns: 64px 1fr; align-items: center; }
-.choices .character :is(.icon, .face) { grid-row: span 2; }
+.choices .character :is(.icon, .likeness) { grid-row: span 2; }
 /* The picture as it is, without most of what is around the figure. */
-.face { position: relative; width: 64px; height: 88px; border-radius: 6px; background: #545c61; overflow: hidden; }
-.face canvas { position: absolute; top: -11px; left: -8px; image-rendering: pixelated; }
+.likeness { position: relative; width: 64px; height: 88px; border-radius: 6px; background: #545c61; overflow: hidden; }
+.likeness canvas { position: absolute; top: -11px; left: -8px; image-rendering: pixelated; }
 .choices .character strong { align-self: end; }
 .choices .character small { grid-column: 2; align-self: start; }
 .icon { display: grid; grid-template: 100% / 100%; place-items: center; overflow: hidden; }
@@ -253,6 +253,8 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .options .areas.spots { grid-template-columns: repeat(auto-fill, minmax(2.75rem, 1fr)); }
 .options .areas.spots button { justify-content: center; padding: 0; }
 .options .areas.spots .spot { width: 1.7rem; height: 1.7rem; }
+.options .sharing { flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.45rem; }
+.options .sharing button { display: flex; gap: 0.45rem; align-items: center; min-height: 2.4rem; }
 .looks { display: grid; gap: 0.6rem; justify-items: start; }
 .looks .options { width: 100%; }
 .looks h3 { margin: 0.6rem 0 0.35rem; font-size: 0.95rem; font-weight: 600; }

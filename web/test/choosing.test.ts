@@ -4,16 +4,16 @@ import { signal } from '@preact/signals';
 import { readChoices } from '../src/assets/choices.ts';
 import type { FigureFiles } from '../src/assets/figures.ts';
 import type { Gear } from '../src/assets/looks.ts';
-import { Choosing, type Offer, type Sitter } from '../src/play/choosing.ts';
+import { Choosing, grouped, type Choice, type Offer, type Sitter } from '../src/play/choosing.ts';
 import { CHOICES_FILE, FILES } from './fake-figures.ts';
 
 /** The made-up pictures, with those of long hair for these bodies. */
 function files(...long: readonly ('man' | 'woman')[]): FigureFiles {
-  const of = (body: 'man' | 'woman') => {
-    const file = FILES.files.fine[body] as { shapes: Record<string, unknown> };
+  const of = (size: 'fine' | 'half', body: 'man' | 'woman') => {
+    const file = FILES.files[size][body] as { shapes: Record<string, unknown> };
     return long.includes(body) ? { ...file, shapes: { ...file.shapes, hair_long: file.shapes['hair'] } } : file;
   };
-  return { ...FILES, files: { ...FILES.files, fine: { man: of('man'), woman: of('woman') } }, choices: readChoices(CHOICES_FILE) };
+  return { ...FILES, files: { fine: { man: of('fine', 'man'), woman: of('fine', 'woman') }, half: { man: of('half', 'man'), woman: of('half', 'woman') } }, choices: readChoices(CHOICES_FILE) };
 }
 const OFFER: Offer = { people: 1, options: [{ option: 1, values: [2, 1] }, { option: 2, values: [1, 2, 55] }, { option: 4, values: [1, 0] }, { option: 3, values: [2, 1] }, { option: 90, values: [0, 7] }] };
 const HELM: Gear['parts'][number] = { slot: 'head', name: 'helmet', colours: [0x0100_2001], magic: 0 };
@@ -92,4 +92,17 @@ test('the hat is that of the character, or some hat', () => {
   const bare = choosing().looks;
   bare.hat.value = true;
   assert.deepEqual([on(bare), bare.isDifferent], [['hat'], false]);
+});
+
+test('what has the same colours shares a list, where the first of it is', () => {
+  const colour = (option: number, colours: readonly string[], mayBeNone = false): Choice => ({
+    option, name: `${option}`, kind: 'colour', now: undefined, isChosen: false,
+    values: [...(mayBeNone ? [{ number: 0, name: 'None' }] : []), ...colours.map((color, at) => ({ number: at + 1, name: color, color }))],
+  });
+  const style = (option: number): Choice => ({ ...colour(option, []), kind: 'shape', values: [{ number: 1, name: 'long' }] });
+  const [skin, hair] = [['#111111', '#222222'], ['#333333', '#444444']];
+  const options = (all: readonly Choice[]) => grouped(all).map((group) => group.map(({ option }) => option));
+  assert.deepEqual(options([colour(2, skin), colour(3, hair), style(4), style(5)]), [[2], [3], [4], [5]]);
+  assert.deepEqual(options([colour(2, skin), colour(3, hair), style(4), colour(6, hair, true), colour(7, [...hair].reverse(), true)]), [[2], [3, 6, 7], [4]]);
+  assert.deepEqual(options(choosing().looks.choices), [[1], [2], [4], [3]]);
 });

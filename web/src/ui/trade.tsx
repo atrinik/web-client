@@ -51,7 +51,8 @@ function Looks({ play, looks, facing }: { play: Around['play']; looks: Choosing;
     <div class="trial at-barber">
       <Mirror play={play} now={looks.now} then={looks.then} caption="Then" facing={facing}><Hat hat={looks.hat} /></Mirror>
       <Choices looks={looks} byName={() => 'as now'} />
-      {looks.hasPicked && <button type="button" onClick={() => looks.reset()}>As I look now</button>}
+      {/* It stays, so that the keyboard does not lose its place. */}
+      <button type="button" aria-disabled={!looks.hasPicked} onClick={() => looks.reset()}>As I look now</button>
     </div>
   );
 }

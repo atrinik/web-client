@@ -141,11 +141,16 @@ function useStudio(library: Library | undefined, wanted: boolean): Pictures {
   const files = wanted ? library?.figures : undefined;
   useEffect(() => {
     if (!files?.choices) return;
-    const studio = new Studio();
-    studio.open(files, settings.value.drawing === 'auto' ? undefined : settings.value.drawing).then(() => (view.value = studio), (error: unknown) => {
-      console.warn('no pictures of people here:', error);
-      isOut.value = true;
+    isOut.value = false;
+    const studio = new Studio({
+      ready: () => (view.value = studio),
+      failed: (error) => {
+        console.warn('no pictures of people here:', error);
+        isOut.value = true;
+        view.value = undefined;
+      },
     });
+    void studio.open(files, settings.value.drawing === 'auto' ? undefined : settings.value.drawing);
     return () => {
       studio.close();
       view.value = undefined;
@@ -163,7 +168,7 @@ function Face({ library, character, pictures: { view, isOut } }: { library: Libr
     return body && { body, name, gear: { parts: [], conditions: [], ...(look.chosen && { chosen: look.chosen }) }, shoots: false };
   }, [look, name, choices]);
   if (!model || isOut) return <Icon library={library} face={library?.still(character.animation)} size={64} />;
-  return <span class="face" aria-hidden="true">{view && <Portrait play={{ view }} model={model} facing={FRONT} />}</span>;
+  return <span class="likeness" aria-hidden="true">{view && <Portrait play={{ view }} model={model} facing={FRONT} />}</span>;
 }
 
 function Create({ app, pictures: { view }, done }: { app: App; pictures: Pictures; done?: () => void }) {
@@ -222,7 +227,7 @@ function Create({ app, pictures: { view }, done }: { app: App; pictures: Picture
         <div class="looks">
           <p class="quiet">What you do not choose follows from the name. A barber can change all of this later.</p>
           <Choices looks={looks} byName={({ kind }) => (kind === 'body' ? 'by gender' : 'by name')} />
-          <button type="button" disabled={!looks.hasPicked} onClick={() => looks.reset()}>By name</button>
+          <button type="button" aria-disabled={!looks.hasPicked} onClick={() => looks.reset()}>By name</button>
         </div>
       )}
       {race && offers && !canChoose && <p class="quiet">{offers.some(({ people }) => people === race.people) ? 'The pictures to choose a look by are not there. Load the page again to choose one.' : `You cannot choose a look for this people yet. That comes with their new pictures.`}</p>}

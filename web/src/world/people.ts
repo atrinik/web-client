@@ -398,8 +398,10 @@ export class People {
   #help(person: Person, passed: number, isThere: boolean): void {
     const { before, worn, look, plain, size } = person;
     if (!before) {
-      // Better in plain clothes than not at all.
-      if (!isThere && look !== plain && person.waited >= PLAIN_MS) Object.assign(person, { before: this.#figures.wear(size, plain), changing: 0 });
+      // Better in plain clothes, and with the hair of the body, than not at all.
+      if (isThere || person.waited < PLAIN_MS) return;
+      const bare = this.#figures.bare(plain.body, person.name, person.gear?.chosen);
+      if (look !== bare) Object.assign(person, { before: this.#figures.wear(size, bare), changing: 0 });
       return;
     }
     person.changing += passed;

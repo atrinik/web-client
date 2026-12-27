@@ -99,7 +99,7 @@ export const OLD_AND_NEW: FigureFiles = { ...FILES, sitting: async (size, body) 
 
 const png = new PNG({ width: 10, height: 4 });
 png.data.fill(255);
-const SHEET = new Blob([new Uint8Array(PNG.sync.write(png))]);
+export const SHEET = new Blob([new Uint8Array(PNG.sync.write(png))]);
 
 /** The library of the renderer over a store that keeps no more than which textures there are. `fails` names the sheets that cannot be loaded, `waits` those on their way. If it `breaks`, it refuses everything. `unpacks` is how many milliseconds longer a sheet takes to unpack. `coming` are those on their way. */
 export function fakeFigures(bytes?: number, files = FILES, patience?: number) {

@@ -13,7 +13,7 @@ const SIDES = 8;
 /** How long an area shows that was chosen by a finger, which cannot rest on it. */
 const SHOW_MS = 3000;
 
-/** A spot of colour. Its name always stands beside it. */
+/** A spot of colour. Its name stands beside it, or above all of them. */
 export const Spot = ({ color }: Pick<Tint, 'color'>) => <i class={color ? 'spot' : 'spot none'} style={color && `background:${color}`} aria-hidden="true" />;
 
 /** Somebody as the world draws them, larger. */

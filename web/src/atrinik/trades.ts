@@ -57,7 +57,7 @@ export class Trades implements Trade {
   /** The requests to close a window. */
   readonly #ends = new Set<number>();
   /** What the player chooses for each offer of a look, until the window closes. */
-  readonly #looks = new Map<number, Choosing>();
+  readonly #looks = new Map<number, { readonly offered: string; readonly looks: Choosing }>();
   #keys = 0;
   #since = -Infinity;
 
@@ -94,6 +94,7 @@ export class Trades implements Trade {
     }
     const isDearer = before && ([...offers].some(([id, { price }]) => before.offers.has(id) && before.offers.get(id)!.price !== price)
       || [...prices].some(([item, all]) => before.prices.has(item) && all.some(({ offer, price }) => before.prices.get(item)!.some((one) => one.offer === offer && one.price !== price))));
+    if (!before) this.#looks.clear();
     if (!before || isDearer) this.#since = this.#market.now();
     batch(() => {
       if (!before) this.news.value = undefined;
@@ -275,8 +276,10 @@ export class Trades implements Trade {
   /** Another look for the player. The button waits until it can be seen on the figure. */
   #look(id: number, offered: PeopleChoices | undefined, ware: Omit<Ware, 'deal'>, price: bigint, costs: readonly Item[], none: Deal | undefined): Ware[] {
     if (!offered || !this.#market.chooses) return [];
-    const looks = this.#looks.get(id) ?? this.#market.chooses(offerOf(offered));
-    this.#looks.set(id, looks);
+    const offer = offerOf(offered);
+    const [as, known] = [JSON.stringify(offer), this.#looks.get(id)];
+    const looks = known?.offered === as ? known.looks : this.#market.chooses(offer);
+    this.#looks.set(id, { offered: as, looks });
     return [{
       ...ware, most: Math.min(1, ware.most), looks,
       deal: () => {

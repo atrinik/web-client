@@ -1500,3 +1500,20 @@ test('hair whose picture cannot be loaded gives way to that of the body until it
   }
   await scene.settle(who);
 });
+
+test('a stranger whose hair is still on its way shows after half a second, with that of the body and in the chosen colours', async () => {
+  const scene = start(undefined, CHOOSING);
+  scene.show(place(INGO()));
+  await scene.settle();
+  scene.rules.waits = (name) => name.includes('axe');
+  const who = [other(1, somebody('human_male', { name: 'Alda', gear: chosen(2, 1, 3, 1, 4, 1) }))];
+  const shows = () => scene.people().find((each) => each.tile[0] === 2 && each['alpha'] !== 0 && isNew(each));
+  let at = 0;
+  for (; at < 200 && !shows(); at += 1) { scene.frame(who); await pause(); }
+  assert.ok(at * 16 < 900, `after ${at * 16} ms`);
+  const { texture } = shows()!['animation'].frames[0];
+  const colours = scene.composed.findLast(({ id }) => id === texture.id)!.layers.flatMap(({ dyes }) => dyes?.map((dye) => dye?.color) ?? []);
+  assert.deepEqual([colours.includes(IVORY), colours.includes(RAVEN)], [true, true]);
+  scene.rules.waits = () => false;
+  await scene.settle(who);
+});

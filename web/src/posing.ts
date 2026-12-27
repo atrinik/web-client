@@ -14,6 +14,8 @@ export class Poses {
   readonly #sitters = new Set<Sitter>();
 
   get size(): number { return this.#sitters.size; }
+  /** Everybody shows what there is for now. */
+  isDone({ version }: Figures): boolean { return [...this.#sitters].every(({ drawn }) => drawn === version); }
 
   /** Draws somebody on a canvas, once their pictures are there. Returns what gives it up. */
   add(canvas: HTMLCanvasElement, model: Model, facing: number): () => void {
@@ -55,6 +57,8 @@ export class Poses {
         if (!renderer.render()) return undefined;
         paint((context) => context.drawImage(from, 0, 0, POSE.width, POSE.height, 0, 0, POSE.width, POSE.height));
       } catch (error) {
+        // Without a game there is nothing else to draw, and it is over.
+        if (!from) throw error;
         // The game goes on without it.
         console.warn('no picture for a window:', error);
       }
@@ -65,55 +69,78 @@ export class Poses {
   }
 }
 
+/** So long the studio rests between looks at whether anything has changed. */
+const REST_MS = 250;
+/** Hears of a studio. Once it is closed nothing more is told. */
+export interface Hears { ready(): void; /** There will be no pictures, or no more. */ failed(error: unknown): void }
+
 /** Draws people in windows while there is no game that could: with a small renderer of its own, whose canvas nobody sees. */
 export class Studio {
+  readonly #hears: Hears;
+  readonly #create: typeof renderers.create;
   readonly #poses = new Poses();
   #renderer: TilewrightRenderer | undefined;
   #figures: Figures | undefined;
   #ended = false;
   #frame = 0;
-  #isReading = false;
+  #rest: ReturnType<typeof setTimeout> | undefined;
 
-  readonly pose: NonNullable<WorldView['pose']> = (canvas, model, facing) => this.#poses.add(canvas, model, facing);
+  constructor(hears: Hears, create: typeof renderers.create = (...how) => renderers.create(...how)) { [this.#hears, this.#create] = [hears, create]; }
 
-  /** Fails if this device cannot draw them. */
+  readonly pose: NonNullable<WorldView['pose']> = (canvas, model, facing) => {
+    const end = this.#poses.add(canvas, model, facing);
+    if (this.#rest !== undefined) this.#next();
+    return end;
+  };
+
   async open(files: FigureFiles, backend?: Backend): Promise<void> {
-    const renderer = await renderers.create(() => {
-      const canvas = document.createElement('canvas');
-      [canvas.width, canvas.height] = [POSE.width, POSE.height];
-      return canvas;
-    }, backend);
-    if (this.#ended) return renderer.destroy();
-    this.#renderer = renderer;
-    renderer.resize(POSE.width, POSE.height);
-    this.#figures = new Figures(renderer, (id: number, pixels: Pixels) => renderer.uploadTexture({ id, ...pixels }), files);
+    try {
+      const renderer = await this.#create(() => {
+        const canvas = document.createElement('canvas');
+        [canvas.width, canvas.height] = [POSE.width, POSE.height];
+        return canvas;
+      }, backend);
+      if (this.#ended) return renderer.destroy();
+      this.#renderer = renderer;
+      renderer.resize(POSE.width, POSE.height);
+      this.#figures = new Figures(renderer, (id: number, pixels: Pixels) => renderer.uploadTexture({ id, ...pixels }), files);
+      this.#next();
+      this.#hears.ready();
+    } catch (error) {
+      this.#fail(error);
+    }
+  }
+
+  #next(): void {
+    clearTimeout(this.#rest);
+    this.#rest = undefined;
     this.#frame = requestAnimationFrame(this.#draw);
   }
 
   readonly #draw = (): void => {
-    this.#frame = requestAnimationFrame(this.#draw);
-    if (this.#isReading) return;
     try {
       // Nobody walks or fights here, so only what shows is loaded.
       this.#figures!.work('fine', true);
       const reading = this.#poses.draw(this.#renderer!, this.#figures!);
-      if (!reading) return;
-      this.#isReading = true;
-      reading.then(() => (this.#isReading = false), (error: unknown) => this.#fail(error));
+      if (reading) reading.then(() => { if (!this.#ended) this.#next(); }, (error: unknown) => this.#fail(error));
+      // A picture that could not be loaded may come later.
+      else if (this.#poses.isDone(this.#figures!)) this.#rest = setTimeout(() => this.#next(), REST_MS);
+      else this.#next();
     } catch (error) {
       this.#fail(error);
     }
   };
 
   #fail(error: unknown): void {
-    // Whoever has closed it wants no more pictures.
     if (this.#ended) return;
-    console.warn('no more pictures of people here:', error);
     this.close();
+    this.#hears.failed(error);
   }
 
   close(): void {
     this.#ended = true;
+    clearTimeout(this.#rest);
+    this.#rest = undefined;
     cancelAnimationFrame(this.#frame);
     // A browser has only a few of these for a page, and the game needs one.
     this.#figures?.destroy();
