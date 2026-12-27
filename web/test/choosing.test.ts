@@ -269,3 +269,42 @@ test('nobody pays for streaks that the figure has not shown, or that this style 
   bare.pick(6, 2);
   assert.deepEqual([bare.isDifferent, bare.hindrance], [false, undefined], 'shaved hair has no tips');
 });
+
+test('a colour or a style of a newer list keeps nobody from anything', () => {
+  const shows = (looks: Choosing, ...shapes: string[]) => looks.seen(looks.then!, { body: looks.then!.body, parts: shapes.map((shape) => ({ shape })) } as Look);
+  const { looks, one } = woman(3, 1, 4, 1, 5, 99);
+  assert.equal(one('Streaks').now?.name, 'None');
+  looks.pick(4, 2);
+  shows(looks, 'hair_shaved');
+  assert.deepEqual([looks.hindrance, looks.isDifferent, looks.pairs], [undefined, true, [4, 2]]);
+  const man = (...pairs: readonly number[]) => choosing({ offer: COLOURED, pictures: layered(), sitter: { gear: { parts: [], conditions: [], chosen: { people: 1, pairs } } } });
+  const newer = man(4, 77);
+  assert.deepEqual([newer.one('Hair style').now?.name, newer.looks.lacking, newer.names().includes('Streaks')], ['Long', undefined, true]);
+  assert.deepEqual(woman(4, 77).looks.lacking?.why, 'no style');
+});
+
+test('hair that is only like a style has no streaks until that style is chosen', () => {
+  const sitter = { gear: { parts: [], conditions: [], chosen: { people: 1, pairs: [3, 1, 5, 2] } } };
+  const { looks, one } = choosing({ offer: COLOURED, pictures: layered(), sitter });
+  assert.equal(one('Streaks').now?.name, 'None', 'as the figure shows');
+  looks.pick(5, 2);
+  assert.deepEqual([one('Streaks').now?.name, looks.pairs, looks.isDifferent], ['Crimson', [4, 1], true]);
+  const without = choosing({ offer: { people: 1, options: COLOURED.options.map((each) => (each.option === 4 ? { option: 4, values: [2, 0] } : each)) }, pictures: layered(), sitter });
+  assert.deepEqual([without.names().includes('Streaks'), without.looks.lacking?.why], [false, 'no style'], 'that style is not on offer');
+});
+
+test('nobody pays for streaks or tips in the colour of the hair, but shadows show', () => {
+  for (const [option, isDifferent] of [[5, false], [6, false], [7, true]] as const) {
+    const { looks } = woman(3, 2, 4, 1);
+    looks.pick(option, 2);
+    assert.equal(looks.isDifferent, isDifferent, `${option}`);
+    looks.pick(option, 1);
+    assert.equal(looks.isDifferent, true);
+  }
+  const { looks } = woman(3, 2, 4, 1, 5, 2);
+  looks.pick(5, 0);
+  assert.equal(looks.isDifferent, false, 'nor for taking them out');
+  looks.pick(3, 1);
+  looks.pick(5, 2);
+  assert.equal(looks.isDifferent, true, 'with another colour of the hair they show');
+});

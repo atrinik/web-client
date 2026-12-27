@@ -126,6 +126,9 @@ export function layersOf({ options }: Choices, option: Option, { pairs }: Pick<C
   });
 }
 
+/** Whether a value is a colour that can be drawn, and not none or one of a newer list. */
+export const isColour = ({ kind, values }: Option, value: number | undefined): boolean => kind === 'colour' && value !== undefined && (value >= FREE_COLOUR || values.has(value));
+
 export const optionOf = ({ options }: Choices, kind: Option['kind']): Option | undefined => [...options.values()].find((option) => option.kind === kind);
 
 /** A body with its number, if the page has pictures of it. */

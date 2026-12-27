@@ -1,5 +1,5 @@
 import { batch, computed, signal, type ReadonlySignal } from '@preact/signals';
-import { bodyFor, chosenLook, deciding, FREE_COLOUR, layersOf, optionOf, shapesOf, valueOf, withValues, type Choices, type Chosen, type Option } from '../assets/choices.ts';
+import { bodyFor, chosenLook, deciding, FREE_COLOUR, isColour, layersOf, optionOf, shapesOf, valueOf, withValues, type Choices, type Chosen, type Option } from '../assets/choices.ts';
 import { lookOf, type FigureFiles, type Look } from '../assets/figures.ts';
 import type { Gear } from '../assets/looks.ts';
 import type { Model } from './dyeing.ts';
@@ -49,6 +49,8 @@ const hasShape = ({ bodies }: FigureFiles, body: Look['body'], shape: string): b
 
 /** For each body, what shapes are called that have the same pictures: a man's own hair is that of a style. */
 const TWINS = new WeakMap<Choices, Map<Look['body'], ReadonlyMap<string, string>>>();
+/** What the layer with shadows is called. Unlike the others it shows in the colour of the hair, too. */
+const SHADE = '_shade';
 /** A look with the names of the styles, so that two that look the same are the same. */
 function named({ bodies, choices }: FigureFiles, look: Look | undefined): Look | undefined {
   const file = look && bodies.use(look.body);
@@ -70,7 +72,11 @@ function named({ bodies, choices }: FigureFiles, look: Look | undefined): Look |
     }
     known.set(look.body, (names = all));
   }
-  return { ...look, parts: (look.parts ?? []).map((part) => ({ ...part, shape: names.get(part.shape) ?? part.shape })) };
+  const parts = look.parts ?? [];
+  // Nobody can see streaks in the colour of the hair.
+  const isUnseen = (part: (typeof parts)[number]) => [...choices.options.values()].some(({ layers }) => layers.some(({ ending }) => ending !== SHADE && part.shape.endsWith(ending)
+    && parts.some(({ shape, dyes }) => shape + ending === part.shape && dyes?.[0] === part.dyes?.[0])));
+  return { ...look, parts: parts.filter((part) => !isUnseen(part)).map((part) => ({ ...part, shape: names.get(part.shape) ?? part.shape })) };
 }
 
 /** What has layers with the colour of this option: hair for streaks. */
@@ -136,8 +142,8 @@ export class Choosing {
     // Streaks lie over a style. Whoever has hair like one by themselves gets that one with them, which looks the same.
     const choices = this.#files()?.choices;
     for (const { number } of (value > 0 && choices && stylesWith(choices, option)) || []) {
-      const style = valueOf({ pairs: this.#all.value }, number) === undefined ? this.#styled(this.#all.value).get(number) : undefined;
-      if (style !== undefined) picked.set(number, style);
+      const style = this.#styled(this.#all.value).get(number);
+      if (style !== undefined && style !== valueOf({ pairs: this.#all.value }, number)) picked.set(number, style);
     }
     this.#picked.value = picked;
   }
@@ -201,16 +207,19 @@ export class Choosing {
     return [...files?.choices?.options.values() ?? []].flatMap((option) => {
       const value = option.values.get(valueOf({ pairs }, option.number) ?? 0);
       if (value?.shape === undefined) return [];
-      const over = layersOf(files!.choices!, option, { pairs }, (shape) => hasShape(files!, body, shape)).filter((layer) => valueOf({ pairs }, layer.option.number));
+      const over = layersOf(files!.choices!, option, { pairs }, (shape) => hasShape(files!, body, shape)).filter(({ option: its }) => isColour(its, valueOf({ pairs }, its.number)));
       return [{ by: [option.number], shape: value.shape, name: signed(value.name) }, ...over.map((layer) => ({ by: [option.number, layer.option.number], shape: layer.shape, name: signed(layer.option.name) }))];
     });
   }
 
-  /** The values of all that has layers: what was chosen, or else the style that the figure's own hair is like. */
+  /** The values of all that has layers: what was chosen, or else the style on offer that the figure's own hair is like. */
   #styled(pairs: readonly number[]): ReadonlyMap<number, number> {
     const [choices, look] = [this.#files()?.choices, this.#named(pairs)];
     return new Map([...choices?.options.values() ?? []].filter(({ layers }) => layers.length > 0).flatMap(({ number, values }): [number, number][] => {
-      const value = valueOf({ pairs }, number) ?? [...values.values()].find(({ shape }) => look?.parts?.some((part) => part.shape === shape))?.number;
+      const chosen = valueOf({ pairs }, number);
+      const offered = this.#offer()?.options.find(({ option }) => option === number)?.values ?? [];
+      // One of a newer list counts as not chosen, since the figure shows its own hair.
+      const value = chosen === 0 || (chosen !== undefined && values.has(chosen)) ? chosen : [...values.values()].find((each) => offered.includes(each.number) && look?.parts?.some((part) => part.shape === each.shape))?.number;
       return value === undefined ? [] : [[number, value]];
     }));
   }
@@ -274,7 +283,7 @@ export class Choosing {
 
   /** Shadows can have every colour, but those darker than the hair look like some, so they come first. */
   #sorted(choices: Choices, { number }: Option, offered: readonly number[], pairs: readonly number[]): readonly number[] {
-    const style = [...choices.options.values()].find(({ layers }) => layers.some(({ ending, colouredBy }) => ending === '_shade' && colouredBy === number));
+    const style = [...choices.options.values()].find(({ layers }) => layers.some(({ ending, colouredBy }) => ending === SHADE && colouredBy === number));
     const hair = style?.colouredBy === undefined ? undefined : this.#colour(choices, style.colouredBy, pairs);
     if (hair === undefined) return offered;
     const isDarker = (value: number) => brightness(choices.options.get(number)!.values.get(value)?.colour ?? 0xffffff) < brightness(hair);
@@ -308,8 +317,10 @@ export class Choosing {
     if (styles.length > 0) {
       // What this style lacks, and what goes with no style, waits for another one.
       const files = this.#files()!;
-      const styled = withValues(pairs, this.#styled(pairs));
-      if (!styles.some((style) => layersOf(choices, style, { pairs: styled }, (shape) => hasShape(files, look.body, shape)).some(({ option }) => option.number === number))) return 'nowhere';
+      const isOn = (pairs: readonly number[]) => styles.some((style) => layersOf(choices, style, { pairs }, (shape) => hasShape(files, look.body, shape)).some(({ option }) => option.number === number));
+      if (!isOn(withValues(pairs, this.#styled(pairs)))) return 'nowhere';
+      // Hair that is only like a style has none yet.
+      if (!isOn(pairs)) return 0;
       const value = valueOf({ pairs }, number) ?? 0;
       return values.has(value) ? value : value >= FREE_COLOUR ? undefined : 0;
     }

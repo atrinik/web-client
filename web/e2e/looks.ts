@@ -136,14 +136,14 @@ try {
       await dye(who, part, value);
       [style = ''] = await drawn(page, 1, { before: style });
     }
-    // Shaved hair has no tips, and their colour is not to go anywhere else.
+    // Shaved hair has no tips. Their colour waits for another style.
     await pick(who, 'Hair style', 'Shaved');
     await page.getByText('This hair style has no tips.').waitFor();
     assert.equal(await page.getByRole('button', { name: 'Tips', exact: true }).count(), 0);
-    await drawn(page, 1, { before: style });
+    const [shaved = ''] = await drawn(page, 1, { before: style });
     await shot(who, 'shaved');
     await pick(who, 'Hair style', phone ? 'Braid' : 'Long');
-    assert.equal((await drawn(page, 1, { before: '' }))[0], style, 'the colours come back with the style');
+    assert.equal((await drawn(page, 1, { before: shaved }))[0], style, 'the colours come back with the style');
     await pick(who, 'Beard', 'Long full');
     [style = ''] = await drawn(page, 1, { before: style });
     await dye(who, 'Beard colour', 'White');
