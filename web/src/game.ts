@@ -403,7 +403,7 @@ export class Game implements WorldView {
       // A burning blade goes with the picture that shows, so everybody has theirs before.
       scene.cast(Math.floor(now), performance.now());
       scene.blow(this.#source.weather ?? '', Math.floor(now));
-      this.#blow(scene, now);
+      this.#blow(scene, now, center);
       rendering = true;
       renderer.submitWorld(world, { clockMillis: Math.floor(now) });
       renderer.render();
@@ -440,16 +440,16 @@ export class Game implements WorldView {
   #lit = -Infinity;
 
   /** Shows the weather of the areas around, and lightning. */
-  #blow(scene: Scene, now: number): void {
+  #blow(scene: Scene, now: number, center: readonly [number, number]): void {
     const climes = this.#source.skies?.(now);
     const { share, thinned } = this.weather;
     if (scene.state) this.#skies?.frame(scene.state, (level) => scene.shows(level), climes, Math.floor(now), share, thinned, {
-      center: this.#center, width: this.canvas.width / this.#zoom, height: this.canvas.height / this.#zoom,
+      center, width: this.canvas.width / this.#zoom, height: this.canvas.height / this.#zoom,
     });
     for (const flash of this.#source.flashes?.(now) ?? []) {
       this.#events.struck?.(flash);
       if (share !== 'all') continue;
-      if (flash.at) this.#skies?.strike(flash.at, Math.floor(now));
+      if (flash.at && scene.shows(flash.at.level)) this.#skies?.strike(flash.at, Math.floor(now));
       const bright = (part: number) => `brightness(${1 + part * flash.light})`;
       // Twice in half a second, and then not for a while, wherever else it strikes: more than three a second can harm somebody.
       if (now - this.#lit < DARK_MS) continue;

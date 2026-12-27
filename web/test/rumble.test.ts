@@ -65,6 +65,20 @@ test('nothing is made before it can be heard, and a touch is waited for once', (
   assert.equal(context.resumed, resumed, 'not after it was turned off');
 });
 
+test('the sound rests where there is nothing to hear for a while, and comes back', () => {
+  const { rumble, context, tick } = start('running');
+  let now: Heard | undefined = heard({ rain: 50 });
+  rumble.listen(outside(() => now));
+  now = undefined;
+  tick();
+  assert.equal(context.suspended, 0, 'thunder still rolls');
+  for (let i = 0; i < 50; i += 1) tick();
+  assert.ok(context.suspended > 0);
+  [now, context.state] = [heard({ rain: 50 }), 'suspended'];
+  tick();
+  assert.equal(context.resumed, 1);
+});
+
 test('thunder is heard only by whoever listens', () => {
   const { rumble, made } = start('running');
   const count = () => made.filter(({ kind }) => kind === 'source').length;

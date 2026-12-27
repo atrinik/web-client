@@ -218,12 +218,15 @@ export class Skies {
       for (const square of squares) {
         const side = SIDES[square.size]!;
         if (view) {
-          let [low, high] = [Infinity, -Infinity];
+          let [low, high, rest] = [Infinity, -Infinity, 0];
+          // Storeys stand on the open ground below them.
+          const ground = level > (state.ground ?? 0) ? state.levels.get(state.ground ?? 0) : undefined;
           for (let dy = 0; dy < side; dy += 1) for (let dx = 0; dx < side; dx += 1) {
             const up = tiles.get(tileKey(square.x + dx, square.y + dy))?.height;
             if (up !== undefined) [low, high] = [Math.min(low, up), Math.max(high, up)];
+            rest = Math.max(rest, ground?.get(tileKey(square.x + dx, square.y + dy))?.height ?? 0);
           }
-          if (!isInView(view, square, side, low + level * STOREY, high + level * STOREY)) continue;
+          if (!isInView(view, square, side, low + level * STOREY, high + rest + level * STOREY)) continue;
         }
         this.#squares.add(square.key);
         const air = around(square.x + side / 2, square.y + side / 2);

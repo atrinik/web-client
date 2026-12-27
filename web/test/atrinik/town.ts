@@ -7,8 +7,9 @@ type Thing = Partial<Omit<PieceLook, 'fields'>> & { readonly fields?: Readonly<R
 export interface Spot { readonly ground?: Thing; readonly zone?: number; readonly things?: readonly Thing[]; readonly height?: number }
 const OUTDOORS = { sky_above: 'open', light: 1280, weather_area: 'town' };
 const INDOORS = { sky_above: 'sealed', light: 40, weather_area: 'town' };
+const ELSEWHERE = { sky_above: 'open', light: 1280 };
 
-/** Makes a piece by asking for each tile, x and y counted within it. Zone 1 is outdoors, 2 indoors. */
+/** Makes a piece by asking for each tile, x and y counted within it. Zone 1 is outdoors, 2 indoors, and 3 outdoors without weather. */
 export function piece(at: (x: number, y: number) => Spot | undefined): Piece {
   const looks: PieceLook[] = [];
   const numbers = new Map<string, number>();
@@ -27,7 +28,7 @@ export function piece(at: (x: number, y: number) => Spot | undefined): Piece {
     zoneGrid[tile] = spot.zone ?? 1;
     for (const thing of spot.things ?? []) things.push({ tile, look: look(thing), z: thing.z ?? 0 });
   }
-  return { chunkSize: SIZE, zones: [OUTDOORS, INDOORS].map((zone) => new Map(Object.entries(zone))), looks, ground: [ground], heights, zoneGrid, things };
+  return { chunkSize: SIZE, zones: [OUTDOORS, INDOORS, ELSEWHERE].map((zone) => new Map(Object.entries(zone))), looks, ground: [ground], heights, zoneGrid, things };
 }
 
 export const GRASS: Thing = { fields: { image: 'grass' } };

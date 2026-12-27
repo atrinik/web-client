@@ -24,6 +24,8 @@ export const delayOf = (far: number): number => Math.min(5, 0.05 + far * TILE_SE
 
 /** So long a change takes to be heard, in seconds. */
 const EASE = 0.6;
+/** After so many steps without anything to hear the sound rests, which spares the battery. */
+const STILL = 40;
 const STEP_MS = 250;
 /** Loops shorter than these seconds are noticed as such. */
 const LOOP = 7;
@@ -74,6 +76,9 @@ export class Rumble {
   /** This browser has no such sounds. */
   #isMute = false;
   #isAsked = false;
+  #isWaking = false;
+  /** So many times in a row there was nothing to hear. */
+  #still = 0;
 
   constructor(open: () => Context, touched: (run: () => void) => void, every: (run: () => void) => () => void) { [this.#open, this.#touched, this.#every] = [open, touched, every]; }
 
@@ -97,7 +102,14 @@ export class Rumble {
   #hear(): void {
     const mix = mixOf(this.#outside?.heard());
     // Nothing is made before there is something to hear.
-    if (!this.#sounds && mix.rain === 0 && mix.wind === 0) return;
+    const isStill = mix.rain === 0 && mix.wind === 0;
+    if (!this.#sounds && isStill) return;
+    // The last thunder rolls out first.
+    this.#still = isStill ? this.#still + 1 : 0;
+    if (this.#still > STILL) {
+      if (this.#sounds!.context.state === 'running') void this.#sounds!.context.suspend().catch(() => {});
+      return;
+    }
     const sounds = this.#ready();
     if (!sounds) return;
     this.#ease(sounds.rain.gain, mix.rain * 0.5);
@@ -151,7 +163,7 @@ export class Rumble {
     }
     const { context } = this.#sounds;
     if (context.state !== 'running') {
-      void context.resume().catch(() => {});
+      this.#wake(context);
       // Browsers want a touch or a key before a page may be heard.
       if (!this.#isAsked) {
         this.#isAsked = true;
@@ -162,6 +174,13 @@ export class Rumble {
       }
     }
     return this.#sounds;
+  }
+
+  /** Asks once at a time: while a page may not be heard yet, the browser does not answer. */
+  #wake(context: Context): void {
+    if (this.#isWaking) return;
+    this.#isWaking = true;
+    void context.resume().catch(() => {}).finally(() => { this.#isWaking = false; });
   }
 
   #make(context: Context): Sounds {

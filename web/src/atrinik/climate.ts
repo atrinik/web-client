@@ -88,7 +88,7 @@ export class Climate {
 
   /** Something flashes. Of an area that is not known nothing shows. */
   lightning({ tick, area, tile }: Lightning): void {
-    if (!this.#areas.has(area)) return;
+    if (!this.knows(area)) return;
     this.#flashes.push({ tick, area, ...(tile && tile.arrival === this.#arrival && { tile: { level: tile.level, x: tile.x, y: tile.y } }) });
   }
 
@@ -105,7 +105,11 @@ export class Climate {
   /** What falls and blows in an area; nothing in one that is not known. The same object for as long as the tick is the same. */
   at(name: string, tick: number): Air {
     tick = Math.floor(tick);
-    if (tick !== this.#now.tick) this.#now = { tick, airs: new Map() };
+    if (tick !== this.#now.tick) {
+      this.#now = { tick, airs: new Map() };
+      // Also what nobody asks for, or its lines would grow for as long as the player stays.
+      for (const area of this.#areas.values()) this.#step(area, tick);
+    }
     let air = this.#now.airs.get(name);
     if (!air) {
       const lines = this.#areas.get(name)?.lines;
@@ -131,20 +135,27 @@ export class Climate {
 
   /** Snow and water on the ground of an area, if it is known. */
   ground(name: string, tick: number): Ground | undefined {
-    const [area, calendar] = [this.#areas.get(name), this.#calendar];
-    if (!area || !calendar) return undefined;
+    const area = this.#areas.get(name);
+    if (!area || !this.#calendar) return undefined;
+    this.#step(area, tick);
+    return area.ground;
+  }
+
+  /** Works out the ground up to a tick, and forgets what was told of the time before. */
+  #step(area: Area, tick: number): void {
+    const calendar = this.#calendar;
+    if (!calendar || !(area.stepped + GROUND_STEP_TICKS <= tick)) return;
     while (area.stepped + GROUND_STEP_TICKS <= tick) {
       area.stepped += GROUND_STEP_TICKS;
       const of = (kind: WeatherLine_Kind) => strengthAt(area.lines.get(kind), area.stepped)[0];
       area.ground = groundAfter(area.ground, of(RAIN), of(SNOW), temperatureAt(calendar, area.stepped) + area.warmer);
     }
-    // Nobody asks for what was before the last step.
+    // Nobody asks for what was before the last step, or for little more: the clock can go back a moment.
     for (const [kind, points] of area.lines) {
-      const next = points.findIndex((point) => point.tick > area.stepped);
+      const next = points.findIndex((point) => point.tick > area.stepped - GROUND_STEP_TICKS);
       const old = (next < 0 ? points.length : next) - 1;
       if (old > 0) area.lines.set(kind, points.slice(old));
     }
-    return area.ground;
   }
 
   /** The areas that are known. */

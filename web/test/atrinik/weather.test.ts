@@ -144,6 +144,27 @@ test('an area that has gone has no weather', () => {
   assert.equal(climate.ground('here', 7), undefined);
 });
 
+test('what was told long ago is forgotten, and the ground stays right', () => {
+  const [climate, whole] = [new Climate(), new Climate()];
+  const changes = Array.from({ length: 300 }, (_, at): [number, number] => [(at + 1) * 1000, at % 2 ? 60 : 0]);
+  let reads = 0;
+  for (const each of [climate, whole]) {
+    each.calendar(calendarOf(CALENDAR));
+    each.weather(told({ start, lines: [] }));
+  }
+  whole.weather(told({ lines: [line('RAIN', ...changes)] }));
+  for (const [tick, strength] of changes) {
+    const point = { get tick() { reads += 1; return tick; }, strength, direction: 0 };
+    climate.weather(told({ lines: [{ kind: 'KIND_RAIN', points: [] }] }));
+    climate.weather({ areas: [{ area: 'here', lines: [{ kind: WeatherLine_Kind.RAIN, points: [point] }] }], areasGone: [] } as unknown as Weather);
+    climate.at('elsewhere', tick);
+  }
+  reads = 0;
+  climate.at('here', 300_500);
+  assert.ok(reads < 50, `${reads} looks at points`);
+  assert.deepEqual(climate.ground('here', 300_500), whole.ground('here', 300_500));
+});
+
 test('clouds come before the rain, as far ahead as it is told', () => {
   const climate = new Climate();
   climate.calendar(calendarOf(CALENDAR));

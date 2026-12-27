@@ -121,6 +121,15 @@ test('only what may be on the screen has weather, and the whole screen does', ()
     const [right, down] = [(x - y) * 24, (x + y) * 12];
     if (Math.abs(right) <= 200 && down >= -150 && down <= 350) assert.ok(has(x + 0.5, y + 0.5), `${x} ${y}`);
   }
+  // A storey stands on the ground below it, here a high hill.
+  const at = (height: number) => {
+    const { world, skies } = start();
+    const [state, hill] = [place(0, [0, 1]), { ...FULL, height }];
+    (state.levels as Map<number, Map<number, Tile>>).set(0, new Map([...state.levels.get(0)!.keys()].map((key) => [key, hill])));
+    skies.frame(state, () => true, everywhere({ rain: 60 }), 0, 'all', 1, view);
+    return Math.max(...[...world.effects.values()].filter(({ level }: any) => level === 1).map(({ position: [x, y] }: any) => x + y));
+  };
+  assert.ok(at(300) > at(0));
   assert.equal(isInView(view, { x: 20, y: 20 }, 1, 0, 0), false);
   assert.equal(isInView(view, { x: 20, y: 20 }, 1, 0, 200), true, 'a hill comes up into view');
 });

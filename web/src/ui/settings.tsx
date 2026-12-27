@@ -50,11 +50,11 @@ function EffectsChoice() {
 /** Only where the server tells the weather. */
 function WeatherChoice() {
   const { weather: wanted, sounds, loudness } = settings.value;
-  const isStill = effects.value === 'still';
+  const isStill = calm.value || effects.value === 'still';
   return (
     <>
       <Choice name="weather" label="Rain, snow and fog" options={WEATHER} />
-      {isStill && wanted !== 'off' && <p class="quiet" role="status">Not shown while effects are without motion.</p>}
+      {isStill && wanted !== 'off' && <p class="quiet" role="status">{calm.value ? 'Not shown, because your system asks for less motion.' : 'Not shown while effects are without motion.'}</p>}
       <label class="check"><input type="checkbox" checked={sounds} onChange={(event) => change({ sounds: event.currentTarget.checked })} /> Sounds of the weather</label>
       {sounds && (
         <label>Weather volume

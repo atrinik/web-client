@@ -346,7 +346,12 @@ export class World implements WorldSource, Outside {
         const area = this.#atlas.cell(level, x, y)?.area;
         return area ? this.climate.at(area, tick) : undefined;
       },
-      isDry: (level, x, y) => !this.#isWet(level, x, y),
+      isDry: (level, x, y) => {
+        const area = this.#atlas.cell(level, x, y)?.area;
+        // Only what the player knows of a cave tells where its fog lies, so that it says nothing of rooms beside.
+        if (area && this.climate.isInsideToo(area)) return this.#state?.levels.get(level)?.has(tileKey(x, y)) !== true;
+        return area === '' || !this.#isWet(level, x, y);
+      },
     };
   }
 

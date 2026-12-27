@@ -1071,6 +1071,38 @@ test('the sky does not begin clear while the weather is on its way', () => {
   assert.equal(world.time.clouds, 1);
 });
 
+test('open land without an area stays dry, also beside one with rain', () => {
+  const { world, deliver } = start();
+  rains(world);
+  world.list(LIST);
+  world.use(pack());
+  deliver(1, piece((x) => ({ ground: GRASS, zone: x < 12 ? 1 : 3 })));
+  deliver(2, piece(() => undefined));
+  world.fill();
+  const climes = world.skies(performance.now())!;
+  assert.deepEqual([climes.isDry(0, 11, 10), climes.isDry(0, 12, 10)], [false, true]);
+});
+
+test('fog in a cave says nothing of what the player has not seen', () => {
+  const { world, deliver } = start();
+  world.climate.calendar(message<Calendar>({ case: 'calendar', value: { dayTicks: 90_000, midnight: 0, day: 1, month: 1, year: 1, months: [{ name: 'Month', season: 'Season', temperature: 5 }] } }));
+  world.climate.weather(message<Weather>({ case: 'weather', value: { areas: [{ area: 'town', start: { isInsideToo: true, ground: { tick: 0 } }, lines: [{ kind: WeatherLine_Kind.FOG, points: [{ tick: 0, strength: 60 }] }] }] } }));
+  world.list(LIST);
+  world.use(pack());
+  // Two rooms with a wall between them.
+  deliver(1, piece((x) => ({ ground: GRASS, zone: 2, things: x === 14 ? [WALL] : [] })));
+  deliver(2, piece(() => undefined));
+  const { levels } = world.fill()!.state;
+  const climes = world.skies(performance.now())!;
+  assert.equal(climes.isDry(0, 10, 10), false, 'under a roof too');
+  let unseen = 0;
+  for (let y = 0; y < 32; y += 1) for (let x = 0; x < 32; x += 1) if (!levels.get(0)!.has(tileKey(x, y))) {
+    unseen += 1;
+    assert.equal(climes.isDry(0, x, y), true);
+  }
+  assert.ok(unseen > 0);
+});
+
 test('a roof on the level of its floor keeps the floor dry', () => {
   const atlas = atlasOf({ a: piece((x) => (x === 1 ? { ground: GRASS, things: [ROOF] } : x === 2 ? { things: [ROOF] } : { ground: GRASS })) }, [[0, 0, 0, 'a']]);
   assert.deepEqual([0, 1, 2].map((x) => atlas.isUnderSky(0, x, 0)), [true, false, true]);
