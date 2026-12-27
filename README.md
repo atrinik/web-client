@@ -222,6 +222,9 @@ variables, and the head of `e2e/dyes.ts` says what the command is to give everyb
 `npm run e2e:fitting -- chromium` looks at goods on the new server before buying them: two people, one of them on a small screen with a finger and with keys, see armour and
 dyes for sale on themselves. It needs the same as `e2e:dyes`, and the head of `e2e/fitting.ts` says beside whom the command is to put everybody.
 
+`npm run e2e:looks -- chromium` lets two people choose how they look, one of them on a small screen with a finger: they make a character, see each other, go to a barber and log in again.
+The server's world needs a barber beside where new characters begin, as the head of `e2e/looks.ts` says, and the page `npm run fetch-figures`. It needs `ATRINIK_INVITE_FILE` only.
+
 `npm run e2e:rest -- chromium` lets two people on the new server sit down and stand up again, by the key, the button, a walk and a hit, and over a cut. It also checks that they are drawn sitting, for which the page needs `npm run fetch-figures`.
 The server has to know resting. It needs the same two variables, and the command puts everybody beside rats in the sewers.
 
