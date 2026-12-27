@@ -74,6 +74,12 @@ async function pick(who: Who, option: string, value: string): Promise<void> {
   await (who === 'Bo' ? button.tap() : button.click());
   assert.equal(await button.getAttribute('aria-pressed'), 'true');
 }
+/** Picks a colour for one of the parts that share a list. */
+async function dye(who: Who, part: string, value: string): Promise<void> {
+  const button = pages.get(who)!.getByRole('group', { name: 'Which part' }).last().getByRole('button', { name: part, exact: true });
+  await (who === 'Bo' ? button.tap() : button.click());
+  await pick(who, part, value);
+}
 /** The figure of the character in the list. */
 async function listed(page: Page): Promise<string> {
   await page.locator('.likeness canvas').waitFor();
@@ -123,6 +129,25 @@ try {
       await pick(who, 'Hair style', name);
       [style = ''] = await drawn(page, 1, { before: style });
     }
+    // The end of a braid does not show from the front.
+    await page.getByRole('button', { name: 'Turn left' }).click();
+    [style = ''] = await drawn(page, 1, { before: style });
+    for (const [part, value] of [['Streaks', 'Blond'], ['Tips', 'Teal'], ['Shadows', 'Black']] as const) {
+      await dye(who, part, value);
+      [style = ''] = await drawn(page, 1, { before: style });
+    }
+    // Shaved hair has no tips, and their colour is not to go anywhere else.
+    await pick(who, 'Hair style', 'Shaved');
+    await page.getByText('This hair style has no tips.').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Tips', exact: true }).count(), 0);
+    await drawn(page, 1, { before: style });
+    await shot(who, 'shaved');
+    await pick(who, 'Hair style', phone ? 'Braid' : 'Long');
+    assert.equal((await drawn(page, 1, { before: '' }))[0], style, 'the colours come back with the style');
+    await pick(who, 'Beard', 'Long full');
+    [style = ''] = await drawn(page, 1, { before: style });
+    await dye(who, 'Beard colour', 'White');
+    [style = ''] = await drawn(page, 1, { before: style });
     const [chosen] = await drawn(page, 1, { before: plain });
     await called.fill('Borin');
     await page.waitForTimeout(1000);
@@ -135,13 +160,14 @@ try {
     }
     await shot(who, 'new');
     await page.getByRole('button', { name: 'By name', exact: true }).click();
-    assert.equal(await page.locator('.options [aria-pressed=true]').count(), 4, 'a man has parted hair by himself');
+    assert.equal(await page.locator('.options [aria-pressed=true]').count(), 6, 'a man has parted hair by himself, no beard, and one of the lists of colours');
     // Ada keeps what she chooses, and Bo leaves it to the name.
     if (who === 'Ada') {
       await pick(who, 'Body', 'Woman');
       await pick(who, 'Skin', 'Ebony');
       await pick(who, 'Hair colour', 'Crimson');
       await pick(who, 'Hair style', 'Long');
+      await dye(who, 'Streaks', 'Blond');
     }
     await page.getByRole('button', { name: 'Create character' }).click();
     await listed(page);
@@ -151,7 +177,7 @@ try {
   ok('both make a character, and see what they choose');
   await both(async (who, page) => {
     const { own, other } = await until(page, 'both looks', (now) => (who === 'Ada' ? now.own : now.other).length > 0, 30);
-    assert.deepEqual([own.length, other.length], who === 'Ada' ? [8, 0] : [0, 8]);
+    assert.deepEqual([own.length, other.length], who === 'Ada' ? [10, 0] : [0, 10]);
     await page.waitForTimeout(1500);
     await shot(who, 'world');
   });
@@ -179,6 +205,10 @@ try {
     await page.getByRole('button', { name: 'As I look now' }).click();
     await pick(who, 'Hair style', 'Ponytail');
     await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('.trade .deal .primary')!.disabled);
+    await dye(who, 'Streaks', 'Pink');
+    await pick(who, 'Beard', 'Goatee');
+    await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('.trade .deal .primary')!.disabled);
+    await shot(who, 'beard');
     await page.getByRole('button', { name: 'As I look now' }).click();
     await pick(who, 'Skin', 'Ivory');
     assert.equal((await drawn(page, 2, { before: now }))[0], now);

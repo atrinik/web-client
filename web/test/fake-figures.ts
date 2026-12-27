@@ -80,6 +80,15 @@ export const CHOICES_FILE = {
     { number: 5, name: 'ogre', race: 'ogre', bodies: [{ body: 1, figure: 'ogre_man', own: [] }], animations: [{ animation: 'ogre_male', body: 1 }], offers: [] },
   ],
 };
+/** The same with two styles, and the colours that lie over them. */
+export const LAYERS_FILE = {
+  ...CHOICES_FILE,
+  options: [
+    ...CHOICES_FILE.options.filter(({ number }) => number !== 4),
+    { number: 4, name: 'hair_style', kind: 'shape', coloured_by: 3, layers: [{ ending: '_shade', coloured_by: 7 }, { ending: '_streaks', coloured_by: 5 }, { ending: '_tips', coloured_by: 6 }], values: [{ number: 1, name: 'long', shape: 'hair_long' }, { number: 2, name: 'shaved', shape: 'hair_shaved' }] },
+    ...[[5, 'streaks'], [6, 'tips'], [7, 'shadows']].map(([number, name]) => ({ number, name, kind: 'colour', free_colours: false, values: [{ number: 1, name: 'raven', colour: '#1c1f2b' }, { number: 2, name: 'crimson', colour: '#c4203a' }, { number: 3, name: 'ash', colour: '#777777' }] })),
+  ],
+};
 /** A few items, each in a colour of its own: 0x2000 and up. */
 export const LOOKS_FILE = {
   version: 1,
