@@ -84,9 +84,10 @@ export class Fades {
     }
   }
 
-  frame(now: number): void {
+  /** Goes on to a time. What is appearing waits as long as `isHeld` says. */
+  frame(now: number, isHeld: (id: number) => boolean): void {
     for (const [id, fade] of this.#all) {
-      const change = Math.max(0, now - fade.at) / FADE_MS;
+      const change = !fade.going && isHeld(id) ? 0 : Math.max(0, now - fade.at) / FADE_MS;
       fade.at = Math.max(now, fade.at);
       const part = fade.part + (fade.going ? -change : change);
       // Many small steps do not add up to one exactly.
