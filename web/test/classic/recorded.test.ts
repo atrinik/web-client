@@ -171,6 +171,9 @@ function follow(names: readonly string[]): void {
     scene.frame((now += 10_000));
     // The light of a step may come with the frame after it.
     scene.frame((now += 10_000));
+    // Storeys that come into view are drawn after that, at least 80 objects in each frame.
+    const above = [...update.state.levels].filter(([level]) => level > update.state.player.level).flatMap(([, tiles]) => [...tiles.values()]);
+    for (let left = above.reduce((sum, { objects }) => sum + objects.size, 0); left > 0; left -= 80) scene.frame(now);
     // The palace stands beside the player: its storeys must not roof over the open sky around it.
     const { player, levels } = update.state;
     if (update.state.info.path.endsWith('world_5_44') && cover.get(player.level, tileKey(player.x, player.y)) === 0) {

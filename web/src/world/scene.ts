@@ -171,6 +171,15 @@ const OWN = 0;
 
 /** The art pixels, right and down, of so many tiles along x and y. */
 const onScreen = (x: number, y: number): readonly [number, number] => [(x - y) * (TILE_WIDTH / 2), (x + y) * (TILE_HEIGHT / 2)];
+/** Art pixels that somebody is high at most, and what stands on a tile of a storey, with the roof on it. */
+const [PERSON, HOUSE] = [60, 75];
+/** The tiles so many art pixels higher up that somebody on a tile may be behind. */
+function* inFront(x: number, y: number, rise: number): Iterable<number> {
+  const row = TILE_HEIGHT / 2;
+  for (let down = Math.max(0, Math.ceil((rise - PERSON) / row) - 1); down * row <= rise + HOUSE + row; down += 1) {
+    for (let right = down % 2 === 0 ? 0 : -1; right <= 1; right += 2) yield tileKey(x + (down + right) / 2, y + (down - right) / 2);
+  }
+}
 
 /** Which of several people on one tile stands before the others: 0 for its far corner, up to 13 for the near one. Lintels of doors come after that. */
 const depthOf = ({ x, y }: { readonly x: number; readonly y: number }, tile: readonly [number, number]): number =>
@@ -725,25 +734,42 @@ export class Scene implements Drawn {
     if (coming.size > 0) this.#coming.set(level, coming);
   }
 
-  /** Draws some of the storeys that have come into view: the nearest first, and what a roof hides last. */
-  #arrive(now: number): void {
+  /** Whether somebody or something is on a tile of a storey, which shows until the roof over it is there. */
+  #isLivedIn(level: number, key: number): boolean {
+    return [...this.#state!.levels.get(level)!.get(key)!.objects.values()].some((object) => object.layer % LAYER_KINDS === LayerKind.LIVING || isItem(object));
+  }
+
+  /**
+   * Draws some of the storeys that have come into view: the nearest first, and what a roof hides last. Before all of them
+   * comes what stands before somebody who is just appearing below, or they would show until then. In a full frame there is only that.
+   */
+  #arrive(now: number, isFull: boolean): void {
     if (this.#coming.size === 0) return;
     const { levels, player } = this.#state!;
-    if (!this.#queue) {
-      const far = (key: number) => Math.max(Math.abs(tileX(key) - player.x), Math.abs(tileY(key) - player.y));
-      const inside = (level: number, key: number) => [...levels.get(level)!.get(key)!.objects.values()].some((object) => object.layer % LAYER_KINDS === LayerKind.LIVING || isItem(object));
-      const all = [...this.#coming].flatMap(([level, keys]) => [...keys].map((key) => ({ level, key, late: inside(level, key), far: far(key) })));
-      // Backwards, as they are taken from its end.
-      this.#queue = all.sort((a, b) => Number(b.late) - Number(a.late) || b.far - a.far || a.level - b.level).map(({ level, key }) => [level, key]);
-    }
     const dirty = new Map<number, Set<number>>();
-    for (let left = STOREYS; left > 0 && this.#queue.length > 0;) {
-      const [level, key] = this.#queue.pop()!;
+    let left = STOREYS;
+    const take = (level: number, key: number) => {
+      const coming = this.#coming.get(level);
+      if (!coming?.delete(key)) return;
+      if (coming.size === 0) this.#coming.delete(level);
       left -= levels.get(level)!.get(key)!.objects.size;
       dirty.set(level, (dirty.get(level) ?? new Set<number>()).add(key));
-      this.#coming.get(level)!.delete(key);
-      if (this.#coming.get(level)!.size === 0) this.#coming.delete(level);
+    };
+    for (const { id } of [...this.#actors.values(), ...this.#figures.values()]) {
+      if (this.#fades.part(id) === 1) continue;
+      const { level, x, y } = this.#placed.get(id)!;
+      for (const [above, keys] of this.#coming) for (const key of inFront(x, y, (above - level) * STOREY)) if (left > 0 && keys.has(key) && !this.#isLivedIn(above, key)) take(above, key);
     }
+    if (!isFull) {
+      if (!this.#queue) {
+        const far = (key: number) => Math.max(Math.abs(tileX(key) - player.x), Math.abs(tileY(key) - player.y));
+        const all = [...this.#coming].flatMap(([level, keys]) => [...keys].map((key) => ({ level, key, late: this.#isLivedIn(level, key), far: far(key) })));
+        // Backwards, as they are taken from its end.
+        this.#queue = all.sort((a, b) => Number(b.late) - Number(a.late) || b.far - a.far || a.level - b.level).map(({ level, key }) => [level, key]);
+      }
+      while (left > 0 && this.#queue.length > 0) take(...this.#queue.pop()!);
+    }
+    if (dirty.size === 0) return;
     this.#draw(dirty, now);
     this.#isStale = true;
   }
@@ -924,9 +950,9 @@ export class Scene implements Drawn {
     const { x, y, off: [dx, dy] = MIDDLE } = state.player;
     // Far away after steps without frames, as in a background tab.
     const isAway = Math.max(Math.abs(x - this.#litAt[0]), Math.abs(y - this.#litAt[1])) > AWAY;
-    if (this.#unlit > 0) {
-      if ((this.#unlit -= 1) === 0 || isAway) this.#light();
-    } else if (!busy) this.#arrive(now);
+    const isFull = busy || this.#unlit > 0;
+    if (this.#unlit > 0 && ((this.#unlit -= 1) === 0 || isAway)) this.#light();
+    this.#arrive(now, isFull);
     const at = live ? this.#follow(live, now) : own ? this.#at(own, now) : { x: x + dx, y: y + dy, height: this.#height(state.player.level, state.player.x, state.player.y) + state.player.level * STOREY };
     this.#lighting.frame(now, at.x + 0.5, at.y + 0.5);
     // The camera looks at the flat ground, so it climbs with the player.

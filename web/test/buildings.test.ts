@@ -340,6 +340,8 @@ test('rims go with an upper storey that opens over the player, and take the fine
   it.show(closed, over);
   assert.equal(count(), 0, 'the player is under it, so it is not drawn');
   it.show(HALL, over);
+  assert.equal(count(), 0, 'it comes a frame after its light');
+  it.scene.frame(100_000);
   assert.deepEqual(it.drawn(), before);
 
   const far = late();

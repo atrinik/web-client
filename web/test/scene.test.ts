@@ -62,6 +62,9 @@ const over = (stops: number, holes: readonly (readonly [number, number])[] = [])
   skies: new Map(), levels: [{ depth: 0, cells: Array.from({ length: 17 * 17 }, (_, at) => [at % 17, Math.floor(at / 17)] as const)
     .map(([x, y]) => ({ x, y, stops: holes.some(([left, top]) => left === x && top === y) ? 0 : stops })) }],
 });
+/** So many frames until storeys with so many objects are back, if nothing else happens. The first of them is that of the light. */
+const framesFor = (objects: number) => 1 + Math.ceil(objects / 80);
+const wait = (scene: Scene, now: number, frames: number) => { for (let i = 0; i < frames; i += 1) scene.frame(now); };
 const FLOOR = 0, ITEM = 2, ITEM2 = 3, WALL = 4, LIVING = 5, EFFECT = 6;
 const me = object(LIVING, 9);
 
@@ -672,7 +675,13 @@ test('however levels come and go, all is as high as for one who has seen the sam
       fresh.show({ ...state(px, py, { [own]: {}, [ground]: seen }, own), ground }, step);
       fresh.show(next, step);
       const where = `run ${run}, step ${step}`;
-      assert.deepEqual(placesOf(kept), placesOf(fresh), where);
+      const count = Object.values(levels).flatMap((tiles) => Object.values(tiles)).reduce((sum, { objects }) => sum + objects.size, 0);
+      wait(fresh.scene, step, framesFor(count));
+      // Storeys above may come some frames later, but what is there is right, and the rest is there at once.
+      const [all, atOnce] = [placesOf(fresh), placesOf(kept)];
+      const isBelow = (place: string) => parseInt(place) <= own;
+      assert.deepEqual(atOnce.filter(isBelow), all.filter(isBelow), where);
+      assert.deepEqual(atOnce.filter((place) => !all.includes(place)), [], where);
       for (const [depth, tiles] of Object.entries(levels)) for (const [at, { objects }] of Object.entries(tiles)) {
         const [level, x, y] = [Number(depth), ...at.split(',').map(Number)] as [number, number, number];
         if (level > ground && !seen[at]) continue;
@@ -681,6 +690,8 @@ test('however levels come and go, all is as high as for one who has seen the sam
         const floors = [0, 1, 2].map((subLayer) => objects.get(FLOOR + 7 * subLayer)?.height ?? 0);
         assert.deepEqual([undefined, 0, 1, 2].map((subLayer) => kept.scene.spot(x, y, level, subLayer).height), [Math.max(...floors), ...floors].map((floor) => below + floor), `${where}, ${depth} ${at}`);
       }
+      wait(kept.scene, step, framesFor(count));
+      assert.deepEqual(placesOf(kept), all, where);
     }
   }
   assert.ok(recalled > 500, `only ${recalled} tiles stood on ground out of sight`);
@@ -1798,7 +1809,7 @@ test('the wall goes on behind a shut door, which stays its own picture', () => {
 });
 
 test('stone walls above, what hangs on them and the wall over their doors go under a roof, and come back', () => {
-  const { show, world, cover } = masonry();
+  const { show, world, cover, scene } = masonry();
   const above = { '0,0': tile([wall(SOUTH), object(6, 5)]), '1,0': tile([object(WALL, DOOR, { door: true })]), '2,0': tile([wall(SOUTH)]) };
   const next = (more = {}) => state(0, 5, { 0: { '0,5': tile([me]), ...more }, 1: above });
   const shown = () => [...world.objects.values()].map(({ texture, faces, tile: at, z, shapes }) => ({ texture, faces, at, z, shapes }));
@@ -1811,6 +1822,8 @@ test('stone walls above, what hangs on them and the wall over their doors go und
   go(255, next({ '3,3': tile([object(FLOOR, 1)]) }), 2000);
   assert.equal(shown().length, 2, 'nor do they come back with the next step');
   go(0, next(), 3000);
+  assert.equal(shown().length, 1);
+  wait(scene, 3000, framesFor(6));
   assert.deepEqual(new Set(shown().map((each) => JSON.stringify(each))), new Set(outside.map((each) => JSON.stringify(each))));
 });
 
@@ -2059,7 +2072,7 @@ test('a roof with anything of its own stays a picture', () => {
 });
 
 test('roofs are gone the moment one is over the player, and come back whole', () => {
-  const { show, on, top, cover } = roofed();
+  const { show, on, top, cover, scene } = roofed();
   const floor = tile([object(FLOOR, 1)]);
   const ground = { '0,0': floor, '3,3': floor };
   const above = { '3,3': tile([roof(SLOPE)]), '3,4': tile([roof(SLOPE)]) };
@@ -2075,10 +2088,178 @@ test('roofs are gone the moment one is over the player, and come back whole', ()
   assert.deepEqual([on(3, 3), on(3, 4)], [[], []]);
   cover.apply(over(0), outside);
   show(state(0, 0, { 0: ground, 1: above }), 2000);
+  wait(scene, 2000, framesFor(2));
   assert.deepEqual([top(3, 3), top(3, 4)], [24, 3]);
   // Underground.
   show(state(0, 0, { [-1]: ground, 0: ground, 1: above }, -1), 3000);
   assert.deepEqual([on(3, 3), on(3, 4)], [[], []]);
+});
+
+/** A town of two storeys around the player, with somebody or something on some of its tiles, and the way under a roof and out again. */
+function town() {
+  const it = start();
+  const { world, scene, show, cover } = it;
+  const guest = (x: number, y: number) => object(LIVING, 40, { target: { id: 1000 + x * 100 + y, friend: true } });
+  const isHouse = (x: number, y: number) => Math.max(Math.abs(x), Math.abs(y)) > 1;
+  const ground = tile([object(FLOOR, 1, { height: 8 })], { height: 8 });
+  const [below, first, second]: Tiles[] = [{}, {}, {}];
+  for (let y = -9; y <= 9; y += 1) for (let x = -9; x <= 9; x += 1) {
+    below![`${x},${y}`] = x === 0 && y === 0 ? tile([object(FLOOR, 1, { height: 8 }), me], { height: 8 }) : ground;
+    if (!isHouse(x, y)) continue;
+    const occluder = { bits: 6, sides: 0, down: 15 };
+    first![`${x},${y}`] = tile([object(FLOOR, 1), ...(x % 4 === 2 && y % 3 === 0 ? [guest(x, y)] : x % 5 === 0 ? [object(ITEM, 41)] : [])], { occluder });
+    second![`${x},${y}`] = tile([object(FLOOR, 1), object(WALL, 2)], { occluder });
+  }
+  const count = [first!, second!].flatMap((tiles) => Object.values(tiles)).reduce((sum, { objects }) => sum + objects.size, 0);
+  const levels: Record<number, Tiles> = { 0: below!, 1: first!, 2: second! };
+  const go = (stops: number, to: MapState, now: number, reset = false) => { cover.apply(over(stops), to); show(to, now, reset); };
+  /** All that is drawn, whatever its number, and also if it faded in. */
+  const all = () => [...world.objects.values()].map(({ id: _, alpha = 1, shadow, ...rest }) => JSON.stringify({ ...rest, alpha, shadow: shadow && { strength: 1, ...shadow } })).sort();
+  const upstairs = () => [...world.objects.values()].filter((each) => each['level'] > 0);
+  const tiles = () => new Set(upstairs().map(({ level: at, tile: place }) => `${at} ${place}`));
+  /** What a scene shows that has seen nothing before. */
+  const fresh = (to: MapState, now: number) => {
+    const other = town();
+    other.go(0, to, now, true);
+    wait(other.scene, now, 1);
+    return other;
+  };
+  return { ...it, scene, levels, count, go, all, upstairs, tiles, fresh };
+}
+const lettersOf = (world: FakeWorld) => JSON.stringify(['setWalls', 'setHeights', 'setFog', 'setAmbient', 'setLevel', 'setLight'].map((name) => [name, [...world.set[name] ?? []]]),
+  (_, value) => (ArrayBuffer.isView(value) ? [...value as Uint8Array] : value));
+
+test('storeys come back over some frames: walls, heights, fog and light at once, then the nearest first and what a roof hides last', () => {
+  const { world, scene, levels, count, go, all, upstairs, tiles, fresh } = town();
+  const outside = state(0, 0, levels);
+  go(0, outside, 0);
+  assert.equal(tiles().size, 2 * (19 * 19 - 9), 'all of a new map is there at once');
+  go(255, outside, 1000);
+  wait(scene, 1000, 3);
+  assert.equal(upstairs().length, 0);
+  go(0, outside, 2000);
+  const other = fresh(outside, 2000);
+  assert.equal(lettersOf(world), lettersOf(other.world));
+  assert.equal(upstairs().length, 0);
+  /** What comes first has the lower number. */
+  const rank = (at: string) => {
+    const [level, x, y] = at.split(/[ ,]/).map(Number) as [number, number, number];
+    const isLate = [...levels[level]![`${x},${y}`]!.objects.values()].some(({ layer }) => layer === LIVING || layer === ITEM);
+    return Number(isLate) * 1000 + Math.max(Math.abs(x), Math.abs(y)) * 10 - level;
+  };
+  const whole = other.tiles();
+  let [frames, seen] = [0, tiles()];
+  while (seen.size < whole.size) {
+    const before = upstairs().length;
+    scene.frame(2000);
+    frames += 1;
+    const [now, had] = [tiles(), seen];
+    const [come, left] = [[...now].filter((at) => !had.has(at)), [...whole].filter((at) => !now.has(at))];
+    assert.ok(upstairs().length - before < 80 + 3, `${upstairs().length - before} objects in frame ${frames}`);
+    assert.ok([...had].every((at) => now.has(at)) && [...now].every((at) => whole.has(at)), 'only what belongs there, and it stays');
+    if (frames === 1) assert.equal(come.length, 0, 'this frame is long enough with the light');
+    else assert.ok(Math.max(...come.map(rank)) <= Math.min(...left.map(rank)), `frame ${frames}`);
+    seen = now;
+    assert.ok(frames <= framesFor(count), `still not whole after ${frames} frames`);
+  }
+  assert.ok(frames > 4, 'not all at once');
+  scene.frame(2000 + FADE_MS);
+  other.scene.frame(2000 + FADE_MS);
+  assert.deepEqual(all(), other.all());
+});
+
+test('whoever turns back while storeys come sees nothing of them, and all of them the next time', () => {
+  const { scene, levels, count, go, all, upstairs, fresh } = town();
+  const outside = state(0, 0, levels);
+  go(0, outside, 0);
+  go(255, outside, 1000);
+  go(0, outside, 2000);
+  wait(scene, 2000, 3);
+  const part = upstairs().length;
+  assert.ok(part > 0 && part < count, `${part} of ${count}`);
+  go(255, outside, 3000);
+  for (let i = 0; i < framesFor(count); i += 1) {
+    assert.equal(upstairs().length, 0);
+    scene.frame(3000);
+  }
+  go(0, outside, 4000);
+  wait(scene, 4000, framesFor(count));
+  const other = fresh(outside, 4000);
+  for (const each of [scene, other.scene]) each.frame(4000 + FADE_MS);
+  assert.deepEqual(all(), other.all());
+});
+
+test('a step while storeys come keeps what is there, and brings the rest as it is by then', () => {
+  const { world, scene, levels, count, go, all, upstairs, tiles, fresh } = town();
+  const outside = state(0, 0, levels);
+  go(0, outside, 0);
+  go(255, outside, 1000);
+  go(0, outside, 2000);
+  wait(scene, 2000, 3);
+  const [had, ids] = [tiles(), upstairs().map(({ id }) => id)];
+  // One of the tiles is another now, one is gone and one is new. None of them was there yet.
+  const [other, gone, more] = ['9,9', '-9,9', '10,0'];
+  assert.ok([other, gone, more].every((at) => !had.has(`2 ${at}`)));
+  const { [gone]: _, ...second } = levels[2]!;
+  const below = { ...levels[0]!, '0,0': levels[0]!['0,1']!, '1,0': levels[0]!['0,0']! };
+  const next = state(1, 0, { ...levels, 0: below, 2: { ...second, [other]: tile([object(WALL, 3)]), [more]: tile([object(WALL, 3)]) } });
+  go(0, next, 2010);
+  assert.ok(ids.every((id) => world.objects.has(id)), 'nothing goes');
+  assert.ok(!tiles().has(`2 ${other}`), 'nor does it bring what waits');
+  wait(scene, 2010, 3 + framesFor(count));
+  const now = fresh(next, 2010);
+  for (const each of [scene, now.scene]) each.frame(4000);
+  assert.deepEqual(new Set(tiles()), new Set(now.tiles()));
+  assert.deepEqual(all(), now.all());
+});
+
+test('a storey that goes away while its things still wait never comes, unless it is there again', () => {
+  const { scene, levels, count, go, all, upstairs, fresh } = town();
+  const outside = state(0, 0, levels);
+  go(0, outside, 0);
+  go(255, outside, 1000);
+  go(0, outside, 2000);
+  wait(scene, 2000, 3);
+  assert.ok(upstairs().some((each) => each['level'] === 2));
+  const { 2: _, ...rest } = levels;
+  go(0, state(0, 0, rest), 3000);
+  for (let i = 0; i < framesFor(count); i += 1) {
+    assert.ok(upstairs().every((each) => each['level'] === 1));
+    scene.frame(3000);
+  }
+  assert.equal(new Set(upstairs().map(({ tile: at }) => `${at}`)).size, 19 * 19 - 9);
+  go(0, outside, 4000);
+  wait(scene, 4000, framesFor(count));
+  const other = fresh(outside, 4000);
+  for (const each of [scene, other.scene]) each.frame(4000 + FADE_MS);
+  assert.deepEqual(all(), other.all());
+});
+
+test('nobody who appears while storeys come shows before the house in front of them is there', () => {
+  // Far away, so that their turn would come late.
+  const [x, y] = [-9, -9];
+  for (const isApart of [false, true]) {
+    const { scene, levels, go, drawn, tiles } = town();
+    const thief = object(LIVING, 50, { target: { id: 7, friend: false } });
+    const outside = state(0, 0, levels);
+    go(0, outside, 0);
+    go(255, outside, 1000);
+    scene.frame(1000, undefined, []);
+    const there = isApart ? outside : state(0, 0, { ...levels, 0: { ...levels[0]!, [`${x},${y}`]: tile([object(FLOOR, 1, { height: 8 }), thief], { height: 8 }) } });
+    go(0, there, 1010);
+    // Roofs straight above and in front of them, as the view shows it.
+    const hiding = ['1 -8,-8', '1 -7,-7', '1 -7,-8', '2 -7,-7', '2 -6,-6', '2 -5,-6', '2 -4,-4'];
+    let frames = 0;
+    for (let now = 1026; now <= 1010 + FADE_MS; now += 16) {
+      scene.frame(now, undefined, isApart ? [{ key: 1, who: 7, level: 0, x, y, object: thief }] : []);
+      const [shown] = drawn(50);
+      if (!shown || shown['alpha'] === 0) continue;
+      if (frames === 0) assert.ok(!tiles().has('2 9,0') && !tiles().has('2 -9,9'), 'others are still to come');
+      frames += 1;
+      assert.deepEqual(hiding.filter((at) => !tiles().has(at)), [], `${isApart ? 'apart' : 'on a tile'}, at ${now}`);
+    }
+    assert.ok(frames > 10);
+  }
 });
 
 test('cave rock is shapes that meet, and can be found', () => {
