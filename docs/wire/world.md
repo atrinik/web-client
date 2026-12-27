@@ -538,7 +538,7 @@ What this client does, from looking at the art and at a running server. Nothing 
 | Map height flag | not used; heights always count |
 | Second copy of "double" | 24 pixels higher: a 38-pixel half wall then ends where the 62-pixel walls with windows do |
 | 25 facings | blocks of 8 for standing, moving (+8) and attacking (+16); direction 0 shows direction 4, towards the viewer |
-| "Second pass" | creatures and doors show faintly through what hides them. The client goes by layer and door flag, which is what the server sets this flag for |
+| "Second pass" | creatures and players show as an outline where something hides them: the own character green, whoever is not a friend red (which is not the same as an enemy, see regions.md), all others white (`web/src/world/hidden.ts`). The client goes by layer, which is what the server sets this flag for. Lamps, plants and other small things do not count (`web/src/world/covers.ts`); a thing that a new content release adds must be sorted there, or the build stops |
 | Things behind walls | what lies in sight on the player's level, and is more than half covered by a wall, tree, door or the like, shows through it with a golden outline, and can be clicked there. The server does not tell loot from furniture, so the client does: what the map piece ([map geometry](https://github.com/atrinik/classic/blob/main/server/doc/MAP_GEOMETRY.md)) lists at that place belongs there and is left alone. Pieces hold nothing that can be taken or opened, so the rest is loot, a corpse, a chest or a lever. Where there is no piece, everything shows through, without the outline. It looks four times a second, at a few things in each frame |
 | Draw order | Tilewright's |
 | Stone walls | Tilewright's wall shapes instead of the pictures, chosen by face name: `wall_stone<kind>.d.1<n>1`, where n is 1 for the south edge of the tile, 3 east, 4 both and 8 a post, and `_w`, `_w1` and `_w2` for windows. Only for a wall that has no name, animation, flag or other property. 50 pixels high, or 24 without "double" |
@@ -551,7 +551,7 @@ What this client does, from looking at the art and at a running server. Nothing 
 
 **Limit:** under a floor two or more levels up, parts of that floor's level that do not connect to it are still sent, and then the level is not missing. What is above can still show there, unless the floor over the player is known. An estimate from the maps: about 1 in 100 such places underground, but most of those above ground, such as under the platform of the Wizards' Tower (`world_17_2`).
 
-**Limit:** only the front one of several things that show through is seen, so a thing behind a creature stays hidden.
+**Limits:** only the front one of several things that show through is seen, so a thing behind a creature stays hidden. Tilewright counts every outline as drawn, so of a crowd that is too much for it at the largest zoom, only the own character, enemies and those nearest have one.
 
 **Sight:** what the client remembers of ground and walls looks the same as what is in sight, so the look of a place does not change with every step. Lamps on remembered walls go on shining, even if they were put out or taken away meanwhile. A round fog around the player, dim and grey, covers what is far away: it begins 4 tiles before the nearest edge of the view, is full there, and glides along with the player. Only what was never seen is dark. While a roof is over the player, the storeys above cast the shadows they had when the player was last under the open sky, because the server takes them out of the view.
 

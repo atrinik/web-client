@@ -9,6 +9,7 @@ import { partsOf, type Gear } from '../src/assets/looks.ts';
 import type { AnimationEntry } from '../src/assets/animations.ts';
 import { Cover } from '../src/world/cover.ts';
 import { tileKey, type MapObject, type MapState, type Tile } from '../src/world/map.ts';
+import { MOST_LINES } from '../src/world/hidden.ts';
 import { Scene } from '../src/world/scene.ts';
 import { restAt, type Posture } from '../src/world/poses.ts';
 import { OWN_SIGN } from '../src/world/signs.ts';
@@ -1411,4 +1412,22 @@ test('files of two releases can meet, of which one knows fewer poses', async () 
     await settle([anna], { zoom: to });
     assert.ok(sits());
   }
+});
+
+test('how many have an outline goes by the pictures of the same frame, also while a crowd is dressed', async () => {
+  const { show, frame, people } = start();
+  show(place());
+  const [zoom, crowd] = [6, Array.from({ length: 1000 }, (_, key) => other(key + 1, somebody('human_male')))];
+  const samples = ({ animation, scale: [wide, high] = [1, 1] }: Any) => 26 * 7 * (animation.frames[0].frame.width * wide * zoom + 1) * (animation.frames[0].frame.height * high * zoom + 1);
+  const lined = () => people().filter((each) => each['hiddenLine']);
+  frame(crowd, { zoom });
+  assert.ok(!people().some(isNew) && lined().length < crowd.length, 'not all fit with what stands for them until then');
+  for (let left = 500; !people().every(isNew); left -= 1) {
+    assert.ok(left > 0, 'somebody never gets the new picture');
+    await pause();
+    frame(crowd, { zoom });
+    const room = MOST_LINES - lined().reduce((sum, each) => sum + samples(each), 0);
+    assert.ok(room >= 0 && (lined().length === crowd.length || room < Math.max(...people().map(samples))), `${lined().length} have one, with room for ${room} samples`);
+  }
+  assert.equal(lined().length, crowd.length, 'and all do with their own pictures, which are smaller');
 });
