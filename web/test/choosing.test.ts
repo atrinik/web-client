@@ -139,6 +139,8 @@ test('a beard has a choice to be like the hair, which stands for having chosen n
   assert.deepEqual([one('Hair colour').now?.name, one('Beard colour').now?.color], ['Crimson', '#c4203a'], 'the colour of the hair still counts, for the beard');
   looks.pick(9, 1);
   assert.deepEqual([one('Beard colour').now?.name, names().includes('Hair colour')], ['Raven', false]);
+  const newer = choosing({ offer: { people: 1, options }, sitter: { gear: { parts: [], conditions: [], chosen: { people: 1, pairs: [3, 2, 8, 1, 9, 99] } } } });
+  assert.equal(newer.one('Beard colour').now?.name, 'Like the hair', 'a colour that is not known');
   const same = choosing({ offer: { people: 1, options }, sitter: { gear: { parts: [], conditions: [], chosen: { people: 1, pairs: [8, 1] } } } }).looks;
   same.pick(9, 0);
   assert.deepEqual([same.pairs, same.isDifferent], [[9, 0], false], 'nobody pays for what looks the same');

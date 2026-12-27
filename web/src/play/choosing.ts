@@ -253,7 +253,7 @@ export class Choosing {
     const isSkin = optionOf(choices, 'body')?.colouredBy === number;
     const part = isSkin ? look : [...choices.options.values()].filter(({ kind, colouredBy }) => kind === 'shape' && colouredBy !== undefined && (colouredBy === number || deciding(choices.options, colouredBy, { pairs })?.number === number)).map(partOf).find((each) => each);
     if (!part) return 'nowhere';
-    if (follows !== undefined && !valueOf({ pairs }, number)) return 0;
+    if (follows !== undefined && deciding(choices.options, number, { pairs })?.number !== number) return 0;
     const colour = part.dyes?.[0];
     return [...values.values()].find((value) => value.colour === colour)?.number;
   }

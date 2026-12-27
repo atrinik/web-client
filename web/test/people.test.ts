@@ -1838,3 +1838,28 @@ test('the own character does not stay in the old picture for something that neve
   const shown = await film(scene, 0, 1100, [], (frame) => { if (frame === 40) answers.get('woman')!.done(BODY_FILES.woman); });
   assert.deepEqual([shown.slice(0, 2), shown.at(-1)!.startsWith('2 ')], [['nothing', 'old'], true], shown.join());
 });
+
+test('a style that shares its pictures with plain hair is lost with the one to stand, and not with one to fight', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  const of = (size: 'fine' | 'half') => {
+    const file = BODY_FILES.man[size] as Any;
+    const hair = { ...file['shapes'].cloak, place: 'hair' };
+    return { ...file, shapes: { ...file['shapes'], hair, hair_parted: hair } };
+  };
+  const list = structuredClone(CHOICES_FILE) as any;
+  list.options[3].values[0].shape = 'hair_parted';
+  const files: FigureFiles = { ...FILES, bodies: bodiesOf({ man: { fine: of('fine'), half: of('half') }, woman: BODY_FILES.woman }), choices: readChoices(list, ['man', 'woman']) };
+  for (const [sheet, action, shape] of [['fight', 'strike', 'hair_parted'], ['move', 'idle', 'hair']] as const) {
+    const { figures, rules, asked } = fakeFigures(undefined, files);
+    rules.fails = (name) => name === `man.2.cloak.${sheet}.png`;
+    const { figure } = figures.wear('fine', figures.look('man', 'Ingo'));
+    for (let i = 0; i < 60; i += 1) {
+      figure.strip(action, 4);
+      figures.work('fine');
+      await pause();
+    }
+    assert.ok(asked.includes(`man.2.cloak.${sheet}.png`));
+    assert.equal(figures.look('man', 'Ingo', { people: 1, pairs: [4, 1] }).parts!.find((part) => part.shape.startsWith('hair'))!.shape, shape, sheet);
+    figures.destroy();
+  }
+});

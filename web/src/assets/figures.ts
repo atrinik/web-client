@@ -175,9 +175,9 @@ interface FileParts {
   readonly bodies: Readonly<Record<string, { readonly wears?: readonly string[] }>>;
 }
 
-/** The addresses of all pictures of each piece, with those of the piece that stands in for it. */
-function sheetsOf({ shapes, sheets }: FileParts, base: string): ReadonlyMap<string, readonly string[]> {
-  const of = ({ art }: Shape) => Object.values(art).flatMap(({ frames }) => Object.values(frames).flat(2)).flatMap((frame) => (frame ? [frame[0]!] : []));
+/** The addresses of all pictures of each piece, with those of the piece that stands in for it; or only of one action. */
+function sheetsOf({ shapes, sheets }: FileParts, base: string, action?: string): ReadonlyMap<string, readonly string[]> {
+  const of = ({ art }: Shape) => Object.values(art).flatMap(({ frames }) => (action === undefined ? Object.values(frames) : [frames[action] ?? []]).flat(2)).flatMap((frame) => (frame ? [frame[0]!] : []));
   return new Map(Object.entries(shapes).map(([name, shape]) => [name, [...new Set([shape, shape.instead === undefined ? undefined : shapes[shape.instead]].flatMap((each) => (each ? of(each) : [])))]
     .flatMap((at) => [sheets[at]!.color, sheets[at]!.guide]).flatMap((file) => (file === undefined ? [] : [new URL(file, base).href]))]));
 }
@@ -269,7 +269,9 @@ export class Figures {
       // What nobody goes without. The rest is only worn.
       const plain = new Set(['hair', ...outfits.outfits[body]!.flatMap((outfit) => Object.keys(outfit)), ...file.bodies[body]?.wears ?? []].flatMap((name) => sheets.get(name) ?? []));
       const worn = new Set([...sheets.values()].flat().filter((address) => !plain.has(address)));
-      const chosen = new Set(shapes.flatMap((name) => sheets.get(name) ?? []));
+      // Of those, a window shows people who stand. The library asks for the others again only once somebody does that.
+      const standing = shapes.length > 0 ? sheetsOf(file, base, 'idle') : undefined;
+      const chosen = new Set(shapes.flatMap((name) => standing?.get(name) ?? []));
       return new FigureLibrary(renderer, file, {
         ...more, base, outline: OUTLINE,
         fetchSheet: (address, signal) => (worn.has(address) ? this.#insist(fetchSheet, address, signal) : chosen.has(address) ? this.#heed(fetchSheet, address, signal) : fetchSheet(address, signal)),
