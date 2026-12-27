@@ -1404,6 +1404,8 @@ test('doors, walls and lamps near the player, and a roof over them, change toget
   assert.deepEqual([has(2, 0), has(0, 2)], [false, true], 'the door opened');
   show(state(1, 0, { 0: GROUND }));
   assert.equal(has(0, 2), false, 'the wall went');
+  show(state(1, 0, { 0: { ...GROUND, '13,0': stone() } }));
+  assert.equal(has(13, 0), true, 'a wall came right beyond the edge of the screen, which may throw its shadow there');
   show(state(1, 0, { 0: { ...GROUND, '3,1': tile([object(FLOOR, 1), lamp]) } }));
   const before = lamps();
   show(state(1, 0, { 0: { ...GROUND, '3,2': tile([object(FLOOR, 1), lamp]) } }));
@@ -1532,6 +1534,122 @@ test('a new sky waits for a frame without new land or light, but not for long', 
     scene.time = fixed(12);
     scene.frame(48, undefined);
   }
+});
+
+test('whatever the light, fog or height goes by, a change of it alone ends as if it had always been so', () => {
+  /** Three frames later nothing waits any more. */
+  const settle = ({ world, scene }: ReturnType<typeof start>) => {
+    for (let at = 1; at < 4; at += 1) scene.frame(at * 10_000, undefined);
+    // The cutaway, the grade and the like go by other things.
+    return ['setWalls', 'setAmbient', 'setFog', 'setHeights', 'setLevel', 'setLight'].map((name) => `${name} ${JSON.stringify([...world.set[name] ?? []].sort(([a], [b]) => Number(a) - Number(b)))}`);
+  };
+  const ground = object(FLOOR, 1);
+  // Nobody knows the corner before the player.
+  const cut = Object.fromEntries(Object.entries(GROUND).filter(([at]) => { const [x, y] = at.split(',').map(Number); return x! < 2 || y! < 2; }));
+  const beyond = (more: Partial<Tile> = {}) => ({ ...GROUND, '12,12': tile([ground], more) });
+  const upper = { 1: { '3,3': tile([ground]) } };
+  const cases: Record<string, readonly [Record<number, Tiles>, Record<number, Tiles>, x?: number]> = {
+    light: [{ 0: GROUND }, { 0: { ...GROUND, '2,2': tile([ground], { light: [2048, 0, 0, 0, 0, 0, 0] }) } }],
+    darkness: [{ 0: GROUND }, { 0: { ...GROUND, '2,2': tile([ground], { local: [32] }) } }],
+    'light of a room beyond the edge of the screen': [{ 0: beyond() }, { 0: beyond({ lights: [{ radius: 3, flicker: false, color: [255, 200, 100] }] }) }],
+    'ground below a storey': [{ 0: GROUND, ...upper }, { 0: { ...GROUND, '3,3': tile([object(FLOOR, 1, { height: 30 })], { height: 30 }) }, ...upper }],
+    'somebody larger at the edge of what is known': [{ 0: { ...cut, '1,1': tile([ground, object(LIVING, 8)]) } }, { 0: { ...cut, '1,1': tile([ground, object(LIVING, 8, { part: 0x60 })]) } }],
+    'somebody there': [{ 0: cut }, { 0: { ...cut, '1,1': tile([ground, object(LIVING, 8)]) } }],
+    'a step after which the grid is another': [{ 0: GROUND }, { 0: GROUND }, 20],
+  };
+  for (const [name, [before, after, x = 0]] of Object.entries(cases)) {
+    const [one, other] = [start(), start()];
+    one.show(state(0, 0, before));
+    const old = settle(one);
+    one.show(state(x, 0, after));
+    other.show(state(x, 0, after));
+    const [ours, theirs] = [settle(one), settle(other)];
+    assert.ok(ours.some((text, at) => text !== old[at]), `${name} changes something`);
+    for (const [at, text] of theirs.entries()) assert.ok(ours[at] === text, `${name}: ${text.split(' ')[0]}`);
+  }
+});
+
+test('whole maps and roofs that come change heights and light although no tile does', () => {
+  const maps = { whole: true, version: 1, ground: 0, roof: 255, stops: (_: number, x: number) => (x === 2 ? maps.roof : 0), height: () => maps.ground };
+  const { world, scene, show } = start(undefined, undefined, maps);
+  const here = { ...state(0, 0, { 0: GROUND, 1: { '3,3': tile([object(FLOOR, 1)]) } }), whole: true };
+  const lit = ({ set }: FakeWorld, x: number) => { const { tiles, origin, width } = set['setAmbient']!.get(0); return tiles[(-origin[1] * width + x - origin[0]) * 3]; };
+  scene.time = fixed(12);
+  show(here);
+  scene.frame(0, undefined);
+  const [height, dark] = [scene.spot(3, 3, 1).height, lit(world, 2)];
+  [maps.version, maps.ground, maps.roof] = [2, 20, 0];
+  show(here);
+  assert.equal(scene.spot(3, 3, 1).height, height + 20);
+  assert.ok(lit(world, 2) > dark, 'a whole map');
+
+  const seen = start();
+  const there = state(0, 0, { 0: GROUND });
+  seen.scene.time = fixed(12);
+  seen.cover.apply(above(0), there);
+  seen.show(there);
+  seen.scene.frame(0, undefined);
+  const open = lit(seen.world, 2);
+  const covered = seen.cover.apply({ levels: [{ depth: 0, cells: [{ x: 10, y: 8, stops: 255 }] }], skies: new Map() }, there);
+  seen.scene.apply({ state: there, reset: false, changed: new Map(), hits: [] }, covered, 0);
+  for (let at = 1; at < 4; at += 1) seen.scene.frame(at * 16, undefined);
+  assert.ok(lit(seen.world, 2) < open, 'a roof that nobody has seen before');
+});
+
+test('a carried lamp stays one lamp, also when the time goes on after a turn', () => {
+  const { world, scene, show } = start();
+  // The server tells of it anew with each update.
+  const carrying = (face: number) => tile([object(FLOOR, 1), object(LIVING, face, { emitter: { radius: 4, flicker: false, color: [255, 200, 100] } })]);
+  scene.time = fixed(22);
+  show(state(0, 0, { 0: { ...GROUND, '0,0': carrying(8) } }));
+  scene.frame(0, undefined);
+  show(state(0, 0, { 0: { ...GROUND, '0,0': carrying(9) } }));
+  scene.frame(16, undefined);
+  scene.time = fixed(23);
+  assert.deepEqual([...world.set['setLight']!.keys()], [1]);
+});
+
+test('the player\'s own light never waits after a jump, nor falls behind where each frame has new light', () => {
+  const { world, scene, show } = start();
+  const at = (x: number) => { show(state(x, 0, { 0: { [`${x},0`]: tile([object(FLOOR, 1), object(WALL, 2), me]) } })); };
+  const own = () => world.set['setLight']!.get(1).position[0] - 0.5;
+  at(0);
+  scene.frame(0, undefined);
+  at(30);
+  scene.frame(16, undefined);
+  assert.equal(own(), 30);
+  for (let x = 31; x < 41; x += 1) {
+    at(x);
+    scene.frame(x * 10_000, undefined);
+    assert.ok(x - own() <= 1, `${x - own()} tiles behind`);
+  }
+});
+
+test('after steps without frames, as in a background tab, the first frame has the light of all that is on the screen', () => {
+  const { world, scene, show } = start();
+  const field = (left: number): Tiles => Object.fromEntries(Array.from({ length: 41 * 41 }, (_, at) => [`${left + (at % 41) - 20},${Math.floor(at / 41) - 20}`, tile([object(FLOOR, 1)])]));
+  show(state(0, 0, { 0: field(0) }));
+  scene.frame(0, undefined);
+  for (let x = 1; x <= 30; x += 1) show(state(x, 0, { 0: field(x) }));
+  scene.frame(16, undefined);
+  const { tiles, origin, width } = world.set['setAmbient']!.get(0);
+  for (let x = 25; x <= 35; x += 1) assert.ok(tiles[((-origin[1]) * width + x - origin[0]) * 3] > 0, `no light at ${x}`);
+});
+
+test('a new place never shows in the light of another time, also right after a step', () => {
+  const { world, scene, show, cover } = start();
+  const sky = () => world.set['setSky']!.get('').lights[0].color[0];
+  const here = state(0, 0, { 0: GROUND });
+  scene.time = fixed(12);
+  cover.apply(over(0), here);
+  show(here);
+  scene.frame(0, undefined);
+  show(state(0, 0, { 0: { ...GROUND, '2,0': tile([object(FLOOR, 1), object(WALL, 2)]) } }));
+  scene.arrive(fixed(0));
+  show(here, 0, true);
+  scene.time = fixed(0);
+  scene.frame(16, undefined);
+  assert.equal(sky(), 0);
 });
 
 test('lamps get stronger and reach further with the server\'s radius', () => {

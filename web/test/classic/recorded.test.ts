@@ -155,6 +155,8 @@ function follow(names: readonly string[]): void {
   const cover = new Cover();
   const world = new FakeWorld();
   const scene = new Scene(world as unknown as World, art, animations, cover, walls);
+  // Much of what comes with a step is beyond the edge of this one.
+  scene.screen = [960, 540];
   let structure: Structure | undefined;
   let now = 0;
   let palace = 0;

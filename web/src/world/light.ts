@@ -53,7 +53,8 @@ export class Lighting {
   #sky: boolean | undefined;
   #own: Emitter | undefined;
   #pieces: Pieces = () => undefined;
-  #ownAt = '';
+  /** Where the player's own light was sent, unless it has to be sent anew. */
+  #ownAt: readonly [number, number] | undefined;
   #ownKind = '';
   /** Whether light was worked out since the last frame, which is enough for the next one. */
   #isFresh = false;
@@ -120,7 +121,7 @@ export class Lighting {
     this.#sent.forget();
     this.#sky = undefined;
     this.#outdoors = undefined;
-    this.#ownAt = '';
+    this.#ownAt = undefined;
   }
 
   /** Whether as much of the sky is over the player as when the light was last worked out, and they carry the same lamp. */
@@ -131,9 +132,13 @@ export class Lighting {
   /** Whether the light also goes by where exactly the player is: of too many lamps, only the nearest are shown. */
   get isCrowded(): boolean { return this.#isCrowded; }
 
-  /** Takes an update over whose light is the same or comes later. What was seen last outdoors counts as soon as the player goes in. */
-  keep(state: MapState): void {
+  /**
+   * Takes an update over whose light is the same or comes later. The player's lamp is the same too, but may be told of anew, and
+   * must not count as somebody else's. What was seen last outdoors counts as soon as the player goes in.
+   */
+  keep(state: MapState, own: Emitter | undefined): void {
     this.#state = state;
+    this.#own = own;
     if (this.#overhead === 0) this.#outdoors = state;
   }
 
@@ -191,7 +196,7 @@ export class Lighting {
   /** Follows the player with their own light, and eases into another mood. */
   frame(now: number, x: number, y: number): void {
     const level = this.#state?.player.level ?? 0;
-    if (level !== this.#ownLevel) this.#ownAt = '';
+    if (level !== this.#ownLevel) this.#ownAt = undefined;
     this.#ownLevel = level;
     const carried = this.#own && this.#own.radius > 0 ? this.#own : undefined;
     // A sixteenth of a tile is finer than its shadows show. Each step has the renderer work out the light around
@@ -199,12 +204,12 @@ export class Lighting {
     const steps = carried ? 16 : 8;
     const position: [number, number] = [Math.round(x * steps) / steps, Math.round(y * steps) / steps];
     const kind = `${carried?.radius} ${carried?.color}`;
-    const at = `${position} ${kind}`;
-    // The renderer works for this too, so a mere move waits for the next frame then: an eighth of a tile at most.
-    const waits = this.#isFresh && this.#ownAt !== '' && kind === this.#ownKind;
+    const moved = this.#ownAt && kind === this.#ownKind ? Math.hypot(position[0] - this.#ownAt[0], position[1] - this.#ownAt[1]) : Infinity;
+    // The renderer works for this too, so it waits for a frame without new light, but stays behind by a tile at most.
+    const waits = this.#isFresh && moved <= 1;
     this.#isFresh = false;
-    if (at !== this.#ownAt && !waits) {
-      this.#ownAt = at;
+    if (moved > 0 && !waits) {
+      this.#ownAt = position;
       this.#ownKind = kind;
       // The faint light everyone sees around themselves, or what they carry.
       const light: Pick<LightInput, 'radius' | 'color'> = carried

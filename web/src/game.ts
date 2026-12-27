@@ -143,7 +143,7 @@ export class Game implements WorldView {
     source.shows = (update, covered) => {
       const since = performance.now();
       // With each frame it goes on by itself, but nobody is to see a new place in the light of another time.
-      if (this.#scene && update.reset) this.#scene.time = this.time;
+      if (update.reset) this.#scene?.arrive(this.time);
       this.#show(update, covered);
       this.#worked += performance.now() - since;
     };
