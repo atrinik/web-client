@@ -103,10 +103,13 @@ try {
   ok('nothing is left of somebody who goes off into the fog, and they come back');
 
   const slow = await reach(ada, 216, 1637);
+  // The new speed counts from a step on that is still to come, so it takes some more of them.
   await reach(ada, 228, 1637);
+  await until(ada, 'the snow has gone', ({ signs }) => !('snow' in signs));
+  await ada.waitForTimeout(500);
+  await reach(ada, 233, 1640);
   const fast = await until(ada, 'no snow and no fog there', ({ signs, strain, speed }) => !('snow' in signs) && strain.sight === 18 && speed > slow.speed);
   assert.ok(Math.abs(slow.speed / fast.speed - 0.75) < 0.01, `${slow.speed} of ${fast.speed}`);
-  await reach(ada, 232, 1640);
   await reach(ada, 210, 1640);
   const done = await until(ada, 'slow again', ({ speed }) => Math.abs(speed - slow.speed) < 0.001);
   assert.deepEqual([done.corrections, (await state(bo)).corrections], [0, 0], 'nobody was ever pulled back');
