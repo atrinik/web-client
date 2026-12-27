@@ -40,6 +40,7 @@ function start(missing = new Set<number>(), names: Record<number, string> = {}, 
     name: (face) => names[face] ?? 'x',
   };
   const scene = new Scene(world as unknown as World, art, animations, cover, mason());
+  scene.screen = [480, 270];
   let last: MapState | undefined;
   const show = (next: MapState, now = 0, reset = last === undefined) => {
     if (reset) last = undefined;
@@ -1348,7 +1349,7 @@ test('light: walls, lamps and darkness come from the server', () => {
   assert.equal(world.set['setSky']!.get(''), null, 'no sky without a structure');
 });
 
-test('the light of what came far away is worked out with the next frame, or the next step', () => {
+test('the light of what came far away is worked out with the next frame, however quickly the steps come', () => {
   const { world, scene, show } = start();
   const wall = () => tile([object(WALL, 2)], { occluder: { bits: 1, sides: 0xffff, down: 15 } });
   const [here, near, far] = [tile([object(FLOOR, 1)]), wall(), wall()];
@@ -1356,16 +1357,181 @@ test('the light of what came far away is worked out with the next frame, or the 
   const come = (tiles: Tiles, x: number, more: Partial<MapUpdate>) =>
     scene.apply({ state: state(x, 0, { 0: tiles }), reset: false, changed: new Map([[0, new Set([tileKey(3, 0), tileKey(25, 0), tileKey(26, 0)])]]), hits: [], ...more }, new Set(), 0);
   show(state(0, 0, { 0: { '0,0': here, '3,0': near } }));
-  come({ '0,0': here, '3,0': near, '25,0': far }, 0, { far: true });
+  come({ '0,0': here, '3,0': near, '25,0': far }, 0, {});
   assert.deepEqual([has(3), has(25)], [true, false]);
   // The frame in which it came is still drawn.
   scene.frame(0, undefined);
   assert.equal(has(25), false);
   scene.frame(16, undefined);
   assert.equal(has(25), true);
-  come({ '0,0': here, '3,0': near, '25,0': far, '26,0': far }, 0, { far: true });
+  come({ '0,0': here, '3,0': near, '25,0': far, '26,0': far }, 0, {});
   come({ '0,0': here, '3,0': near, '25,0': far, '26,0': far }, 1, {});
+  come({ '0,0': here, '3,0': near, '25,0': far, '26,0': far }, 2, {});
+  assert.equal(has(26), false, 'three in one frame are worked out once');
+  scene.frame(32, undefined);
+  scene.frame(48, undefined);
   assert.equal(has(26), true);
+  // Something new in each frame does not put the light off for ever.
+  let late = 0;
+  for (let at = 27; at < 47; at += 1) {
+    const tiles = { '0,0': here, '3,0': near, [`${at},0`]: far };
+    scene.apply({ state: state(at - 25, 0, { 0: tiles }), reset: false, changed: new Map([[0, new Set([tileKey(at - 1, 0), tileKey(at, 0)])]]), hits: [] }, new Set(), 0);
+    scene.frame(at * 16, undefined);
+    late = has(at) ? 0 : late + 1;
+    assert.ok(late < 3, `not later than the third frame, at ${at}`);
+  }
+  // On a larger screen all that is before the player's eyes, and has its light at once.
+  scene.screen = [1920, 1080];
+  come({ '0,0': here, '3,0': near, '25,0': far }, 22, {});
+  assert.equal(has(25), true);
+});
+
+/** Ground around the player that is 9 by 9 tiles. */
+const GROUND: Tiles = Object.fromEntries(Array.from({ length: 81 }, (_, at) => [`${(at % 9) - 4},${Math.floor(at / 9) - 4}`, tile([object(FLOOR, 1)])]));
+
+test('doors, walls and lamps near the player, and a roof over them, change together with their light', () => {
+  const { world, scene, show, cover } = start();
+  const stone = (more: Partial<MapObject> = {}) => tile([object(FLOOR, 1), object(WALL, 2, more)], { occluder: { bits: 9, sides: 0xffff, down: 0 } });
+  const lamp = object(LIVING, 3, { emitter: { radius: 3, flicker: false, color: [255, 200, 100] } });
+  const has = (x: number, y: number) => { const { bodies, origin, width } = world.set['setWalls']!.get(0); return bodies[(y - origin[1]) * width + x - origin[0]] === 255; };
+  const lamps = () => [...world.set['setLight']!.values()].filter(({ height }) => height !== undefined).map(({ position }) => position);
+  const lit = () => Math.max(...world.set['setAmbient']!.get(0).tiles);
+  scene.time = fixed(12);
+  cover.apply(above(0), state(0, 0, { 0: GROUND }));
+  show(state(0, 0, { 0: { ...GROUND, '2,0': stone({ door: true }), '0,2': stone() } }));
+  assert.deepEqual([has(2, 0), has(0, 2)], [true, true]);
+  show(state(1, 0, { 0: { ...GROUND, '2,0': tile([object(FLOOR, 1), object(WALL, 4, { door: true })]), '0,2': stone() } }));
+  assert.deepEqual([has(2, 0), has(0, 2)], [false, true], 'the door opened');
+  show(state(1, 0, { 0: GROUND }));
+  assert.equal(has(0, 2), false, 'the wall went');
+  show(state(1, 0, { 0: { ...GROUND, '3,1': tile([object(FLOOR, 1), lamp]) } }));
+  const before = lamps();
+  show(state(1, 0, { 0: { ...GROUND, '3,2': tile([object(FLOOR, 1), lamp]) } }));
+  assert.notDeepEqual(lamps(), before, 'somebody carried a lamp past');
+  const here = state(1, 0, { 0: { ...GROUND, '3,2': tile([object(FLOOR, 1), lamp]) } });
+  const bright = lit();
+  const covered = cover.apply(over(255), here);
+  scene.apply({ state: here, reset: false, changed: new Map(), hits: [] }, covered, 0);
+  assert.ok(lit() < bright, 'a roof closed');
+});
+
+test('somebody who only walks about has nothing worked out again', () => {
+  const { world, scene, show, cover } = start();
+  const names = ['setWalls', 'setAmbient', 'setFog', 'setHeights', 'setSky'];
+  show(state(0, 0, { 0: { ...GROUND, '0,0': tile([object(FLOOR, 1), me]), '2,0': tile([object(FLOOR, 1), object(LIVING, 8)]) } }));
+  const calls: string[] = [];
+  const spread = cover.spread.bind(cover);
+  cover.spread = (...all) => { calls.push('roofs'); return spread(...all); };
+  for (const name of names) (world as any)[name] = () => { calls.push(name); return world; };
+  show(state(1, 0, { 0: { ...GROUND, '1,0': tile([object(FLOOR, 1), me]), '2,1': tile([object(FLOOR, 1), object(LIVING, 8)]) } }));
+  scene.frame(0, undefined);
+  scene.frame(16, undefined);
+  assert.deepEqual(calls, []);
+});
+
+test('a lamp that the player lights counts at once', () => {
+  const { world, scene, show, cover } = start();
+  scene.time = fixed(12);
+  const carrying = (lamp?: MapObject['emitter']) => tile([object(FLOOR, 1), object(LIVING, 9, lamp ? { emitter: lamp } : {})]);
+  cover.apply(over(0), state(0, 0, { 0: GROUND }));
+  show(state(0, 0, { 0: { ...GROUND, '0,0': carrying() } }));
+  scene.frame(0, undefined);
+  const own = () => world.set['setLight']!.get(1);
+  const faint = own().radius;
+  show(state(0, 0, { 0: { ...GROUND, '0,0': carrying({ radius: 5, flicker: false, color: [255, 200, 100] }) } }));
+  scene.frame(16, undefined);
+  assert.notEqual(own().radius, faint);
+});
+
+test('the player\'s own light moves a frame after new light, and otherwise at once', () => {
+  const { world, scene, show } = start();
+  const at = (x: number) => { show(state(x, 0, { 0: { ...GROUND, [`${x},0`]: tile([object(FLOOR, 1), me]), ...(x > 1 && { '3,3': tile([object(FLOOR, 1), object(WALL, 2)], { occluder: { bits: 1, sides: 0xffff, down: 0 } }) }) } })); };
+  const own = () => world.set['setLight']!.get(1).position[0];
+  let now = 0;
+  const frame = () => { scene.frame(now += 10_000, undefined); };
+  at(0);
+  frame();
+  const first = own();
+  at(1);
+  frame();
+  assert.equal(own(), first + 1);
+  at(2);
+  frame();
+  assert.equal(own(), first + 1, 'a wall came with this step');
+  frame();
+  assert.equal(own(), first + 2);
+});
+
+test('what stood outside as the player went in keeps its shadow, however short before it came', () => {
+  const { world, scene, show, cover } = start();
+  const wall = tile([object(FLOOR, 1), object(WALL, 2)], { occluder: { bits: 1, sides: 0xffff, down: 15 } });
+  const outside = state(0, 0, { 0: GROUND, 1: { '30,0': wall } });
+  cover.apply(over(0), outside);
+  show(outside);
+  show(state(0, 0, { 0: GROUND, 1: { '30,0': wall, '31,0': wall } }));
+  const inside = state(0, 0, { 0: GROUND });
+  cover.apply(over(255), inside);
+  show(inside);
+  scene.frame(0, undefined);
+  scene.frame(16, undefined);
+  const { bodies, origin, width } = world.set['setWalls']!.get(1);
+  assert.equal(bodies[-origin[1] * width + 31 - origin[0]], 255);
+});
+
+test('of too many lamps the nearest show, also after a step that changes nothing else', () => {
+  const lamps: Tiles = Object.fromEntries(Array.from({ length: 1200 }, (_, at) => [`${(at % 60) - 30},${Math.floor(at / 60) - 10}`, tile([object(FLOOR, 1), object(ITEM, 6, { emitter: { radius: 1, flicker: false, color: [255, 200, 100] } })])]));
+  const lit = ({ world }: ReturnType<typeof start>) => [...world.set['setLight']!].filter(([id]) => id !== 1).map(([, { position }]) => `${position}`).sort();
+  const [one, other] = [start(), start()];
+  one.show(state(0, 0, { 0: lamps }));
+  one.show(state(6, 0, { 0: lamps }));
+  one.scene.frame(0, undefined);
+  one.scene.frame(16, undefined);
+  other.show(state(6, 0, { 0: lamps }));
+  assert.ok(lit(one).length < 1200);
+  assert.deepEqual(lit(one), lit(other));
+});
+
+test('a new sky waits for a frame without new land or light, but not for long', () => {
+  const { world, scene, show, cover } = start();
+  const sky = () => world.set['setSky']!.get('').lights[0].color[0];
+  let slopes = 0;
+  const real = world as any;
+  const slope = real.setSlopeLight.bind(world);
+  real.setSlopeLight = (value: unknown) => { slopes += 1; return slope(value); };
+  const at = (x: number) => state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1)]), [`${20 + x},0`]: tile([object(FLOOR, 1)]) } });
+  scene.time = fixed(12);
+  cover.apply(above(0), at(0));
+  show(at(0));
+  scene.frame(0, undefined);
+  scene.frame(16, undefined);
+  const noon = sky();
+  slopes = 0;
+  scene.time = fixed(13);
+  scene.time = fixed(12);
+  assert.equal(slopes, 0, 'the light on slopes is the same all day');
+  show(at(1));
+  for (const what of ['its land', 'its light']) {
+    scene.time = fixed(0);
+    assert.equal(sky(), noon, `not with ${what}`);
+    scene.frame(32, undefined);
+  }
+  scene.time = fixed(0);
+  assert.equal(sky(), 0);
+  // The light of what changes near the player comes with it.
+  show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), object(WALL, 2)]) } }));
+  scene.time = fixed(12);
+  assert.equal(sky(), 0);
+  scene.frame(40, undefined);
+  scene.time = fixed(12);
+  assert.equal(sky(), noon);
+  scene.time = fixed(0);
+  assert.ok(slopes > 0);
+  for (let x = 2; x < 40 && sky() === 0; x += 1) {
+    assert.ok(x < 20, 'at some time it comes all the same');
+    show(at(x));
+    scene.time = fixed(12);
+    scene.frame(48, undefined);
+  }
 });
 
 test('lamps get stronger and reach further with the server\'s radius', () => {

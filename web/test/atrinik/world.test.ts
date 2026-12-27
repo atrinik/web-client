@@ -333,12 +333,12 @@ test('the far edge of the view follows a frame or two after the player, and noth
   const [right, bottom] = corners();
   go(4.5, 4.5);
   const first = world.fill()!;
-  assert.deepEqual([first.state.player.x, first.far, world.rest], [4, false, true]);
+  assert.deepEqual([first.state.player.x, world.rest], [4, true]);
   assert.deepEqual(corners(), [right, bottom]);
   const next = world.fill()!;
-  assert.deepEqual([next.far, corners()], [true, [right! + 1, bottom]]);
+  assert.deepEqual(corners(), [right! + 1, bottom]);
   const last = world.fill()!;
-  assert.deepEqual([last.far, corners(), world.rest, world.fill()], [true, [right! + 1, bottom! + 1], false, undefined]);
+  assert.deepEqual([corners(), world.rest, world.fill()], [[right! + 1, bottom! + 1], false, undefined]);
   for (const { changed } of [next, last]) for (const key of changed.get(0)!) assert.ok(Math.abs(tileX(key) - 4) + Math.abs(tileY(key) - 4) > 15);
   // Whoever goes on before that stays at most one tile ahead of it.
   go(5.5, 5.5);
@@ -383,8 +383,8 @@ test('a level that is left behind goes with the next step', () => {
   const go = (x: number) => { world.see(moved(x, 3.5)); world.own(now += 1000); return world.fill(); };
   go(3.5);
   assert.equal(world.state!.levels.get(1)?.size, 1);
-  const { far, changed } = world.fill()!;
-  assert.deepEqual([far, changed.get(1)?.size, world.state!.levels.get(1)?.size], [true, 1, 0]);
+  const { changed } = world.fill()!;
+  assert.deepEqual([changed.get(1)?.size, world.state!.levels.get(1)?.size], [1, 0]);
   go(2.5);
   assert.equal(world.state!.levels.has(1), false);
 });

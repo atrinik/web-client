@@ -874,7 +874,7 @@ export class World implements WorldSource, Outside {
       generation: this.#generation, info: { ...NOWHERE, path: this.#plane }, width: VIEW, height: VIEW, player, position: [x, y], levels, whole: true,
     };
     this.changed?.(this.#state);
-    return { state: this.#state, reset: before === undefined, changed, far, hits: [] };
+    return { state: this.#state, reset: before === undefined, changed, hits: [] };
   }
 
   /** `dx` and `dy` are how far the tile is from the player. */

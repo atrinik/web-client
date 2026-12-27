@@ -167,6 +167,8 @@ function follow(names: readonly string[]): void {
     structure = undefined;
     scene.apply(update, covered, (now += 10_000));
     scene.frame((now += 10_000));
+    // The light of a step may come with the frame after it.
+    scene.frame((now += 10_000));
     // The palace stands beside the player: its storeys must not roof over the open sky around it.
     const { player, levels } = update.state;
     if (update.state.info.path.endsWith('world_5_44') && cover.get(player.level, tileKey(player.x, player.y)) === 0) {

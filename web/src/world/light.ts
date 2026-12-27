@@ -41,14 +41,22 @@ export class Lighting {
   readonly #cover: Cover;
   #daylight: Daylight = daylight(fixed(12));
   #time = '';
+  #slope: number;
   #rough = '';
   #grid: Grid | undefined;
   #lamps = new Map<string, { id: number; text: string }>();
   #next = OWN + 1;
+  /** What stopped the sky over the player when the light was last worked out. */
+  #overhead = 255;
+  /** Not all lamps can be shown, only the nearest. */
+  #isCrowded = false;
   #sky: boolean | undefined;
   #own: Emitter | undefined;
   #pieces: Pieces = () => undefined;
   #ownAt = '';
+  #ownKind = '';
+  /** Whether light was worked out since the last frame, which is enough for the next one. */
+  #isFresh = false;
   #ownLevel = 0;
   /** Lamps on higher levels are not drawn. */
   #top = Infinity;
@@ -75,7 +83,7 @@ export class Lighting {
     this.#cover = cover;
     this.#mood = this.#moodFrom = this.#moodTo = this.#daylight.grade;
     world.setLighting(LIGHTING).setBloom(BLOOM).setGrade(gradeOf(this.#mood));
-    world.setSlopeLight({ strength: this.#daylight.slope });
+    world.setSlopeLight({ strength: this.#slope = this.#daylight.slope });
   }
 
   get count(): number { return this.#lamps.size + 1; }
@@ -95,7 +103,8 @@ export class Lighting {
     const rough = at(ROUGH, BANKS);
     if (rough === this.#rough) return;
     this.#rough = rough;
-    this.#world.setSlopeLight({ strength: this.#daylight.slope });
+    // Tilewright sorts everything anew for it, also for the same one, and it is the same for most of the day.
+    if (this.#daylight.slope !== this.#slope) this.#world.setSlopeLight({ strength: this.#slope = this.#daylight.slope });
     if (this.#state && this.#grid) this.apply(this.#state, this.#grid, this.#own, this.#top, this.#pieces);
   }
 
@@ -111,7 +120,25 @@ export class Lighting {
     this.#sent.forget();
     this.#sky = undefined;
     this.#outdoors = undefined;
+    this.#ownAt = '';
   }
+
+  /** Whether as much of the sky is over the player as when the light was last worked out, and they carry the same lamp. */
+  suits(state: MapState, own: Emitter | undefined): boolean {
+    return this.#state !== undefined && this.#above(state) === this.#overhead && JSON.stringify(own) === JSON.stringify(this.#own);
+  }
+
+  /** Whether the light also goes by where exactly the player is: of too many lamps, only the nearest are shown. */
+  get isCrowded(): boolean { return this.#isCrowded; }
+
+  /** Takes an update over whose light is the same or comes later. What was seen last outdoors counts as soon as the player goes in. */
+  keep(state: MapState): void {
+    this.#state = state;
+    if (this.#overhead === 0) this.#outdoors = state;
+  }
+
+  /** What stops the sky over the player. Without a structure the map has no sky at all. */
+  #above({ player }: MapState): number { return this.#cover.get(player.level, tileKey(player.x, player.y)) ?? 255; }
 
   /** Works out the light of every level; only what changed is sent. */
   apply(state: MapState, grid: Grid, own: Emitter | undefined, top: number, pieces: Pieces): void {
@@ -121,8 +148,8 @@ export class Lighting {
     this.#grid = grid;
     this.#own = own;
     const { player } = state;
-    // Without a structure the map has no sky at all.
-    const above = this.#cover.get(player.level, tileKey(player.x, player.y)) ?? 255;
+    const above = this.#overhead = this.#above(state);
+    this.#isFresh = true;
     if (above === 0) this.#outdoors = state;
     // Whole maps have them always.
     const outdoors = above === 0 || state.whole ? undefined : this.#outdoors;
@@ -171,9 +198,14 @@ export class Lighting {
     // the player anew, and the faint light does with an eighth; at a quarter it jumps in dark rooms.
     const steps = carried ? 16 : 8;
     const position: [number, number] = [Math.round(x * steps) / steps, Math.round(y * steps) / steps];
-    const at = `${position} ${carried?.radius} ${carried?.color}`;
-    if (at !== this.#ownAt) {
+    const kind = `${carried?.radius} ${carried?.color}`;
+    const at = `${position} ${kind}`;
+    // The renderer works for this too, so a mere move waits for the next frame then: an eighth of a tile at most.
+    const waits = this.#isFresh && this.#ownAt !== '' && kind === this.#ownKind;
+    this.#isFresh = false;
+    if (at !== this.#ownAt && !waits) {
       this.#ownAt = at;
+      this.#ownKind = kind;
       // The faint light everyone sees around themselves, or what they carry.
       const light: Pick<LightInput, 'radius' | 'color'> = carried
         ? { radius: lamp(carried.radius).radius, color: tone(carried.color, lamp(carried.radius).strength) }
@@ -242,7 +274,8 @@ export class Lighting {
     const levels = [...new Set([0, ...this.#roofs.keys(), Math.max(...this.#roofs.keys()) + 1])];
     let samples = 0;
     const count = near.findIndex(([, found]) => (samples += samplesOf(found, levels)) > MAXIMUM_SAMPLES);
-    return count < 0 && near.length === lamps.size ? lamps : new Map(count < 0 ? near : near.slice(0, count));
+    this.#isCrowded = count >= 0 || near.length < lamps.size;
+    return !this.#isCrowded ? lamps : new Map(count < 0 ? near : near.slice(0, count));
   }
 
   #place(lamps: ReadonlyMap<string, Lamp>, outdoors: boolean): void {

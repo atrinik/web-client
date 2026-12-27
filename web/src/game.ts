@@ -142,7 +142,8 @@ export class Game implements WorldView {
     this.#source = source;
     source.shows = (update, covered) => {
       const since = performance.now();
-      if (this.#scene) this.#scene.time = this.time;
+      // With each frame it goes on by itself, but nobody is to see a new place in the light of another time.
+      if (this.#scene && update.reset) this.#scene.time = this.time;
       this.#show(update, covered);
       this.#worked += performance.now() - since;
     };
@@ -325,7 +326,8 @@ export class Game implements WorldView {
       const update = this.#source.fill(all);
       if (update) {
         if (all) this.#filled = now;
-        this.#show(update, new Set(update.state.levels.keys()));
+        // Its roofs are those of whole maps, which tell by their version when they change.
+        this.#show(update, new Set());
         this.#events.filled();
       }
       // A place that waits for its time is not there yet.
@@ -383,6 +385,7 @@ export class Game implements WorldView {
       if (this.smooth !== this.#smoothed) renderer.setSmoothEdges(this.#smoothed = this.smooth);
       if (width !== renderer.width || height !== renderer.height) renderer.resize(width!, height!);
       this.#source.view(width! / this.#zoom, height! / this.#zoom);
+      scene.screen = [width! / this.#zoom, height! / this.#zoom];
       rendering = false;
       const { version } = this.#materials!;
       this.#materials!.fine = this.#zoom > 1;
@@ -390,8 +393,9 @@ export class Game implements WorldView {
         this.#artReady = false;
         scene.refresh(performance.now());
       }
-      scene.time = this.time;
       const own = this.#source.own?.(now, this.#veil.dark === 1);
+      // After the step that this may bring, which a new sky waits for.
+      scene.time = this.time;
       // Numbers belong to where the player was.
       const jumped = own?.jump !== this.#jumps;
       if (jumped) this.overlay.clear();
