@@ -73,10 +73,13 @@ function named({ bodies, choices }: FigureFiles, look: Look | undefined): Look |
     known.set(look.body, (names = all));
   }
   const parts = look.parts ?? [];
-  // Nobody can see streaks in the colour of the hair.
-  const isUnseen = (part: (typeof parts)[number]) => [...choices.options.values()].some(({ layers }) => layers.some(({ ending }) => ending !== SHADE && part.shape.endsWith(ending)
-    && parts.some(({ shape, dyes }) => shape + ending === part.shape && dyes?.[0] === part.dyes?.[0])));
-  return { ...look, parts: parts.filter((part) => !isUnseen(part)).map((part) => ({ ...part, shape: names.get(part.shape) ?? part.shape })) };
+  // Nobody can see streaks in the colour of the hair, unless they hide another layer.
+  const unseen = new Set([...choices.options.values()].flatMap(({ layers }) => parts.flatMap(({ shape, dyes }) => {
+    const over = layers.flatMap(({ ending }) => parts.filter((part) => part.shape === shape + ending).map((part) => ({ part, shows: ending === SHADE || part.dyes?.[0] !== dyes?.[0] })));
+    const first = over.findIndex(({ shows }) => shows);
+    return (first < 0 ? over : over.slice(0, first)).map(({ part }) => part);
+  })));
+  return { ...look, parts: parts.filter((part) => !unseen.has(part)).map((part) => ({ ...part, shape: names.get(part.shape) ?? part.shape })) };
 }
 
 /** What has layers with the colour of this option: hair for streaks. */

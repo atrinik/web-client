@@ -307,4 +307,12 @@ test('nobody pays for streaks or tips in the colour of the hair, but shadows sho
   looks.pick(3, 1);
   looks.pick(5, 2);
   assert.equal(looks.isDifferent, true, 'with another colour of the hair they show');
+  for (const [under, over] of [[[5, 1], 6], [[7, 1], 5], [[7, 1], 6]] as const) {
+    const tips = woman(3, 2, 4, 1, ...under).looks;
+    tips.pick(over, 2);
+    assert.equal(tips.isDifferent, true, `${over} hides ${under[0]}`);
+  }
+  const under = woman(3, 2, 4, 1, 6, 1).looks;
+  under.pick(5, 2);
+  assert.equal(under.isDifferent, false, 'what lies over them does not make them show');
 });
