@@ -215,7 +215,9 @@ does not know: that is no reason to refuse anybody's look, and a barber leaves i
 `play/choosing.ts` is what a window needs, `ui/look.tsx` shows it, for a new character and at a barber, who is a service in the trade window. Trying sends nothing, and
 paying is possible only once the figure looks different, and has shown the chosen hair without a hat (`Choosing.seen` hears it from `pose`). A colour that follows another one, such as that of a beard, is that of the hair until one is chosen. Before there is a game, a small renderer of its own draws the figures (`Studio` in `posing.ts`), also those in the list of characters,
 which wear plain clothes there. It rests while nothing changes. Without it, or once it breaks, one can still choose, by the names, and the list shows the old pictures.
-Options with the same colours share one list, with a button for each of them above it: hair is to have several colours.
+Options with the same colours share one list, with a button for each of them above it, since hair has up to four colours and a beard one. Streaks, tips and shadows are the `layers` of a
+style: pictures that lie over it and only colour it. `layersOf` names only those that the files of the body have, since the library takes a longer unknown name for the shape itself and would dye
+all of the hair. They need a chosen style, so picking one of them chooses the style that somebody's own hair is like. Where there is none, or a style lacks a layer, `Choosing.lacking` says so.
 
 **Trying on.** "See it on you" in the trade window shows what somebody offers on the player's own figure before anything is paid. `atrinik/fitting.ts` makes a `Trial` of each offered
 pot of dye, and of whatever else the server has told a look of: clothes take the place of what is worn there, and a dye is tried on the player's own things, beginning with what is worn and shows most, with a `Dyes` of its own that can use up nothing.

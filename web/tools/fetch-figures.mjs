@@ -13,8 +13,8 @@ import { readLooks } from '../src/assets/looks.ts';
 import { credit } from './credits.mjs';
 import { archiveOf } from './release.mjs';
 
-const VERSION = '1.80.0';
-const SHA256 = '1cb5eaeb0403b18e144f96db8dad477955a5742d82f84f55d4fd650b1996dd94';
+const VERSION = '1.82.0';
+const SHA256 = 'c04d3bb93f12596fd846a3b22bf05944fd666a7d59b0be1fca410a6053684151';
 const art = join(import.meta.dirname, '../public/art');
 const out = join(import.meta.dirname, '../public/figures');
 

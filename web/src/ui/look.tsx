@@ -27,6 +27,7 @@ function Group({ looks, group, byName }: { looks: Choosing; group: readonly Choi
   const pointed = useSignal<string | undefined>(undefined);
   const part = useSignal(0);
   const choice = group.find(({ option }) => option === part.value) ?? group[0]!;
+  const { lacking } = looks;
   return (
     <>
       <h3>{choice.name}<small>{pointed.value ?? choice.now?.name}{pointed.value === undefined && !choice.isChosen && ` (${byName(choice)})`}</small></h3>
@@ -38,13 +39,18 @@ function Group({ looks, group, byName }: { looks: Choosing; group: readonly Choi
         </div>
       )}
       <Values looks={looks} choice={choice} pointed={pointed} />
+      {lacking?.style === choice.option && <p class="quiet">{lacking.why === 'no style' ? `Choose a hair style to add ${listed(lacking.what, 'and')}.` : `This hair style has no ${listed(lacking.what, 'or')}.`}</p>}
     </>
   );
 }
 
+const listed = (words: readonly string[], word: string): string => (words.length > 1 ? `${words.slice(0, -1).join(', ')} ${word} ${words.at(-1)}` : words.join());
+
 /** All that can be chosen about a look. `byName` says why a look is as it is where nothing was chosen. */
 export const Choices = ({ looks, byName }: { looks: Choosing; byName: (choice: Choice) => string }) =>
-  <div class="options">{grouped(looks.choices).map((group) => <Group key={group[0]!.option} looks={looks} group={group} byName={byName} />)}</div>;
+  <div class="options">
+    {grouped(looks.choices).map((group) => <Group key={group[0]!.option} looks={looks} group={group} byName={byName} />)}
+  </div>;
 
 /** Puts a hat on the figure, or takes it off. */
 export const Hat = ({ hat }: { hat: Signal<boolean> }) => <button type="button" aria-pressed={hat.value} onClick={() => (hat.value = !hat.value)}>With a hat</button>;
