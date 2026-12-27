@@ -347,6 +347,19 @@ test('refusals say what is wrong in plain words', () => {
   assert.equal(own.denied(999, Reason.GONE), false, 'not one of these');
 });
 
+test('whoever may not call the weather is told why, and for how long', () => {
+  const { act, own, notes } = start();
+  const why = (reason: Reason, seconds?: number) => {
+    act('letter', 'Read');
+    assert.ok(own.denied(notes.length + 1, reason, seconds));
+    assert.equal(own.refused.value!.text, notes.at(-1), 'also beside the inventory');
+    return notes.at(-1);
+  };
+  const waits = [3600, 2520, 2461, 61, 60, 1, 0].map((seconds) => /^The sky needs rest\. Try again in (.+)\.$/.exec(why(Reason.WEATHER_CALLED, seconds)!)?.[1]);
+  assert.deepEqual(waits, ['60 minutes', '42 minutes', '42 minutes', '2 minutes', 'a minute', 'a minute', 'a minute']);
+  assert.equal(why(Reason.NO_WEATHER_HERE), 'Nothing happens. It only works under the open sky, outside of towns.');
+});
+
 test('money shows as the fewest coins', () => {
   assert.deepEqual([0n, 1n, 100n, 10_203n, 1_000_000n, 1_230_000_000n].map(coins), ['none', '1 copper', '1 silver', '1 gold, 2 silver, 3 copper', '1 jade', '12 amber, 3 mithril']);
 });

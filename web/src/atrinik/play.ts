@@ -1,6 +1,6 @@
 import { computed, signal, type ReadonlySignal, type Signal } from '@preact/signals';
 import type { Effect } from '../play/effects.ts';
-import { Line_Kind, type ClientMessage, type Line as Said, type Place } from '@atrinik/play-protocol';
+import { Line_Kind, type ClientMessage, type Line as Said, type Place, type WeatherCalled } from '@atrinik/play-protocol';
 import { colorOf, plain } from '../play/markup.ts';
 import type { Line, Play as AnyPlay, WorldView } from '../play/play.ts';
 import type { Notice } from '../play/talk.ts';
@@ -23,6 +23,7 @@ import { Steering } from './steering.ts';
 import { Talks } from './talks.ts';
 import { Trades } from './trades.ts';
 import { STEP_MS, type Spot } from './walk.ts';
+import { callOf } from './words.ts';
 import type { World } from './world.ts';
 
 /** Messages kept. */
@@ -311,6 +312,15 @@ export class Play implements AnyPlay {
     if (isAloud && thing !== 0) this.world.says(thing, plain(text));
     if (!isAloud && kind !== Line_Kind.HINT) this.inventory?.told(plain(text));
     this.#write({ kind: isAloud ? SAID : GAME, color: colorOf(color)?.slice(1) ?? 'eef0f2', text: name === '' ? text : `${name}${isAloud ? ' says' : ''}: ${text}` });
+  }
+
+  /** Somebody has called the weather where the player is. */
+  called({ by, call }: WeatherCalled): void {
+    const text = callOf(by, call);
+    if (text === '') return;
+    // On a phone the inventory, where the player has just read the scroll, covers the messages.
+    if (by === this.character && this.inventory) this.inventory.refuse(text);
+    else this.note(text);
   }
 
   note(text: string): void { this.#write({ kind: 0, color: 'a9b0b8', text }); }

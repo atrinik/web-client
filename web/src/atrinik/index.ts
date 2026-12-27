@@ -56,6 +56,8 @@ type FightMessage = Extract<ServerMessage['message'], { case: 'own' | 'targeted'
 type TalkMessage = Extract<ServerMessage['message'], { case: 'speech' | 'talkEnded' | 'line' | 'journal' }>;
 /** And about trade. */
 type TradeMessage = Extract<ServerMessage['message'], { case: 'trade' | 'tradeEnded' }>;
+/** And about who has called the weather. */
+type CallMessage = Extract<ServerMessage['message'], { case: 'weatherCalled' }>;
 
 /** What lets a page back into the game without the password. It is never kept anywhere but here. */
 interface Ticket {
@@ -155,7 +157,7 @@ class AtrinikConnection implements Connection {
   /** The server knows dyeing. */
   #dyes = false;
   /** What came about the character before the page had taken the game. */
-  #early: (ItemMessage | FightMessage | TalkMessage | TradeMessage)[] = [];
+  #early: (ItemMessage | FightMessage | TalkMessage | TradeMessage | CallMessage)[] = [];
   /** What the player wants from the server, until it answers. */
   #wish: { readonly request: number; readonly what: Wish; waits: boolean } | undefined;
   /** The number of the last step in the world before. */
@@ -412,6 +414,7 @@ class AtrinikConnection implements Connection {
       case 'calendar': return this.#own === undefined ? undefined : this.#world?.climate.calendar(message.value);
       case 'weather': return this.#own === undefined ? undefined : this.#world?.climate.weather(message.value);
       case 'lightning': return this.#own === undefined ? undefined : this.#world?.climate.lightning(message.value);
+      case 'weatherCalled': return this.#own === undefined ? undefined : this.#play ? this.#tell(message) : void this.#early.push(message);
       case 'place': return this.#play?.at(message.value);
       case 'positions': return this.#own === undefined ? undefined : this.#world?.positions(message.value);
       // What is not known is ignored.
@@ -420,7 +423,7 @@ class AtrinikConnection implements Connection {
   }
 
   /** What the server says about the character. */
-  #tell(message: ItemMessage | FightMessage | TalkMessage | TradeMessage): void {
+  #tell(message: ItemMessage | FightMessage | TalkMessage | TradeMessage | CallMessage): void {
     const { hardship, inventory: things, combat, resting, condition, hands, talk, trade, journal } = this.#play!;
     const inventory = things!;
     switch (message.case) {
@@ -443,6 +446,7 @@ class AtrinikConnection implements Connection {
       case 'tradeEnded': return trade!.ended();
       case 'journal': return journal!.receive(message.value);
       case 'line': return this.#play!.said(message.value);
+      case 'weatherCalled': return this.#play!.called(message.value);
     }
   }
 
@@ -552,7 +556,7 @@ class AtrinikConnection implements Connection {
   }
 
   #denied({ request, reason, retrySeconds }: Refused): void {
-    if (this.#play?.combat?.denied(request, reason) || this.#play?.resting?.denied(request) || this.#play?.hands?.denied(request, reason) || this.#play?.talk?.denied(request, reason) || this.#play?.trade?.denied(request, reason) || this.#play?.inventory?.denied(request, reason)) return;
+    if (this.#play?.combat?.denied(request, reason) || this.#play?.resting?.denied(request) || this.#play?.hands?.denied(request, reason) || this.#play?.talk?.denied(request, reason) || this.#play?.trade?.denied(request, reason) || this.#play?.inventory?.denied(request, reason, retrySeconds)) return;
     const wish = this.#wish;
     if (!wish || wish.request !== request) return;
     this.#wish = undefined;

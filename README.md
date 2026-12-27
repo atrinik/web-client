@@ -80,6 +80,7 @@ below the character's name. **Sounds of the weather** are rain, wind and thunder
 
 Where the new server lets weather do something, the page says so. Fog and storms close in where one sees no further, whichever weather is chosen in the settings: whoever is behind that is not told to the page
 at all. A snowflake beside the character panel tells how cold the character is, a boot how much slower deep snow makes, and a click on them what helps.
+When somebody calls rain, snow or a clear sky with a scroll, a message tells everybody around who it was. Whoever cannot do so is told why, and how many minutes to wait if it is too early.
 
 | Key | Does |
 |---|---|
