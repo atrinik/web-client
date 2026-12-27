@@ -51,6 +51,11 @@ server for pictures it does not have.
 release in the same way, for each body that has a folder there, with the lists of what worn items look like and of what can be chosen for a look, and adds their
 credits to `/art/credits.txt`.
 
+A deployment takes away every file that it does not have itself, while pages opened before still ask for the files that their lists name. So the
+build also gets the pictures and the parts of the figures from the release before (`BEFORE` there), which are named by their content and lie beside the new ones. **When you raise the
+release of the figures, move the one that was there down to `BEFORE`.** A page that is older still, or that misses a file for another reason, says that there is a new version, with
+its button to load it, as soon as the site answers 404 for a file of a figure, and asks for that file at most once a minute.
+
 It gets the pictures of stone, wood and roofs, and the table that says what the pictures
 of walls, roofs and cave slopes show, the same way with `web/tools/fetch-materials.mjs`;
 raise the version and the hash there for new ones. That adds their credits to
