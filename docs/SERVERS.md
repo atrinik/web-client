@@ -87,7 +87,7 @@ eight lights, two of them moving, because the renderer works out the shadows of 
 do not go along with whoever walks. Light of spells and weather show with all effects only: not with fewer, without motion or without any.
 
 A server that tells the weather of areas, as the new one does, has `skies` instead: for each frame it gives the `Air` of each tile, how much rain, snow, fog and wind there is, and whether something keeps it dry. `world/magic/skies.ts`
-draws that in five steps of strength on the same kind of squares, and lets it fade between two areas. What falls is drawn in front of everything, roofs and walls too, because that is faster; splashes and fog are between things. `flashes` gives each lightning once. `clouds` in the `time` of a source cover the sky: they dim sun, moon and
+draws that in five steps of strength on the same kind of squares, and lets it fade between two areas. What falls is drawn in front of everything, roofs and walls too, because that is faster; splashes, haze and fog are between things. If there is no room for all of it, splashes and haze far away go first. `flashes` gives each lightning once. `clouds` in the `time` of a source cover the sky: they dim sun, moon and
 colours. The `outside` of a `Play` tells the date, and what one hears of the weather (`rumble.ts`).
 Its `sight` says how far one sees in fog or a storm. `world/mist.ts` closes in there with one veil over the finished picture, which costs nothing for each tile. The source itself leaves out what is further away.
 

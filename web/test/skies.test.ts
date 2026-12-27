@@ -26,7 +26,7 @@ function start() {
 }
 
 test('stronger rain has more drops, and wind takes them along', () => {
-  const form = { kind: 'rain', part: 'falling', side: 1, wind: 0, toward: 0, density: 1, isHazy: false } as const;
+  const form = { kind: 'rain', part: 'front', side: 1, wind: 0, toward: 0, density: 1, isHazy: false } as const;
   const drops = (step: number, wind: 0 | 1 | 2 = 0, toward = 0) => (formed({ ...form, step, wind, toward }) as any).emitters[0];
   for (let step = 2; step <= 5; step += 1) assert.ok(drops(step).births.per_second > drops(step - 1).births.per_second);
   assert.equal(drops(3).aim, undefined);
@@ -171,6 +171,15 @@ test('only what may be on the screen has weather, and the whole screen does', ()
   assert.equal(isInView(view, { x: 20, y: 20 }, 1, 0, 200), true, 'a hill comes up into view');
 });
 
+test('one kind of drops is enough, however hazy it is', () => {
+  const { shown, frame } = start();
+  const levels = place(0, [0, 1]);
+  frame(levels, everywhere({ rain: 100 }), 0);
+  const drops = shown().filter(({ over, effect }) => over && effect.file.emitters[0].from.disc > 4);
+  assert.deepEqual([...new Set(drops.map(({ level }) => level))].sort(), [0, 1]);
+  assert.equal(new Set(drops.map(({ effect }) => effect)).size, 1);
+});
+
 test('what falls is in front of everything, and what lies on the ground or in the air is not', () => {
   const parts = (its: Partial<Air>) => {
     const { shown, frame } = start();
@@ -203,16 +212,51 @@ test('there is never too much at once, however it changes', () => {
   }
 });
 
-test('where there is no room for all, it still rains everywhere', () => {
+/** Many roofs, so that there are many small squares: about as many as there is room for. */
+const TOWN: Climes['isDry'] = (_, x, y) => x % 8 === 0 && y % 8 === 0 && (x + y) % 24 !== 0;
+const farOf = ({ position: [x, y] }: any) => Math.hypot(x - 0.5, y - 0.5);
+const farthest = (some: any[]) => Math.max(...some.map(farOf));
+
+test('where there is no room for all, it still rains everywhere, and there is lightning', () => {
+  const { shown, frame, skies, named } = start();
+  frame(place(), everywhere({ rain: 60, fog: 80 }, TOWN), 0);
+  const [drops, rings, banks] = [shown().filter(({ over }) => over), named('rain').filter(({ over }) => !over), named('fog')];
+  assert.ok(shown().length > 550 && shown().length < 600);
+  assert.ok(rings.length > 0 && farthest(rings) < farthest(banks), 'splashes far away go before fog');
+  assert.ok(farthest(banks) > 20 && farthest(drops) > 20);
+  skies.strike({ level: 0, x: 3, y: 4 }, 100);
+  assert.equal(named('bolt').length, 8);
+});
+
+test('when all of it changes at once, the rain near the player goes on until the new one is there', () => {
   const { shown, frame } = start();
-  // Many roofs, so that there are many small squares.
-  const isRoof = (_: number, x: number, y: number) => x % 8 === 0 && y % 8 === 0;
-  frame(place(), everywhere({ rain: 60 }, isRoof), 0);
-  const [falling, lying] = [shown().filter(({ over }) => over), shown().filter(({ over }) => !over)];
-  assert.equal(shown().length, 600);
-  assert.ok(lying.length > 0 && lying.length < falling.length);
-  const far = (some: any[]) => Math.max(...some.map(({ position: [x, y] }) => Math.hypot(x - 0.5, y - 0.5)));
-  assert.ok(far(falling) > 20 && far(lying) < far(falling), `${far(falling)} ${far(lying)}`);
+  frame(place(), everywhere({ rain: 60, wind: 60 }, TOWN), 0);
+  frame(place(), everywhere({ rain: 60, wind: 70 }, TOWN), 1000);
+  const old = shown().filter(({ end }) => end === 1000);
+  assert.ok(old.length > 0 && old.every(({ over }) => over));
+  assert.ok(old.some((one) => farOf(one) < 5));
+});
+
+test('splashes and haze come down with the rain in the wind, but not like the fog', () => {
+  const { shown, frame } = start();
+  frame(place(), everywhere({ rain: 90, snow: 90, fog: 80, wind: 90, direction: 64 }), 0);
+  const drops = shown().filter(({ over, effect }) => over && effect.file.name === 'rain');
+  const rings = shown().filter(({ over, effect }) => !over && effect.file.name === 'rain');
+  assert.ok(rings.length > 0);
+  for (const { position, seed } of rings) assert.ok(drops.some((drop) => drop.position[0] === position[0] && drop.position[1] === position[1] && drop.seed !== seed));
+  const seeds = (name: string) => new Set(shown().filter(({ over, effect }) => !over && effect.file.name === name).map(({ seed }) => seed));
+  const fog = seeds('fog');
+  assert.ok([...seeds('snow')].every((seed) => !fog.has(seed)));
+});
+
+test('rain on a storey below the player is behind things, or it would show on the floor of a room', () => {
+  const { shown, frame } = start();
+  const state = place(0, [0, 1]);
+  frame({ ...state, player: { ...state.player, level: 1 } } as MapState, everywhere({ rain: 90 }), 0);
+  const falling = shown().filter(({ effect }) => effect.file.emitters[0].name === 'drops');
+  assert.deepEqual([...new Set(falling.map(({ level, over }) => `${level} ${over}`))].sort(), ['0 false', '1 true']);
+  frame(state, everywhere({ rain: 90 }), 1000);
+  assert.ok(shown().filter(({ end, effect }) => end === undefined && effect.file.emitters[0].name === 'drops').every(({ over }) => over), 'and in front again after the stairs');
 });
 
 test('from one area into the next the weather gets weaker by and by', () => {

@@ -53,8 +53,8 @@ const COARSE = 4;
 const MOST = 600;
 /** The effects of magic have numbers far below, and so has the weather of Classic's servers. */
 const FIRST = 1 << 21;
-/** Banks of fog are wide, so there are none of its smallest squares. */
-const WIDEST_FOG = 2;
+/** Banks of fog are wide, so there are none on the smallest squares. Splashes there, right beside roofs, would take many effects for few rings. */
+const LEAST_LYING = 2;
 /** Strengths change slowly. */
 const LOOK_MS = 500;
 /** What falls begins so high, in art pixels, a drop's own length included. */
@@ -63,12 +63,15 @@ const FALL = 200;
 const BESIDE = 3;
 /** How high lightning comes from, in art pixels, and in how many straight parts. */
 const [HIGH, JOINTS] = [420, 8] as const;
+/** There is always room for so many effects of lightning. */
+const BOLTS = 3 * JOINTS;
 
 /**
  * What comes down is drawn in front of everything, also of a roof or a wall that would hide it, since that takes the renderer less time.
- * What lies on the ground or in the air, such as splashes and banks of fog, is drawn between things.
+ * Only what falls on storeys below the player is behind things, or it would show on the floor of a room upstairs.
+ * What lies on the ground or in the air, such as splashes and banks of fog, is always between things.
  */
-type Part = 'falling' | 'lying';
+type Part = 'front' | 'behind' | 'lying';
 interface Form { readonly kind: Kind; readonly part: Part; readonly step: number; readonly side: number; readonly wind: 0 | 1 | 2; /** One of eight. */ readonly toward: number; readonly density: number; /** Heavy rain and snow blur what is far. */ readonly isHazy: boolean }
 
 /** How far the wind takes something in a second, in tiles. */
@@ -175,7 +178,7 @@ function isFalling(climes: Climes, level: number, { x, y }: { readonly x: number
   return false;
 }
 
-interface Patch { readonly id: number; readonly level: number; readonly look: string; readonly square: string }
+interface Patch { readonly id: number; readonly level: number; readonly look: string; readonly square: string; /** The first to go if there is no room for all have the lowest. */ readonly need: number }
 
 /**
  * Rain, snow and fog of the areas around the player. Like Classic's `Weather` it is on fixed squares of the map, so it stays where it
@@ -187,7 +190,7 @@ export class Skies {
   readonly #make: (file: EffectInput) => Effect;
   readonly #effects = new Map<string, Effect | undefined>();
   readonly #patches = new Map<string, Patch>();
-  #ending: { readonly id: number; readonly level: number; readonly over: number }[] = [];
+  #ending: { readonly id: number; readonly level: number; readonly over: number; readonly need: number }[] = [];
   #next = FIRST;
   /** The squares that were looked at last. Without weather nobody needs them, so they are found only once some begins. */
   #squares: () => ReadonlySet<string> = () => new Set();
@@ -240,17 +243,23 @@ export class Skies {
       if (known) this.#end(key, known, clock);
       if (!effect) continue;
       const id = this.#next++;
-      this.#patches.set(key, { id, level, look, square: square.key });
+      this.#patches.set(key, { id, level, look, square: square.key, need: needOf(form, square) });
       const [right, down] = along(form.toward);
       // It starts so far against the wind that it comes down around its square.
       const aside = (DRIFT[form.kind][form.wind] * falls(form.kind, form.step)) / 2;
       this.#world.setEffect(id, {
-        effect, position: [x + form.side / 2 - right * aside, y + form.side / 2 - down * aside], level, rank: 6, seed: seedOf(x, y), importance: 0, over: form.part === 'falling',
+        effect, position: [x + form.side / 2 - right * aside, y + form.side / 2 - down * aside], level, rank: 6, importance: 0, over: form.part === 'front',
+        // With the same seed banks of haze and of fog would lie on each other.
+        seed: seedOf(x, y) + (form.part === 'lying' && form.kind !== 'fog' ? 1 : 0),
         // What comes into view has been there all the time. What was in view without it begins now.
         startMillis: this.#isNew || !before().has(square.key) ? 0 : clock,
       });
     }
-    for (const { id } of this.#ending.splice(0, Math.max(0, this.count - MOST))) this.#world.setEffect(id, null);
+    const many = this.count - MOST;
+    if (many > 0) {
+      this.#ending.sort((a, b) => a.need - b.need);
+      for (const { id } of this.#ending.splice(0, many)) this.#world.setEffect(id, null);
+    }
     this.#isNew = false;
   }
 
@@ -268,7 +277,7 @@ export class Skies {
       const apart = ((seedOf(square.x, square.y) >>> 8) % 256) / 128 - 1;
       for (const kind of KINDS) {
         // Banks lie on the ground: on roofs one would see where they end.
-        const isLow = level <= state.player.level && side >= WIDEST_FOG;
+        const isLow = level <= state.player.level && side >= LEAST_LYING;
         if (kind === 'fog' && !isLow) continue;
         const strength = air[kind];
         const step = strength < FROM[0] ? 0 : Math.max(1, FROM.filter((from) => strength + apart * APART >= from).length);
@@ -276,13 +285,12 @@ export class Skies {
         const wind = kind === 'fog' || air.wind < BREEZE ? 0 : air.wind < GALE ? 1 : 2;
         const isHazy = kind !== 'fog' && step > CLEAR && isLow;
         const form = { kind, step, side, wind, toward: wind === 0 ? 0 : Math.round(air.direction / 32) % 8, density } as const;
-        if (kind !== 'fog') found.push({ key: `${kind} ${square.key}`, square, form: { ...form, part: 'falling', isHazy: false } });
+        if (kind !== 'fog') found.push({ key: `${kind} ${square.key}`, square, form: { ...form, part: level < state.player.level ? 'behind' : 'front', isHazy: false } });
         // Flakes make no splashes.
-        if (kind !== 'snow' || isHazy) found.push({ key: `${kind} lying ${square.key}`, square, form: { ...form, part: 'lying', isHazy } });
+        if (side >= LEAST_LYING && (kind !== 'snow' || isHazy)) found.push({ key: `${kind} lying ${square.key}`, square, form: { ...form, part: 'lying', isHazy } });
       }
     }
-    // Nobody misses splashes far away, but where no rain falls there is a gap.
-    return found.sort((a, b) => needOf(b.form) - needOf(a.form) || a.square.far - b.square.far).slice(0, MOST);
+    return found.sort((a, b) => needOf(b.form, b.square) - needOf(a.form, a.square)).slice(0, MOST - BOLTS);
   }
 
   /** Shows lightning that strikes the middle of a tile, along a crooked way from high above. */
@@ -300,7 +308,7 @@ export class Skies {
       const id = this.#next++;
       this.#world.setEffect(id, { effect, ...joint(at), to: joint(at + 1), level, rank: 6, startMillis: clock, seed: luck + at, importance: 1 });
       this.#world.endEffect(id, clock + (effect.lengthMillis ?? 0));
-      this.#ending.push({ id, level, over: clock + (effect.lengthMillis ?? 0) });
+      this.#ending.push({ id, level, need: Infinity, over: clock + (effect.lengthMillis ?? 0) });
     }
   }
 
@@ -314,11 +322,11 @@ export class Skies {
   }
 
   /** Lets one stop, softly or at once. */
-  #end(key: string, { id, level, look }: Omit<Patch, 'square'>, clock: number, atOnce = false): void {
+  #end(key: string, { id, level, look, need }: Omit<Patch, 'square'>, clock: number, atOnce = false): void {
     this.#patches.delete(key);
     if (atOnce) return void this.#world.setEffect(id, null);
     this.#world.endEffect(id, clock);
-    this.#ending.push({ id, level, over: clock + (this.#effects.get(look)?.longestLifeMillis ?? 0) });
+    this.#ending.push({ id, level, need, over: clock + (this.#effects.get(look)?.longestLifeMillis ?? 0) });
   }
 
   /** Takes away at once what is on levels that are gone: the renderer refuses effects there. */
@@ -347,8 +355,8 @@ export class Skies {
 }
 
 const KINDS = ['rain', 'snow', 'fog'] as const satisfies readonly Kind[];
-/** What goes first if there is no room for all: the higher, the longer it stays. */
-const needOf = ({ kind, part }: Form): number => (part === 'falling' ? 2 : kind === 'fog' ? 1 : 0);
+/** The higher, the longer it stays when there is no room for all: what falls, then fog, then splashes and haze, and the near ones of each. */
+const needOf = ({ kind, part }: Form, { far }: Square): number => (part !== 'lying' ? 2000 : kind === 'fog' ? 1000 : 0) - far;
 const lookOf = ({ kind, part, step, side, wind, toward, density, isHazy }: Form): string => `${kind} ${part} ${step} ${side} ${wind} ${toward} ${density} ${isHazy}`;
 
 /** What the air is like around a point of a level: the mean of the areas there. */
