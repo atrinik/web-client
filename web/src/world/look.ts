@@ -82,23 +82,26 @@ export const blend = (a: Mood, b: Mood, part: number): Mood => {
 export const gradeOf = ([red, green, blue, contrast, saturation]: Mood): GradeInput => ({ tint: [red, green, blue], contrast, saturation });
 
 /** The light of a time of day. By a new moon only the stars are left at night. */
-export function daylight({ hour, height: season, moon: moonHour, lit }: SkyTime): Daylight {
+export function daylight({ hour, height: season, moon: moonHour, lit, clouds = 0, lamps = 1 }: SkyTime): Daylight {
   const n = LOOK.night;
   const height = rise(hour, season)[2];
   const [day, high] = [clamp(height / 0.35), clamp(height / 0.8)];
-  const sun = scale(mix([0.95, 0.5, 0.25], [0.86, 0.83, 0.76], high), clamp(height / 0.15));
+  // Clouds take the sun and its shadows, and less of the light from everywhere.
+  const sun = scale(mix([0.95, 0.5, 0.25], [0.86, 0.83, 0.76], high), clamp(height / 0.15) * (1 - 0.8 * clouds));
   // As bright as it looks and not as it measures: half a moon seems much more than half as bright.
-  const moon = scale([0.75, 0.95, 1.5], (0.12 + n * 0.9) * clamp(-height / 0.15) * clamp(rise(moonHour)[2] / 0.15) * Math.sqrt(lit));
+  const moon = scale([0.75, 0.95, 1.5], (0.12 + n * 0.9) * clamp(-height / 0.15) * clamp(rise(moonHour)[2] / 0.15) * Math.sqrt(lit) * (1 - 0.7 * clouds));
+  const mood = height < 0.15 ? blend(MOODS.night, MOODS.low, clamp((height + 0.25) / 0.4)) : blend(MOODS.low, MOODS.day, clamp((height - 0.15) / 0.45));
+  const open = mix([n * 0.75, n * 0.8, n * 1.15], [0.44, 0.48, 0.56], day);
   return {
     ambient: mix([n * 0.35, n * 0.4, n * 0.6], [0.24, 0.24, 0.26], day),
     sky: {
-      open: mix([n * 0.75, n * 0.8, n * 1.15], [0.44, 0.48, 0.56], day),
+      open: clouds === 0 ? open : scale(open, 1 - 0.35 * clouds),
       wallHeight: 56,
       lights: [light(hour, season, sun, 0.06), light(moonHour, 1, moon, 0.08)],
     },
-    slope: LOOK.slope * (0.6 + 0.4 * clamp((height - 0.1) / 0.2)),
-    lamps: 1 - 0.45 * day,
-    grade: height < 0.15 ? blend(MOODS.night, MOODS.low, clamp((height + 0.25) / 0.4)) : blend(MOODS.low, MOODS.day, clamp((height - 0.15) / 0.45)),
+    slope: LOOK.slope * (0.6 + 0.4 * clamp((height - 0.1) / 0.2)) * (1 - 0.5 * clouds),
+    lamps: 1 - 0.45 * day - (1 - lamps) * (1 - day),
+    grade: clouds === 0 ? mood : blend(mood, [mood[0] * 0.96, mood[1], mood[2] * 1.05, mood[3], mood[4] * 0.66], clouds),
   };
 }
 

@@ -74,6 +74,7 @@ export class Play implements AnyPlay {
   readonly music = signal('');
   readonly map = signal<MapState | undefined>(undefined);
   readonly world: World;
+  readonly outside: World;
   readonly moving: Steering;
   /** What the character has, if the server knows items. */
   readonly inventory?: Belongings;
@@ -109,7 +110,7 @@ export class Play implements AnyPlay {
 
   constructor(character: string, world: World, link: Link) {
     this.character = character;
-    this.world = world;
+    this.world = this.outside = world;
     this.#link = link;
     this.#look = signal(world.ownLook);
     const look = this.#look;

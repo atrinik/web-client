@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { GROUND_STEP_TICKS, decodeServer, encodeServer, WeatherLine_Kind, type AreaWeather, type Calendar, type Weather, type WeatherPoint } from '@atrinik/play-protocol';
+import { Climate } from '../../src/atrinik/climate.ts';
+import { momentAt, skyAt, strengthAt, temperatureAt } from '../../src/atrinik/weather.ts';
+
+type Point = Omit<WeatherPoint, '$typeName' | '$unknown'>;
+interface AreaJson { start?: { warmer?: number; ground: { tick?: number; snow?: number; wet?: number } }; lines: { kind: string; points: Partial<Point>[] }[] }
+/** `fixtures/play-weather-v1.json` of `atrinik/protocol` 2.46.0, against which the server is tested as well. */
+const examples: {
+  calendars: Record<string, Calendar>;
+  temperatures: { calendar: string; at: [number, number][] }[];
+  strengths: { name: string; points: Partial<Point>[]; at: [number, number, number][] }[];
+  grounds: (AreaJson & { name: string; calendar: string; then?: (AreaJson & { now: number })[]; at: [number, number, number][] })[];
+} = JSON.parse(readFileSync(new URL('play-weather-v1.json', import.meta.url), 'utf8'));
+
+const pointsOf = (points: Partial<Point>[]): WeatherPoint[] => points.map(({ tick = 0, strength = 0, direction = 0 }) => ({ tick, strength, direction }) as WeatherPoint);
+/** As it comes over the wire. */
+function calendarOf(name: string): Calendar {
+  const { months, midnight = 0, ...rest } = examples.calendars[name]!;
+  const value = { ...rest, midnight, months: months.map(({ name: its = '', season = '', temperature = 0 }) => ({ name: its, season, temperature })) };
+  const { message } = decodeServer(encodeServer({ message: { case: 'calendar', value: value as never } }));
+  assert.ok(message.case === 'calendar');
+  return message.value;
+}
+function told({ start, lines }: AreaJson, area = 'here'): Weather {
+  const kinds = WeatherLine_Kind as unknown as Record<string, WeatherLine_Kind>;
+  const its = {
+    area, lines: lines.map(({ kind, points }) => ({ kind: kinds[kind.replace('KIND_', '')]!, points: pointsOf(points) })),
+    ...(start && { start: { isInsideToo: false, snowSlows: false, limitsSight: false, warmer: start.warmer ?? 0, ground: { tick: 0, snow: 0, wet: 0, ...start.ground } } }),
+  } as unknown as AreaWeather;
+  return { areas: [its], areasGone: [] as string[] } as Weather;
+}
+
+for (const { calendar, at } of examples.temperatures) test(`temperature of ${calendar}`, () => {
+  assert.deepEqual(at.map(([tick]) => [tick, temperatureAt(calendarOf(calendar), tick)]), at);
+});
+
+for (const { name, points, at } of examples.strengths) test(`strength of ${name}`, () => {
+  assert.deepEqual(at.map(([tick]) => [tick, ...strengthAt(pointsOf(points), tick)]), at);
+});
+
+for (const often of [true, false]) for (const { name, calendar, start, lines, then = [], at } of examples.grounds) test(`ground of ${name}, ${often ? 'asked for in each step' : 'only at the end'}`, () => {
+  const climate = new Climate();
+  climate.calendar(calendarOf(calendar));
+  climate.weather(told({ start: start!, lines }));
+  const later = [...then];
+  let tick = start?.ground.tick ?? 0;
+  const got = at.map(([until]) => {
+    for (; tick < until; tick += often ? GROUND_STEP_TICKS : 0) {
+      const next = later[0] && later[0].now < until ? later.shift()! : undefined;
+      if (next) {
+        climate.ground('here', next.now);
+        climate.weather(told(next));
+      }
+      if (!often && !next) break;
+      if (often) climate.ground('here', tick);
+    }
+    tick = until;
+    const { snow, wet } = climate.ground('here', until)!;
+    return [until, snow, wet];
+  });
+  assert.deepEqual(got, at);
+});
+
+const CALENDAR = Object.keys(examples.calendars)[0]!;
+const line = (kind: string, ...points: [number, number, number?][]) => ({ kind: `KIND_${kind}`, points: points.map(([tick, strength, direction = 0]) => ({ tick, strength, direction })) });
+const start = { ground: { tick: 0 } };
+
+test('a day goes from midnight to midnight, and a year from month to month', () => {
+  const calendar = { ...calendarOf(CALENDAR), midnight: 0, day: 28, month: 12, year: 7, fixedHour: undefined, fixedMonth: undefined };
+  const months = calendar.months.length;
+  calendar.month = months;
+  assert.deepEqual(momentAt(calendar, 0), { year: 7, month: months, day: 28, seasonOf: months, hour: 0 });
+  assert.equal(momentAt(calendar, calendar.dayTicks / 2).hour, 12);
+  assert.equal(momentAt(calendar, -1).day, 27);
+  const { year, month, day } = momentAt(calendar, calendar.dayTicks * 28);
+  assert.deepEqual([year, month, day], [8, 1, 28]);
+});
+
+test('an hour or a month that stands still does so, whatever the date is', () => {
+  const calendar = { ...calendarOf(CALENDAR), fixedHour: 21, fixedMonth: 2 };
+  for (const tick of [0, 12345, calendar.dayTicks * 100]) {
+    const { hour, seasonOf } = momentAt(calendar, tick);
+    assert.deepEqual([hour, seasonOf], [21, 2]);
+  }
+});
+
+test('the moon is new on the first and full in the middle of a month', () => {
+  const calendar = { ...calendarOf(CALENDAR), midnight: 0, day: 1, fixedHour: undefined, fixedMonth: undefined };
+  assert.equal(skyAt(calendar, 0).lit, 0);
+  assert.equal(skyAt(calendar, calendar.dayTicks * 14).lit, 1);
+});
+
+test('without a calendar it is noon, and nothing falls', () => {
+  const climate = new Climate();
+  climate.arrived(1);
+  climate.placed();
+  assert.equal(climate.known, false);
+  assert.equal(climate.time(5).hour, 12);
+  assert.equal(climate.date(5), undefined);
+  assert.equal(climate.clouds('here', 5), 0);
+  assert.deepEqual(climate.at('here', 5), { rain: 0, snow: 0, fog: 0, wind: 0, direction: 0 });
+});
+
+test('whoever comes late sees what is there already', () => {
+  const climate = new Climate();
+  climate.arrived(1);
+  climate.calendar(calendarOf(CALENDAR));
+  climate.placed();
+  climate.weather(told({ start: { ground: { tick: 90_000, snow: 20_000 } }, lines: [line('SNOW', [80_000, 0], [90_000, 60], [100_000, 60])] }));
+  assert.equal(climate.at('here', 95_000).snow, 60);
+  assert.ok(climate.ground('here', 95_000)!.snow > 12_000);
+});
+
+test('after an arrival the old weather shows until the server tells the new', () => {
+  const climate = new Climate();
+  climate.calendar(calendarOf(CALENDAR));
+  climate.weather(told({ start, lines: [line('RAIN', [0, 50])] }));
+  climate.arrived(2);
+  assert.equal(climate.at('here', 10).rain, 50);
+  // A line that goes on from what is not known any more counts for nothing.
+  climate.weather(told({ lines: [line('RAIN', [100, 90])] }));
+  assert.equal(climate.at('here', 200).rain, 50);
+  climate.calendar(calendarOf(CALENDAR));
+  climate.placed();
+  climate.weather(told({ start, lines: [line('RAIN', [0, 20])] }));
+  assert.equal(climate.at('here', 200).rain, 20);
+  // The next server knows neither calendar nor weather.
+  climate.arrived(3);
+  climate.placed();
+  assert.equal(climate.known, false);
+  assert.equal(climate.at('here', 200).rain, 0);
+});
+
+test('an area that has gone has no weather', () => {
+  const climate = new Climate();
+  climate.calendar(calendarOf(CALENDAR));
+  climate.weather(told({ start, lines: [line('FOG', [0, 40])] }));
+  assert.equal(climate.at('here', 7).fog, 40);
+  climate.weather({ areas: [], areasGone: ['here'] } as unknown as Weather);
+  assert.equal(climate.at('here', 7).fog, 0);
+  assert.equal(climate.ground('here', 7), undefined);
+});
+
+test('clouds come before the rain, as far ahead as it is told', () => {
+  const climate = new Climate();
+  climate.calendar(calendarOf(CALENDAR));
+  climate.weather(told({ start, lines: [line('RAIN', [0, 0], [4000, 0], [4400, 60])] }));
+  const at = (tick: number) => climate.clouds('here', tick);
+  assert.equal(at(0), 0);
+  assert.ok(at(3000) > 0 && at(3000) < at(3900));
+  assert.equal(at(4400), 1);
+});
+
+test('lightning strikes once, at its time, and only at tiles of this arrival', () => {
+  const climate = new Climate();
+  climate.arrived(3);
+  climate.calendar(calendarOf(CALENDAR));
+  climate.weather(told({ start, lines: [] }));
+  const flash = (tick: number, area: string, arrival: number) => climate.lightning({ tick, area, tile: { arrival, level: 0, x: 4, y: 5 } } as never);
+  flash(10, 'here', 3);
+  flash(12, 'here', 2);
+  flash(10, 'elsewhere', 3);
+  assert.deepEqual(climate.flashes(9), []);
+  assert.deepEqual(climate.flashes(12), [{ tick: 10, area: 'here', tile: { level: 0, x: 4, y: 5 } }, { tick: 12, area: 'here' }]);
+  assert.deepEqual(climate.flashes(12), []);
+});

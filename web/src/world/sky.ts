@@ -10,6 +10,10 @@ export interface SkyTime {
   readonly moon: number;
   /** How much of the moon is lit, 0 to 1. */
   readonly lit: number;
+  /** How much clouds cover the sky, 0 to 1; none if it is missing. */
+  readonly clouds?: number;
+  /** The part of their light that lamps outdoors have at night; all of it if it is missing. */
+  readonly lamps?: number;
 }
 
 /** A fixed time with a full moon at night. */

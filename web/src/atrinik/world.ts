@@ -3,11 +3,14 @@ import { BOW_MS } from '../assets/looks.ts';
 import { Cover, type Structured } from '../world/cover.ts';
 import { STOREY, TILE_HEIGHT, TILE_WIDTH } from '../world/grid.ts';
 import { LayerKind, MAXIMUM_DEPTH, tileKey, type Level, type MapInfo, type MapObject, type Hit, type MapState, type MapUpdate, type Tile } from '../world/map.ts';
-import { fixed } from '../world/sky.ts';
 import { OWN_SIGN, type Sign } from '../world/signs.ts';
 import type { Posture } from '../world/poses.ts';
-import type { Figure, Live, WorldSource } from '../world/source.ts';
+import type { Heard, Outside, Today } from '../play/outside.ts';
+import type { Climes } from '../world/magic/skies.ts';
+import type { SkyTime } from '../world/sky.ts';
+import type { Figure, Flash, Live, WorldSource } from '../world/source.ts';
 import { Atlas, showsFrom, type Cell } from './atlas.ts';
+import { Climate } from './climate.ts';
 import { Flights } from './flights.ts';
 import { gearAfter, gearOf } from './gear.ts';
 import { Finds, type Found } from './found.ts';
@@ -100,9 +103,12 @@ const ALONE: Link = { walks: true, now: () => performance.now(), send() {} };
  * coordinates. Only what the player has seen shows, or what one sees from outdoors:
  * rooms never entered stay dark, although their pieces are here.
  */
-export class World implements WorldSource {
+export class World implements WorldSource, Outside {
   readonly cover: Cover;
-  readonly time = fixed(12);
+  /** The calendar and the weather. */
+  readonly climate = new Climate();
+  /** How much of the sky is covered where the player is, and when that was worked out. */
+  #clouds: { covered: number; at: number } | undefined;
   /** Nothing has to be told at once: the view asks often enough. */
   shows: WorldSource['shows'];
   /** Told whenever there is another picture of the world. */
@@ -274,12 +280,15 @@ export class World implements WorldSource {
     this.#atlas.thingRadius = walking?.thingRadius ?? 0;
     this.#walking = this.#link.walks ? walking : undefined;
     this.#waiting = true;
+    this.climate.arrived(arrival);
+    if (this.#clouds) this.#clouds.at = -Infinity;
     this.walk.arrived(tick, arrival, this.#walking, self!);
     this.#follow();
   }
 
   /** Which pieces there are. */
   list({ chunks }: List): void {
+    this.climate.placed();
     for (const { level, x, y, names } of chunks as readonly Chunk[]) this.#atlas.list({ level, x, y, names: names.map(hex) });
     this.#fetch();
     this.#touch();
@@ -287,6 +296,70 @@ export class World implements WorldSource {
 
   /** Asks for the pieces, near ones first. */
   #fetch(): void { this.#pieces.want([...this.#atlas.sheets()].sort((a, b) => this.#far(a) - this.#far(b)).flatMap(({ names }) => names)); }
+
+  /** The tick of the server that is drawn now, or -Infinity while none is known. */
+  #tick(now = this.#link.now()): number { return this.#others.tick(now); }
+
+  /** Where the sun stands, and what clouds leave of it. */
+  get time(): SkyTime {
+    const [now, tick] = [this.#link.now(), this.#tick()];
+    const time = this.climate.time(tick);
+    if (!this.climate.known) return time;
+    const last = this.#clouds;
+    // Nothing is known of the next place yet, or not what time it is there. Its clouds come with it.
+    if (this.#waiting || !Number.isFinite(tick) || (this.area !== '' && !this.climate.knows(this.area))) return { ...time, clouds: last?.covered ?? 0 };
+    const wanted = this.climate.clouds(this.area, tick);
+    const step = last ? (now - last.at) / CLOUDS_MS : Infinity;
+    const covered = last ? last.covered + Math.max(-step, Math.min(step, wanted - last.covered)) : wanted;
+    this.#clouds = { covered, at: now };
+    return { ...time, clouds: covered };
+  }
+
+  /** The name of the area of the weather that the player is in, or nothing. */
+  get area(): string {
+    const at = this.#at;
+    return (at && this.#atlas.cell(at.level, at.x, at.y)?.area) ?? '';
+  }
+
+  /** Whether the weather reaches a tile. */
+  #isWet(level: number, x: number, y: number): boolean {
+    return this.#atlas.isUnderSky(level, x, y) || this.climate.isInsideToo(this.#atlas.cell(level, x, y)?.area ?? '');
+  }
+
+  today(): Today | undefined {
+    const date = this.climate.date(this.#tick());
+    return date && { year: date.year, month: date.name, day: date.day, season: date.season, hour: date.hour };
+  }
+
+  /** What one hears of the weather here; nothing where there is none, such as in caves. */
+  heard(): Heard | undefined {
+    const [at, { area }] = [this.#at, this];
+    if (!at || area === '' || !this.climate.known || this.#waiting) return undefined;
+    return { air: this.climate.at(area, this.#tick()), isInside: !this.#isWet(at.level, at.x, at.y) };
+  }
+
+  skies(now: number): Climes | undefined {
+    if (this.#waiting) return undefined;
+    const tick = this.#tick(now);
+    return {
+      air: (level, x, y) => {
+        const area = this.#atlas.cell(level, x, y)?.area;
+        return area ? this.climate.at(area, tick) : undefined;
+      },
+      isDry: (level, x, y) => !this.#isWet(level, x, y),
+    };
+  }
+
+  /** Those that the player can see: in places without weather, such as caves, there are none. */
+  flashes(now: number): readonly Flash[] {
+    const [at, tick, { area }] = [this.#at, this.#tick(now), this];
+    return this.climate.flashes(tick).flatMap(({ tick: struck, area: its, tile }) => {
+      if (!at || area === '' || this.#waiting || tick - struck > LATE_TICKS) return [];
+      const light = (its === area ? 1 : 0.5) * (this.#isWet(at.level, at.x, at.y) ? 1 : 0.35);
+      const shows = tile && this.#state?.levels.get(tile.level)?.has(tileKey(tile.x, tile.y)) && this.#isWet(tile.level, tile.x, tile.y);
+      return [{ light, far: tile ? Math.hypot(tile.x - at.x, tile.y - at.y) : FAR, ...(shows && { at: tile }) }];
+    });
+  }
 
   /** What is in sight. */
   see({ tick, things, moved, gone, tiles, speed, health, figures, conditions, sitting }: Sight): void {
@@ -813,6 +886,12 @@ export class World implements WorldSource {
   }
 }
 
+/** So long clouds take to cover the whole sky, when somebody walks from one area into another. */
+const CLOUDS_MS = 8000;
+/** A flash that is so many ticks old has been missed. */
+const LATE_TICKS = 40;
+/** How far away lightning is that struck nobody knows where. */
+const FAR = 60;
 const TALKS: Sign = {};
 const [SITS_DOWN, RESTS]: readonly [Sign, Sign] = [{ rests: false }, { rests: true }];
 /** How long words show above a head, with more for each letter, and how many letters of them. */

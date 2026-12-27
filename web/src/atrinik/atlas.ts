@@ -36,6 +36,8 @@ export interface Cell {
   readonly covers: boolean;
   /** Its zone has a sky. */
   readonly sky: boolean;
+  /** The name of the area whose weather its zone has, or nothing. */
+  readonly area: string;
   readonly light: number;
   readonly occluder: Occluder;
   /** Whether its door shows as open; undefined without one. */
@@ -312,6 +314,12 @@ export class Atlas implements Grid {
     return sheet.open[at] === 2;
   }
 
+  /** Whether what falls from the sky reaches a tile. A roof may be on the level of the floor that it covers; without a floor it is what gets wet. */
+  isUnderSky(level: number, x: number, y: number): boolean {
+    const bits = this.cell(level, x, y)?.occluder.bits ?? 0;
+    return ((bits & Bit.FLOOR) === 0 || (bits & Bit.ROOF) === 0) && this.#open(level, x, y);
+  }
+
   /** Whether nothing covers a tile, however many levels up. */
   #free(level: number, x: number, y: number): boolean {
     for (const above of this.#levels.keys()) if (above > level && this.#covers(above, x, y)) return false;
@@ -383,7 +391,7 @@ export class Atlas implements Grid {
       return this.#thing(piece, index, layer, height + z - under, look.tag === 'door' ? open ?? look.body === 'none' : false) ?? [];
     });
     return {
-      height, ground, opaque, covers: ground || roof, sky: hasSky(zone), light: number(zone?.get('light')) * LIGHT, shown,
+      height, ground, opaque, covers: ground || roof, sky: hasSky(zone), area: text(zone?.get('weather_area')), light: number(zone?.get('light')) * LIGHT, shown,
       occluder: {
         bits: (opaque ? Bit.BLOCKS : 0) | (ground ? Bit.FLOOR : 0) | (roof ? Bit.ROOF : 0) | (opaque && here.some(({ look }) => look.tag === 'door') ? Bit.DOOR : 0),
         sides: opaque ? 0xffff : 0, down: ground || roof ? 15 : 0,

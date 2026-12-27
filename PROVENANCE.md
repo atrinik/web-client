@@ -47,7 +47,10 @@ client is not a source for this repository.
   repository; the tests use a short one of their own.
 - The new server's part (`web/src/atrinik/`) was written from the MIT-licensed
   `atrinik/protocol`, `atrinik/server` and `tilewright-world`, whose rule of sight it
-  follows. Its two grey placeholders are drawn for this client. Its tests use a made-up place.
+  follows. Its two grey placeholders are drawn for this client. Its tests use a made-up place, and the examples
+  of calendar and weather from the protocol (`web/test/atrinik/play-weather-v1.json`, a copy of its `fixtures/play-weather-v1.json`).
+- The sounds of rain, wind and thunder on the new server are worked out from noise by this repository's own code
+  (`web/src/rumble.ts`), and rain, snow, fog and lightning are its own effect files. No recording and no art is in them.
 - The music that play.atrinik.com serves comes from releases of `atrinik/sound`,
   only tracks that its licence review allows, with their credits. The format of
   the release's manifests is documented there. How music changes from place to

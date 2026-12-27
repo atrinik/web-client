@@ -1,0 +1,25 @@
+{
+  "format": "tilewright.effect/1",
+  "name": "bolt",
+  "still": 0,
+  "emitters": [
+    {
+      "name": "glow",
+      "births": { "burst": 26 },
+      "life": [260, 420],
+      "from": "between",
+      "size": [[0, 16], [1, 8]],
+      "color": [[0, "#8fb4ff50"], [1, "#6a8cff00"]],
+      "shine": [[0, 1]]
+    },
+    {
+      "name": "core",
+      "births": { "burst": 60 },
+      "life": [160, 300],
+      "from": "between",
+      "size": [[0, 4], [1, 2]],
+      "color": [[0, "#ffffffff"], [0.5, "#dce8ffd0"], [1, "#a8c4ff00"]],
+      "shine": [[0, 1]]
+    }
+  ]
+}

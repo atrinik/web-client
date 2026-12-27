@@ -11,7 +11,9 @@ const SIZES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']] as 
 const DRAWING = [['auto', 'Automatic'], ['webgpu', 'WebGPU'], ['webgl2', 'WebGL 2']] as const;
 const EFFECTS = [['all', 'All'], ['few', 'Fewer'], ['still', 'Without motion'], ['off', 'Off, with the old pictures']] as const;
 
-function Choice<K extends 'textSize' | 'drawing' | 'effects'>({ name, label, options }: { name: K; label: string; options: readonly (readonly [Settings[K], string])[] }) {
+const WEATHER = [['auto', 'As the effects'], ['all', 'All'], ['calm', 'Calm, without flashes'], ['off', 'Off']] as const;
+
+function Choice<K extends 'textSize' | 'drawing' | 'effects' | 'weather'>({ name, label, options }: { name: K; label: string; options: readonly (readonly [Settings[K], string])[] }) {
   return (
     <label>{label}
       <select value={settings.value[name]} onChange={(event) => change({ [name]: event.currentTarget.value })}>
@@ -41,6 +43,24 @@ function EffectsChoice() {
     <>
       <Choice name="effects" label="Effects of spells and fights" options={EFFECTS} />
       {why && <p class="quiet" role="status">{why}</p>}
+    </>
+  );
+}
+
+/** Only where the server tells the weather. */
+function WeatherChoice() {
+  const { weather: wanted, sounds, loudness } = settings.value;
+  const isStill = effects.value === 'still';
+  return (
+    <>
+      <Choice name="weather" label="Rain, snow and fog" options={WEATHER} />
+      {isStill && wanted !== 'off' && <p class="quiet" role="status">Not shown while effects are without motion.</p>}
+      <label class="check"><input type="checkbox" checked={sounds} onChange={(event) => change({ sounds: event.currentTarget.checked })} /> Sounds of the weather</label>
+      {sounds && (
+        <label>Weather volume
+          <input type="range" min={0} max={100} step={5} value={loudness} onInput={(event) => change({ loudness: Number(event.currentTarget.value) })} />
+        </label>
+      )}
     </>
   );
 }
@@ -79,6 +99,7 @@ export function SettingsWindow({ app, close }: { app: App; close: () => void }) 
         <Choice name="drawing" label="Drawing (from the next time you enter)" options={DRAWING} />
         <SmoothChoice />
         <EffectsChoice />
+        {app.play.value?.outside?.today() && <WeatherChoice />}
         <MusicChoice />
         <label class="check"><input type="checkbox" checked={reconnect} onChange={(event) => change({ reconnect: event.currentTarget.checked })} /> Reconnect by itself</label>
         {/* Leaving may take a while, and on a phone this window would cover the way back. */}

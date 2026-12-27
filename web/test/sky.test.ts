@@ -18,6 +18,23 @@ test('day and night pass without a jump', () => {
   assert.deepEqual(before.next, after.toward);
 });
 
+test('clouds take the sun and its shadows, and none change nothing', () => {
+  const at = (clouds?: number) => daylight({ hour: 12, height: 1, moon: 0, lit: 0, ...(clouds !== undefined && { clouds }) });
+  assert.deepEqual(at(0), at());
+  const [clear, half, full] = [at(0), at(0.5), at(1)];
+  const sun = ({ sky }: ReturnType<typeof at>) => sky.lights![0]!.color[0];
+  assert.ok(sun(clear) > sun(half) && sun(half) > sun(full) && sun(full) > 0);
+  assert.ok(full.sky.open![1] < clear.sky.open![1] && full.sky.open![1] > clear.sky.open![1] / 2, 'it does not get dark');
+  assert.ok(full.grade[4] < clear.grade[4]);
+});
+
+test('lamps can be weaker at night, but not by day', () => {
+  const at = (hour: number, lamps?: number) => daylight({ hour, height: 1, moon: 0, lit: 0, ...(lamps !== undefined && { lamps }) }).lamps;
+  assert.deepEqual([at(0), at(12)], [1, 0.55]);
+  assert.ok(Math.abs(at(0, 0.58) - 0.58) < 1e-9);
+  assert.equal(at(12, 0.58), at(12));
+});
+
 test('nights are darker without a moon, and noon is lower in winter', () => {
   const moonlight = (moon: number, lit: number, hour = 0) => daylight({ hour, height: 1, moon, lit }).sky.lights![1]!.color[2];
   assert.equal(moonlight(12, 0), 0);

@@ -334,7 +334,7 @@ class AtrinikConnection implements Connection {
     socket.binaryType = 'arraybuffer';
     socket.onopen = () => {
       opened?.();
-      this.#send({ case: 'hello', value: { features: [Feature.WORLD, Feature.WALKING, Feature.CORRECTIONS, Feature.CHARACTERS, Feature.ITEMS, Feature.FIGHTING, Feature.SPEED, Feature.TALKING, Feature.TRADE, Feature.FIGURES, Feature.RESTING, Feature.DYES] } });
+      this.#send({ case: 'hello', value: { features: [Feature.WORLD, Feature.WALKING, Feature.CORRECTIONS, Feature.CHARACTERS, Feature.ITEMS, Feature.FIGHTING, Feature.SPEED, Feature.TALKING, Feature.TRADE, Feature.FIGURES, Feature.RESTING, Feature.DYES, Feature.WEATHER] } });
     };
     socket.onmessage = ({ data }) => this.#receive(data);
     socket.onclose = () => this.#end(this.#reached ? 'the connection was cut' : 'the server cannot be reached', 'cut');
@@ -409,6 +409,9 @@ class AtrinikConnection implements Connection {
       // Before the character has arrived, these belong nowhere.
       case 'pieces': return this.#own === undefined ? undefined : this.#world?.list(message.value);
       case 'sight': return this.#own === undefined ? undefined : this.#world?.see(message.value);
+      case 'calendar': return this.#own === undefined ? undefined : this.#world?.climate.calendar(message.value);
+      case 'weather': return this.#own === undefined ? undefined : this.#world?.climate.weather(message.value);
+      case 'lightning': return this.#own === undefined ? undefined : this.#world?.climate.lightning(message.value);
       case 'place': return this.#play?.at(message.value);
       case 'positions': return this.#own === undefined ? undefined : this.#world?.positions(message.value);
       // What is not known is ignored.

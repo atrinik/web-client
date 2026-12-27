@@ -24,6 +24,9 @@ const MOOD_MS = 700;
 /** Parts of the sun's hour after which sun and moon move on, and after which the light on every tile follows: about 0.7 and 6 seconds. */
 const FINE = 256;
 const ROUGH = 32;
+/** The same for how much clouds cover the sky, from none to all of it. */
+const CLOUDS = 32;
+const BANKS = 8;
 /** Parts of an hour by which the moon has to leave its place beside the sun to count by itself. */
 const APART = 8;
 
@@ -81,15 +84,15 @@ export class Lighting {
   setTime(time: SkyTime): void {
     // The moon goes with the sun but for a little; following both would double the work.
     const apart = Math.round(((time.hour - time.moon + 24) % 24) * APART) % (24 * APART);
-    const at = (parts: number) => `${Math.floor(time.hour * parts)} ${apart}`;
-    const fine = `${at(FINE)} ${time.height}`;
+    const at = (parts: number, clouds: number) => `${Math.floor(time.hour * parts)} ${apart} ${Math.round((time.clouds ?? 0) * clouds)}`;
+    const fine = `${at(FINE, CLOUDS)} ${time.height}`;
     if (fine === this.#time) return;
     this.#time = fine;
     this.#daylight = daylight(time);
     // Nothing has been shown yet that could change its mood slowly.
     if (!this.#state) this.#world.setGrade(gradeOf(this.#mood = this.#moodFrom = this.#moodTo = this.#daylight.grade));
     if (this.#sky) this.#world.setSky(this.#daylight.sky);
-    const rough = at(ROUGH);
+    const rough = at(ROUGH, BANKS);
     if (rough === this.#rough) return;
     this.#rough = rough;
     this.#world.setSlopeLight({ strength: this.#daylight.slope });

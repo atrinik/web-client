@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Act_Kind, Condition, decodeServer, FigurePart_Magic, Hit_Result, type Fight, encodeServer, Slot, Thing_Body, Thing_Kind, Tile_Door, type Arrived, type Pieces as List, type Positions, type Sight } from '@atrinik/play-protocol';
+import { Act_Kind, Condition, decodeServer, FigurePart_Magic, Hit_Result, type Fight, encodeServer, Slot, Thing_Body, Thing_Kind, Tile_Door, type Arrived, type Pieces as List, type Positions, type Sight, WeatherLine_Kind, type Calendar, type Lightning, type Weather } from '@atrinik/play-protocol';
 import { floorOf } from '../../src/world/ground.ts';
 import { canReach, Finds } from '../../src/atrinik/found.ts';
 import { Pack } from '../../src/atrinik/pack.ts';
@@ -1034,4 +1034,68 @@ test('nobody jumps forward to shoot or cast, and nothing flies on in a new place
   world.arrived(arrived(0, 10.5, 10.5));
   world.fill();
   assert.deepEqual(world.others(around.now), []);
+});
+
+/** A calendar at noon, and rain on the made-up town from the first tick on. */
+function rains(world: World, rain = 60): void {
+  const months = Array.from({ length: 12 }, (_, at) => ({ name: `Month ${at + 1}`, season: 'Some season', temperature: 5 }));
+  world.climate.calendar(message<Calendar>({ case: 'calendar', value: { dayTicks: 90_000, midnight: -45_000, day: 3, month: 2, year: 4, months } }));
+  world.climate.weather(message<Weather>({ case: 'weather', value: { areas: [{ area: 'town', start: { ground: { tick: 0 } }, lines: [{ kind: WeatherLine_Kind.RAIN, points: [{ tick: 0, strength: rain }] }] }] } }));
+}
+
+test('rain falls on streets and roofs, not in houses, and sounds duller there', () => {
+  const { world, all } = start();
+  rains(world);
+  assert.equal(world.skies(performance.now()), undefined, 'nothing is known of a place on its way');
+  assert.equal(world.time.clouds, 0);
+  all();
+  const climes = world.skies(performance.now())!;
+  assert.equal(climes.air(0, 10, 10)!.rain, 60);
+  assert.deepEqual([climes.isDry(0, 10, 10), climes.isDry(0, 23, 23), climes.isDry(1, 23, 23)], [false, true, false]);
+  assert.deepEqual([world.heard()!.air.rain, world.heard()!.isInside], [60, false]);
+  assert.deepEqual(world.today() && [world.today()!.day, world.today()!.month, world.today()!.year], [3, 'Month 2', 4]);
+  assert.equal(world.time.clouds, 1);
+  const inside = start(0, 23.5, 23.5);
+  rains(inside.world);
+  inside.all();
+  assert.equal(inside.world.heard()!.isInside, true);
+});
+
+test('the sky does not begin clear while the weather is on its way', () => {
+  const { world, all } = start();
+  const months = Array.from({ length: 12 }, () => ({ name: 'Month', season: 'Season', temperature: 5 }));
+  world.climate.calendar(message<Calendar>({ case: 'calendar', value: { dayTicks: 90_000, midnight: -45_000, day: 3, month: 2, year: 4, months } }));
+  all();
+  assert.equal(world.time.clouds, 0);
+  rains(world);
+  assert.equal(world.time.clouds, 1);
+});
+
+test('a roof on the level of its floor keeps the floor dry', () => {
+  const atlas = atlasOf({ a: piece((x) => (x === 1 ? { ground: GRASS, things: [ROOF] } : x === 2 ? { things: [ROOF] } : { ground: GRASS })) }, [[0, 0, 0, 'a']]);
+  assert.deepEqual([0, 1, 2].map((x) => atlas.isUnderSky(0, x, 0)), [true, false, true]);
+});
+
+test('a server without a calendar has noon, no date and no weather', () => {
+  const { world, all } = start();
+  all();
+  assert.deepEqual([world.time.hour, world.time.clouds, world.today(), world.heard()], [12, undefined, undefined, undefined]);
+  assert.equal(world.skies(performance.now())!.air(0, 10, 10)!.rain, 0);
+  assert.deepEqual(world.flashes(performance.now()), []);
+});
+
+test('lightning shows where the player sees the tile, and lights the sky otherwise', () => {
+  const { world, all } = start();
+  rains(world);
+  all();
+  world.see(moved(10.5, 10.5));
+  const strike = (x: number, y: number) => {
+    world.climate.lightning(message<Lightning>({ case: 'lightning', value: { tick: 1, area: 'town', tile: { arrival: 1, level: 0, x, y } } }));
+    return world.flashes(performance.now() + 1000);
+  };
+  const [near] = strike(12, 12);
+  assert.deepEqual([near!.light, near!.at && [near!.at.x, near!.at.y]], [1, [12, 12]]);
+  const [hidden] = strike(23, 23);
+  assert.equal(hidden!.at, undefined, 'nothing gives away what is not known');
+  assert.deepEqual(world.flashes(performance.now() + 1000), [], 'each once');
 });

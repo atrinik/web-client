@@ -5,8 +5,8 @@ import { Pack } from '../../src/atrinik/pack.ts';
 export const SIZE = 32;
 type Thing = Partial<Omit<PieceLook, 'fields'>> & { readonly fields?: Readonly<Record<string, PieceValue>>; readonly z?: number };
 export interface Spot { readonly ground?: Thing; readonly zone?: number; readonly things?: readonly Thing[]; readonly height?: number }
-const OUTDOORS = { sky_above: 'open', light: 1280 };
-const INDOORS = { sky_above: 'sealed', light: 40 };
+const OUTDOORS = { sky_above: 'open', light: 1280, weather_area: 'town' };
+const INDOORS = { sky_above: 'sealed', light: 40, weather_area: 'town' };
 
 /** Makes a piece by asking for each tile, x and y counted within it. Zone 1 is outdoors, 2 indoors. */
 export function piece(at: (x: number, y: number) => Spot | undefined): Piece {

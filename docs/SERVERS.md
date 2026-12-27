@@ -84,7 +84,11 @@ eight lights, two of them moving, because the renderer works out the shadows of 
 
 **Weather.** `weather` of the world is the name that the server has for it, or is not there if the server says nothing; nothing is made up then. `world/magic/weather.ts` knows
 `snow_light` and `fog`, the only names that Classic has in places that players come to. Snow falls under the open sky only, and fog lies on the player's level. Both are on fixed squares of the map, so they
-do not go along with whoever walks. The new server has no weather yet. Light of spells and weather show with all effects only: not with fewer, without motion or without any.
+do not go along with whoever walks. Light of spells and weather show with all effects only: not with fewer, without motion or without any.
+
+A server that tells the weather of areas, as the new one does, has `skies` instead: for each frame it gives the `Air` of each tile, how much rain, snow, fog and wind there is, and whether something keeps it dry. `world/magic/skies.ts`
+draws that in five steps of strength on the same kind of squares, and lets it fade between two areas. `flashes` gives each lightning once. `clouds` in the `time` of a source cover the sky: they dim sun, moon and
+colours. The `outside` of a `Play` tells the date, and what one hears of the weather (`rumble.ts`).
 
 **Between tiles.** An object, and the player, belongs to its nearest tile, and `off`
 says how far from the middle of it it is. Without `off`, as in all that Classic sends,
@@ -110,8 +114,8 @@ server's folder, types included. Only `servers.ts` may, with `import()`.
 
 ## The new server
 
-`web/src/atrinik/` follows [`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.45.0/spec/play.md). People
-can make characters and walk through the world so far, see each other and the creatures in it, carry and wear things, fight, shoot, cast spells, talk, do quests, trade and dye things: the time of day is not there.
+`web/src/atrinik/` follows [`spec/play.md`](https://github.com/atrinik/protocol/blob/v2.46.0/spec/play.md). People
+can make characters and walk through the world so far, see each other and the creatures in it, carry and wear things, fight, shoot, cast spells, talk, do quests, trade and dye things, by day and night and in all weathers. Snow and water on the ground are worked out (`climate.ts`) but not drawn yet.
 It is offered only while developing, by an address given by hand ([README](../README.md#the-new-server)).
 
 | File | What it does |
@@ -121,6 +125,8 @@ It is offered only while developing, by an address given by hand ([README](../RE
 | `transport.ts` | WebTransport in the form of a `WebSocket`: one stream, and datagrams for steps and positions |
 | `pieces.ts` | Fetches the listed pieces of the world, near ones first, and checks each against its name. The browser's ordinary cache keeps them |
 | `atlas.ts` | Lays the pieces side by side and turns what is on each tile into `Tile` and `MapObject` |
+| `weather.ts` | The protocol's rules for date, temperature, weather and the ground, in whole numbers as on the server |
+| `climate.ts` | What the server has told of calendar and weather, and what follows from it at a tick |
 | `sight.ts` | The server's rule for what one sees |
 | `world.ts` | The `WorldSource`: which tiles show, dimmed or not, and where the player stands |
 | `walk.ts` | Makes the player's steps at once, by the server's rule, and goes on from what the server answers |

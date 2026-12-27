@@ -4,6 +4,7 @@ import type { MapObject, MapState, MapUpdate } from './map.ts';
 import type { Posture } from './poses.ts';
 import type { Sign } from './signs.ts';
 import type { SkyTime } from './sky.ts';
+import type { Climes } from './magic/skies.ts';
 
 /** Where the player's character is right now, between tiles: (3, 4) is the middle of tile (3, 4). */
 export interface Live {
@@ -34,6 +35,16 @@ export interface Figure extends Omit<Live, 'jump'> {
   readonly object: MapObject;
 }
 
+/** A flash of lightning. */
+export interface Flash {
+  /** Where it strikes, if the player knows the place. */
+  readonly at?: { readonly level: number; readonly x: number; readonly y: number };
+  /** How much of its light reaches the player, 0 to 1. */
+  readonly light: number;
+  /** How far away it is, in tiles. */
+  readonly far: number;
+}
+
 /** What there is to draw of one game, wherever it comes from. */
 export interface WorldSource {
   readonly state: MapState | undefined;
@@ -61,6 +72,10 @@ export interface WorldSource {
   readonly magic?: Magic;
   /** The name of the weather where the player is, if the server says what it is; empty for none. */
   readonly weather?: string;
+  /** The weather around, where the server tells it for each area and not as a name. Asked for each frame; nothing while another place is on its way. */
+  skies?(now: number): Climes | undefined;
+  /** The flashes of lightning since the last time, asked for each frame. */
+  flashes?(now: number): readonly Flash[];
   /** The player is somewhere else, of which nothing can be shown yet. */
   readonly hidden?: boolean;
   /** Takes up more of the world that is there without a word from the server; nothing if there is no more for now. Without `all` only what the last time left. */
