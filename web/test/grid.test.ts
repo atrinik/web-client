@@ -51,5 +51,6 @@ test('a single number that is another now is a change, wherever it is', () => {
     assert.equal(sent.changed(`${size}`, [1, 0], new Uint8Array(size + 4)), true);
     // A part of something larger, which may begin anywhere.
     for (const from of [0, 1, 4]) assert.equal(sent.changed(`${size}`, [1, 0], new Uint8Array(size + 9).subarray(from, from + size + 4)), false);
+    assert.equal(sent.changed(`${size}`, [1, 0], values), true, 'the same, but shorter');
   }
 });

@@ -59,3 +59,19 @@ test('whole maps that stay as they are are asked once for each place of the grid
     assert.equal(given.asked, (times + 1) * grid.size);
   }
 });
+
+test('whole maps count before the server, and nothing of what they told stays changed', () => {
+  const [given, grid] = [maps(true), new Grid()];
+  given.told.set('0 0 0', 255);
+  const cover = new Cover(given);
+  const all = (depth: number, stops: number): Structure => ({ skies: new Map(), levels: [{ ...shown(() => stops).levels[0]!, depth }] });
+  const told = (level: number, player: number, x = 0) => cover.spread(level, grid, player)[grid.index(x, 0)];
+  grid.follow(at(0, 0));
+  cover.apply(all(0, 0), at(0, 0));
+  assert.deepEqual([told(0, 0), told(0, 0, -1)], [255, 0], 'the server counts only where no map tells');
+  assert.deepEqual([told(1, 0), told(1, 1), told(1, 0)], [0, 255, 0], 'unknown is open above the player, and covered on the own level');
+  cover.apply(all(1, 255), at(0, 0));
+  assert.equal(told(1, 0), 255);
+  cover.apply(undefined, { ...at(0, 0), generation: 2 });
+  assert.equal(told(1, 0), 0, 'what the server told is forgotten with the map');
+});
