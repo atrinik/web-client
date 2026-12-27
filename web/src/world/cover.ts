@@ -16,11 +16,16 @@ export interface Structured {
   readonly whole: boolean;
   /** Another one whenever any roof may have changed. */
   readonly version: number;
+  /** Whether what no map tells of also stays unknown until then. */
+  readonly isFinal?: boolean;
   /** What stops the sky right above a tile, or undefined where no map is known. */
   stops(level: number, x: number, y: number): number | undefined;
   /** How high the ground of a tile is, also where it does not show; undefined where no map tells. */
   height(level: number, x: number, y: number): number | undefined;
 }
+
+/** Neither list is ever changed. */
+interface Told { readonly name: string; readonly stops: Uint8Array; readonly known: Uint8Array; readonly isAll: boolean }
 
 /** The roofs seen so far, in the coordinates of the map, and those of whole maps, which count first. */
 export class Cover {
@@ -29,8 +34,8 @@ export class Cover {
   /** Whether the last structure told something else of a roof that was known before. */
   isTurned = false;
   readonly #maps: Structured | undefined;
-  /** The last answers of `spread` where whole maps told everything. */
-  readonly #spread = new Map<number, { readonly name: string; readonly stops: Uint8Array }>();
+  /** What whole maps told last of the cells of the grid, for as long as they tell the same. */
+  readonly #told = new Map<number, Told>();
 
   constructor(maps?: Structured) { this.#maps = maps; }
 
@@ -95,28 +100,16 @@ export class Cover {
    * server tells all there is, so whatever is not known there is open air.
    */
   spread(level: number, grid: Grid, player: number, walls: ReadonlySet<number> = new Set()): Uint8Array {
-    const { origin: [left, top], width, height } = grid.place;
-    const maps = this.#maps?.whole ? this.#maps : undefined;
-    const name = `${left} ${top} ${maps?.version} ${level > player}`;
-    const last = this.#spread.get(level);
-    if (maps && last?.name === name) return last.stops;
-    const stops = new Uint8Array(grid.size).fill(level > player ? 0 : 255);
-    const known = new Uint8Array(grid.size);
+    const { width, height } = grid.place;
+    const told = this.#maps?.whole ? this.#tell(this.#maps, level, grid, level > player ? 0 : 255) : undefined;
+    if (told?.isAll) return told.stops;
+    const stops = told ? told.stops.slice() : new Uint8Array(grid.size).fill(level > player ? 0 : 255);
+    const known = told ? told.known.slice() : new Uint8Array(grid.size);
     for (const [key, value] of this.#levels.get(level) ?? []) {
       const at = grid.at(key);
-      if (at < 0) continue;
+      if (at < 0 || told?.known[at]) continue;
       stops[at] = value;
       known[at] = 1;
-    }
-    if (maps) {
-      let all = true;
-      for (let at = 0; at < grid.size; at += 1) {
-        const value = maps.stops(level, left + (at % width), top + Math.floor(at / width));
-        if (value === undefined) all = false;
-        else [stops[at], known[at]] = [value, 1];
-      }
-      if (all) this.#spread.set(level, { name, stops });
-      if (all) return stops;
     }
     if (level > player) return stops;
     // In row order, so that ties do not depend on the way the player came.
@@ -143,6 +136,26 @@ export class Cover {
       if (y < height - 1) reach(at + width, at);
     }
     return stops;
+  }
+
+  /** What whole maps tell of the cells of the grid; `other` stands where they tell nothing. */
+  #tell(maps: Structured, level: number, { place: { origin: [left, top], width, height }, size }: Grid, other: number): Told {
+    const name = `${left} ${top} ${maps.version} ${other}`;
+    const last = this.#told.get(level);
+    if (last?.name === name) return last;
+    const [stops, known] = [new Uint8Array(size).fill(other), new Uint8Array(size)];
+    let isAll = true;
+    for (let y = 0, at = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 1) {
+      const value = maps.stops(level, left + x, top + y);
+      if (value === undefined) isAll = false;
+      else {
+        stops[at] = value;
+        known[at] = 1;
+      }
+    }
+    const told = { name, stops, known, isAll };
+    if (isAll || maps.isFinal) this.#told.set(level, told);
+    return told;
   }
 
   /** Another one whenever whole maps may tell something else. */

@@ -11,6 +11,7 @@ const BLOCKS = 1;
 const COVERED = 200;
 
 interface Sheet extends Neighbour { readonly piece: NonNullable<Neighbour['piece']>; readonly right: number; readonly bottom: number }
+const isInside = (sheet: Sheet, x: number, y: number): boolean => x >= sheet.x && y >= sheet.y && x < sheet.right && y < sheet.bottom;
 
 /** The pieces of the area laid side by side and on top of each other, to look up any tile of them. */
 export class Atlas {
@@ -28,12 +29,13 @@ export class Atlas {
   get levels(): Iterable<number> { return this.#sheets.keys(); }
 
   #sheet(level: number, x: number, y: number): Sheet | undefined {
-    const inside = (sheet: Sheet) => x >= sheet.x && y >= sheet.y && x < sheet.right && y < sheet.bottom;
     const last = this.#last.get(level);
-    if (last && inside(last)) return last;
-    const found = this.#sheets.get(level)?.find(inside);
-    if (found) this.#last.set(level, found);
-    return found;
+    if (last && isInside(last, x, y)) return last;
+    for (const sheet of this.#sheets.get(level) ?? []) if (isInside(sheet, x, y)) {
+      this.#last.set(level, sheet);
+      return sheet;
+    }
+    return undefined;
   }
 
   at(level: number, x: number, y: number): Cell | undefined {
