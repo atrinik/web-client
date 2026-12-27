@@ -34,7 +34,7 @@ export class Hardship {
     if (cold) this.#cold = { now: cold.now, goal: cold.goal };
     else if (isStart) this.#cold = { now: 0, goal: 0 };
     // Whoever warms up and freezes once more is told again what that does, but not each time after a fire that it is cold.
-    if (cold?.now === 0) for (const what of ['tired', 'numb']) this.#told.delete(what);
+    if ((cold || isStart) && this.#cold.now === 0) for (const what of ['tired', 'numb']) this.#told.delete(what);
     this.feel();
   }
 

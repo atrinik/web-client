@@ -1149,11 +1149,11 @@ test('fog hides whoever is outside in it from a house too', () => {
   world.list(LIST);
   world.use(pack());
   // The player stands under a roof, and there is nothing in between.
-  deliver(1, piece((x) => ({ ground: GRASS, ...(x <= 10 && { things: [ROOF] }) })));
+  deliver(1, piece((x) => ({ ground: GRASS, ...((x <= 10 || x === 22) && { things: [ROOF] }) })));
   deliver(2, piece(() => undefined));
   world.fill();
   const lit = (x: number) => tile(world, 0, x, 10)?.fog === false;
-  assert.deepEqual([world.strain.isOutside, lit(1), lit(19), lit(20)], [false, true, true, false]);
+  assert.deepEqual([world.strain.isOutside, lit(1), lit(19), lit(20), lit(22)], [false, true, true, false, true], 'but nobody under another roof');
 });
 
 test('the weather is felt while the world is drawn, a few times a second', () => {

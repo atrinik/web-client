@@ -211,8 +211,8 @@ test('only areas that say so hide or slow anything', () => {
     climate.calendar(calendarOf(Object.keys(examples.calendars)[0]!));
     const { areas, areasGone } = told({ start: { ground: { snow: 90_000 } }, lines: [{ kind: 'KIND_FOG', points: [{ strength: 100 }] }] });
     climate.weather({ areas: areas.map((area) => ({ ...area, start: { ...area.start!, snowSlows, limitsSight } })), areasGone } as Weather);
-    return [climate.slows('here', 'soil', 0), climate.sight('here', 0), climate.hiding(0), climate.sight('elsewhere', 0)];
+    return [climate.slows('here', 'soil', 0), climate.sight('here', 0), climate.hiding(0), climate.sight('elsewhere', 0), climate.isHarsh('here')];
   };
-  assert.deepEqual(of(false, false), [0, 18, '', 18]);
-  assert.deepEqual(of(true, true), [25, 9, 'here 9', 18]);
+  assert.deepEqual(of(false, false), [0, 18, '', 18, false]);
+  assert.deepEqual(of(true, true), [25, 9, 'here 9', 18, true]);
 });

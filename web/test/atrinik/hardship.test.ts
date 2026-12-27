@@ -92,3 +92,14 @@ test('looking before the server has said how cold one is forgets nothing', () =>
   after.cold(80, 100, true);
   assert.deepEqual(after.around.notes, []);
 });
+
+test('whoever comes back warm is told again what the cold does', () => {
+  const { hardship, cold } = hiker();
+  cold(80, 100);
+  const after = hiker();
+  after.hardship.resume(hardship);
+  // The server leaves it out at the start when there is nothing to say.
+  after.hardship.cold(undefined, true);
+  after.cold(80, 100);
+  assert.equal(after.around.notes.length, 2);
+});
