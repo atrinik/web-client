@@ -1,4 +1,4 @@
-import type { Effect, EffectInput } from '@seraphinastudios/tilewright-render';
+import type { Effect, EffectInput, World } from '@seraphinastudios/tilewright-render';
 import { STOREY, TILE_HEIGHT, TILE_WIDTH } from '../grid.ts';
 import type { MapState } from '../map.ts';
 import { tileKey } from '../map.ts';
@@ -65,13 +65,15 @@ const BESIDE = 3;
 const [HIGH, JOINTS] = [420, 8] as const;
 /** There is always room for so many effects of lightning. */
 const BOLTS = 3 * JOINTS;
+/** They are never taken away for anything else. */
+const BOLT = 1e6;
 
 /**
  * What comes down is drawn in front of everything, also of a roof or a wall that would hide it, since that takes the renderer less time.
- * Only what falls on storeys below the player is behind things, or it would show on the floor of a room upstairs.
- * What lies on the ground or in the air, such as splashes and banks of fog, is always between things.
+ * Only what falls on storeys below the player is between things, or it would show on the floor of a room upstairs.
+ * What lies on the ground or in the air, such as splashes and banks of fog, always is.
  */
-type Part = 'front' | 'behind' | 'lying';
+type Part = 'falling' | 'lying';
 interface Form { readonly kind: Kind; readonly part: Part; readonly step: number; readonly side: number; readonly wind: 0 | 1 | 2; /** One of eight. */ readonly toward: number; readonly density: number; /** Heavy rain and snow blur what is far. */ readonly isHazy: boolean }
 
 /** How far the wind takes something in a second, in tiles. */
@@ -178,7 +180,7 @@ function isFalling(climes: Climes, level: number, { x, y }: { readonly x: number
   return false;
 }
 
-interface Patch { readonly id: number; readonly level: number; readonly look: string; readonly square: string; /** The first to go if there is no room for all have the lowest. */ readonly need: number }
+interface Patch { readonly id: number; readonly level: number; readonly look: string; readonly square: string; /** The first to go if there is no room for all have the lowest. */ need: number; put: Parameters<World['setEffect']>[1] & object }
 
 /**
  * Rain, snow and fog of the areas around the player. Like Classic's `Weather` it is on fixed squares of the map, so it stays where it
@@ -190,7 +192,7 @@ export class Skies {
   readonly #make: (file: EffectInput) => Effect;
   readonly #effects = new Map<string, Effect | undefined>();
   readonly #patches = new Map<string, Patch>();
-  #ending: { readonly id: number; readonly level: number; readonly over: number; readonly need: number }[] = [];
+  #ending: { readonly id: number; readonly level: number; readonly over: number; readonly need: number; readonly isInFront: boolean }[] = [];
   #next = FIRST;
   /** The squares that were looked at last. Without weather nobody needs them, so they are found only once some begins. */
   #squares: () => ReadonlySet<string> = () => new Set();
@@ -238,24 +240,37 @@ export class Skies {
     for (const { key, form, square } of wanted) {
       const { level, x, y } = square;
       const [known, look] = [this.#patches.get(key), lookOf(form)];
-      if (known?.look === look) continue;
+      const isInFront = form.part === 'falling' && level >= state.player.level;
+      if (known?.look === look) {
+        known.need = needOf(form, square);
+        // On the stairs every drop stays where it is.
+        if (known.put.over !== isInFront) this.#world.setEffect(known.id, (known.put = { ...known.put, over: isInFront }));
+        continue;
+      }
       const effect = this.#effect(look, () => formed(form));
       if (known) this.#end(key, known, clock);
       if (!effect) continue;
       const id = this.#next++;
-      this.#patches.set(key, { id, level, look, square: square.key, need: needOf(form, square) });
       const [right, down] = along(form.toward);
       // It starts so far against the wind that it comes down around its square.
       const aside = (DRIFT[form.kind][form.wind] * falls(form.kind, form.step)) / 2;
-      this.#world.setEffect(id, {
-        effect, position: [x + form.side / 2 - right * aside, y + form.side / 2 - down * aside], level, rank: 6, importance: 0, over: form.part === 'front',
+      const put = {
+        effect, position: [x + form.side / 2 - right * aside, y + form.side / 2 - down * aside] as const, level, rank: 6, importance: 0, over: isInFront,
         // With the same seed banks of haze and of fog would lie on each other.
         seed: seedOf(x, y) + (form.part === 'lying' && form.kind !== 'fog' ? 1 : 0),
         // What comes into view has been there all the time. What was in view without it begins now.
         startMillis: this.#isNew || !before().has(square.key) ? 0 : clock,
-      });
+      };
+      this.#patches.set(key, { id, level, look, square: square.key, need: needOf(form, square), put });
+      this.#world.setEffect(id, put);
     }
-    const many = this.count - MOST;
+    // What ends in front of a room that the player is in now cannot go behind it any more.
+    this.#ending = this.#ending.filter(({ id, level, isInFront }) => {
+      const isWrong = isInFront && level < state.player.level;
+      if (isWrong) this.#world.setEffect(id, null);
+      return !isWrong;
+    });
+    const many = this.#patches.size + this.#ending.filter(({ need }) => need < BOLT).length - (MOST - BOLTS);
     if (many > 0) {
       this.#ending.sort((a, b) => a.need - b.need);
       for (const { id } of this.#ending.splice(0, many)) this.#world.setEffect(id, null);
@@ -285,7 +300,7 @@ export class Skies {
         const wind = kind === 'fog' || air.wind < BREEZE ? 0 : air.wind < GALE ? 1 : 2;
         const isHazy = kind !== 'fog' && step > CLEAR && isLow;
         const form = { kind, step, side, wind, toward: wind === 0 ? 0 : Math.round(air.direction / 32) % 8, density } as const;
-        if (kind !== 'fog') found.push({ key: `${kind} ${square.key}`, square, form: { ...form, part: level < state.player.level ? 'behind' : 'front', isHazy: false } });
+        if (kind !== 'fog') found.push({ key: `${kind} ${square.key}`, square, form: { ...form, part: 'falling', isHazy: false } });
         // Flakes make no splashes.
         if (side >= LEAST_LYING && (kind !== 'snow' || isHazy)) found.push({ key: `${kind} lying ${square.key}`, square, form: { ...form, part: 'lying', isHazy } });
       }
@@ -308,7 +323,7 @@ export class Skies {
       const id = this.#next++;
       this.#world.setEffect(id, { effect, ...joint(at), to: joint(at + 1), level, rank: 6, startMillis: clock, seed: luck + at, importance: 1 });
       this.#world.endEffect(id, clock + (effect.lengthMillis ?? 0));
-      this.#ending.push({ id, level, need: Infinity, over: clock + (effect.lengthMillis ?? 0) });
+      this.#ending.push({ id, level, need: BOLT, isInFront: false, over: clock + (effect.lengthMillis ?? 0) });
     }
   }
 
@@ -322,11 +337,11 @@ export class Skies {
   }
 
   /** Lets one stop, softly or at once. */
-  #end(key: string, { id, level, look, need }: Omit<Patch, 'square'>, clock: number, atOnce = false): void {
+  #end(key: string, { id, level, look, need, put }: Omit<Patch, 'square'>, clock: number, atOnce = false): void {
     this.#patches.delete(key);
     if (atOnce) return void this.#world.setEffect(id, null);
     this.#world.endEffect(id, clock);
-    this.#ending.push({ id, level, need, over: clock + (this.#effects.get(look)?.longestLifeMillis ?? 0) });
+    this.#ending.push({ id, level, need, isInFront: put.over === true, over: clock + (this.#effects.get(look)?.longestLifeMillis ?? 0) });
   }
 
   /** Takes away at once what is on levels that are gone: the renderer refuses effects there. */
@@ -356,7 +371,7 @@ export class Skies {
 
 const KINDS = ['rain', 'snow', 'fog'] as const satisfies readonly Kind[];
 /** The higher, the longer it stays when there is no room for all: what falls, then fog, then splashes and haze, and the near ones of each. */
-const needOf = ({ kind, part }: Form, { far }: Square): number => (part !== 'lying' ? 2000 : kind === 'fog' ? 1000 : 0) - far;
+const needOf = ({ kind, part }: Form, { far }: Square): number => (part === 'falling' ? 2000 : kind === 'fog' ? 1000 : 0) - far;
 const lookOf = ({ kind, part, step, side, wind, toward, density, isHazy }: Form): string => `${kind} ${part} ${step} ${side} ${wind} ${toward} ${density} ${isHazy}`;
 
 /** What the air is like around a point of a level: the mean of the areas there. */
