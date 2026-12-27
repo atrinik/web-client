@@ -1,11 +1,15 @@
 import { useSignal, type Signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
+import type { Look } from '../assets/figures.ts';
 import type { Area, Dyeing, Model, Tint } from '../play/dyeing.ts';
 import type { WorldView } from '../play/play.ts';
 
 /** What draws the figures. */
 export interface Drawn { readonly view?: Pick<WorldView, 'pose'> | undefined }
+
+/** Hears what a figure really looks like once it is drawn. */
+export type Seen = (model: Model, look: Look) => void;
 
 /** People face the viewer first. */
 export const FRONT = 4;
@@ -17,9 +21,9 @@ const SHOW_MS = 3000;
 export const Spot = ({ color }: Pick<Tint, 'color'>) => <i class={color ? 'spot' : 'spot none'} style={color && `background:${color}`} aria-hidden="true" />;
 
 /** Somebody as the world draws them, larger. */
-export function Portrait({ play: { view }, model, facing, kind = '' }: { play: Drawn; model: Model; facing: number; kind?: string }) {
+export function Portrait({ play: { view }, model, facing, kind = '', seen }: { play: Drawn; model: Model; facing: number; kind?: string; /** Always the same function. */ seen?: Seen | undefined }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => view?.pose?.(canvas.current!, model, facing), [view, model, facing]);
+  useEffect(() => view?.pose?.(canvas.current!, model, facing, seen && ((look) => seen(model, look))), [view, model, facing, seen]);
   return <canvas ref={canvas} class={kind} width={80} height={104} aria-hidden="true" />;
 }
 
@@ -37,7 +41,7 @@ export function Turn({ facing, children }: { facing: Signal<number>; children?: 
 }
 
 /** The player now and with something else, side by side. A frame stays empty while its figure is not known. `lit` is the same as now, but with an area that stands out while the player points at it. */
-export function Mirror({ play, now, then, caption, lit, facing, children }: { play: Drawn; now: Model | undefined; then: Model | undefined; caption: string; lit?: { readonly area: number; readonly model: Model } | undefined; facing: Signal<number>; children?: ComponentChildren }) {
+export function Mirror({ play, now, then, caption, lit, facing, seen, children }: { play: Drawn; now: Model | undefined; then: Model | undefined; caption: string; lit?: { readonly area: number; readonly model: Model } | undefined; facing: Signal<number>; seen?: Seen; children?: ComponentChildren }) {
   return (
     <div class="mirror">
       <figure>
@@ -48,7 +52,7 @@ export function Mirror({ play, now, then, caption, lit, facing, children }: { pl
         <figcaption>Now</figcaption>
       </figure>
       <figure>
-        <div>{then && <Portrait play={play} model={then} facing={facing.value} />}</div>
+        <div>{then && <Portrait play={play} model={then} facing={facing.value} seen={seen} />}</div>
         <figcaption>{caption}</figcaption>
       </figure>
       <Turn facing={facing}>{children}</Turn>

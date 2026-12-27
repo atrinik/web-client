@@ -66,7 +66,7 @@ the name, and for the own character also from what it wears.
 The page begins with the lists only. The files of a body (`assets/bodies.ts`) come when somebody in sight has it, or when it is among the choices for a look, and its
 pictures as looks need them. Until then a stranger shows nothing for half a second, and then the old picture; at once if the files cannot be loaded, which is tried again after a minute. Whoever takes
 another body goes on in the old one until the new one is there. The game waits for the bodies of those in sight before it begins (`expect`, since others come into the world only with the first frame). In a running game one body is opened in a frame, since that takes several milliseconds.
-A clothes list in `outfits.json` makes a body known. Its name says how it sits and how high the head is, as a `…woman` or like the man (`buildOf`).
+A clothes list in `outfits.json` makes a body known. `bodies.json` says how high the head is and how it sits (`assets/builds.ts`), and a body that is missing there keeps the old pictures.
 Whether somebody walks or runs follows from how fast they come on, not from what a server says.
 
 **What people wear.** `play/worn.ts` reads it from the outfit: each place on the body that others can see has a `slot` there, and its item a picture.
@@ -213,7 +213,7 @@ until something about it changes or a picture of something worn, which was missi
 list, so a new option of a kind that it knows needs no code; other kinds are left out. What nobody has chosen follows from the name and the animation, as before, and so does what this page
 does not know: that is no reason to refuse anybody's look, and a barber leaves it as it is. A choice goes along in `Gear.chosen`, and `Figures.look` makes one object of the same look.
 `play/choosing.ts` is what a window needs, `ui/look.tsx` shows it, for a new character and at a barber, who is a service in the trade window. Trying sends nothing, and
-paying is possible only once the figure looks different. Before there is a game, a small renderer of its own draws the figures (`Studio` in `posing.ts`), also those in the list of characters,
+paying is possible only once the figure looks different, and has shown the chosen hair without a hat (`Choosing.seen` hears it from `pose`). A colour that follows another one, such as that of a beard, is that of the hair until one is chosen. Before there is a game, a small renderer of its own draws the figures (`Studio` in `posing.ts`), also those in the list of characters,
 which wear plain clothes there. It rests while nothing changes. Without it, or once it breaks, one can still choose, by the names, and the list shows the old pictures.
 Options with the same colours share one list, with a button for each of them above it: hair is to have several colours.
 

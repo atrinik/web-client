@@ -50,7 +50,7 @@ function Looks({ play, looks, facing }: { play: Around['play']; looks: Choosing;
   if (!play.view?.pose || looks.choices.length === 0) return <p class="quiet">The pictures for this are not there. Load the page again and come back.</p>;
   return (
     <div class="trial at-barber">
-      <Mirror play={play} now={looks.now} then={looks.then} caption="Then" facing={facing}><Hat hat={looks.hat} /></Mirror>
+      <Mirror play={play} now={looks.now} then={looks.then} caption="Then" facing={facing} seen={looks.seen}><Hat hat={looks.hat} /></Mirror>
       <Choices looks={looks} byName={() => 'as now'} />
       {/* It stays, so that the keyboard does not lose its place. */}
       <button type="button" aria-disabled={!looks.hasPicked} onClick={() => looks.reset()}>As I look now</button>

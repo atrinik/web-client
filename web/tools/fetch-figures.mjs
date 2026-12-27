@@ -7,13 +7,14 @@ import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readBuilds } from '../src/assets/builds.ts';
 import { readChoices } from '../src/assets/choices.ts';
 import { readLooks } from '../src/assets/looks.ts';
 import { credit } from './credits.mjs';
 import { archiveOf } from './release.mjs';
 
-const VERSION = '1.78.0';
-const SHA256 = 'e8688637bf1d0d25a5adfe3661269203bd004c090188025f92b86abfb623d13b';
+const VERSION = '1.80.0';
+const SHA256 = '1cb5eaeb0403b18e144f96db8dad477955a5742d82f84f55d4fd650b1996dd94';
 const art = join(import.meta.dirname, '../public/art');
 const out = join(import.meta.dirname, '../public/figures');
 
@@ -36,8 +37,10 @@ try {
     for (const sheet of figure.sheets) for (const part of ['color', 'guide', 'relief']) if (sheet[part] !== undefined) sheet[part] = named(sheet[part]);
     writeFileSync(join(out, `${body}${size}.json`), JSON.stringify(figure));
   }
-  for (const list of ['outfits.json', 'looks.json', 'choices.json']) cpSync(join(from, list), join(out, list));
-  // The page would show nobody's gear, or nobody's chosen look, with a list that it cannot read.
+  for (const list of ['outfits.json', 'bodies.json', 'looks.json', 'choices.json']) cpSync(join(from, list), join(out, list));
+  // The page would show nobody at all, nobody's gear, or nobody's chosen look, with a list that it cannot read.
+  const builds = readBuilds(JSON.parse(readFileSync(join(out, 'bodies.json'), 'utf8')));
+  for (const body of bodies) if (!builds.has(body)) throw new Error(`nothing about ${body} in bodies.json`);
   readLooks(JSON.parse(readFileSync(join(out, 'looks.json'), 'utf8')));
   readChoices(JSON.parse(readFileSync(join(out, 'choices.json'), 'utf8')), bodies);
 

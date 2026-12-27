@@ -2,8 +2,8 @@ import { FigureLibrary, TilewrightError, type Figure, type FigureLibraryState, t
 import type { Pixels, Sprite } from './art.ts';
 import { TILE_HEIGHT } from '../world/grid.ts';
 import { Bodies } from './bodies.ts';
-import { bodyFor, chosenLook, readChoices, type Choices, type Chosen } from './choices.ts';
-import type { Build } from '../world/poses.ts';
+import { readBuilds, type Build, type Sits } from './builds.ts';
+import { bodyFor, chosenLook, readChoices, shapesOf, type Choices, type Chosen } from './choices.ts';
 import { piecesOf, readLooks, type Gear, type Looks } from './looks.ts';
 
 const FIGURES = 'figures/';
@@ -21,10 +21,6 @@ const PEOPLE: Readonly<Record<string, Body>> = { human_male: 'man', half_elf_mal
 export const bodyOf = (animation: string, chosen?: Chosen, choices?: Choices): Body | undefined =>
   (choices ? bodyFor(choices, animation, chosen)?.body : Object.hasOwn(PEOPLE, animation) ? PEOPLE[animation] : undefined);
 
-/** What holds for all bodies of a kind, such as how they sit. */
-export const buildOf = (body: Body): Build => (body.endsWith('woman') ? 'woman' : 'man');
-/** How high the head is above the feet, in art pixels, whatever is on it. */
-const HEADS = { man: 33, woman: 32 } as const;
 /** The feet are in the middle of the tile, so far above its near corner. */
 export const FEET = TILE_HEIGHT / 2;
 
@@ -63,6 +59,8 @@ export interface Outfits {
 }
 export interface FigureFiles {
   readonly bodies: Bodies;
+  /** How high each body is, and how it sits. */
+  readonly builds: ReadonlyMap<Body, Build>;
   readonly outfits: Outfits;
   /** What worn items look like; missing if the page cannot tell, and then nobody shows any. */
   readonly looks?: Looks;
@@ -87,10 +85,10 @@ export async function figureFiles(page: string, limit = FILES_MS): Promise<Figur
   const wearing = load('looks').then(readLooks).catch((error: unknown) => void console.warn('nobody shows what they wear:', error));
   const listed = load('choices').catch((error: unknown) => void console.warn('nobody shows a chosen look:', error));
   try {
-    const outfits = await load('outfits') as Outfits;
+    const [outfits, builds] = await Promise.all([load('outfits') as Promise<Outfits>, load('bodies').then(readBuilds)]);
     if (outfits.version !== 1) throw new Error(`outfits of version ${outfits.version}`);
-    // Without clothes for it nobody can have a body.
-    const names = Object.keys(outfits.outfits).filter((body) => NAME.test(body) && outfits.outfits[body]!.length > 0);
+    // Nobody can have a body without clothes for it, or one of an unknown height.
+    const names = Object.keys(outfits.outfits).filter((body) => NAME.test(body) && builds.has(body) && outfits.outfits[body]!.length > 0);
     const bodies = new Bodies(names, async (body) => {
       const signal = AbortSignal.timeout(limit);
       const [fine, half] = await Promise.all([load(body, signal), load(`${body}.half`, signal)]);
@@ -98,7 +96,7 @@ export async function figureFiles(page: string, limit = FILES_MS): Promise<Figur
     });
     const [looks, list] = [await wearing, await listed];
     const choices = list === undefined ? undefined : choicesIn(list, names);
-    return { bodies, outfits, base, ...(looks && { looks }), ...(choices && { choices }), sitting: (size, body) => load(`${body}.sit${size === 'half' ? '.half' : ''}`, AbortSignal.timeout(limit)) };
+    return { bodies, builds, outfits, base, ...(looks && { looks }), ...(choices && { choices }), sitting: (size, body) => load(`${body}.sit${size === 'half' ? '.half' : ''}`, AbortSignal.timeout(limit)) };
   } catch (error) {
     console.warn('no new pictures of people:', error);
     return undefined;
@@ -177,20 +175,26 @@ interface FileParts {
   readonly bodies: Readonly<Record<string, { readonly wears?: readonly string[] }>>;
 }
 
-/** The addresses of all pictures of each piece, with those of the piece that stands in for it. */
-function sheetsOf({ shapes, sheets }: FileParts, base: string): ReadonlyMap<string, readonly string[]> {
-  const of = ({ art }: Shape) => Object.values(art).flatMap(({ frames }) => Object.values(frames).flat(2)).flatMap((frame) => (frame ? [frame[0]!] : []));
+/** The addresses of all pictures of each piece, with those of the piece that stands in for it; or only of one action. */
+function sheetsOf({ shapes, sheets }: FileParts, base: string, action?: string): ReadonlyMap<string, readonly string[]> {
+  const of = ({ art }: Shape) => Object.values(art).flatMap(({ frames }) => (action === undefined ? Object.values(frames) : [frames[action] ?? []]).flat(2)).flatMap((frame) => (frame ? [frame[0]!] : []));
   return new Map(Object.entries(shapes).map(([name, shape]) => [name, [...new Set([shape, shape.instead === undefined ? undefined : shapes[shape.instead]].flatMap((each) => (each ? of(each) : [])))]
     .flatMap((at) => [sheets[at]!.color, sheets[at]!.guide]).flatMap((file) => (file === undefined ? [] : [new URL(file, base).href]))]));
 }
 
 const placesOf = ({ shapes }: FileParts): Stock['places'] => new Map(Object.entries(shapes).map(([name, { place }]) => [name, place]));
 
+/** How every picture begins. */
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 async function fetchPicture(address: string, signal: AbortSignal): Promise<Blob> {
   const response = await fetch(address, { signal });
   // A site may answer with a page instead of a picture.
   if (!response.ok || response.headers.get('content-type')?.includes('html')) throw new Error(`no picture, but ${response.status}`);
-  return response.blob();
+  const blob = await response.blob();
+  // The library would leave out what is none, and not tell.
+  const start = new Uint8Array(await blob.slice(0, PNG.length).arrayBuffer());
+  if (PNG.some((byte, at) => start[at] !== byte)) throw new Error('no picture, but something else');
+  return blob;
 }
 
 /** What people do that has pictures of its own; those to walk come with those to stand. */
@@ -210,6 +214,7 @@ export interface FigureOptions {
 /** The pictures of people for one renderer. */
 export class Figures {
   readonly #outfits: Outfits;
+  readonly #builds: ReadonlyMap<Body, Build>;
   readonly #bytes: number;
   readonly #again: number;
   readonly #patience: number;
@@ -248,8 +253,9 @@ export class Figures {
   /** The pictures to stand and walk were there for the body of everybody in sight, or could not be loaded. The game waits for that before it begins, and sets this if that takes too long. */
   opened = false;
 
-  constructor(renderer: TilewrightRenderer, upload: (id: number, pixels: Pixels) => TextureHandle, { bodies, outfits, base, looks, choices, sitting }: FigureFiles, options: FigureOptions = {}) {
+  constructor(renderer: TilewrightRenderer, upload: (id: number, pixels: Pixels) => TextureHandle, { bodies, builds, outfits, base, looks, choices, sitting }: FigureFiles, options: FigureOptions = {}) {
     [this.#files, this.#base, this.#upload] = [bodies, base, upload];
+    this.#builds = builds;
     this.#outfits = outfits;
     this.#looks = looks;
     this.#choices = choices;
@@ -258,13 +264,17 @@ export class Figures {
     const fetchSheet = options.fetchSheet ?? fetchPicture;
     this.#bytes = options.bytes ?? MOST_BYTES;
     this.#sitting = sitting;
+    const shapes = choices ? shapesOf(choices) : [];
     this.#open = (body, file, sheets, more) => {
       // What nobody goes without. The rest is only worn.
       const plain = new Set(['hair', ...outfits.outfits[body]!.flatMap((outfit) => Object.keys(outfit)), ...file.bodies[body]?.wears ?? []].flatMap((name) => sheets.get(name) ?? []));
       const worn = new Set([...sheets.values()].flat().filter((address) => !plain.has(address)));
+      // Of those, a window shows people who stand. The library asks for the others again only once somebody does that.
+      const standing = shapes.length > 0 ? sheetsOf(file, base, 'idle') : undefined;
+      const chosen = new Set(shapes.flatMap((name) => standing?.get(name) ?? []));
       return new FigureLibrary(renderer, file, {
         ...more, base, outline: OUTLINE,
-        fetchSheet: (address, signal) => (worn.has(address) ? this.#insist(fetchSheet, address, signal) : fetchSheet(address, signal)),
+        fetchSheet: (address, signal) => (worn.has(address) ? this.#insist(fetchSheet, address, signal) : chosen.has(address) ? this.#heed(fetchSheet, address, signal) : fetchSheet(address, signal)),
       });
     };
   }
@@ -434,6 +444,22 @@ export class Figures {
     return this.#same({ ...plain, parts: [...plain.parts!.filter(({ shape }) => !taken.has(places.get(shape))), ...pieces] });
   }
 
+  /** Loads a picture that everybody needs and that can be chosen as well, such as that of plain hair, and keeps in mind whether that works. The library asks again by itself. */
+  async #heed(fetchSheet: NonNullable<FigureOptions['fetchSheet']>, address: string, signal: AbortSignal): Promise<Blob> {
+    try {
+      const blob = await fetchSheet(address, signal);
+      if (this.#lost.delete(address)) this.version += 1;
+      return blob;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!this.#lost.has(address)) {
+        this.#lost.add(address);
+        this.version += 1;
+      }
+      throw error;
+    }
+  }
+
   /** Loads a picture of something worn, however often it takes. The library would leave the thing out meanwhile, and what was under it is gone. */
   async #insist(fetchSheet: NonNullable<FigureOptions['fetchSheet']>, address: string, signal: AbortSignal): Promise<Blob> {
     for (let wait = this.#again; ; wait = Math.min(MOST_AGAIN_MS, wait * 2)) {
@@ -460,11 +486,14 @@ export class Figures {
     }
   }
 
+  /** How a body sits that somebody has. */
+  sits(body: Body): Sits { return this.#builds.get(body)!.sits; }
+
   /** A clear picture, as high as people of this body are above the near corner of their tile. */
   still(body: Body): Sprite {
     let still = this.#stills.get(body);
     if (!still) {
-      const [width, height] = [8, HEADS[buildOf(body)] + FEET];
+      const [width, height] = [8, this.#builds.get(body)!.head + FEET];
       still = { texture: this.#upload(FIRST - 1 - this.#stills.size, { width, height, rgba: new Uint8Array(width * height * 4) }), frame: { x: 0, y: 0, width, height } };
       this.#stills.set(body, still);
     }

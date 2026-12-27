@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import type { TilewrightRenderer } from '@seraphinastudios/tilewright-render';
 import type { Model } from '../src/play/dyeing.ts';
+import { readChoices } from '../src/assets/choices.ts';
 import { Studio } from '../src/posing.ts';
-import { FILES, SHEET } from './fake-figures.ts';
+import { bodiesOf, BODY_FILES, CHOICES_FILE, FILES, SHEET } from './fake-figures.ts';
 
 const INGO: Model = { body: 'man', name: 'Ingo', gear: { parts: [], conditions: [] }, shoots: false };
 
@@ -37,7 +38,7 @@ function studio(t: TestContext) {
   t.after(() => one.close());
   const painted = { times: 0 };
   const canvas = { getContext: () => ({ putImageData: () => { painted.times += 1; } }) } as unknown as HTMLCanvasElement;
-  const until = async (what: string, holds: () => boolean) => { for (let i = 0; !holds(); i += 1) { assert.ok(i < 2000, what); await new Promise((done) => setTimeout(done, 1)); } };
+  const until = async (what: string, holds: () => boolean, tries = 2000) => { for (let i = 0; !holds(); i += 1) { assert.ok(i < tries, what); await new Promise((done) => setTimeout(done, 1)); } };
   return { one, told, renderer, painted, canvas, until, late: (promise: Promise<void>) => { arrives = promise; } };
 }
 
@@ -98,4 +99,33 @@ test('nobody hears of a studio that was closed while it opened or drew', async (
   read();
   await new Promise((done) => setTimeout(done, 5));
   assert.deepEqual([told, painted.times], [['ready'], 0]);
+});
+
+test('a studio tells what somebody really looks like, so without hair that cannot be loaded', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const gone = () => Promise.reject(new Error('gone'));
+  const junk = async () => new Response('something else', { headers: { 'content-type': 'image/png' } });
+  // The cloak stands for hair of its own. With `parted` the plain hair has its pictures, and those are of a style as well.
+  const parted = (body: 'man' | 'woman') => {
+    const of = (size: 'fine' | 'half') => { const file = BODY_FILES[body][size] as { shapes: Record<string, object> }; const hair = { ...file.shapes['cloak'], place: 'hair' }; return { ...file, shapes: { ...file.shapes, hair, hair_parted: hair } }; };
+    return { fine: of('fine'), half: of('half') };
+  };
+  const bodies = bodiesOf({ man: parted('man'), woman: parted('woman') });
+  for (const [shape, answer] of [['cloak', gone], ['cloak', junk], ['hair_parted', gone]] as const) {
+    const { one, canvas, until } = studio(t);
+    let fails = true;
+    globalThis.fetch = async (address) => (fails && String(address).includes('.cloak.') ? answer() : new Response(SHEET));
+    const list = structuredClone(CHOICES_FILE) as any;
+    list.options[3].values[0].shape = shape;
+    await one.open({ ...FILES, ...(shape === 'hair_parted' && { bodies }), choices: readChoices(list, FILES.bodies.names) });
+    const seen: boolean[] = [];
+    one.pose(canvas, { ...INGO, gear: { ...INGO.gear, chosen: { people: 1, pairs: [4, 1] } } }, 4, ({ parts }) => seen.push(parts!.some((part) => part.shape === shape)));
+    await until(`a picture without ${shape}`, () => seen.length > 0);
+    assert.ok(!seen.includes(true), `${shape} is not there`);
+    fails = false;
+    // It is asked for again after five seconds. For plain hair the library does that, but only for a figure that is still to be drawn, so when the style is picked again.
+    if (answer !== junk) { one.close(); continue; }
+    await until('the right one', () => seen.at(-1) === true, 9000);
+    one.close();
+  }
 });
