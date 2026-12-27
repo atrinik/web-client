@@ -46,6 +46,42 @@ test('nothing falls under a roof, and nothing at all without weather', () => {
   assert.ok(shown().every(({ position: [x] }) => x < 1));
 });
 
+test('while nothing falls nobody asks for roofs, and then only once for each tile', () => {
+  const { skies, shown } = start();
+  let asked: string[] = [];
+  const climes = (its: Partial<Air>) => everywhere(its, (level, x, y) => (asked.push(`${level} ${x} ${y}`), x === 3));
+  const frame = (x: number, its: Partial<Air>, clock: number) => skies.frame(place(x), () => true, climes(its), clock, 'all');
+  for (let x = 0; x < 5; x += 1) frame(x, { rain: 2, wind: 90 }, 1000 + x * 100);
+  assert.deepEqual(asked, []);
+  frame(4, { rain: 60 }, 2000);
+  assert.ok(shown().length > 0 && shown().every(({ startMillis }) => startMillis === 2000), 'it begins now where the player has walked meanwhile');
+  asked = [];
+  frame(5, { rain: 60 }, 3000);
+  assert.ok(asked.length > 0);
+  assert.equal(new Set(asked).size, asked.length);
+});
+
+test('weather that is only at the edge of what the player sees is found', () => {
+  const [rains, none] = [air({ rain: 90 }), air({})];
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) for (let from = 0; from <= 50; from += 1) {
+    const climes: Climes = { air: (_, x, y) => (x * dx + y * dy >= from ? rains : none), isDry: () => false };
+    const { skies, shown } = start();
+    skies.frame(place(), () => true, climes, 1000, 'all');
+    // What each square has on average, asked for without looking first whether anything falls.
+    const around = surroundings(climes, 0);
+    let expected = false;
+    for (let y = -20; y <= 28; y += 8) for (let x = -20; x <= 28; x += 8) expected ||= (around(x, y)?.rain ?? 0) >= 3;
+    if (expected) assert.ok(shown().length > 0, `${dx} ${dy} ${from}`);
+  }
+});
+
+test('weather that only an upper level has is found', () => {
+  const { skies, shown } = start();
+  const [rains, none] = [air({ rain: 60 }), air({})];
+  skies.frame(place(3, [0, 1]), () => true, { air: (level) => (level === 1 ? rains : none), isDry: () => false }, 1000, 'all');
+  assert.ok(shown().length > 0 && shown().every(({ level }) => level === 1));
+});
+
 test('in a new place it has always rained, and what begins in view begins now', () => {
   const { shown, frame, going } = start();
   frame(place(), everywhere({ rain: 60 }), 5000);
