@@ -39,6 +39,8 @@ const TICK_MS = 125;
 const LAYER_KINDS = 7;
 /** The occluder bits of a floor and a roof. */
 const COVERS = 6;
+/** So many objects of storeys that come into view are drawn in a frame: more would not fit into one at the smallest zoom. */
+const STOREYS = 80;
 /** The second copy of a half-height wall stands this much higher; window walls are as tall as both. */
 const HALF_WALL = 24;
 /** Floors and masks as tall as this lie on the ground with the grass, reeds or railings in them; what is taller, such as rock, stands there. */
@@ -270,6 +272,8 @@ export class Scene implements Drawn {
   /** Whether the next frame has new land or new light to draw, and for how many frames on end the time of day has waited for that. */
   #isBusy = false;
   #waited = 0;
+  /** Whether the light of a storey's return is in this frame. */
+  #isFirst = false;
   #next = 1;
 
   constructor(world: World, art: Sprites, animations: readonly AnimationEntry[], cover: Cover, mason: Mason, figures?: Figures) {
@@ -583,6 +587,11 @@ export class Scene implements Drawn {
     return head;
   }
 
+  /** Tiles of storeys above that have just come into view and are not drawn yet, by level. */
+  readonly #coming = new Map<number, Set<number>>();
+  /** The same in the order they are drawn, if that is known. */
+  #queue: [level: number, key: number][] | undefined;
+
   /** How much of the world shows, in art pixels. */
   screen: Size = [Infinity, Infinity];
 
@@ -625,6 +634,8 @@ export class Scene implements Drawn {
     const { player } = state;
     const top = this.#highest(state);
     const moved = before?.player.level !== player.level || top !== this.#top;
+    const returns = !update.reset && before !== undefined && before.player.level === player.level && before.ground === state.ground;
+    const rises = returns && top > this.#top;
     this.#top = top;
     // Storeys stand on the ground, also where only a whole map that has just come tells how high that is.
     const { version } = this.#cover;
@@ -643,8 +654,11 @@ export class Scene implements Drawn {
     };
     for (const level of this.#tiles.keys()) if (!state.levels.has(level)) mark(level, this.#tiles.get(level)!.keys());
     for (const [level, tiles] of state.levels) {
-      mark(level, everything ? tiles.keys() : (update.changed.get(level) ?? []));
-      if (everything && this.#tiles.has(level)) mark(level, this.#tiles.get(level)!.keys());
+      // Whole storeys that come into view are drawn from the player outwards, some in each frame.
+      if (returns && level > player.level && this.shows(level) && (rises || !before.levels.has(level))) this.#await(level, tiles.keys());
+      // What is above the player makes no difference to what is not.
+      mark(level, everything && !(returns && level <= player.level) ? tiles.keys() : (update.changed.get(level) ?? []));
+      if (everything && !(returns && level <= player.level) && this.#tiles.has(level)) mark(level, this.#tiles.get(level)!.keys());
       if (!everything && level > (state.ground ?? 0)) mark(level, rests ? tiles.keys() : learned);
     }
     // Knowing more of the ground may lift tiles far from there.
@@ -652,6 +666,13 @@ export class Scene implements Drawn {
     const other = [...new Set([...guessed.keys(), ...this.#guessed.keys()])].filter((key) => guessed.get(key) !== this.#guessed.get(key));
     this.#guessed = guessed;
     if (other.length > 0) for (const [level, tiles] of state.levels) if (level > (state.ground ?? 0)) mark(level, other.filter((key) => tiles.has(key)));
+    for (const [level, keys] of this.#coming) {
+      const tiles = this.#shown(level);
+      for (const key of keys) if (!tiles?.has(key)) keys.delete(key);
+      if (keys.size === 0) this.#coming.delete(level);
+      for (const key of keys) dirty.get(level)?.delete(key);
+    }
+    this.#queue = undefined;
     // A tab in the background draws no frames, but what went meanwhile is gone.
     this.#fades.frame(now);
     const ownBefore = this.#own?.object;
@@ -692,7 +713,39 @@ export class Scene implements Drawn {
     }
     // Where all is new, the frame is a long one anyway, and nobody is to see the light of another time first.
     if (!isLit && !everything) this.#isBusy = true;
+    if (rises) this.#isFirst = true;
     this.#world.setCutaway({ tile: [state.player.x, state.player.y], level: state.player.level });
+  }
+
+  /** Leaves tiles of a storey for the next frames, except for those that are drawn. */
+  #await(level: number, keys: Iterable<number>): void {
+    const drawn = this.#tiles.get(level);
+    const coming = this.#coming.get(level) ?? new Set<number>();
+    for (const key of keys) if (!drawn?.has(key)) coming.add(key);
+    if (coming.size > 0) this.#coming.set(level, coming);
+  }
+
+  /** Draws some of the storeys that have come into view: the nearest first, and what a roof hides last. */
+  #arrive(now: number): void {
+    if (this.#coming.size === 0) return;
+    const { levels, player } = this.#state!;
+    if (!this.#queue) {
+      const far = (key: number) => Math.max(Math.abs(tileX(key) - player.x), Math.abs(tileY(key) - player.y));
+      const inside = (level: number, key: number) => [...levels.get(level)!.get(key)!.objects.values()].some((object) => object.layer % LAYER_KINDS === LayerKind.LIVING || isItem(object));
+      const all = [...this.#coming].flatMap(([level, keys]) => [...keys].map((key) => ({ level, key, late: inside(level, key), far: far(key) })));
+      // Backwards, as they are taken from its end.
+      this.#queue = all.sort((a, b) => Number(b.late) - Number(a.late) || b.far - a.far || a.level - b.level).map(({ level, key }) => [level, key]);
+    }
+    const dirty = new Map<number, Set<number>>();
+    for (let left = STOREYS; left > 0 && this.#queue.length > 0;) {
+      const [level, key] = this.#queue.pop()!;
+      left -= levels.get(level)!.get(key)!.objects.size;
+      dirty.set(level, (dirty.get(level) ?? new Set<number>()).add(key));
+      this.#coming.get(level)!.delete(key);
+      if (this.#coming.get(level)!.size === 0) this.#coming.delete(level);
+    }
+    this.#draw(dirty, now);
+    this.#isStale = true;
   }
 
   #light(): void {
@@ -715,7 +768,7 @@ export class Scene implements Drawn {
     if (this.#state === undefined) return;
     this.#fit();
     if (this.#waiting.size > 0) {
-      const dirty = new Map(this.#waiting);
+      const dirty = new Map([...this.#waiting].map(([level, keys]) => [level, new Set([...keys].filter((key) => !this.#coming.get(level)?.has(key)))]));
       this.#waiting.clear();
       this.#draw(dirty, now, true);
     }
@@ -865,12 +918,15 @@ export class Scene implements Drawn {
   frame(now: number, live?: Live, others?: readonly Figure[], zoom = 1): readonly [number, number] {
     const state = this.#state;
     if (state === undefined) return [0, 0];
-    this.#isBusy = false;
+    const busy = this.#isBusy || this.#isFirst;
+    [this.#isBusy, this.#isFirst] = [false, false];
     const own = this.#actors.get('self');
     const { x, y, off: [dx, dy] = MIDDLE } = state.player;
     // Far away after steps without frames, as in a background tab.
     const isAway = Math.max(Math.abs(x - this.#litAt[0]), Math.abs(y - this.#litAt[1])) > AWAY;
-    if (this.#unlit > 0 && ((this.#unlit -= 1) === 0 || isAway)) this.#light();
+    if (this.#unlit > 0) {
+      if ((this.#unlit -= 1) === 0 || isAway) this.#light();
+    } else if (!busy) this.#arrive(now);
     const at = live ? this.#follow(live, now) : own ? this.#at(own, now) : { x: x + dx, y: y + dy, height: this.#height(state.player.level, state.player.x, state.player.y) + state.player.level * STOREY };
     this.#lighting.frame(now, at.x + 0.5, at.y + 0.5);
     // The camera looks at the flat ground, so it climbs with the player.
@@ -907,7 +963,8 @@ export class Scene implements Drawn {
       if (level !== 0) this.#world.setLevel(level, null);
     }
     for (const [level, surfaces] of this.#surfaces) for (const surface of surfaces) this.#world.setSurface(level, surface, null);
-    for (const map of [this.#surfaces, this.#shadows, this.#tiles, this.#placed, this.#upper, this.#roofed, this.#rocky, this.#hung, this.#actors, this.#figures, this.#waiting, this.#ground, this.#lying, this.#revealed, this.#before, this.#large]) map.clear();
+    for (const map of [this.#surfaces, this.#shadows, this.#tiles, this.#placed, this.#upper, this.#roofed, this.#rocky, this.#hung, this.#actors, this.#figures, this.#waiting, this.#ground, this.#lying, this.#revealed, this.#before, this.#large, this.#coming]) map.clear();
+    this.#queue = undefined;
     this.#buildings.clear();
     this.#mason.materials?.forget();
     this.#levels.clear();
