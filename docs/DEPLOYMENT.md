@@ -48,7 +48,7 @@ beside it. Raise the version and the hash there for new art; the page asks the
 server for pictures it does not have.
 
 `web/tools/fetch-figures.mjs` gets the pictures of people from a pinned content
-release in the same way, for each body that has clothes in `outfits.json`, with the lists of what worn items look like and of what can be chosen for a look, and adds their
+release in the same way, for each body that has a folder there, with the lists of what worn items look like and of what can be chosen for a look, and adds their
 credits to `/art/credits.txt`.
 
 It gets the pictures of stone, wood and roofs, and the table that says what the pictures

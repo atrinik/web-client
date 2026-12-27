@@ -350,6 +350,9 @@ export class Scene implements Drawn {
     if (this.#state) this.#hidden.frame(zoom, [this.#state.player.x, this.#state.player.y]);
   }
 
+  /** Has the pictures loaded that others need who are to show as soon as the game begins. */
+  expect(others: readonly Figure[], zoom: number): void { this.#people?.expect(others.map(({ object }) => object), zoom); }
+
   /** The same by the numbers of what is drawn. */
   #seated(seats: ReadonlyMap<number, Posture>): ReadonlyMap<number, Posture> {
     const drawn = new Map<number, Posture>();

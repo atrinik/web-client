@@ -25,6 +25,8 @@ const STRIKE_MS = 63;
 const [PATIENCE_MS, OWN_PATIENCE_MS] = [3000, 100];
 /** Whoever comes into sight shows plain clothes if the pictures of what they wear take longer than this. */
 const PLAIN_MS = 500;
+/** Whoever has a body whose pictures are not there yet shows the old one after this. On a fast line nobody sees that. */
+const ABSENT_MS = 500;
 /** For how long others may show their last picture while the right one is not there yet. Most come in the next frame. */
 const LATE_MS = 150;
 /** Whoever is so many tiles away at once did not walk. Slow devices draw five frames a second, and people go more than a tile in between. */
@@ -98,7 +100,9 @@ interface Person {
   /** When the strike that shows ends. */
   until: number;
   seat: Seat | undefined;
+  /** For how long they have been waiting for a picture since those of their body are there, and for how long for these. */
   waited: number;
+  absent: number;
   /** What the world shows of them: a strip at one of its moments, the old picture, or nothing. */
   shows: FigureStrip | 'old' | 'nothing';
   moment: number;
@@ -169,7 +173,7 @@ export class People {
       const look = isOwn || !now.gear ? plain : this.#figures.dressed(size, plain, now.gear, now.shoots);
       person = {
         ...now, plain, look, size, worn: this.#figures.wear(size, look), before: undefined, spare: undefined, late: 0, known: undefined, changing: 0, tries: [], x: NaN, y: NaN, way: 0, step: (input.id * 0.618) % 1, stood: Infinity,
-        pace: 0, moved: 0, come: 0, runs: false, jumps: false, until: 0, seat: undefined, waited: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(plain),
+        pace: 0, moved: 0, come: 0, runs: false, jumps: false, until: 0, seat: undefined, waited: 0, absent: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(plain),
       };
       // It goes on with what it had on, also if it was just changing.
       if (own) Object.assign(person, { look: own.look, size: own.size, tries: own.tries, worn: this.#again(own.worn), before: own.before && this.#again(own.before), seat: own.seat });
@@ -182,6 +186,14 @@ export class People {
     const look = this.#lookOf(person);
     if (person.look !== look) this.#change(person, look, person.size);
     return { ...rest, ...person.picture };
+  }
+
+  /** Tells of others who are to show as soon as the game begins. */
+  expect(others: Iterable<MapObject>, zoom: number): void {
+    for (const object of others) {
+      const body = this.#body(object);
+      if (body !== undefined) this.#figures.expect(sizeOf(zoom), body);
+    }
   }
 
   /** Tells where somebody is, between tiles as well. Objects that are none of the new people may be told of, too. */
@@ -267,7 +279,7 @@ export class People {
   frame(clock: number, zoom: number, hold: (id: number) => void, gear?: Gear, shoots = false, seats?: ReadonlyMap<number, Posture>): void {
     const passed = Math.max(0, Math.min(FRAME_MS, clock - this.#clock));
     this.#clock = clock;
-    this.#size = zoom <= 1 ? 'half' : 'fine';
+    this.#size = sizeOf(zoom);
     [this.#gear, this.#shoots] = [gear, shoots];
     this.#figures.work(this.#size, this.dressing);
     const isNews = this.#figures.version !== this.#version;
@@ -297,7 +309,16 @@ export class People {
       const length = runs ? Math.min(stride, Math.max(GAITS.walk.stride, (person.pace * LONGEST_MS) / 1000)) : stride;
       person.step = (person.step + Math.min(person.way / length, passed / round)) % 1;
       person.way = 0;
-      const strip = this.#strip(person, clock, passed);
+      // Without the files of the body nothing is known of what is worn either.
+      if (!person.worn.wardrobe.library && !person.before) {
+        if (this.#wait(id, person, passed)) continue;
+        this.pending += 1;
+        hold(id);
+        continue;
+      }
+      let strip = this.#strip(person, clock, passed);
+      // Its body came late, and what it wears is only a moment behind.
+      if (person === this.#own && person.absent > 0 && person.tries.length > 0 && person.waited < PLAIN_MS) strip = undefined;
       if (person !== this.#own) this.#help(person, passed, strip !== undefined);
       const posture = seats?.get(id);
       const sits = this.#sit(person, posture, clock, passed);
@@ -308,7 +329,7 @@ export class People {
         hold(id);
       }
     }
-    if (!this.#figures.opened) this.pending += 1;
+    if (this.#figures.isOpening) this.pending += 1;
   }
 
   /** How much lower the head of somebody is who sits, in art pixels. */
@@ -317,9 +338,9 @@ export class People {
     return seat && seat.way.length > 0 ? LOWER[buildOf(look!.body)] * Math.min(1, seat.down / seat.way.length) * zoom![1] : 0;
   }
 
-  /** Whether somebody who has just come into sight sits already, and shows as soon as there are pictures of that. */
+  /** Whether somebody who has just come into sight, or was in the old picture, sits already, and shows as soon as there are pictures of that. */
   #isSeatComing(person: Person, { seated, tick }: Posture, passed: number): boolean {
-    if (person.isOwn || person.shows !== 'nothing' || tick < seated || person.waited + passed >= SEAT_MS) return false;
+    if (person.isOwn || typeof person.shows === 'object' || tick < seated || person.waited + passed >= SEAT_MS) return false;
     return this.#figures.seats(person.size, person.look);
   }
 
@@ -400,8 +421,8 @@ export class People {
   #help(person: Person, passed: number, isThere: boolean): void {
     const { before, worn, look, plain, size } = person;
     if (!before) {
-      // Better in plain clothes, and with the hair of the body, than not at all.
-      if (isThere || !worn.wardrobe.library || person.waited < PLAIN_MS) return;
+      // Better in plain clothes, and with the hair of the body, than not at all. The old picture stays until the right one is there.
+      if (isThere || person.shows === 'old' || person.waited < PLAIN_MS) return;
       const bare = this.#figures.bare(plain.body, person.name, person.gear?.chosen);
       if (look !== bare) Object.assign(person, { before: this.#figures.wear(size, bare), changing: 0 });
       return;
@@ -487,7 +508,7 @@ export class People {
   #play(id: number, person: Person, strip: FigureStrip, clock: number, only?: number): void {
     const { frames } = strip.animation;
     const count = frames.length;
-    person.waited = 0;
+    [person.waited, person.absent] = [0, 0];
     let moment = 0;
     const steps = strip.action === 'walk' || strip.action === 'run';
     if (only !== undefined) moment = only;
@@ -511,8 +532,10 @@ export class People {
 
   /** Whoever has no new picture for too long shows the old one. Returns whether anything shows. */
   #wait(id: number, person: Person, passed: number): boolean {
-    if (this.#figures.opened) person.waited += passed;
-    const isLate = person.shows === 'old' || person.worn.wardrobe.failed || person.waited >= (person.isOwn && person.worn.wardrobe.stands ? OWN_PATIENCE_MS : PATIENCE_MS);
+    const { stands, failed } = person.worn.wardrobe;
+    if (this.#figures.opened) person[stands ? 'waited' : 'absent'] += passed;
+    // The own character is not in a hurry if its body has only just come.
+    const isLate = person.shows === 'old' || failed || person.absent >= ABSENT_MS || person.waited >= (person.isOwn && person.absent === 0 ? OWN_PATIENCE_MS : PATIENCE_MS);
     if (person.shows === 'old' && !person.again) return true;
     const animation = isLate ? person.old() : undefined;
     if (animation) this.#show(id, person, 'old', { animation, scale: person.zoom });
@@ -532,5 +555,6 @@ export class People {
   }
 }
 
+const sizeOf = (zoom: number): Size => (zoom <= 1 ? 'half' : 'fine');
 /** How far into a loop of this length its clock has to begin for a round to end at `end`. */
 const until = (end: number, length: number): number => (length - (end % length)) % length;

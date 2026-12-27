@@ -37,6 +37,13 @@ export class Bodies {
     return this.#missing.has(body) || !this.names.includes(body);
   }
 
+  /** They say something else than they should, so there is no use in asking for them again. */
+  spoil(body: Body): void {
+    this.#there.delete(body);
+    this.#missing.set(body, Infinity);
+    this.#news.value += 1;
+  }
+
   async #bring(body: Body): Promise<void> {
     if (this.#coming.has(body) || !this.names.includes(body) || performance.now() - (this.#missing.get(body) ?? -Infinity) < AGAIN_MS) return;
     this.#coming.add(body);

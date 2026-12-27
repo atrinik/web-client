@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
-import type { World } from '@seraphinastudios/tilewright-render';
+import type { World, TilewrightRenderer } from '@seraphinastudios/tilewright-render';
 import { bodiesOf, BODY_FILES, CHOICES_FILE, COLOURS, fakeFigures, FEET_AT, FILES, LOOKS_FILE, OLD_AND_NEW, OLDER, OUTFITS, SITTING, WIDTH, WOMAN_SITS } from './fake-figures.ts';
 import { FakeWorld, type Any } from './fake-world.ts';
 import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
@@ -13,6 +13,7 @@ import { Cover } from '../src/world/cover.ts';
 import { tileKey, type MapObject, type MapState, type Tile } from '../src/world/map.ts';
 import { MOST_LINES } from '../src/world/hidden.ts';
 import { Scene } from '../src/world/scene.ts';
+import { Poses } from '../src/posing.ts';
 import { restAt, type Posture } from '../src/world/poses.ts';
 import { OWN_SIGN } from '../src/world/signs.ts';
 import type { Figure, Live } from '../src/world/source.ts';
@@ -1549,7 +1550,7 @@ function arriving() {
 /** The libraries of the pictures that show, by the place of who shows them. */
 const libraries = (people: readonly Any[]) => Object.fromEntries(people.map(({ tile, animation }) => [tile[0], animation.frames[0].texture.id < 900 ? 'old' : animation.frames[0].texture.id < 1_000_000 ? 'nothing' : Math.floor(animation.frames[0].texture.id / 1_000_000)]));
 
-test('the files of a body are asked for when somebody has it, who shows nothing until they are there, or the old picture after three seconds', async () => {
+test('the files of a body are asked for when somebody has it, who shows nothing at first, and the old picture after half a second', async () => {
   const { files, asked, answers } = arriving();
   const scene = start(undefined, files(false));
   scene.show(place(INGO()));
@@ -1557,9 +1558,9 @@ test('the files of a body are asked for when somebody has it, who shows nothing 
   assert.deepEqual([asked, Object.keys(scene.figures.state().fine), scene.asked.some((name) => name.startsWith('woman'))], [[], ['man'], false]);
   const ingrid = [other(1, somebody('human_female', { name: 'Ingrid', gear: gearOf(PLATE) }))];
   const go = async (frames: number) => { for (let i = 0; i < frames; i += 1) { scene.frame(ingrid); if (i % 10 === 0) await pause(); } };
-  await go(100);
+  await go(25);
   assert.deepEqual([asked, libraries(scene.people()), scene.scene.pending], [['woman'], { 0: 1, 2: 'nothing' }, 1]);
-  await go(120);
+  await go(20);
   assert.deepEqual(libraries(scene.people()), { 0: 1, 2: 'old' });
   answers.get('woman')!.done(BODY_FILES.woman);
   await pause();
@@ -1637,7 +1638,8 @@ test('a body that only the lists know shows like the others, also sitting, and i
   const scene = start(undefined, files(true));
   scene.show(place());
   await scene.settle([]);
-  assert.equal(scene.figures.opened, true, 'nobody is there to wait for');
+  assert.equal(scene.scene.pending, 0, 'nobody is there to wait for');
+  scene.figures.opened = true;
   const all = [other(1, somebody('human_male', { name: 'Borin' })), other(2, somebody('human_female', { name: 'Ingrid' }), 3, 3)];
   scene.frame(all);
   assert.deepEqual(asked.sort(), ['dwarf_man', 'woman']);
@@ -1651,4 +1653,100 @@ test('a body that only the lists know shows like the others, also sitting, and i
   assert.equal(opened(), 2);
   await scene.settle(all);
   assert.deepEqual(libraries(scene.people()), { 2: 3, 3: 2 });
+});
+
+/** What one person shows in each frame, without repeats. `each` is told of every frame. */
+async function film(scene: ReturnType<typeof start>, column: number, frames: number, others: readonly Figure[], each: (frame: number) => void, zoom = (_: number) => 2): Promise<string[]> {
+  const shown: string[] = [];
+  for (let i = 0; i < frames; i += 1) {
+    each(i);
+    scene.frame(others, { zoom: zoom(i) });
+    const shows = libraries(scene.people())[column];
+    const now = typeof shows === 'number' ? `${shows} ${seen(scene, column).worn}` : `${shows}`;
+    if (shown.at(-1) !== now) shown.push(now);
+    await pause();
+  }
+  return shown;
+}
+
+test('the bodies of others are asked for before the game begins, although they come into the world with its first frame', async () => {
+  const { files, asked, answers } = arriving();
+  const scene = start(undefined, files(false));
+  scene.show(place(INGO()));
+  const others = [other(1, somebody('human_female', { name: 'Ingrid' }))];
+  const look = async (times: number) => { for (let i = 0; i < times; i += 1) { scene.scene.expect(others, 2); scene.scene.dress(i * 16, 2); await pause(); } };
+  await look(100);
+  assert.deepEqual([asked, scene.figures.opened, scene.scene.pending > 0], [['woman'], false, true]);
+  answers.get('woman')!.done(BODY_FILES.woman);
+  await look(20);
+  assert.deepEqual([scene.figures.opened, scene.scene.pending], [true, 0]);
+  assert.ok(['2', 'nothing,2'].includes((await film(scene, 2, 3, others, () => {})).join().replaceAll(' ', '')), 'as soon as a picture is put together');
+});
+
+test('as long as nobody is known the pictures are not taken for ready', () => {
+  const scene = start(undefined, arriving().files(false));
+  scene.scene.dress(0, 2);
+  assert.deepEqual([scene.figures.opened, scene.scene.pending], [false, 0]);
+});
+
+test('time that went by without the files of a body does not count as patience for what is worn', async () => {
+  for (const [at, first] of [[3, ['nothing']], [40, ['nothing', 'old']]] as const) for (const isOwn of [false, true]) {
+    const { files, answers } = arriving();
+    const scene = start(undefined, files(false));
+    scene.show(place());
+    scene.frame([]);
+    scene.figures.opened = true;
+    if (isOwn) scene.show(place({ '0,0': somebody('human_female', { name: 'Ingrid', gear: STEEL }) }), true);
+    scene.rules.waits = (name) => name.includes('plate');
+    const others = isOwn ? [] : [other(1, somebody('human_female', { name: 'Ingrid', gear: STEEL }))];
+    const shown = await film(scene, isOwn ? 0 : 2, 120, others, (frame) => {
+      if (frame === at) answers.get('woman')!.done(BODY_FILES.woman);
+      if (frame === at + 20) scene.rules.waits = () => false;
+    });
+    assert.deepEqual(shown, [...first, '2 steel'], `${isOwn ? 'own' : 'other'}, files after ${at} frames`);
+  }
+});
+
+test('whoever sits shows in what they wear only once all files of the body are there, and does not stand up first', async () => {
+  const { files, answers } = arriving();
+  const scene = start(undefined, files(false));
+  scene.show(place(INGO()));
+  await scene.settle([]);
+  scene.own.seats = new Map([[1, sitting(200, 'Ingrid')]]);
+  scene.rules.waits = (name) => name.includes('sit');
+  const shown = await film(scene, 2, 160, [other(1, somebody('human_female', { name: 'Ingrid', gear: STEEL }))], (frame) => {
+    if (frame === 70) answers.get('woman')!.done(BODY_FILES.woman);
+    if (frame === 80) scene.rules.waits = () => false;
+  });
+  assert.deepEqual(shown, ['nothing', 'old', '8 steel']);
+});
+
+test('one bad file of a body undresses nobody', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  for (const [half, shows] of [['<!doctype html>', ['nothing', 'old']], [{ shapes: {}, sheets: [] }, ['nothing', '2 steel']]] as const) {
+    const { files, answers } = arriving();
+    const scene = start(undefined, files(false));
+    scene.show(place(INGO()));
+    await scene.settle([]);
+    const shown = await film(scene, 2, 200, [other(1, somebody('human_female', { name: 'Ingrid', gear: STEEL }))], (frame) => {
+      if (frame === 5) answers.get('woman')!.done({ fine: BODY_FILES.woman.fine, half });
+    }, (frame) => (frame >= 80 && frame < 140 ? 1 : 2));
+    assert.deepEqual(shown, shows);
+  }
+});
+
+test('a portrait of a body whose files are bad counts as drawn, so that nobody waits for it', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  const { files, answers } = arriving();
+  const its = files(false);
+  const { figures } = start(undefined, its);
+  const poses = new Poses();
+  poses.add({} as HTMLCanvasElement, { body: 'woman', name: 'Ingrid', gear: { parts: [], conditions: [] }, shoots: false }, 4);
+  const draw = () => { figures.work('fine', true); poses.draw({ width: 200, height: 200 } as TilewrightRenderer, figures); };
+  draw();
+  assert.equal(poses.isDone(figures), false, 'it may still come');
+  answers.get('woman')!.done({ fine: { shapes: {}, sheets: [] }, half: { shapes: {}, sheets: [] } });
+  await pause();
+  for (let i = 0; i < 5; i += 1) draw();
+  assert.deepEqual([poses.isDone(figures), its.bodies.isMissing('woman')], [true, true]);
 });

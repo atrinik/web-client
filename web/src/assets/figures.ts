@@ -217,6 +217,8 @@ export class Figures {
   readonly #base: string;
   /** What is known of the bodies that somebody has; nothing for those whose files are not there yet. */
   readonly #known = new Map<Body, Readonly<Record<Size, Known>> | undefined>();
+  /** Those whose file says something else than it should. */
+  readonly #broken = new Set<Wardrobe>();
   /** Those of the bodies that somebody has shown. */
   readonly #wardrobes: Readonly<Record<Size, Map<Body, Wardrobe>>> = { fine: new Map(), half: new Map() };
   readonly #stills = new Map<Body, Sprite>();
@@ -224,8 +226,6 @@ export class Figures {
   readonly #upload: (id: number, pixels: Pixels) => TextureHandle;
   readonly #open: (body: Body, file: FileParts, sheets: Stock['sheets'], more: { readonly firstId: number; readonly maximumBytes: number; readonly onError: (error: unknown) => void }) => FigureLibrary;
   readonly #sitting: FigureFiles['sitting'];
-  /** Those whose files say something else than they should. */
-  readonly #broken = new WeakSet<Wardrobe>();
   /** Nothing more is to be opened. */
   #ended = false;
   readonly #names = new Map<string, Look>();
@@ -267,6 +267,12 @@ export class Figures {
     };
   }
 
+  /** Somebody with this body is about to come into sight. */
+  expect(size: Size, body: Body): void { this.#wardrobe(size, body); }
+
+  /** Something is to be there before the game begins. */
+  get isOpening(): boolean { return !this.opened && SIZES.some((size) => this.#wardrobes[size].size > 0); }
+
   /** What the files say of a body that somebody has; nothing while they are not there. */
   #of(body: Body): Readonly<Record<Size, Known>> | undefined {
     const known = this.#known.get(body);
@@ -285,11 +291,11 @@ export class Figures {
         return both;
       } catch (error) {
         console.warn(`no new pictures of a ${body}:`, error);
-        const nothing = { places: new Map(), sheets: new Map() };
-        this.#known.set(body, { fine: nothing, half: nothing });
+        this.#files.spoil(body);
       }
-    } else this.#known.set(body, undefined);
-    return this.#known.get(body);
+    }
+    this.#known.set(body, undefined);
+    return undefined;
   }
 
   /** The pictures of a body in a size. Before the game begins they are opened at once, and then one in a frame, since that takes several milliseconds. */
@@ -328,9 +334,13 @@ export class Figures {
     } catch (error) {
       library?.destroy();
       console.warn(`no new pictures of a ${body}:`, error);
-      // Its files stay as they are.
-      this.#broken.add(empty);
       empty.failed = true;
+      this.#broken.add(empty);
+      // The other size may be good, and somebody may be wearing something in it.
+      if (!SIZES.some((each) => this.#wardrobes[each].get(body)?.library)) {
+        this.#files.spoil(body);
+        this.#known.set(body, undefined);
+      }
       return empty;
     }
   }
@@ -347,7 +357,10 @@ export class Figures {
   /** The body that shows somebody; nothing for whoever is none of the new people. */
   body(animation: string, chosen?: Chosen): Body | undefined {
     if (!chosen) {
-      if (!this.#bodies.has(animation)) this.#bodies.set(animation, bodyOf(animation, undefined, this.#choices));
+      if (!this.#bodies.has(animation)) {
+        const body = bodyOf(animation, undefined, this.#choices);
+        this.#bodies.set(animation, body !== undefined && this.#files.names.includes(body) ? body : undefined);
+      }
       return this.#bodies.get(animation);
     }
     const known = this.#found.get(chosen);
@@ -470,6 +483,8 @@ export class Figures {
       void this.#bring(size, look.body);
       return undefined;
     }
+    // As long as the other files are not there, nobody knows what is worn.
+    if (!this.#of(look.body)) return undefined;
     const parts = look.parts?.filter(({ shape }) => stock.places.has(shape)) ?? [];
     return { figure: stock.library.figure({ ...look, parts }, last?.size === size && last.look.body === look.body ? last.figure : undefined)!, pictures: stock.pictures, look, size };
   }
@@ -521,17 +536,19 @@ export class Figures {
       if (wardrobe.library || this.#broken.has(wardrobe)) continue;
       if (this.#fill(each, body, wardrobe).library && this.opened) break;
     }
-    const share = (all: ReadonlyMap<Body, unknown>, most: number, together: number) => Math.min(most, together / Math.max(1, all.size));
+    const share = (all: readonly (FigureLibrary | undefined)[], most: number, together: number) => (all.length * most <= together ? most : Math.min(most, together / Math.max(1, all.filter((library) => library && library.state().waiting > 0).length)));
+    const [wardrobes, chairs] = [[...this.#wardrobes[size].values()].map(({ library }) => library), [...this.#chairs[size].values()].map(({ stock }) => stock?.library)];
+    const [workMillis, seatMillis] = [share(wardrobes, WORK_MS, ALL_WORK_MS), share(chairs, SEAT_WORK_MS, ALL_SEATS_WORK_MS)];
     for (const each of SIZES) for (const { library } of this.#wardrobes[each].values()) {
       if (!library) continue;
       // Pictures of the other size stay only while somebody still shows them.
       library.maximumBytes = each === size ? this.#bytes : Math.min(this.#bytes, LEFT_BYTES);
-      library.work(each === size ? share(this.#wardrobes[size], WORK_MS, ALL_WORK_MS) : 0);
+      library.work(each === size ? workMillis : 0);
     }
     for (const each of SIZES) for (const { stock } of this.#chairs[each].values()) {
       if (!stock) continue;
       stock.library.maximumBytes = Math.min(this.#bytes, each === size ? SEAT_BYTES : LEFT_BYTES);
-      stock.library.work(each === size ? share(this.#chairs[size], SEAT_WORK_MS, ALL_SEATS_WORK_MS) : 0);
+      stock.library.work(each === size ? seatMillis : 0);
     }
     const all = [...this.#wardrobes[size].values()];
     for (const wardrobe of all) {
@@ -542,7 +559,7 @@ export class Figures {
       wardrobe.ran ||= strip?.action === 'run';
       wardrobe.complete = strip?.action === 'strike';
     }
-    this.opened ||= all.every(({ stands, failed }) => stands || failed);
+    this.opened ||= all.length > 0 && all.every(({ stands, failed }) => stands || failed);
   }
 
   /** What there is of each body that somebody has. */

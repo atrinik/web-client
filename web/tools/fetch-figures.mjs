@@ -4,7 +4,7 @@
 //   npm run fetch-figures [-- path/to/the/release.tar.gz]
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readChoices } from '../src/assets/choices.ts';
@@ -24,7 +24,7 @@ try {
   const from = join(directory, 'figures');
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  const bodies = Object.keys(JSON.parse(readFileSync(join(from, 'outfits.json'), 'utf8')).outfits);
+  const bodies = readdirSync(from, { withFileTypes: true }).filter((each) => each.isDirectory()).map(({ name }) => name);
   for (const body of bodies) for (const size of ['', '.half', '.sit', '.sit.half']) {
     const figure = JSON.parse(readFileSync(join(from, body, `${body}${size}.figure.json`), 'utf8'));
     // A picture is named by its content, so that browsers may keep it for good.

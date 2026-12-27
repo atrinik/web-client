@@ -259,8 +259,11 @@ export class Game implements WorldView {
     if (state) this.#show({ state, reset: true, changed: new Map(), hits: [] }, new Set());
     // Nobody is to begin in an old picture and change it before the player's eyes. Whoever waits for the whole place also wants its pictures to show together.
     for (const since = performance.now(); this.#running && performance.now() - since < PICTURES_MS;) {
+      // They come into the world with the first frame.
+      this.#scene.expect(this.#source.others?.(performance.now()) ?? [], this.#zoom);
       this.#dress(performance.now());
-      if (!this.#scene.dressing && (this.#source.ready ? this.pending : this.#scene.pending) === 0) break;
+      // Without a map nobody knows yet who is there.
+      if ((this.state || !this.#figures) && !this.#scene.dressing && (this.#source.ready ? this.pending : this.#scene.pending) === 0) break;
       await new Promise((done) => setTimeout(done, PICTURES_LOOK_MS));
     }
     if (!this.#running) return;

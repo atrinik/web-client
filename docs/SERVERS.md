@@ -64,9 +64,9 @@ and what is put into it. `cooldown` is the time until the character can act agai
 their pictures just before each frame. What they look like is a `Look` (`assets/figures.ts`): a body, the parts on it, and colours. It follows from
 the name, and for the own character also from what it wears.
 The page begins with the lists only. The files of a body (`assets/bodies.ts`) come when somebody in sight has it, or when it is among the choices for a look, and its
-pictures as looks need them. Until then a stranger shows nothing, and after three seconds the old picture; at once if the files cannot be loaded, which is tried again after a minute. Whoever takes
-another body goes on in the old one until the new one is there. The game waits for the bodies of those in sight before it begins. In a running game one body is opened in a frame, since that takes several milliseconds.
-A new body needs only the lists and files of the content: a clothes list in `outfits.json` makes it known. Its name says how it sits and how high the head is, as a `…woman` or like the man (`buildOf`).
+pictures as looks need them. Until then a stranger shows nothing for half a second, and then the old picture; at once if the files cannot be loaded, which is tried again after a minute. Whoever takes
+another body goes on in the old one until the new one is there. The game waits for the bodies of those in sight before it begins (`expect`, since others come into the world only with the first frame). In a running game one body is opened in a frame, since that takes several milliseconds.
+A clothes list in `outfits.json` makes a body known. Its name says how it sits and how high the head is, as a `…woman` or like the man (`buildOf`).
 Whether somebody walks or runs follows from how fast they come on, not from what a server says.
 
 **What people wear.** `play/worn.ts` reads it from the outfit: each place on the body that others can see has a `slot` there, and its item a picture.
