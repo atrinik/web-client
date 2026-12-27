@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { TilewrightError, type World, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
-import { bodiesOf, BODY_FILES, CHOICES_FILE, COLOURS, fakeFigures, FEET_AT, FILES, LOOKS_FILE, OLD_AND_NEW, OLDER, OUTFITS, SITTING, WIDTH, WOMAN_SITS } from './fake-figures.ts';
+import { BODIES_FILE, bodiesOf, BODY_FILES, BUILDS, CHOICES_FILE, COLOURS, fakeFigures, FEET_AT, FILES, likeMen, LOOKS_FILE, OLD_AND_NEW, OLDER, OUTFITS, SITTING, WIDTH, WOMAN_SITS } from './fake-figures.ts';
 import { FakeWorld, type Any } from './fake-world.ts';
 import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
 import { readChoices } from '../src/assets/choices.ts';
@@ -703,7 +703,7 @@ test('no picture that shows is ever gone, with hardly any room and many who come
 });
 
 test('the lists come first, and the files of a body once somebody has it', async (context) => {
-  const answers: Record<string, unknown> = { man: BODY_FILES.man.fine, woman: BODY_FILES.woman.fine, 'man.half': BODY_FILES.man.half, 'woman.half': BODY_FILES.woman.half, outfits: OUTFITS, looks: LOOKS_FILE };
+  const answers: Record<string, unknown> = { man: BODY_FILES.man.fine, woman: BODY_FILES.woman.fine, 'man.half': BODY_FILES.man.half, 'woman.half': BODY_FILES.woman.half, outfits: OUTFITS, bodies: BODIES_FILE, looks: LOOKS_FILE };
   const asked: string[] = [];
   context.mock.method(console, 'warn', () => {});
   context.mock.method(globalThis, 'fetch', async (url: string) => {
@@ -714,12 +714,12 @@ test('the lists come first, and the files of a body once somebody has it', async
   });
   const { sitting, bodies, base, outfits, looks, choices } = (await figureFiles('https://play.test/x?y'))!;
   assert.deepEqual([bodies.names, base, outfits, looks, choices], [['man', 'woman'], 'https://play.test/figures/', OUTFITS, FILES.looks, undefined]);
-  assert.deepEqual(asked.map((url) => url.split('/').at(-1)).sort(), ['choices.json', 'looks.json', 'outfits.json'], 'those of bodies come when somebody has them');
+  assert.deepEqual(asked.map((url) => url.split('/').at(-1)).sort(), ['bodies.json', 'choices.json', 'looks.json', 'outfits.json'], 'those of bodies come when somebody has them');
   assert.deepEqual([bodies.get('man'), bodies.get('man'), bodies.get('__proto__')], [undefined, undefined, undefined]);
   await pause();
   // Never `deepEqual` for whole files: to tell how two of them differ takes all memory.
   assert.ok(isDeepStrictEqual(bodies.get('man'), BODY_FILES.man), 'the files as they are');
-  assert.deepEqual(asked.slice(3).map((url) => url.split('/').at(-1)), ['man.json', 'man.half.json'], 'each once, and nothing of the other body');
+  assert.deepEqual(asked.slice(4).map((url) => url.split('/').at(-1)), ['man.json', 'man.half.json'], 'each once, and nothing of the other body');
   await assert.rejects(sitting!('fine', 'man'), /no man\.sit/);
   answers['woman.sit.half'] = { small: true };
   assert.deepEqual(await sitting!('half', 'woman'), { small: true });
@@ -731,6 +731,8 @@ test('the lists come first, and the files of a body once somebody has it', async
   answers['outfits'] = { ...OUTFITS, version: 2 };
   assert.ok(await figureFiles('https://play.test/') === undefined, 'a new form of the lists');
   answers['outfits'] = { ...OUTFITS, outfits: { ...OUTFITS.outfits, dwarf_man: OUTFITS.outfits['man'], '../x': OUTFITS.outfits['man'], bare: [] } };
+  assert.deepEqual((await figureFiles('https://play.test/'))!.bodies.names, ['man', 'woman'], 'nobody has a body of an unknown height');
+  answers['bodies'] = { ...BODIES_FILE, bodies: { ...BODIES_FILE.bodies, dwarf_man: BODIES_FILE.bodies.man } };
   assert.deepEqual((await figureFiles('https://play.test/'))!.bodies.names, ['man', 'woman', 'dwarf_man'], 'new bodies need only the lists');
   for (const looks of [{ ...LOOKS_FILE, version: 2 }, { ...LOOKS_FILE, items: { axe: [['axe', 'no such colour']] } }, undefined]) {
     answers['looks'] = looks;
@@ -1357,7 +1359,7 @@ test('the own character sits as well, with what it wears, near and far, and chan
     frame(undefined, { live, zoom: 1, passed: 200 });
     if (ticks % 40 === 0) await pause();
     assert.equal(libraryOf(drawn()), 8, `tick ${ticks}`);
-    const [action, at] = restAt('woman', sitting(ticks), (name) => WOMAN_SITS[name]);
+    const [action, at] = restAt(BUILDS.get('woman')!.sits, sitting(ticks), (name) => WOMAN_SITS[name]);
     const [id, x] = frameOf(drawn());
     const key = `${id} ${x}`;
     const wanted = `${action} ${at}`;
@@ -1542,7 +1544,7 @@ function arriving() {
   list.peoples[1] = { number: 3, name: 'dwarf', bodies: [{ body: 1, figure: 'dwarf_man', own: [{ option: 4, shape: 'hair' }] }], animations: [{ animation: 'human_male', body: 1 }] };
   list.peoples[0].animations.shift();
   const files = (dwarves: boolean): FigureFiles => ({
-    ...SITTING, outfits: { ...OUTFITS, outfits: { ...OUTFITS.outfits, dwarf_man: OUTFITS.outfits['man']! } }, choices: readChoices(dwarves ? list : CHOICES_FILE, names),
+    ...SITTING, builds: likeMen('dwarf_man'), outfits: { ...OUTFITS, outfits: { ...OUTFITS.outfits, dwarf_man: OUTFITS.outfits['man']! } }, choices: readChoices(dwarves ? list : CHOICES_FILE, names),
     bodies: new Bodies(names, (body) => { asked.push(body); return new Promise((done, fail) => answers.set(body, { done, fail })); }, dwarves ? [] : [['man', BODY_FILES.man]]),
   });
   return { files, asked, answers, dwarf };
@@ -1803,7 +1805,7 @@ test('all bodies together have no more time in a frame than two', async (context
   const names = ['man', 'b1', 'b2', 'b3', 'b4', 'b5'];
   const of = (name: string, size: 'fine' | 'half') => ({ ...BODY_FILES.man[size] as object, bodies: { [name]: (BODY_FILES.man[size] as Any)['bodies'].man } });
   const { figures } = start(undefined, {
-    ...FILES, outfits: { ...OUTFITS, outfits: Object.fromEntries(names.map((name) => [name, OUTFITS.outfits['man']!])) },
+    ...FILES, builds: likeMen(...names), outfits: { ...OUTFITS, outfits: Object.fromEntries(names.map((name) => [name, OUTFITS.outfits['man']!])) },
     bodies: bodiesOf(Object.fromEntries(names.map((name) => [name, { fine: of(name, 'fine'), half: of(name, 'half') }]))),
   });
   const given: [string, number][] = [];

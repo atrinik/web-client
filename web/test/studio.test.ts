@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import type { TilewrightRenderer } from '@seraphinastudios/tilewright-render';
 import type { Model } from '../src/play/dyeing.ts';
+import { readChoices } from '../src/assets/choices.ts';
 import { Studio } from '../src/posing.ts';
-import { FILES, SHEET } from './fake-figures.ts';
+import { CHOICES_FILE, FILES, SHEET } from './fake-figures.ts';
 
 const INGO: Model = { body: 'man', name: 'Ingo', gear: { parts: [], conditions: [] }, shoots: false };
 
@@ -37,7 +38,7 @@ function studio(t: TestContext) {
   t.after(() => one.close());
   const painted = { times: 0 };
   const canvas = { getContext: () => ({ putImageData: () => { painted.times += 1; } }) } as unknown as HTMLCanvasElement;
-  const until = async (what: string, holds: () => boolean) => { for (let i = 0; !holds(); i += 1) { assert.ok(i < 2000, what); await new Promise((done) => setTimeout(done, 1)); } };
+  const until = async (what: string, holds: () => boolean, tries = 2000) => { for (let i = 0; !holds(); i += 1) { assert.ok(i < tries, what); await new Promise((done) => setTimeout(done, 1)); } };
   return { one, told, renderer, painted, canvas, until, late: (promise: Promise<void>) => { arrives = promise; } };
 }
 
@@ -98,4 +99,21 @@ test('nobody hears of a studio that was closed while it opened or drew', async (
   read();
   await new Promise((done) => setTimeout(done, 5));
   assert.deepEqual([told, painted.times], [['ready'], 0]);
+});
+
+test('a studio tells what somebody really looks like, so without hair that cannot be loaded', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const { one, canvas, until } = studio(t);
+  let fails = true;
+  globalThis.fetch = async (address) => (fails && String(address).includes('.cloak.') ? Promise.reject(new Error('gone')) : new Response(SHEET));
+  // The cloak stands for hair of its own.
+  const list = structuredClone(CHOICES_FILE) as any;
+  list.options[3].values[0].shape = 'cloak';
+  await one.open({ ...FILES, choices: readChoices(list, FILES.bodies.names) });
+  const seen: boolean[] = [];
+  one.pose(canvas, { ...INGO, gear: { ...INGO.gear, chosen: { people: 1, pairs: [4, 1] } } }, 4, ({ parts }) => seen.push(parts!.some(({ shape }) => shape === 'cloak')));
+  await until('a picture without it', () => seen.length > 0);
+  assert.deepEqual(seen, [false]);
+  fails = false;
+  await until('the right one', () => seen.at(-1) === true, 9000);
 });

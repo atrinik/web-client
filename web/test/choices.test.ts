@@ -29,6 +29,15 @@ test('a style has the colour of the hair, chosen or not, and 0 is none', () => {
   assert.equal(look([4, 1], { has: (shape) => shape !== 'hair_long' }), PLAIN, 'without its picture it counts as not chosen');
 });
 
+test('a beard has the colour of the hair, also of hair that is not there, until it has one of its own', () => {
+  const beard = (...pairs: number[]) => look([...pairs]).parts!.find(({ shape }) => shape === 'beard_full')?.dyes;
+  const byName = hair(PLAIN)!.dyes;
+  assert.deepEqual([beard(8, 1), beard(4, 0, 8, 1), beard(8, 1, 9, 0)], [byName, byName, byName]);
+  assert.deepEqual([beard(3, 2, 8, 1), beard(3, 2, 4, 0, 8, 1, 9, 0), beard(3, 0x0100_0000, 8, 1)], [[0xc4203a], [0xc4203a], [0]]);
+  assert.deepEqual([beard(3, 2, 8, 1, 9, 1), hair(look([3, 2, 8, 1, 9, 1]))!.dyes], [[0x1c1f2b], [0xc4203a]]);
+  assert.equal(beard(8, 0), undefined);
+});
+
 test('with a people that the page does not know the values still count', () => {
   assert.deepEqual(look([2, 1, 3, 1], { people: 77 }), look([2, 1, 3, 1]));
 });
@@ -46,7 +55,7 @@ test('the chosen body shows, or that of the animation', () => {
 });
 
 test('an option of a kind that the page does not know is left out', () => {
-  assert.deepEqual([...CHOICES.options.keys()], [1, 2, 3, 4]);
+  assert.deepEqual([...CHOICES.options.keys()], [1, 2, 3, 4, 8, 9]);
 });
 
 test('a list that is not as known is refused', () => {

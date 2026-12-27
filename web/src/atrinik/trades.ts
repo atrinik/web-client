@@ -42,6 +42,12 @@ interface Window { readonly key: number; readonly thing: number; readonly title:
 interface Coming { readonly thing: number; readonly isStart: boolean; readonly title: string; readonly parts: Told[] }
 interface Asked { readonly request: number; readonly bargain: Bargain; readonly what: string; readonly done: string }
 
+/** Why nobody can pay for another look yet. */
+const PROBLEMS: Readonly<Record<NonNullable<Choosing['hindrance']>['why'], (what: string) => string>> = {
+  coming: (what) => `You can pay once “${what}” shows on the figure.`,
+  hidden: (what) => `Take the hat off to see “${what}” first.`,
+  lost: (what) => `The picture for “${what}” cannot be loaded right now. Choose something else, or try again later.`,
+};
 const signed = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1);
 const aloud = (copper: bigint): string => (copper === 0n ? 'nothing' : coins(copper));
 
@@ -284,9 +290,12 @@ export class Trades implements Trade {
       ...ware, most: Math.min(1, ware.most), looks,
       deal: () => {
         if (none) return none;
-        const { pairs, isDifferent } = looks;
+        const { pairs, isDifferent, hindrance } = looks;
         const { run, ...deal } = this.#deal('serve', 'Change it', price, 1, costs, ware.name, `${ware.name}: done for {sum}.`, () => this.#market.accept(id, 1, price, 0, pairs));
-        return isDifferent ? { ...deal, ...(run && { run }) } : { ...deal, after: '', problem: 'Choose something first. You can pay once you look different from now.' };
+        if (!isDifferent) return { ...deal, after: '', problem: 'Choose something first. You can pay once you look different from now.' };
+        // Nobody is to pay for what they have not been shown.
+        if (hindrance) return { ...deal, after: '', problem: PROBLEMS[hindrance.why](hindrance.what) };
+        return { ...deal, ...(run && { run }) };
       },
     }];
   }

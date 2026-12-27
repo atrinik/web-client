@@ -2,8 +2,8 @@ import { FigureLibrary, TilewrightError, type Figure, type FigureLibraryState, t
 import type { Pixels, Sprite } from './art.ts';
 import { TILE_HEIGHT } from '../world/grid.ts';
 import { Bodies } from './bodies.ts';
+import { readBuilds, type Build, type Sits } from './builds.ts';
 import { bodyFor, chosenLook, readChoices, type Choices, type Chosen } from './choices.ts';
-import type { Build } from '../world/poses.ts';
 import { piecesOf, readLooks, type Gear, type Looks } from './looks.ts';
 
 const FIGURES = 'figures/';
@@ -21,10 +21,6 @@ const PEOPLE: Readonly<Record<string, Body>> = { human_male: 'man', half_elf_mal
 export const bodyOf = (animation: string, chosen?: Chosen, choices?: Choices): Body | undefined =>
   (choices ? bodyFor(choices, animation, chosen)?.body : Object.hasOwn(PEOPLE, animation) ? PEOPLE[animation] : undefined);
 
-/** What holds for all bodies of a kind, such as how they sit. */
-export const buildOf = (body: Body): Build => (body.endsWith('woman') ? 'woman' : 'man');
-/** How high the head is above the feet, in art pixels, whatever is on it. */
-const HEADS = { man: 33, woman: 32 } as const;
 /** The feet are in the middle of the tile, so far above its near corner. */
 export const FEET = TILE_HEIGHT / 2;
 
@@ -63,6 +59,8 @@ export interface Outfits {
 }
 export interface FigureFiles {
   readonly bodies: Bodies;
+  /** How high each body is, and how it sits. */
+  readonly builds: ReadonlyMap<Body, Build>;
   readonly outfits: Outfits;
   /** What worn items look like; missing if the page cannot tell, and then nobody shows any. */
   readonly looks?: Looks;
@@ -87,10 +85,10 @@ export async function figureFiles(page: string, limit = FILES_MS): Promise<Figur
   const wearing = load('looks').then(readLooks).catch((error: unknown) => void console.warn('nobody shows what they wear:', error));
   const listed = load('choices').catch((error: unknown) => void console.warn('nobody shows a chosen look:', error));
   try {
-    const outfits = await load('outfits') as Outfits;
+    const [outfits, builds] = await Promise.all([load('outfits') as Promise<Outfits>, load('bodies').then(readBuilds)]);
     if (outfits.version !== 1) throw new Error(`outfits of version ${outfits.version}`);
-    // Without clothes for it nobody can have a body.
-    const names = Object.keys(outfits.outfits).filter((body) => NAME.test(body) && outfits.outfits[body]!.length > 0);
+    // Nobody can have a body without clothes for it, or one of an unknown height.
+    const names = Object.keys(outfits.outfits).filter((body) => NAME.test(body) && builds.has(body) && outfits.outfits[body]!.length > 0);
     const bodies = new Bodies(names, async (body) => {
       const signal = AbortSignal.timeout(limit);
       const [fine, half] = await Promise.all([load(body, signal), load(`${body}.half`, signal)]);
@@ -98,7 +96,7 @@ export async function figureFiles(page: string, limit = FILES_MS): Promise<Figur
     });
     const [looks, list] = [await wearing, await listed];
     const choices = list === undefined ? undefined : choicesIn(list, names);
-    return { bodies, outfits, base, ...(looks && { looks }), ...(choices && { choices }), sitting: (size, body) => load(`${body}.sit${size === 'half' ? '.half' : ''}`, AbortSignal.timeout(limit)) };
+    return { bodies, builds, outfits, base, ...(looks && { looks }), ...(choices && { choices }), sitting: (size, body) => load(`${body}.sit${size === 'half' ? '.half' : ''}`, AbortSignal.timeout(limit)) };
   } catch (error) {
     console.warn('no new pictures of people:', error);
     return undefined;
@@ -210,6 +208,7 @@ export interface FigureOptions {
 /** The pictures of people for one renderer. */
 export class Figures {
   readonly #outfits: Outfits;
+  readonly #builds: ReadonlyMap<Body, Build>;
   readonly #bytes: number;
   readonly #again: number;
   readonly #patience: number;
@@ -248,8 +247,9 @@ export class Figures {
   /** The pictures to stand and walk were there for the body of everybody in sight, or could not be loaded. The game waits for that before it begins, and sets this if that takes too long. */
   opened = false;
 
-  constructor(renderer: TilewrightRenderer, upload: (id: number, pixels: Pixels) => TextureHandle, { bodies, outfits, base, looks, choices, sitting }: FigureFiles, options: FigureOptions = {}) {
+  constructor(renderer: TilewrightRenderer, upload: (id: number, pixels: Pixels) => TextureHandle, { bodies, builds, outfits, base, looks, choices, sitting }: FigureFiles, options: FigureOptions = {}) {
     [this.#files, this.#base, this.#upload] = [bodies, base, upload];
+    this.#builds = builds;
     this.#outfits = outfits;
     this.#looks = looks;
     this.#choices = choices;
@@ -460,11 +460,14 @@ export class Figures {
     }
   }
 
+  /** How a body sits that somebody has. */
+  sits(body: Body): Sits { return this.#builds.get(body)!.sits; }
+
   /** A clear picture, as high as people of this body are above the near corner of their tile. */
   still(body: Body): Sprite {
     let still = this.#stills.get(body);
     if (!still) {
-      const [width, height] = [8, HEADS[buildOf(body)] + FEET];
+      const [width, height] = [8, this.#builds.get(body)!.head + FEET];
       still = { texture: this.#upload(FIRST - 1 - this.#stills.size, { width, height, rgba: new Uint8Array(width * height * 4) }), frame: { x: 0, y: 0, width, height } };
       this.#stills.set(body, still);
     }

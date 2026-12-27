@@ -1,7 +1,7 @@
 import type { AnimationInput, FigurePoint, FigureStrip, World, WorldObjectInput } from '@seraphinastudios/tilewright-render';
 import { Flag, type AnimationEntry } from '../assets/animations.ts';
 import type { Sprite } from '../assets/art.ts';
-import { buildOf, FEET, type Body, type Figures, type Look, type Seated, type Size, type Trying, type Worn } from '../assets/figures.ts';
+import { FEET, type Body, type Figures, type Look, type Seated, type Size, type Trying, type Worn } from '../assets/figures.ts';
 import type { Gear } from '../assets/looks.ts';
 import { LayerKind, type MapObject } from './map.ts';
 import { type Course, doneOf, newCourse, poseAt, type Posture, restAt, type Shot, wayTo } from './poses.ts';
@@ -42,7 +42,6 @@ const SEAT_MS = 1000;
 /** So many ticks before a picture shows it is asked for, and how often to look. */
 const [AHEAD, LOOK] = [40, 5];
 /** How much lower the heads of those are who sit, in art pixels, whichever way they sit: as for the highest pose, so that nothing above them moves or hides them. */
-const LOWER = { man: 11, woman: 10 } as const;
 /** Time without frames, as in a background tab, does not count. */
 const FRAME_MS = 100;
 
@@ -337,7 +336,7 @@ export class People {
   /** How much lower the head of somebody is who sits, in art pixels. */
   lower(id: number): number {
     const { seat, look, zoom } = this.#all.get(id) ?? {};
-    return seat && seat.way.length > 0 ? LOWER[buildOf(look!.body)] * Math.min(1, seat.down / seat.way.length) * zoom![1] : 0;
+    return seat && seat.way.length > 0 ? this.#figures.sits(look!.body).lower * Math.min(1, seat.down / seat.way.length) * zoom![1] : 0;
   }
 
   /** Whether somebody who has just come into sight, or was in the old picture, sits already, and shows as soon as there are pictures of that. */
@@ -369,7 +368,8 @@ export class People {
     const have = (action: string) => worn.pictures.get(action);
     let shot: Shot;
     if (posture) {
-      const way = wayTo(buildOf(look.body), poseAt(buildOf(look.body), posture, seat!.course).is, have);
+      const sits = this.#figures.sits(look.body);
+      const way = wayTo(sits, poseAt(sits, posture, have, seat!.course).is, have);
       if (!way) return (person.seat = undefined);
       // Who is down stays down, although another pose has a longer way.
       if (seat!.way.length > 0 && seat!.down >= seat!.way.length) seat!.down = way.length;
@@ -377,7 +377,7 @@ export class People {
       this.#ask(seat!, ahead, look.body, posture, facing, have);
       // Who comes into sight sitting has not just sat down.
       const down = person.shows === 'nothing' && posture.tick >= posture.seated ? way.length : Math.min(doneOf(posture, way.length), Math.max(seat!.down, 0) + passed / LEAST_MS);
-      shot = down >= way.length ? restAt(buildOf(look.body), posture, have, seat!.course) : way[Math.floor(down)]!;
+      shot = down >= way.length ? restAt(sits, posture, have, seat!.course) : way[Math.floor(down)]!;
       const strip = worn.figure.strip(shot[0], facing);
       const isThere = strip?.action === shot[0] && strip.facing === facing;
       if (isThere) [seat!.down, seat!.before] = [down, undefined];
@@ -409,7 +409,7 @@ export class People {
     const at = Math.floor(posture.tick / LOOK);
     if (seat.soon.at !== at) {
       const course = { ...seat.course };
-      const later = Array.from({ length: AHEAD / LOOK }, (_, step) => restAt(buildOf(body), { ...posture, tick: Math.max(posture.seated, posture.tick) + (step + 1) * LOOK }, have, course)[0]);
+      const later = Array.from({ length: AHEAD / LOOK }, (_, step) => restAt(this.#figures.sits(body), { ...posture, tick: Math.max(posture.seated, posture.tick) + (step + 1) * LOOK }, have, course)[0]);
       seat.soon = { at, actions: [...new Set([...(posture.tick < posture.seated ? seat.way.map(([action]) => action) : []), ...later])] };
     }
     // One figure can only wait for one picture.

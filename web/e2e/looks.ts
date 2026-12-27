@@ -61,6 +61,14 @@ async function drawn(page: Page, count: number, { before = '', which = '.mirror 
     await page.waitForTimeout(200);
   }
 }
+/** The files with the pictures of one shape. */
+async function sheetsOf(body: string, shape: string): Promise<ReadonlySet<string>> {
+  const { sheets, shapes } = await (await fetch(new URL(`figures/${body}.json`, pageWith({ server })))).json() as { sheets: Readonly<Record<string, unknown>>[]; shapes: Readonly<Record<string, unknown>> };
+  // Each picture is a list that begins with the number of its file.
+  const numbers = [...JSON.stringify(shapes[shape]).matchAll(/\[(\d+)(?:,-?\d+){6}\]/g)].map(([, number]) => Number(number));
+  assert.ok(numbers.length > 0, shape);
+  return new Set(numbers.flatMap((number) => [sheets[number]!['color'], sheets[number]!['guide']] as string[]));
+}
 async function pick(who: Who, option: string, value: string): Promise<void> {
   const button = pages.get(who)!.getByRole('group', { name: option, exact: true }).getByRole('button', { name: value, exact: true });
   await (who === 'Bo' ? button.tap() : button.click());
@@ -108,7 +116,13 @@ try {
     await pick(who, 'Body', 'Woman');
     await pick(who, 'Skin', 'Ebony');
     await pick(who, 'Hair colour', phone ? 'Ice blue' : 'Crimson');
-    await page.waitForTimeout(1000);
+    let [style = ''] = await drawn(page, 1, { before: plain });
+    const styles = await page.getByRole('group', { name: 'Hair style', exact: true }).getByRole('button').allInnerTexts();
+    assert.equal(styles.at(-1), 'Bald');
+    for (const name of [...styles, phone ? 'Braid' : 'Long']) {
+      await pick(who, 'Hair style', name);
+      [style = ''] = await drawn(page, 1, { before: style });
+    }
     const [chosen] = await drawn(page, 1, { before: plain });
     await called.fill('Borin');
     await page.waitForTimeout(1000);
@@ -127,6 +141,7 @@ try {
       await pick(who, 'Body', 'Woman');
       await pick(who, 'Skin', 'Ebony');
       await pick(who, 'Hair colour', 'Crimson');
+      await pick(who, 'Hair style', 'Long');
     }
     await page.getByRole('button', { name: 'Create character' }).click();
     await listed(page);
@@ -136,7 +151,7 @@ try {
   ok('both make a character, and see what they choose');
   await both(async (who, page) => {
     const { own, other } = await until(page, 'both looks', (now) => (who === 'Ada' ? now.own : now.other).length > 0, 30);
-    assert.deepEqual([own.length, other.length], who === 'Ada' ? [6, 0] : [0, 6]);
+    assert.deepEqual([own.length, other.length], who === 'Ada' ? [8, 0] : [0, 8]);
     await page.waitForTimeout(1500);
     await shot(who, 'world');
   });
@@ -152,6 +167,19 @@ try {
     const [now = '', then] = await drawn(page, 2);
     assert.equal(then, now);
     assert.equal(await deal.isDisabled(), true, 'nothing to pay for');
+    // A style whose pictures cannot be loaded is not for sale.
+    const lost = await sheetsOf(who === 'Ada' ? 'woman' : 'man', 'hair_buns');
+    const isLost = (url: URL) => lost.has(url.pathname.split('/').at(-1)!);
+    await page.route(isLost, (route) => route.abort());
+    await pick(who, 'Hair style', 'Buns');
+    await page.locator('.trade').getByText('cannot be loaded right now').waitFor();
+    assert.equal(await deal.isDisabled(), true, 'nobody pays for what does not show');
+    await shot(who, 'lost');
+    await page.unroute(isLost);
+    await page.getByRole('button', { name: 'As I look now' }).click();
+    await pick(who, 'Hair style', 'Ponytail');
+    await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('.trade .deal .primary')!.disabled);
+    await page.getByRole('button', { name: 'As I look now' }).click();
     await pick(who, 'Skin', 'Ivory');
     assert.equal((await drawn(page, 2, { before: now }))[0], now);
     assert.equal(await deal.isDisabled(), false);

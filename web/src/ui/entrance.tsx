@@ -204,7 +204,7 @@ function Create({ app, pictures: { view }, done }: { app: App; pictures: Picture
       </div>
       {race && canChoose && (
         <div class="mirror sitter">
-          <figure><div>{then && view && <Portrait play={{ view }} model={then} facing={facing.value} />}</div></figure>
+          <figure><div>{then && view && <Portrait play={{ view }} model={then} facing={facing.value} seen={looks.seen} />}</div></figure>
           <Turn facing={facing}><Hat hat={looks.hat} /></Turn>
         </div>
       )}
@@ -227,6 +227,7 @@ function Create({ app, pictures: { view }, done }: { app: App; pictures: Picture
         <div class="looks">
           <p class="quiet">What you do not choose follows from the name. A barber can change all of this later.</p>
           <Choices looks={looks} byName={({ kind }) => (kind === 'body' ? 'by gender' : 'by name')} />
+          {looks.hindrance?.why === 'lost' && <p class="quiet">The picture for “{looks.hindrance.what}” cannot be loaded right now. You can choose it all the same, and it shows once it is there.</p>}
           <button type="button" aria-disabled={!looks.hasPicked} onClick={() => looks.reset()}>By name</button>
         </div>
       )}
