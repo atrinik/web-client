@@ -39,6 +39,14 @@ test('damaged settings fall back one by one', () => {
   assert.deepEqual([DEFAULTS.smooth, parseSettings('{"smooth":false}').smooth, parseSettings('{"smooth":0}').smooth], [true, false, true]);
 });
 
+test('the weather follows the effects until somebody chooses', () => {
+  const { weather, sounds, loudness } = parseSettings('{"weather":"loud","sounds":"yes","loudness":900}');
+  assert.deepEqual([weather, sounds, loudness], [DEFAULTS.weather, DEFAULTS.sounds, DEFAULTS.loudness]);
+  assert.equal(DEFAULTS.weather, 'auto');
+  const chosen = parseSettings('{"weather":"calm","sounds":false,"loudness":20}');
+  assert.deepEqual([chosen.weather, chosen.sounds, chosen.loudness], ['calm', false, 20]);
+});
+
 test('effects show unless the player says otherwise', () => {
   assert.deepEqual([DEFAULTS.effects, parseSettings('{"effects":"off"}').effects, parseSettings('{"effects":"loud"}').effects], ['all', 'off', 'all']);
 });

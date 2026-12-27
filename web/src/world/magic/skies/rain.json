@@ -1,0 +1,30 @@
+{
+  "format": "tilewright.effect/1",
+  "name": "rain",
+  "still": 2000,
+  "emitters": [
+    {
+      "name": "drops",
+      "births": { "per_second": 3.4 },
+      "life": [420, 480],
+      "from": { "disc": 0.564 },
+      "height": 170,
+      "rise": [-420, -370],
+      "shape": { "streak": 9 },
+      "size": [[0, 13], [1, 15]],
+      "color": [[0, "#aebfd400"], [0.15, "#aebfd488"], [1, "#c2d0e09c"]],
+      "lit": true
+    },
+    {
+      "name": "splashes",
+      "births": { "per_second": 1.1 },
+      "life": [220, 320],
+      "from": { "disc": 0.564 },
+      "shape": "ring",
+      "size": [[0, 1], [1, 7]],
+      "color": [[0, "#c8d6e6a0"], [1, "#c8d6e600"]],
+      "lit": true,
+      "flat": true
+    }
+  ]
+}

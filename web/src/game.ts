@@ -21,10 +21,11 @@ import { Bars } from './world/bars.ts';
 import { Signs } from './world/signs.ts';
 import { Overlay, type Spot } from './world/overlay.ts';
 import { Stage, type Amount } from './world/magic/stage.ts';
+import { Skies } from './world/magic/skies.ts';
 import { Weather } from './world/magic/weather.ts';
 import { Mason } from './world/walls.ts';
 import { fixed, type SkyTime } from './world/sky.ts';
-import type { WorldSource } from './world/source.ts';
+import type { Flash, WorldSource } from './world/source.ts';
 import { Scene, type Placed } from './world/scene.ts';
 import { TILE_HEIGHT, TILE_WIDTH } from './world/grid.ts';
 import { Veil } from './veil.ts';
@@ -66,6 +67,8 @@ export interface GameEvents {
   failed(reason: string): void;
   /** Another frame begins; tells how the one before went. */
   framed?(frame: Frame): void;
+  /** Lightning has struck, also while no flash shows. */
+  struck?(flash: Flash): void;
   /** A frame has just been drawn, and can still be copied from the canvas. */
   drawn?(): void;
 }
@@ -78,6 +81,9 @@ export function describe({ object }: Placed): string {
   const kind = object.layer % 7;
   return kind === LayerKind.ITEM || kind === LayerKind.ITEM2 ? 'Something on the ground' : '';
 }
+
+/** So long the picture stays as it is after lightning has lit it. Areas side by side can have a storm each. */
+const DARK_MS = 3000;
 
 /** Shows the world of one game session on a canvas and lets the player act in it. */
 export class Game implements WorldView {
@@ -124,6 +130,8 @@ export class Game implements WorldView {
   #smoothed = false;
   /** How much of the effects of magic and fights shows. */
   effects: Amount = 'off';
+  weather: WorldView['weather'] = { share: 'off', thinned: 1 };
+  #skies: Skies | undefined;
   /** Milliseconds that the page worked for the world since the last frame began. */
   #worked = 0;
   readonly #abort = new AbortController();
@@ -248,6 +256,7 @@ export class Game implements WorldView {
     this.#scene.time = this.time;
     if (this.#source.magic) this.#scene.stage = new Stage(this.#world, (file) => renderer.effect(file), this.#source.magic);
     if (this.#source.weather !== undefined) this.#scene.weather = new Weather(this.#world, (file) => renderer.effect(file));
+    if (this.#source.skies) this.#skies = new Skies(this.#world, (file) => renderer.effect(file));
     this.#scene.enchant(this.effects, performance.now());
     if (this.#source.ready) this.#source.view(this.canvas.clientWidth * devicePixelRatio / this.#zoom, this.canvas.clientHeight * devicePixelRatio / this.#zoom);
     while (this.#source.fill());
@@ -394,6 +403,7 @@ export class Game implements WorldView {
       // A burning blade goes with the picture that shows, so everybody has theirs before.
       scene.cast(Math.floor(now), performance.now());
       scene.blow(this.#source.weather ?? '', Math.floor(now));
+      this.#blow(scene, now, center);
       rendering = true;
       renderer.submitWorld(world, { clockMillis: Math.floor(now) });
       renderer.render();
@@ -420,6 +430,31 @@ export class Game implements WorldView {
       this.stop();
       this.#events.failed(error instanceof Error ? error.message : 'drawing failed');
       console.error(error);
+    }
+  }
+
+  /** How many effects the weather is made of now, for tests. */
+  get weatherCount(): number { return this.#skies?.count ?? 0; }
+
+  /** When lightning last lit the picture. */
+  #lit = -Infinity;
+
+  /** Shows the weather of the areas around, and lightning. */
+  #blow(scene: Scene, now: number, center: readonly [number, number]): void {
+    const climes = this.#source.skies?.(now);
+    const { share, thinned } = this.weather;
+    if (scene.state) this.#skies?.frame(scene.state, (level) => scene.shows(level), climes, Math.floor(now), share, thinned, {
+      center, width: this.canvas.width / this.#zoom, height: this.canvas.height / this.#zoom,
+    });
+    for (const flash of this.#source.flashes?.(now) ?? []) {
+      this.#events.struck?.(flash);
+      if (share !== 'all') continue;
+      if (flash.at && scene.shows(flash.at.level)) this.#skies?.strike(flash.at, Math.floor(now));
+      const bright = (part: number) => `brightness(${1 + part * flash.light})`;
+      // Twice in half a second, and then not for a while, wherever else it strikes: more than three a second can harm somebody.
+      if (now - this.#lit < DARK_MS) continue;
+      this.#lit = now;
+      this.canvas.animate([{ filter: bright(0) }, { filter: bright(0.75), offset: 0.08 }, { filter: bright(0.15), offset: 0.3 }, { filter: bright(0.4), offset: 0.4 }, { filter: bright(0) }], 550);
     }
   }
 

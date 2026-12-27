@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Effect, EffectInput, World } from '@seraphinastudios/tilewright-render';
+import { FakeWorld } from './fake-world.ts';
+import { formed, isInView, Skies, surroundings, type Air, type Climes, type Share } from '../src/world/magic/skies.ts';
+import { tileKey, type MapState, type Tile } from '../src/world/map.ts';
+
+const air = (its: Partial<Air>): Air => ({ rain: 0, snow: 0, fog: 0, wind: 0, direction: 0, ...its });
+const everywhere = (its: Partial<Air>, isDry: Climes['isDry'] = () => false): Climes => {
+  const all = air(its);
+  return { air: () => all, isDry };
+};
+const FULL = { height: 0, objects: new Map([[0, {}]]) } as unknown as Tile;
+function place(x = 0, levels: readonly number[] = [0], generation = 1): MapState {
+  const tiles = new Map<number, Tile>();
+  for (let ty = -30; ty <= 30; ty += 1) for (let tx = x - 30; tx <= x + 30; tx += 1) tiles.set(tileKey(tx, ty), FULL);
+  return { generation, player: { x, y: 0, level: 0, subLayer: 0 }, levels: new Map(levels.map((level) => [level, tiles])) } as unknown as MapState;
+}
+
+function start() {
+  const world = new FakeWorld();
+  const skies = new Skies(world as unknown as World, (file: EffectInput) => ({ file, longestLifeMillis: 6000, lengthMillis: 400 }) as unknown as Effect);
+  const shown = () => [...world.effects.values()] as any[];
+  const frame = (state: MapState, climes: Climes | undefined, clock: number, share: Share = 'all', shows = (_: number) => true) => skies.frame(state, shows, climes, clock, share);
+  return { world, skies, shown, frame, going: () => shown().filter(({ end }) => end === undefined), named: (name: string) => shown().filter(({ effect }) => effect.file.name === name) };
+}
+
+test('stronger rain has more drops, and wind takes them along', () => {
+  const form = { kind: 'rain', side: 1, wind: 0, toward: 0, density: 1, isHazy: false } as const;
+  const drops = (step: number, wind: 0 | 1 | 2 = 0, toward = 0) => (formed({ ...form, step, wind, toward }) as any).emitters[0];
+  for (let step = 2; step <= 5; step += 1) assert.ok(drops(step).births.per_second > drops(step - 1).births.per_second);
+  assert.equal(drops(3).aim, undefined);
+  const [x, y] = drops(3, 2, 2).aim.toward;
+  assert.deepEqual([Math.round(x), Math.abs(Math.round(y))], [1, 0], 'a quarter of a turn from north is east');
+  assert.ok(drops(3, 2).out[0] > drops(3, 1).out[1]);
+});
+
+test('nothing falls under a roof, and nothing at all without weather', () => {
+  const { shown, frame } = start();
+  frame(place(), everywhere({}), 0);
+  assert.equal(shown().length, 0);
+  frame(place(), everywhere({ rain: 60 }, () => true), 1000);
+  assert.equal(shown().length, 0);
+  frame(place(), everywhere({ rain: 60 }, (_, x) => x >= 0), 2000);
+  assert.ok(shown().length > 0);
+  assert.ok(shown().every(({ position: [x] }) => x < 1));
+});
+
+test('in a new place it has always rained, and what begins in view begins now', () => {
+  const { shown, frame, going } = start();
+  frame(place(), everywhere({ rain: 60 }), 5000);
+  assert.ok(shown().every(({ startMillis }) => startMillis === 0));
+  frame(place(3), everywhere({ rain: 60 }), 6000);
+  assert.ok(going().every(({ startMillis }) => startMillis === 0), 'also what comes into view');
+  const other = start();
+  other.frame(place(), everywhere({}), 5000);
+  other.frame(place(), everywhere({ rain: 60 }), 6000);
+  assert.ok(other.shown().every(({ startMillis }) => startMillis === 6000));
+});
+
+test('it changes softly, and ends so', () => {
+  const { shown, frame, going, skies } = start();
+  const state = place();
+  frame(state, everywhere({ rain: 30 }), 0);
+  const before = going().length;
+  frame(state, everywhere({ rain: 90 }), 100);
+  assert.equal(going().length, before, 'it is looked at twice a second');
+  frame(state, everywhere({ rain: 90 }), 1000);
+  assert.ok(shown().some(({ end }) => end === 1000) && going().length > 0);
+  frame(state, everywhere({}), 9000);
+  assert.equal(going().length, 0);
+  frame(state, everywhere({}), 20_000);
+  assert.equal(skies.count, 0);
+});
+
+test('less of it is calm, and none is off', () => {
+  const much = (share: Share) => {
+    const { shown, frame } = start();
+    frame(place(), everywhere({ snow: 60 }), 0, share);
+    return shown().reduce((sum, { effect }) => sum + effect.file.emitters[0].births.per_second, 0);
+  };
+  assert.ok(much('calm') > 0 && much('calm') < much('all') / 2);
+  assert.equal(much('off'), 0);
+});
+
+test('it is gone at once when it is switched off, and there at once when it is back', () => {
+  const { shown, frame, skies } = start();
+  frame(place(), everywhere({ fog: 80 }), 0);
+  assert.ok(shown().length > 0);
+  frame(place(), everywhere({ fog: 80 }), 10, 'off');
+  assert.deepEqual([shown().length, skies.count], [0, 0]);
+  frame(place(), everywhere({ fog: 80 }), 5000);
+  assert.ok(shown().length > 0 && shown().every(({ startMillis }) => startMillis === 0));
+});
+
+test('what is on a level goes with it at once, also without another state or news of the weather', () => {
+  const { shown, frame } = start();
+  const state = place(0, [0, 1]);
+  frame(state, everywhere({ rain: 60 }), 0);
+  assert.ok(shown().some(({ level }) => level === 1));
+  frame(state, undefined, 10, 'all', (level) => level < 1);
+  assert.ok(shown().length > 0 && shown().every(({ level }) => level === 0));
+  frame(place(0, [2], 2), undefined, 20);
+  assert.equal(shown().length, 0);
+});
+
+test('only what may be on the screen has weather, and the whole screen does', () => {
+  const view = { center: [0.5, 0.5], width: 400, height: 300 } as const;
+  const { shown, frame, skies } = start();
+  const state = place();
+  frame(state, everywhere({ rain: 60 }), 0);
+  const all = shown().length;
+  skies.frame(state, () => true, everywhere({ rain: 60 }), 1000, 'all', 1, view);
+  assert.ok(shown().length < all / 1.5, `${shown().length} of ${all}`);
+  // Every tile whose ground is on the screen, or up to 200 below it, where something falls past.
+  const has = (x: number, y: number) => shown().some(({ position, effect }) => {
+    const half = effect.file.emitters[0].from.disc / 0.564 / 2;
+    return Math.abs(position[0] - x) <= half && Math.abs(position[1] - y) <= half;
+  });
+  for (let y = -20; y <= 20; y += 1) for (let x = -20; x <= 20; x += 1) {
+    const [right, down] = [(x - y) * 24, (x + y) * 12];
+    if (Math.abs(right) <= 200 && down >= -150 && down <= 350) assert.ok(has(x + 0.5, y + 0.5), `${x} ${y}`);
+  }
+  // A storey stands on the ground below it, here a high hill.
+  const at = (height: number) => {
+    const { world, skies } = start();
+    const [state, hill] = [place(0, [0, 1]), { ...FULL, height }];
+    // Under houses that nobody has entered no ground is known, only somewhere beside.
+    (state.levels as Map<number, Map<number, Tile>>).set(0, new Map([[tileKey(-30, -30), hill]]));
+    skies.frame(state, () => true, everywhere({ rain: 60 }), 0, 'all', 1, view);
+    return Math.max(...[...world.effects.values()].filter(({ level }: any) => level === 1).map(({ position: [x, y] }: any) => x + y));
+  };
+  assert.ok(at(300) > at(0));
+  assert.equal(isInView(view, { x: 20, y: 20 }, 1, 0, 0), false);
+  assert.equal(isInView(view, { x: 20, y: 20 }, 1, 0, 200), true, 'a hill comes up into view');
+});
+
+test('fog lies on the ground, not on roofs above', () => {
+  const { shown, frame } = start();
+  frame(place(0, [0, 1]), everywhere({ fog: 80 }), 0);
+  assert.ok(shown().length > 0 && shown().every(({ level }) => level === 0));
+});
+
+test('there is never too much at once, however it changes', () => {
+  const { shown, frame, skies } = start();
+  const state = place(0, [0, 1, 2]);
+  for (let i = 0; i < 30; i += 1) {
+    frame(state, everywhere({ rain: i % 2 ? 90 : 20, snow: i % 3 ? 90 : 0, fog: 60, wind: 90, direction: i * 32 % 256 }, (_, x, y) => (x + y) % 3 === 0), i * 600);
+    assert.ok(shown().length <= 400 && skies.count <= 400, `${shown().length} at once`);
+  }
+});
+
+test('from one area into the next the weather gets weaker by and by', () => {
+  const [wet, dry] = [air({ rain: 80, wind: 50, direction: 64 }), air({})];
+  const around = surroundings({ air: (_, x) => (x < 0 ? wet : dry), isDry: () => false }, 0);
+  const rain = [-30, -8, 0, 8, 30].map((x) => around(x, 0)!.rain);
+  assert.equal(rain[0], 80);
+  assert.equal(rain[4], 0);
+  for (let i = 1; i < rain.length; i += 1) assert.ok(rain[i]! < rain[i - 1]!);
+  assert.equal(surroundings({ air: () => undefined, isDry: () => false }, 0)(0, 0), undefined);
+});
+
+test('lightning comes down to its tile, and is over by itself', () => {
+  const { frame, skies, named } = start();
+  const state = place();
+  skies.strike({ level: 0, x: 3, y: 4 }, 0);
+  assert.equal(skies.count, 0, 'not before there is a place');
+  frame(state, everywhere({}), 0);
+  skies.strike({ level: 7, x: 3, y: 4 }, 0);
+  assert.equal(skies.count, 0);
+  skies.strike({ level: 0, x: 3, y: 4 }, 100);
+  const parts = named('bolt');
+  assert.deepEqual(parts[0].position, [3.5, 4.5]);
+  assert.equal(parts[0].height, 0);
+  for (let at = 1; at < parts.length; at += 1) assert.deepEqual([parts[at].position, parts[at].height], [parts[at - 1].to.position, parts[at - 1].to.height]);
+  assert.ok(parts.every(({ end }) => end === 500));
+  frame(state, everywhere({}), 1000);
+  assert.equal(skies.count, 0);
+});

@@ -2,6 +2,7 @@ import type { ReadonlySignal, Signal } from '@preact/signals';
 import type { Moving } from '../controls.ts';
 import type { Message, Self } from '../server.ts';
 import type { Chart } from '../world/chart.ts';
+import type { Share } from '../world/magic/skies.ts';
 import type { Amount } from '../world/magic/stage.ts';
 import type { MapState } from '../world/map.ts';
 import type { WorldSource } from '../world/source.ts';
@@ -12,6 +13,7 @@ import type { Exploration } from './exploration.ts';
 import type { Inventory } from './inventory.ts';
 import type { Items } from './items.ts';
 import type { Journal } from './journal.ts';
+import type { Outside } from './outside.ts';
 import type { Party } from './party.ts';
 import type { Crafts, QuickSlots, Shooting } from './quick.ts';
 import type { NoticeSignal, Reading, Talk } from './talk.ts';
@@ -26,6 +28,8 @@ export interface WorldView {
   smooth: boolean;
   /** How much of the effects of magic and fights shows. */
   effects: Amount;
+  /** How much of the weather shows, and the part of their particles that all effects have. */
+  weather: { readonly share: Share; readonly thinned: number };
   /** Draws somebody on another canvas, once their pictures are there, facing 1 to 8. Returns what gives it up. Missing if there are no such pictures. */
   readonly pose?: ((canvas: HTMLCanvasElement, model: Model, facing: number) => () => void) | undefined;
   stop(): void;
@@ -133,6 +137,7 @@ interface Abilities {
   /** The same as Classic tells it, for links to things and for maps that the player has. */
   readonly items: Items;
   readonly exploration: Exploration;
+  readonly outside: Outside;
   readonly party: Party;
   readonly talk: Talk;
   readonly trade: Trade;

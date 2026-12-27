@@ -6,7 +6,7 @@ import type { Spell } from './names.ts';
 
 /** How much of the effects shows: all, fewer particles, no motion, or the old pictures instead. */
 export type Amount = 'all' | 'few' | 'still' | 'off';
-const FEW = 0.4;
+export const FEW = 0.4;
 /** The renderer refuses what is higher, and a server can say any height. */
 const HIGHEST = 4096;
 /** The most at once, those that are burning out included. The renderer refuses a world with more than 1024. */
@@ -76,7 +76,11 @@ export class Stage {
     this.#amount = amount;
     this.#isStill = amount === 'still';
     if (this.isOn) this.#world.setEffectStyle({ amount: amount === 'few' ? FEW : 1, still: this.#isStill });
-    else this.clear();
+    else {
+      this.clear();
+      // There may still be weather.
+      this.#world.setEffectStyle({ amount: 1, still: false });
+    }
     return wasOn !== this.isOn;
   }
 

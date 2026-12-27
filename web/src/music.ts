@@ -171,6 +171,13 @@ export class Music {
 let settable: boolean | undefined;
 export const adjustable = (): boolean => (settable ??= Object.assign(new Audio(), { volume: 0.5 }).volume === 0.5);
 
+/** Runs something at the next touch or key. */
+export function touched(run: () => void): void {
+  const over = new AbortController();
+  // What every browser takes for one: Safari on phones is not known to take a pointer's end.
+  for (const type of ['touchend', 'click', 'keydown']) addEventListener(type, () => { over.abort(); run(); }, { signal: over.signal, capture: true });
+}
+
 const FILES = '/music/';
 export const music = new Music({
   async index() {
@@ -194,9 +201,5 @@ export const music = new Music({
       close: () => { audio.pause(); audio.removeAttribute('src'); URL.revokeObjectURL(url); },
     };
   },
-  touched(run) {
-    const over = new AbortController();
-    // What every browser takes for one: Safari on phones is not known to take a pointer's end.
-    for (const type of ['touchend', 'click', 'keydown']) addEventListener(type, () => { over.abort(); run(); }, { signal: over.signal, capture: true });
-  },
+  touched,
 });

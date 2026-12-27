@@ -74,6 +74,10 @@ none, which brings the old pictures of spells back. Where the system asks for le
 stays too slow without smooth edges, there are fewer particles. With all of it, spells also light up what is around them, and
 there is snow and fog where the server says so.
 
+**Rain, snow and fog** has a choice of its own on the new server, where its world has a calendar: as the effects, all, calm (less of it, and no
+flashes) or off. As the effects means all of it with all effects, calm with fewer, and none without motion or with effects off. Where effects have no motion there is none in any case. The time and the date stand
+below the character's name. **Sounds of the weather** are rain, wind and thunder. The browser makes them from noise (`web/src/rumble.ts`), so there are no files.
+
 | Key | Does |
 |---|---|
 | Enter, / | type a message or a command |
@@ -216,6 +220,9 @@ dyes for sale on themselves. It needs the same as `e2e:dyes`, and the head of `e
 
 `npm run e2e:rest -- chromium` lets two people on the new server sit down and stand up again, by the key, the button, a walk and a hit, and over a cut. It also checks that they are drawn sitting, for which the page needs `npm run fetch-figures`.
 The server has to know resting. It needs the same two variables, and the command puts everybody beside rats in the sewers.
+
+`npm run e2e:weather -- chromium` stands in the rain on the new server: the date, day and night, rain that begins, a dry house, the sounds and each choice in the settings, a cut, and
+somebody who comes later. The head of `e2e/weather.ts` says how to start the server.
 
 `npm run e2e:island -- chromium` lets two people on the new server play the island where new characters begin, from waking up on the ship to Brynknot, one with mouse and keys
 and one with a finger, except that the test itself chooses where they walk. The server needs a world with triggers. Since its version 1.55 new characters begin there by themselves; an

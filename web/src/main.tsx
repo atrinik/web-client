@@ -2,13 +2,14 @@ import './style.css';
 import { computed, effect, signal } from '@preact/signals';
 import { render } from 'preact';
 import { App, type Surroundings } from './app.ts';
-import { effects } from './calm.ts';
+import { effects, weather } from './calm.ts';
 import { Game, type GameOptions } from './game.ts';
 import { loadDirectory, type ServerEntry } from './net/directory.ts';
 import { loadPage, Version } from './net/version.ts';
-import { music } from './music.ts';
+import { music, touched } from './music.ts';
 import { jagged, NAMES, renderers, type Backend } from './renderer.ts';
 import { wornBy } from './play/worn.ts';
+import { rumble } from './rumble.ts';
 import { partFor } from './servers.ts';
 import { change, settings, type Settings } from './settings.ts';
 import { slow } from './slow.ts';
@@ -70,11 +71,13 @@ const surroundings: Surroundings = {
       zoomed: (zoom) => change({ zoom: zoom as Settings['zoom'] }),
       failed,
       framed: (frame) => slow.frame(frame),
+      struck: (flash) => sounds.thunder(flash),
       drawn: () => { if (game.smooth) jagged.value = !game.renderer!.smoothEdges; },
     });
     game.zoom = settings.value.zoom;
     game.smooth = smooth.value;
     game.effects = effects.value;
+    game.weather = weather.value;
     const wanted = options().backend;
     game.start(library).then(() => {
       play.loading.value = '';
@@ -115,6 +118,10 @@ effect(() => {
   const view = app.play.value?.view;
   if (view) view.effects = effects.value;
 });
+effect(() => {
+  const view = app.play.value?.view;
+  if (view) view.weather = weather.value;
+});
 
 /** Nobody wants to look for the tab that plays. */
 const hidden = signal(document.hidden);
@@ -123,6 +130,12 @@ effect(() => { music.volume = settings.value.volume / 100; });
 effect(() => {
   const place = app.stage.value === 'game' ? app.play.value?.music.value : undefined;
   music.want(settings.value.music && !hidden.value ? place : undefined);
+});
+const sounds = rumble(touched);
+effect(() => { sounds.volume = settings.value.loudness / 100; });
+effect(() => {
+  const outside = app.stage.value === 'game' ? app.play.value?.outside : undefined;
+  sounds.listen(settings.value.sounds && !hidden.value ? outside : undefined);
 });
 
 function Stage() {

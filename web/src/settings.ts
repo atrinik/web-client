@@ -1,4 +1,5 @@
 import { signal } from '@preact/signals';
+import type { Share } from './world/magic/skies.ts';
 import type { Amount } from './world/magic/stage.ts';
 
 /** How large the world can be drawn. */
@@ -14,11 +15,16 @@ export interface Settings {
   readonly smooth: boolean;
   /** Moving effects for spells, hits and conditions: all, fewer sparks, without motion, or the old pictures. */
   readonly effects: Amount;
+  /** Rain, snow, fog and flashes, where the server tells the weather: as the effects, all, less and without flashes, or none. */
+  readonly weather: 'auto' | Share;
   /** Log in again by itself when the connection is lost. */
   readonly reconnect: boolean;
   /** Whether to play the music of places, and how loud, 0 to 100. */
   readonly music: boolean;
   readonly volume: number;
+  /** The same for the sounds of the weather. */
+  readonly sounds: boolean;
+  readonly loudness: number;
   /** Whether the inventory is sorted by kind, not in the order things came. */
   readonly sorted: boolean;
   /** The account name used last. */
@@ -32,7 +38,7 @@ export function firstZoom(ratio: number, side: number): Settings['zoom'] {
 
 export const DEFAULTS: Settings = {
   zoom: typeof screen === 'undefined' ? 2 : firstZoom(devicePixelRatio, Math.min(screen.width, screen.height)),
-  textSize: 'medium', drawing: 'auto', smooth: true, effects: 'all', reconnect: true, music: false, volume: 50, sorted: false, account: '',
+  textSize: 'medium', drawing: 'auto', smooth: true, effects: 'all', weather: 'auto', reconnect: true, music: false, volume: 50, sounds: true, loudness: 50, sorted: false, account: '',
 };
 const KEY = 'atrinik.settings.v1';
 
@@ -44,15 +50,19 @@ export function parseSettings(stored: string | null): Settings {
     if (typeof parsed === 'object' && parsed !== null) data = parsed;
   } catch { /* Damaged settings are as good as none. */ }
   const one = <T>(value: unknown, allowed: readonly T[], otherwise: T): T => (allowed.includes(value as T) ? value as T : otherwise);
+  const percent = (value: unknown, otherwise: number) => (typeof value === 'number' && value >= 0 && value <= 100 ? value : otherwise);
   return {
     zoom: one(data.zoom, ZOOMS, DEFAULTS.zoom),
     textSize: one(data.textSize, ['small', 'medium', 'large'], DEFAULTS.textSize),
     drawing: one(data.drawing, ['auto', 'webgpu', 'webgl2'], DEFAULTS.drawing),
     smooth: one(data.smooth, [true, false], DEFAULTS.smooth),
     effects: one(data.effects, ['all', 'few', 'still', 'off'], DEFAULTS.effects),
+    weather: one(data.weather, ['auto', 'all', 'calm', 'off'], DEFAULTS.weather),
     reconnect: one(data.reconnect, [true, false], DEFAULTS.reconnect),
     music: one(data.music, [true, false], DEFAULTS.music),
-    volume: typeof data.volume === 'number' && data.volume >= 0 && data.volume <= 100 ? data.volume : DEFAULTS.volume,
+    volume: percent(data.volume, DEFAULTS.volume),
+    sounds: one(data.sounds, [true, false], DEFAULTS.sounds),
+    loudness: percent(data.loudness, DEFAULTS.loudness),
     sorted: one(data.sorted, [true, false], DEFAULTS.sorted),
     account: typeof data.account === 'string' ? data.account.slice(0, 64) : '',
   };

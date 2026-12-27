@@ -6,9 +6,9 @@ import type { EffectWorld } from './stage.ts';
 /** What the names of a server look like. It has more of them, but no place that players come to has those. */
 const KINDS: ReadonlyMap<string, { readonly file: object; /** It comes from the sky, so there is none under a roof. */ readonly falls: boolean }> = new Map([['snow_light', { file: snow, falls: true }], ['fog', { file: fog, falls: false }]]);
 /** The sides of the squares of open land, in tiles: one effect for each, and small ones only beside roofs. */
-const SIDES = [8, 4, 2, 1] as const;
+export const SIDES = [8, 4, 2, 1] as const;
 /** As wide as a square of side 1, a circle has this radius. */
-const ROUND = 0.564;
+export const ROUND = 0.564;
 /** The most at once, those that are ending included. The renderer refuses a world with more than 1024, and magic has up to 400. */
 const MOST = 400;
 /** The effects of magic have numbers far below. */
@@ -118,9 +118,9 @@ export class Weather {
   }
 }
 
-interface Square { readonly key: string; readonly level: number; readonly x: number; readonly y: number; readonly size: number; readonly far: number }
+export interface Square { readonly key: string; readonly level: number; readonly x: number; readonly y: number; readonly size: number; readonly far: number }
 
-function squaresOf(land: Land): Square[] {
+export function squaresOf(land: Land): Square[] {
   const { level, reach } = land;
   const found: Square[] = [];
   const split = (x: number, y: number, size: number): void => {
@@ -140,4 +140,4 @@ function squaresOf(land: Land): Square[] {
   return found;
 }
 
-const seedOf = (x: number, y: number): number => (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0;
+export const seedOf = (x: number, y: number): number => (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0;
