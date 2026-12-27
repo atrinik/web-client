@@ -421,11 +421,12 @@ class AtrinikConnection implements Connection {
 
   /** What the server says about the character. */
   #tell(message: ItemMessage | FightMessage | TalkMessage | TradeMessage): void {
-    const { inventory: things, combat, resting, condition, hands, talk, trade, journal } = this.#play!;
+    const { hardship, inventory: things, combat, resting, condition, hands, talk, trade, journal } = this.#play!;
     const inventory = things!;
     switch (message.case) {
       case 'own':
         hands!.receive(message.value);
+        hardship.cold(message.value.cold, message.value.isStart);
         return condition!.receive(message.value);
       case 'targeted': return combat!.targeted(message.value);
       case 'died': return this.#play!.died(message.value.by);

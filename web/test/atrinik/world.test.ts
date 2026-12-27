@@ -207,11 +207,11 @@ const arrived = (level: number, x: number, y: number, plane = 'town') =>
 const moved = (x: number, y: number, facing = 0) => message<Sight>({ case: 'sight', value: { tick: 2, things: [{ id: 7, position: position(0, x, y), facing }] } });
 const LIST = message<List>({ case: 'pieces', value: { chunks: [{ level: 0, x: 0, y: 0, names: [name(1)] }, { level: 1, x: 0, y: 0, names: [name(2)] }] } });
 
-function start(level = 0, x = 10.5, y = 10.5) {
+function start(level = 0, x = 10.5, y = 10.5, around?: { now: number }) {
   const known = new Map<string, Piece>();
   let wanted: readonly string[] = [];
   const stock: Stock = { want: (names) => (wanted = names), get: (key) => known.get(key), settled: (key) => known.has(key), all: () => known, adopt: (before) => { for (const [key, value] of before.all()) known.set(key, value); }, stop() {} };
-  const world = new World(stock);
+  const world = new World(stock, { walks: true, now: () => around?.now ?? performance.now(), send() {} });
   world.arrived(arrived(level, x, y));
   const deliver = (digit: number, value: Piece) => {
     known.set(hex(digit), value);
@@ -1107,6 +1107,79 @@ test('fog in a cave says nothing of what the player has not seen', () => {
 test('a roof on the level of its floor keeps the floor dry', () => {
   const atlas = atlasOf({ a: piece((x) => (x === 1 ? { ground: GRASS, things: [ROOF] } : x === 2 ? { things: [ROOF] } : { ground: GRASS })) }, [[0, 0, 0, 'a']]);
   assert.deepEqual([0, 1, 2].map((x) => atlas.isUnderSky(0, x, 0)), [true, false, true]);
+});
+
+/** Fog over the made-up town, and snow so deep, which do something there. */
+function winter(world: World, fog: number, snow = 0, more = {}): void {
+  const months = Array.from({ length: 12 }, () => ({ name: 'Month', season: 'Season', temperature: -20 }));
+  world.climate.calendar(message<Calendar>({ case: 'calendar', value: { dayTicks: 90_000, midnight: -45_000, day: 3, month: 2, year: 4, months } }));
+  world.climate.weather(message<Weather>({ case: 'weather', value: { areas: [{ area: 'town', start: { ground: { tick: 0, snow }, snowSlows: true, limitsSight: true, ...more }, lines: [{ kind: WeatherLine_Kind.FOG, points: [{ tick: 0, strength: fog }] }] }] } }));
+}
+
+test('thick fog hides what is further away, and lets it be seen again', () => {
+  const around = { now: 0 };
+  const { world, all } = start(0, 10.5, 10.5, around);
+  winter(world, 100);
+  all();
+  const lit = (x: number) => world.state!.levels.get(0)!.get(tileKey(x, 10))?.fog === false;
+  assert.deepEqual([lit(19), lit(20)], [true, false], 'nine tiles, by the rule of the server, in the first picture already');
+  world.own(around.now);
+  assert.deepEqual(world.sight(around.now), { tiles: 9, thick: 1 });
+  // It lifts, although nobody moves and nothing is said about any tile.
+  winter(world, 40);
+  around.now += 300;
+  world.own(around.now);
+  assert.ok(world.fill());
+  assert.equal(lit(20), true);
+  assert.equal(world.sight(around.now), undefined);
+});
+
+test('from a house one sees all of the room, but not far into the fog', () => {
+  const around = { now: 0 };
+  const { world, all } = start(0, 23.5, 23.5, around);
+  winter(world, 100, 90_000);
+  all();
+  assert.deepEqual(world.strain, { isOutside: false, isHarsh: false, snow: 0, sight: 18 });
+  assert.deepEqual(world.sight(around.now), { tiles: 9, thick: 0.5 });
+});
+
+test('fog hides whoever is outside in it from a house too', () => {
+  const { world, deliver } = start(0, 10.5, 10.5);
+  winter(world, 100);
+  world.list(LIST);
+  world.use(pack());
+  // The player stands under a roof, and there is nothing in between.
+  deliver(1, piece((x) => ({ ground: GRASS, ...((x <= 10 || x === 22) && { things: [ROOF] }) })));
+  deliver(2, piece(() => undefined));
+  world.fill();
+  const lit = (x: number) => tile(world, 0, x, 10)?.fog === false;
+  assert.deepEqual([world.strain.isOutside, lit(1), lit(19), lit(20), lit(22)], [false, true, true, false, true], 'but nobody under another roof');
+});
+
+test('the weather is felt while the world is drawn, a few times a second', () => {
+  const around = { now: 0 };
+  const { world, all } = start(0, 10.5, 10.5, around);
+  let felt = 0;
+  world.player = { want: () => undefined, locked() {}, jumped() {}, reaches() {}, feels: () => { felt += 1; } };
+  all();
+  for (; around.now < 1000; around.now += 10) world.own(around.now);
+  assert.equal(felt, 4);
+});
+
+test('one is told how much slower the snow makes on the ground under the feet', () => {
+  const on = (kind: string) => {
+    const { world, deliver } = start();
+    winter(world, 0, 90_000);
+    world.list(LIST);
+    world.use(pack());
+    deliver(1, piece(() => ({ ground: { fields: { image: 'grass', weather_ground: 'soil' } }, things: kind === '' ? [] : [{ layer: 'floor', tag: 'ground', subLayer: 1, fields: { image: 'grass', weather_ground: kind } }] })));
+    deliver(2, piece(() => undefined));
+    world.fill();
+    return world.strain;
+  };
+  assert.deepEqual(on(''), { isOutside: true, isHarsh: true, snow: 25, sight: 18 });
+  assert.equal(on('hard').snow, 10, 'what lies on top counts');
+  assert.equal(on('path').snow, 0);
 });
 
 test('a server without a calendar has noon, no date and no weather', () => {

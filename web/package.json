@@ -29,6 +29,7 @@
     "e2e:fitting": "node e2e/fitting.ts",
     "e2e:rest": "node e2e/rest.ts",
     "e2e:weather": "node e2e/weather.ts",
+    "e2e:winter": "node e2e/winter.ts",
     "e2e:island": "node e2e/island.ts",
     "pack-art": "node tools/pack-art.mjs",
     "fetch-figures": "node tools/fetch-figures.mjs",

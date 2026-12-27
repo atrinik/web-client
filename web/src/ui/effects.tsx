@@ -9,6 +9,12 @@ import { keyOf } from './parts.tsx';
 /** For an effect without a picture of its own: a cracked heart. */
 const Ailing = () => <svg class="ailing" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20C5 15 3 11.5 3 8.4A4.4 4.4 0 0 1 12 6.6a4.4 4.4 0 0 1 9 1.8C21 11.5 19 15 12 20zM12 6.6l-2.4 4 4 2.2-2.4 4" /></svg>;
 
+/** A snowflake, and a boot in the snow. */
+const SIGNS = {
+  cold: <path d="M12 2v20M3.3 7l17.4 10M20.7 7L3.3 17M9.5 3.8L12 6.3l2.5-2.5M9.5 20.2l2.5-2.5 2.5 2.5M3.6 10.3l3.4-.9-.9-3.4M20.4 13.7l-3.4.9.9 3.4M6.1 18l.9-3.4-3.4-.9M17.9 6l-.9 3.4 3.4.9" />,
+  snow: <><path d="M8 3h6v8.5l5 2.2V17H8z" /><path d="M2 20.5c2-2.2 4-2.2 6 0s4 2.2 6 0 4-2.2 8 0" /></>,
+};
+
 /** What works on the player, with the time left. A click tells more. */
 export function EffectsBar({ play, library }: { play: Having<'effects'>; library: Library | undefined }) {
   const effects = play.effects.now.value;
@@ -33,9 +39,9 @@ export function EffectsBar({ play, library }: { play: Having<'effects'>; library
           const seconds = left(effect, time);
           return (
             <button key={effect.key} class={effect.isHarmful ? 'slot bad' : 'slot'} aria-pressed={shown === effect} title={effect.text ? `${effect.name}: ${effect.text}` : effect.name}
-              aria-label={effect.name} onClick={() => (chosen.value = shown === effect ? '' : effect.key)}>
-              {effect.face === undefined ? <Ailing /> : <Icon library={library} face={effect.face} size={32} />}
-              {seconds !== undefined && <b aria-hidden="true">{brief(seconds)}</b>}
+              aria-label={effect.amount === undefined ? effect.name : `${effect.name}, ${effect.amount}`} onClick={() => (chosen.value = shown === effect ? '' : effect.key)}>
+              {effect.sign ? <svg class={`sign ${effect.sign}`} viewBox="0 0 24 24" aria-hidden="true">{SIGNS[effect.sign]}</svg> : effect.face === undefined ? <Ailing /> : <Icon library={library} face={effect.face} size={32} />}
+              {(effect.amount ?? seconds) !== undefined && <b aria-hidden="true">{effect.amount ?? brief(seconds!)}</b>}
             </button>
           );
         })}
@@ -46,7 +52,7 @@ export function EffectsBar({ play, library }: { play: Having<'effects'>; library
           <div class="panel">
             <strong>{shown.name}</strong>
             {shown.text && <p>{shown.text}</p>}
-            <small aria-live="off">{lasting(left(shown, time))}</small>
+            <small aria-live="off">{shown.state ?? lasting(left(shown, time))}</small>
           </div>
         )}
       </div>

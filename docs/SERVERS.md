@@ -89,6 +89,7 @@ do not go along with whoever walks. Light of spells and weather show with all ef
 A server that tells the weather of areas, as the new one does, has `skies` instead: for each frame it gives the `Air` of each tile, how much rain, snow, fog and wind there is, and whether something keeps it dry. `world/magic/skies.ts`
 draws that in five steps of strength on the same kind of squares, and lets it fade between two areas. `flashes` gives each lightning once. `clouds` in the `time` of a source cover the sky: they dim sun, moon and
 colours. The `outside` of a `Play` tells the date, and what one hears of the weather (`rumble.ts`).
+Its `sight` says how far one sees in fog or a storm. `world/mist.ts` closes in there with one veil over the finished picture, which costs nothing for each tile. The source itself leaves out what is further away.
 
 **Between tiles.** An object, and the player, belongs to its nearest tile, and `off`
 says how far from the middle of it it is. Without `off`, as in all that Classic sends,
@@ -127,6 +128,7 @@ It is offered only while developing, by an address given by hand ([README](../RE
 | `atlas.ts` | Lays the pieces side by side and turns what is on each tile into `Tile` and `MapObject` |
 | `weather.ts` | The protocol's rules for date, temperature, weather and the ground, in whole numbers as on the server |
 | `climate.ts` | What the server has told of calendar and weather, and what follows from it at a tick |
+| `hardship.ts` | What the weather does to the character, as signs with words: the cold, and the snow that makes slower |
 | `sight.ts` | The server's rule for what one sees |
 | `world.ts` | The `WorldSource`: which tiles show, dimmed or not, and where the player stands |
 | `walk.ts` | Makes the player's steps at once, by the server's rule, and goes on from what the server answers |

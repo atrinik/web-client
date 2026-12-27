@@ -5,9 +5,10 @@ import { STOREY, TILE_HEIGHT, TILE_WIDTH } from '../world/grid.ts';
 import { LayerKind, MAXIMUM_DEPTH, tileKey, type Level, type MapInfo, type MapObject, type Hit, type MapState, type MapUpdate, type Tile } from '../world/map.ts';
 import { OWN_SIGN, type Sign } from '../world/signs.ts';
 import type { Posture } from '../world/poses.ts';
-import type { Heard, Outside, Today } from '../play/outside.ts';
+import { SHELTERED, type Heard, type Outside, type Strain, type Today } from '../play/outside.ts';
 import type { Climes } from '../world/magic/skies.ts';
 import type { SkyTime } from '../world/sky.ts';
+import type { Sight as Reach } from '../world/mist.ts';
 import type { Figure, Flash, Live, WorldSource } from '../world/source.ts';
 import { Atlas, showsFrom, type Cell } from './atlas.ts';
 import { Climate } from './climate.ts';
@@ -95,6 +96,8 @@ export interface Player {
   readonly foe?: number | undefined;
   /** The own health, in percent. */
   readonly health?: number | undefined;
+  /** The weather may have changed what it does to the character. Asked now and then while the world is drawn. */
+  feels?(): void;
 }
 const ALONE: Link = { walks: true, now: () => performance.now(), send() {} };
 
@@ -173,6 +176,9 @@ export class World implements WorldSource, Outside {
   /** The tiles in sight on the player's level. */
   #sight: ReadonlySet<number> = new Set();
   #lookedFrom = '';
+  /** Where fog hides something, as `Climate.hiding` has it, and when the weather was last asked. */
+  #hiding = '';
+  #felt = -Infinity;
   /** Changes of the roofs: the version of the atlas that the last picture was made from. */
   #version = -1;
   /** And of the doors. */
@@ -351,6 +357,45 @@ export class World implements WorldSource, Outside {
         if (isInCave && this.#state?.levels.get(level)?.has(tileKey(x, y)) !== true) return false;
         return this.#atlas.cell(level, x, y)?.area === '' || !this.#isWet(level, x, y);
       },
+    };
+  }
+
+  /** Notices what the weather does now, a few times a second. */
+  #feel(now: number): void {
+    if (now >= this.#felt && now - this.#felt < FEEL_MS) return;
+    this.#felt = now;
+    if (this.#hides(now) !== this.#hiding) this.#dirty = true;
+    this.player?.feels?.();
+  }
+
+  /** Where fog hides something now. */
+  #hides(now: number): string { return this.#waiting || !this.climate.known ? '' : this.climate.hiding(this.#tick(now)); }
+
+  /** What the weather does to whoever stands where the player is. */
+  get strain(): Strain {
+    const at = this.#at;
+    const cell = at && this.#atlas.cell(at.level, at.x, at.y);
+    if (!cell || cell.area === '' || this.#waiting || !this.climate.known || !this.#isWet(at.level, at.x, at.y)) return SHELTERED;
+    const tick = this.#tick();
+    return { isOutside: true, isHarsh: this.climate.isHarsh(cell.area), snow: this.climate.slows(cell.area, cell.floor, tick), sight: this.climate.sight(cell.area, tick) };
+  }
+
+  /** The fog that one sees. Under a roof it still hides those who are outside in it, but not the room. */
+  sight(now: number): Reach | undefined {
+    const { area } = this;
+    const tiles = area === '' || this.#waiting || !this.climate.known ? SIGHT : this.climate.sight(area, this.#tick(now));
+    return tiles < SIGHT ? { tiles, thick: this.strain.isOutside ? 1 : 0.5 } : undefined;
+  }
+
+  /** How far one sees a tile from the player's, in tiles: from both ends the shorter distance counts. */
+  #reaches(): (level: number, x: number, y: number) => number {
+    if (this.#waiting || this.#hiding === '') return () => SIGHT;
+    const tick = this.#tick();
+    const from = this.strain.sight;
+    return (level, x, y) => {
+      const area = this.#atlas.cell(level, x, y)?.area ?? '';
+      const there = area === '' ? SIGHT : this.climate.sight(area, tick);
+      return there < from && this.#isWet(level, x, y) ? there : from;
     };
   }
 
@@ -566,6 +611,7 @@ export class World implements WorldSource, Outside {
     this.#dark = dark;
     this.advance(now);
     this.#follow(now);
+    this.#feel(now);
     const { striking, x: right, y: down } = this.#strike(this.#struck, now, this.#facing, this.#ownLook);
     if (striking !== this.#striking) {
       this.#striking = striking;
@@ -762,13 +808,16 @@ export class World implements WorldSource, Outside {
   /** Works out what is in sight, from the middle of the player's tile. */
   #look(): void {
     const { level, x, y } = this.#at!;
-    const from = `${this.#plane} ${this.#atlas.version} ${this.#atlas.doors} ${level} ${x} ${y}`;
+    // Asked here, so that already the first picture of a place leaves out what fog hides.
+    this.#hiding = this.#hides(this.#link.now());
+    const from = `${this.#plane} ${this.#atlas.version} ${this.#atlas.doors} ${level} ${x} ${y} ${this.#hiding}`;
     if (from === this.#lookedFrom) return;
     this.#lookedFrom = from;
     const all = this.#explored.get(this.#plane) ?? new Map<number, Set<number>>();
     this.#explored.set(this.#plane, all);
     const sight = new Set<number>();
     const grid = remembered(this.#atlas, x, y);
+    const reach = this.#reaches();
     for (const other of this.#atlas.levels) if (Math.abs(other - level) <= MAXIMUM_DEPTH) {
       const known = all.get(other) ?? new Set<number>();
       all.set(other, known);
@@ -777,7 +826,7 @@ export class World implements WorldSource, Outside {
         const key = tileKey(x + dx, y + dy);
         // On other levels it only matters whether something was ever seen that does not show anyway.
         if (other !== level && (known.has(key) || !this.#atlas.cell(other, x + dx, y + dy) || this.#atlas.exposed(other, x + dx, y + dy))) continue;
-        if (!clear(grid, [level, x, y], [other, x + dx, y + dy])) continue;
+        if (dx * dx + dy * dy > reach(other, x + dx, y + dy) ** 2 || !clear(grid, [level, x, y], [other, x + dx, y + dy])) continue;
         known.add(key);
         if (other === level) sight.add(key);
       }
@@ -892,6 +941,8 @@ export class World implements WorldSource, Outside {
 
 /** So long clouds take to cover the whole sky, when somebody walks from one area into another. */
 const CLOUDS_MS = 8000;
+/** The weather changes slowly, so it is asked only so often what it does. */
+const FEEL_MS = 250;
 /** A flash that is so many ticks old has been missed. */
 const LATE_TICKS = 40;
 /** How far away lightning is that struck nobody knows where. */

@@ -1,6 +1,7 @@
 import type { Calendar, WeatherPoint } from '@atrinik/play-protocol';
 import { DAYS_PER_MONTH, HOURS_PER_DAY, MAXIMUM_GROUND } from '@atrinik/play-protocol';
 import { DAY, type SkyTime } from '../world/sky.ts';
+import { SIGHT } from './sight.ts';
 
 /**
  * The rules of `spec/play.md` in `atrinik/protocol`, section "Calendar and weather". Everybody gets the same from them, and
@@ -90,4 +91,25 @@ export function groundAfter({ snow, wet }: Ground, rain: number, snowing: number
   if (snow > THIN) snow -= 1 + Math.floor((snow - THIN) / 1000);
   const limit = (number: number): number => Math.min(Math.max(number, 0), MAXIMUM_GROUND);
   return { snow: limit(snow), wet: limit(wet) };
+}
+
+/** Up to this strength fog hides nothing, and a storm is rain or snow from the other one on. */
+const [THIN_FOG, STORM] = [40, 75];
+
+/** How far one sees in fog and storms, in tiles, and from how far one is seen there. The server goes by the same rule. */
+export function sightIn({ rain, snow, fog }: { readonly rain: number; readonly snow: number; readonly fog: number }): number {
+  const falls = Math.max(rain, snow);
+  return SIGHT - Math.floor((Math.max(falls >= STORM ? falls - 20 : 0, fog, THIN_FOG) - THIN_FOG) * 3 / 20);
+}
+
+/** What snow does on a ground, by the field `weather_ground`; on every other one it does nothing. */
+export type Floor = 'soil' | 'hard' | 'snow' | '';
+export const floorOf = (kind: string): Floor => (kind === 'soil' || kind === 'hard' || kind === 'snow' ? kind : '');
+
+/** How many percent slower one walks where snow lies so deep. */
+export function snowSlows(floor: Floor, deep: number): number {
+  if (floor === '') return 0;
+  // On roads it is trodden, and where the author has laid snow there is always some.
+  const depth = floor === 'hard' ? deep / 2 : floor === 'snow' ? Math.max(deep, 30_000) : deep;
+  return depth >= 85_000 ? 25 : depth >= 60_000 ? 15 : depth >= 30_000 ? 10 : 0;
 }

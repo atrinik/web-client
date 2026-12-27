@@ -16,6 +16,7 @@ import { slow, type Frame } from './slow.ts';
 import { Finds, type Screen } from './world/finds.ts';
 import { STRETCH } from './world/ground.ts';
 import { LayerKind, type MapState, type MapUpdate } from './world/map.ts';
+import { Mist } from './world/mist.ts';
 import { Names } from './world/names.ts';
 import { Bars } from './world/bars.ts';
 import { Signs } from './world/signs.ts';
@@ -25,7 +26,7 @@ import { Skies } from './world/magic/skies.ts';
 import { Weather } from './world/magic/weather.ts';
 import { Mason } from './world/walls.ts';
 import { fixed, type SkyTime } from './world/sky.ts';
-import type { Flash, WorldSource } from './world/source.ts';
+import type { Flash, Live, WorldSource } from './world/source.ts';
 import { Scene, type Placed } from './world/scene.ts';
 import { TILE_HEIGHT, TILE_WIDTH } from './world/grid.ts';
 import { Veil } from './veil.ts';
@@ -98,6 +99,7 @@ export class Game implements WorldView {
   /** How often the player was taken elsewhere. */
   #jumps: number | undefined;
   readonly #names = new Names();
+  readonly #mist = new Mist();
   readonly controls: Controls;
   readonly #events: GameEvents;
   readonly #options: GameOptions;
@@ -150,7 +152,7 @@ export class Game implements WorldView {
     this.#fresh();
     this.view.className = 'world';
     this.overlay.element.prepend(this.#names.element, this.#bars.element, this.#signs.element);
-    this.view.append(surface, this.overlay.element);
+    this.view.append(surface, this.#mist.element, this.overlay.element);
     this.#events = events;
     this.controls = new Controls(surface, moving, (x, y) => this.#target(x, y), this.#abort.signal, options.keys);
     surface.addEventListener('pointermove', (event) => { if (event.pointerType !== 'touch') events.hover(this.#hover(event)); }, { signal: this.#abort.signal });
@@ -317,7 +319,7 @@ export class Game implements WorldView {
     this.#veil.frame(now, this.#source.hidden === true, pending);
     this.#events.framed?.({ now, own: this.#worked, away: !this.#drawn || this.#veil.dark > 0 || document.hidden, loading: pending > 0 });
     this.#worked = 0;
-    if (dark !== this.#veil.dark) this.canvas.style.opacity = this.#names.element.style.opacity = this.#bars.element.style.opacity = this.#signs.element.style.opacity = this.#veil.dark === 0 ? '' : `${1 - this.#veil.dark}`;
+    if (dark !== this.#veil.dark) this.canvas.style.opacity = this.#mist.element.style.opacity = this.#names.element.style.opacity = this.#bars.element.style.opacity = this.#signs.element.style.opacity = this.#veil.dark === 0 ? '' : `${1 - this.#veil.dark}`;
     const all = now - this.#filled > FILL_MS;
     if ((all || this.#source.rest) && this.#veil.fills) {
       const update = this.#source.fill(all);
@@ -391,7 +393,8 @@ export class Game implements WorldView {
       scene.time = this.time;
       const own = this.#source.own?.(now, this.#veil.dark === 1);
       // Numbers belong to where the player was.
-      if (own?.jump !== this.#jumps) this.overlay.clear();
+      const jumped = own?.jump !== this.#jumps;
+      if (jumped) this.overlay.clear();
       this.#jumps = own?.jump;
       scene.enchant(this.effects, performance.now());
       const center = scene.frame(performance.now(), own, this.#source.others?.(now), this.#zoom);
@@ -415,6 +418,8 @@ export class Game implements WorldView {
       const spot = target && scene.actor(target.id);
       // Asked for once: with each new name in between, the page would be laid out anew.
       const size = { width: this.canvas.clientWidth, height: this.canvas.clientHeight };
+      // Only where there is weather that hides something.
+      if (this.#source.sight) this.#shroud(scene, now, own, center, size, jumped);
       const [labels, on] = [[...scene.labels()], (at: Spot) => this.#place(at, center, size)];
       this.#names.draw(now, labels, on, size);
       this.#bars.draw(labels, on);
@@ -456,6 +461,17 @@ export class Game implements WorldView {
       this.#lit = now;
       this.canvas.animate([{ filter: bright(0) }, { filter: bright(0.75), offset: 0.08 }, { filter: bright(0.15), offset: 0.3 }, { filter: bright(0.4), offset: 0.4 }, { filter: bright(0) }], 550);
     }
+  }
+
+  /** Draws the fog that hides what is further away. */
+  #shroud(scene: Scene, now: number, own: Live | undefined, center: readonly [number, number], size: { readonly width: number; readonly height: number }, jumped: boolean): void {
+    const [x, y] = [own?.x ?? center[0], own?.y ?? center[1]];
+    const middle = this.#place({ x, y, height: scene.spot(x, y, own?.level ?? 0).height }, center, size);
+    // As far to the side as down along the ground, whichever way the view is turned.
+    this.#mist.frame(now, this.#source.sight!(now), this.time, jumped, middle, (tiles) => {
+      const [part, to] = [tiles / Math.SQRT2, ([x, y]: readonly [number, number]) => this.#place({ x: center[0] + x, y: center[1] + y, height: 0 }, center, size)];
+      return [to([part, -part])[0] - to([0, 0])[0], to([part, part])[1] - to([0, 0])[1]];
+    });
   }
 
   /** Where a spot is on the page, seen from the canvas's corner. */

@@ -78,6 +78,9 @@ there is snow and fog where the server says so.
 flashes) or off. As the effects means all of it with all effects, calm with fewer, and none without motion or with effects off. Where effects have no motion there is none in any case. The time and the date stand
 below the character's name. **Sounds of the weather** are rain, wind and thunder. The browser makes them from noise (`web/src/rumble.ts`), so there are no files.
 
+Where the new server lets weather do something, the page says so. Fog and storms close in where one sees no further, whichever weather is chosen in the settings: whoever is behind that is not told to the page
+at all. A snowflake beside the character panel tells how cold the character is, a boot how much slower deep snow makes, and a click on them what helps.
+
 | Key | Does |
 |---|---|
 | Enter, / | type a message or a command |
@@ -223,6 +226,8 @@ The server has to know resting. It needs the same two variables, and the command
 
 `npm run e2e:weather -- chromium` stands in the rain on the new server: the date, day and night, rain that begins, a dry house, the sounds and each choice in the settings, a cut, and
 somebody who comes later. The head of `e2e/weather.ts` says how to start the server.
+
+`npm run e2e:winter -- chromium` stands in deep snow and fog there: why one is slow, walking ahead at that speed, somebody who goes off into the fog, and getting cold and warm. The head of `e2e/winter.ts` says how to start the server.
 
 `npm run e2e:island -- chromium` lets two people on the new server play the island where new characters begin, from waking up on the ship to Brynknot, one with mouse and keys
 and one with a finger, except that the test itself chooses where they walk. The server needs a world with triggers. Since its version 1.55 new characters begin there by themselves; an

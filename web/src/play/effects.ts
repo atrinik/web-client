@@ -3,6 +3,12 @@ export interface Effect {
   readonly key: string;
   /** Its picture, if it has one. */
   readonly face: number | undefined;
+  /** What the page itself draws for it. */
+  readonly sign?: 'cold' | 'snow';
+  /** How strong it is, in the space of an icon. */
+  readonly amount?: string;
+  /** What to say in the place of the time that is left. */
+  readonly state?: string;
   readonly name: string;
   /** What it does; may be empty. */
   readonly text: string;
