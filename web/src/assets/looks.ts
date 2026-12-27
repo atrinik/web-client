@@ -29,7 +29,7 @@ export interface Looks {
   /** What the picture of an item shows, by its name without the number. */
   readonly items: ReadonlyMap<string, readonly Pick<GearPart, 'name' | 'colours'>[]>;
   /** The pieces that make up a role, such as a shirt with its sleeves, and which of its colours each area has. */
-  readonly roles: Readonly<Record<Body, ReadonlyMap<string, readonly { readonly shape: string; readonly areas: readonly number[] }[]>>>;
+  readonly roles: ReadonlyMap<Body, ReadonlyMap<string, readonly { readonly shape: string; readonly areas: readonly number[] }[]>>;
 }
 
 /** How long people hold what they shoot with after a shot. */
@@ -65,7 +65,7 @@ export function readLooks(file: unknown): Looks {
       const [name, colours] = line(part, item);
       return { name, colours: colours.map((each) => known.get(each as string) ?? wrong(`a colour of ${item}`)) };
     })])),
-    roles: { man: roles('man'), woman: roles('woman') },
+    roles: new Map(Object.keys(all).map((body) => [body, roles(body)])),
   };
 }
 
@@ -80,7 +80,7 @@ export const partsOf = ({ items }: Looks, slot: string, picture: string): readon
 export function piecesOf({ roles }: Looks, body: Body, { parts }: Gear, placeOf: (shape: string) => string | undefined, shoots: boolean): readonly Piece[] {
   const worn = parts.slice(0, MOST_PARTS).map(({ slot, name, colours }) => {
     const dyes = colours.map((colour) => (colour >= COLOUR ? colour & 0xffffff : null));
-    const role = roles[body].get(name);
+    const role = roles.get(body)?.get(name);
     const pieces = role ? role.map(({ shape, areas }) => ({ shape, dyes: areas.map((at) => dyes[at] ?? null) })) : [{ shape: name, dyes }];
     return { slot, pieces: pieces.filter(({ shape }) => placeOf(shape) !== undefined) };
   });

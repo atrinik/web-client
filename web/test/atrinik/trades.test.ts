@@ -37,7 +37,7 @@ function start(items: Carried = [goods(1, 'arrow', { count: 50 }), goods(2, 'rin
   const trades = new Trades({
     now: () => around.now, carried: () => things.carried(), show: (item) => things.show(item), offered: (all) => things.offered(all), get money() { return things.copper; },
     accept: (offer, count, price, item, choices = []) => ask({ case: 'accept', value: { request: 1, offer, count, price, item, choices: [...choices] } }, 'accept', offer, count, price, item, ...(choices.length > 0 ? [choices] : [])),
-    chooses: (offer) => new Choosing(() => ({ ...FILES, choices: readChoices(CHOICES_FILE) }), () => offer, () => ({ name: 'Mira', animation: 'human_male' })),
+    chooses: (offer) => new Choosing(() => ({ ...FILES, choices: readChoices(CHOICES_FILE, ['man', 'woman']) }), () => offer, () => ({ name: 'Mira', animation: 'human_male' })),
     sell: (thing, item, count, price) => ask({ case: 'sell', value: { request: 1, thing, item, count, price } }, 'sell', thing, item, count, price),
     end: () => ask({ case: 'endTrade', value: { request: 1 } }, 'end'),
     face: (image) => image.length, note: (text) => notes.push(text),

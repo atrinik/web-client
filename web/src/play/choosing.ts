@@ -36,9 +36,10 @@ const css = (colour: number | undefined): string | undefined => (colour === unde
 const signed = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1).replaceAll('_', ' ');
 
 /** Whether the page has pictures of a shape for a body, near and far. */
-const hasShape = ({ files }: FigureFiles, body: Look['body'], shape: string): boolean => {
-  return Object.values(files).every((size) => {
-    const { shapes } = size[body] as { readonly shapes?: object };
+const hasShape = ({ bodies }: FigureFiles, body: Look['body'], shape: string): boolean => {
+  const file = bodies.use(body);
+  return file !== undefined && Object.values(file).every((size) => {
+    const { shapes } = size as { readonly shapes?: object };
     return shapes !== undefined && Object.hasOwn(shapes, shape);
   });
 };
@@ -82,6 +83,11 @@ export class Choosing {
 
   /** What there is to choose: what the server offers, as far as the page can draw it. */
   get choices(): readonly Choice[] { return this.#choices.value; }
+  /** The files of the bodies are still on their way. */
+  get isComing(): boolean {
+    const [files, offer] = [this.#files(), this.#offer()];
+    return files !== undefined && this.#bodies(files, offer).some((body) => !files.bodies.use(body) && !files.bodies.isMissing(body));
+  }
   /** The character as before, and with what is chosen now. Nothing if there is no picture. */
   get now(): Model | undefined { return this.#now.value; }
   get then(): Model | undefined { return this.#then.value; }
@@ -105,8 +111,11 @@ export class Choosing {
   #look(pairs: readonly number[]): Look | undefined {
     const [files, { name, animation }, chosen] = [this.#files(), this.#sitter(), this.#chosen(pairs)];
     const body = files?.choices && bodyFor(files.choices, animation, chosen)?.body;
-    return body && chosenLook(files.choices, lookOf(files.outfits, body, name), chosen, (shape) => hasShape(files, body, shape));
+    return body === undefined ? undefined : chosenLook(files!.choices!, lookOf(files!.outfits, body, name), chosen, (shape) => hasShape(files!, body, shape));
   }
+
+  /** All bodies of the people that is offered something. */
+  #bodies({ choices }: FigureFiles, offer: Offer | undefined): readonly Look['body'][] { return offer ? [...choices?.peoples.get(offer.people)?.bodies.values() ?? []].map(({ figure }) => figure) : []; }
 
   #model(pairs: readonly number[]): Model | undefined {
     const [look, { name, gear }] = [this.#look(pairs), this.#sitter()];
@@ -121,10 +130,9 @@ export class Choosing {
     if (!files?.choices || !offer || !look) return [];
     const { choices } = files;
     const people = choices.peoples.get(offer.people);
-    const bodies = [...people?.bodies.values() ?? []];
-    const isDrawn = (figure: string): figure is Look['body'] => Object.hasOwn(files.files.fine, figure);
+    const bodies = this.#bodies(files, offer);
     // The body is one of the choices, so a page without all of them could not show what is paid for.
-    if (bodies.length === 0 || !bodies.every(({ figure }) => isDrawn(figure))) return [];
+    if (bodies.length === 0 || bodies.map((body) => files.bodies.use(body)).includes(undefined)) return [];
     const chosen = this.#all.value;
     return offer.options.flatMap(({ option: number, values: offered }): Choice[] => {
       const option = choices.options.get(number);
@@ -134,7 +142,7 @@ export class Choosing {
         if (kind === 'body') return people!.bodies.has(value);
         const known = option.values.get(value);
         // A style has to fit whatever body is chosen next.
-        return kind === 'colour' ? known !== undefined : value === 0 || (known !== undefined && bodies.every(({ figure }) => isDrawn(figure) && hasShape(files, figure, known.shape!)));
+        return kind === 'colour' ? known !== undefined : value === 0 || (known !== undefined && bodies.every((body) => hasShape(files, body, known.shape!)));
       };
       const of = (value: number): Choosable => ({ number: value, name: value === 0 ? 'None' : signed(option.values.get(value)?.name ?? ''), color: css(option.values.get(value)?.colour) });
       const now = this.#shown(choices, option, look, chosen);

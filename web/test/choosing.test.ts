@@ -1,19 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { signal } from '@preact/signals';
+import { effect, signal } from '@preact/signals';
 import { readChoices } from '../src/assets/choices.ts';
+import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
 import type { FigureFiles } from '../src/assets/figures.ts';
 import type { Gear } from '../src/assets/looks.ts';
 import { Choosing, grouped, type Choice, type Offer, type Sitter } from '../src/play/choosing.ts';
-import { CHOICES_FILE, FILES } from './fake-figures.ts';
+import { bodiesOf, BODY_FILES, CHOICES_FILE, FILES } from './fake-figures.ts';
 
 /** The made-up pictures, with those of long hair for these bodies. */
 function files(...long: readonly ('man' | 'woman')[]): FigureFiles {
   const of = (size: 'fine' | 'half', body: 'man' | 'woman') => {
-    const file = FILES.files[size][body] as { shapes: Record<string, unknown> };
+    const file = BODY_FILES[body][size] as { shapes: Record<string, unknown> };
     return long.includes(body) ? { ...file, shapes: { ...file.shapes, hair_long: file.shapes['hair'] } } : file;
   };
-  return { ...FILES, files: { fine: { man: of('fine', 'man'), woman: of('fine', 'woman') }, half: { man: of('half', 'man'), woman: of('half', 'woman') } }, choices: readChoices(CHOICES_FILE) };
+  return { ...FILES, bodies: bodiesOf({ man: { fine: of('fine', 'man'), half: of('half', 'man') }, woman: { fine: of('fine', 'woman'), half: of('half', 'woman') } }), choices: readChoices(CHOICES_FILE, ['man', 'woman']) };
 }
 const OFFER: Offer = { people: 1, options: [{ option: 1, values: [2, 1] }, { option: 2, values: [1, 2, 55] }, { option: 4, values: [1, 0] }, { option: 3, values: [2, 1] }, { option: 90, values: [0, 7] }] };
 const HELM: Gear['parts'][number] = { slot: 'head', name: 'helmet', colours: [0x0100_2001], magic: 0 };
@@ -105,4 +106,23 @@ test('what has the same colours shares a list, where the first of it is', () => 
   assert.deepEqual(options([colour(2, skin), colour(3, hair), style(4), style(5)]), [[2], [3], [4], [5]]);
   assert.deepEqual(options([colour(2, skin), colour(3, hair), style(4), colour(6, hair, true), colour(7, [...hair].reverse(), true)]), [[2], [3, 6, 7], [4]]);
   assert.deepEqual(options(choosing().looks.choices), [[1], [2], [4], [3]]);
+});
+
+test('there is something to choose once the files of all bodies of a people are there', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  for (const fails of [false, true]) {
+    const answers = new Map<string, (file: BodyFile | Promise<BodyFile>) => void>();
+    const bodies = new Bodies(['man', 'woman', 'dwarf_man'], (body) => new Promise((done) => answers.set(body, done)));
+    const { looks } = choosing({ pictures: { ...FILES, bodies, choices: readChoices(CHOICES_FILE, bodies.names) } });
+    const seen: unknown[] = [];
+    const end = effect(() => { seen.push([looks.isComing, looks.choices.length > 0, looks.isDifferent]); });
+    assert.deepEqual([seen, [...answers.keys()].sort()], [[[true, false, false]], ['man', 'woman']], 'nobody asks for those of others');
+    answers.get('man')!(BODY_FILES.man);
+    await new Promise((done) => setTimeout(done));
+    assert.deepEqual(seen.at(-1), [true, false, false]);
+    answers.get('woman')!(fails ? Promise.reject(new Error('gone')) : BODY_FILES.woman);
+    await new Promise((done) => setTimeout(done));
+    assert.deepEqual(seen.at(-1), [false, !fails, false]);
+    end();
+  }
 });

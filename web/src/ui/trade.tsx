@@ -46,6 +46,7 @@ function Tried({ play, library, trial, facing }: Around & { trial: Trial; facing
 
 /** Choosing another look, with the figure before and after. */
 function Looks({ play, looks, facing }: { play: Around['play']; looks: Choosing; facing: Signal<number> }) {
+  if (looks.isComing) return <p class="quiet">The pictures are on their way.</p>;
   if (!play.view?.pose || looks.choices.length === 0) return <p class="quiet">The pictures for this are not there. Load the page again and come back.</p>;
   return (
     <div class="trial at-barber">
