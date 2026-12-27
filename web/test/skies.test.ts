@@ -26,7 +26,7 @@ function start() {
 }
 
 test('stronger rain has more drops, and wind takes them along', () => {
-  const form = { kind: 'rain', side: 1, wind: 0, toward: 0, density: 1, isHazy: false } as const;
+  const form = { kind: 'rain', part: 'falling', side: 1, wind: 0, toward: 0, density: 1, isHazy: false } as const;
   const drops = (step: number, wind: 0 | 1 | 2 = 0, toward = 0) => (formed({ ...form, step, wind, toward }) as any).emitters[0];
   for (let step = 2; step <= 5; step += 1) assert.ok(drops(step).births.per_second > drops(step - 1).births.per_second);
   assert.equal(drops(3).aim, undefined);
@@ -171,6 +171,23 @@ test('only what may be on the screen has weather, and the whole screen does', ()
   assert.equal(isInView(view, { x: 20, y: 20 }, 1, 0, 200), true, 'a hill comes up into view');
 });
 
+test('what falls is in front of everything, and what lies on the ground or in the air is not', () => {
+  const parts = (its: Partial<Air>) => {
+    const { shown, frame } = start();
+    frame(place(), everywhere(its), 0);
+    const of = (isOver: boolean) => [...new Set(shown().filter(({ over }) => over === isOver).flatMap(({ effect }) => effect.file.emitters.map(({ name }: { name: string }) => name)))].sort();
+    assert.ok(shown().every(({ effect }) => effect.file.emitters.length > 0));
+    return [of(true), of(false)];
+  };
+  const [bank] = parts({ fog: 80 })[1]!;
+  assert.ok(bank);
+  assert.deepEqual(parts({ fog: 80 }), [[], [bank]]);
+  assert.deepEqual(parts({ rain: 20 }), [['drops'], ['splashes']]);
+  assert.deepEqual(parts({ rain: 90 }), [['drops'], ['haze', 'splashes']]);
+  assert.deepEqual(parts({ snow: 20 }), [['flakes'], []]);
+  assert.deepEqual(parts({ snow: 90 }), [['flakes'], ['haze']]);
+});
+
 test('fog lies on the ground, not on roofs above', () => {
   const { shown, frame } = start();
   frame(place(0, [0, 1]), everywhere({ fog: 80 }), 0);
@@ -182,8 +199,20 @@ test('there is never too much at once, however it changes', () => {
   const state = place(0, [0, 1, 2]);
   for (let i = 0; i < 30; i += 1) {
     frame(state, everywhere({ rain: i % 2 ? 90 : 20, snow: i % 3 ? 90 : 0, fog: 60, wind: 90, direction: i * 32 % 256 }, (_, x, y) => (x + y) % 3 === 0), i * 600);
-    assert.ok(shown().length <= 400 && skies.count <= 400, `${shown().length} at once`);
+    assert.ok(shown().length <= 600 && skies.count <= 600, `${shown().length} at once`);
   }
+});
+
+test('where there is no room for all, it still rains everywhere', () => {
+  const { shown, frame } = start();
+  // Many roofs, so that there are many small squares.
+  const isRoof = (_: number, x: number, y: number) => x % 8 === 0 && y % 8 === 0;
+  frame(place(), everywhere({ rain: 60 }, isRoof), 0);
+  const [falling, lying] = [shown().filter(({ over }) => over), shown().filter(({ over }) => !over)];
+  assert.equal(shown().length, 600);
+  assert.ok(lying.length > 0 && lying.length < falling.length);
+  const far = (some: any[]) => Math.max(...some.map(({ position: [x, y] }) => Math.hypot(x - 0.5, y - 0.5)));
+  assert.ok(far(falling) > 20 && far(lying) < far(falling), `${far(falling)} ${far(lying)}`);
 });
 
 test('from one area into the next the weather gets weaker by and by', () => {

@@ -50,7 +50,7 @@ const FADE = 12;
 /** The areas are looked up on every fourth tile only. */
 const COARSE = 4;
 /** The most at once, those that are ending included. The renderer refuses a world with more than 1024, and magic has up to 400. */
-const MOST = 400;
+const MOST = 600;
 /** The effects of magic have numbers far below, and so has the weather of Classic's servers. */
 const FIRST = 1 << 21;
 /** Banks of fog are wide, so there are none of its smallest squares. */
@@ -64,7 +64,12 @@ const BESIDE = 3;
 /** How high lightning comes from, in art pixels, and in how many straight parts. */
 const [HIGH, JOINTS] = [420, 8] as const;
 
-interface Form { readonly kind: Kind; readonly step: number; readonly side: number; readonly wind: 0 | 1 | 2; /** One of eight. */ readonly toward: number; readonly density: number; /** Heavy rain and snow blur what is far. */ readonly isHazy: boolean }
+/**
+ * What comes down is drawn in front of everything, also of a roof or a wall that would hide it, since that takes the renderer less time.
+ * What lies on the ground or in the air, such as splashes and banks of fog, is drawn between things.
+ */
+type Part = 'falling' | 'lying';
+interface Form { readonly kind: Kind; readonly part: Part; readonly step: number; readonly side: number; readonly wind: 0 | 1 | 2; /** One of eight. */ readonly toward: number; readonly density: number; /** Heavy rain and snow blur what is far. */ readonly isHazy: boolean }
 
 /** How far the wind takes something in a second, in tiles. */
 const DRIFT = { rain: [0, 1.1, 2.4], snow: [0, 0.12, 0.3], fog: [0, 0, 0] } as const satisfies Record<Kind, readonly number[]>;
@@ -86,7 +91,7 @@ const alpha = (color: string, by: number): string => `${color.slice(0, 7)}${Math
 const along = (toward: number): readonly [number, number] => [Math.sin((toward / 4) * Math.PI), -Math.cos((toward / 4) * Math.PI)];
 
 /** The file for one form of what falls or lies in the air. */
-export function formed({ kind, step, side, wind, toward, density, isHazy }: Form): EffectInput {
+export function formed({ kind, part, step, side, wind, toward, density, isHazy }: Form): EffectInput {
   const file = widened(FILES[kind], side) as unknown as { emitters: Emitter[] };
   const like = LIKE[step - 1]!;
   const drift = DRIFT[kind][wind];
@@ -110,7 +115,9 @@ export function formed({ kind, step, side, wind, toward, density, isHazy }: Form
       each.aim = { toward: along(toward), spread: 0.02 };
     }
   }
-  if (isHazy && step > CLEAR) {
+  const isLying = part === 'lying';
+  file.emitters = file.emitters.filter(({ flat }) => (kind === 'fog' || flat === true) === isLying);
+  if (isLying && isHazy) {
     const haze = (widened(fog, side) as unknown as { emitters: Emitter[] }).emitters[0]!;
     haze.births.per_second *= density;
     haze.color = haze.color.map(([at, color]) => [at, alpha(color, HAZE[kind] * (step - CLEAR))]);
@@ -238,7 +245,7 @@ export class Skies {
       // It starts so far against the wind that it comes down around its square.
       const aside = (DRIFT[form.kind][form.wind] * falls(form.kind, form.step)) / 2;
       this.#world.setEffect(id, {
-        effect, position: [x + form.side / 2 - right * aside, y + form.side / 2 - down * aside], level, rank: 6, seed: seedOf(x, y), importance: 0,
+        effect, position: [x + form.side / 2 - right * aside, y + form.side / 2 - down * aside], level, rank: 6, seed: seedOf(x, y), importance: 0, over: form.part === 'falling',
         // What comes into view has been there all the time. What was in view without it begins now.
         startMillis: this.#isNew || !before().has(square.key) ? 0 : clock,
       });
@@ -267,10 +274,15 @@ export class Skies {
         const step = strength < FROM[0] ? 0 : Math.max(1, FROM.filter((from) => strength + apart * APART >= from).length);
         if (step === 0) continue;
         const wind = kind === 'fog' || air.wind < BREEZE ? 0 : air.wind < GALE ? 1 : 2;
-        found.push({ key: `${kind} ${square.key}`, square, form: { kind, step, side, wind, toward: wind === 0 ? 0 : Math.round(air.direction / 32) % 8, density, isHazy: kind !== 'fog' && step > CLEAR && isLow } });
+        const isHazy = kind !== 'fog' && step > CLEAR && isLow;
+        const form = { kind, step, side, wind, toward: wind === 0 ? 0 : Math.round(air.direction / 32) % 8, density } as const;
+        if (kind !== 'fog') found.push({ key: `${kind} ${square.key}`, square, form: { ...form, part: 'falling', isHazy: false } });
+        // Flakes make no splashes.
+        if (kind !== 'snow' || isHazy) found.push({ key: `${kind} lying ${square.key}`, square, form: { ...form, part: 'lying', isHazy } });
       }
     }
-    return found.sort((a, b) => a.square.far - b.square.far).slice(0, MOST);
+    // Nobody misses splashes far away, but where no rain falls there is a gap.
+    return found.sort((a, b) => needOf(b.form) - needOf(a.form) || a.square.far - b.square.far).slice(0, MOST);
   }
 
   /** Shows lightning that strikes the middle of a tile, along a crooked way from high above. */
@@ -335,7 +347,9 @@ export class Skies {
 }
 
 const KINDS = ['rain', 'snow', 'fog'] as const satisfies readonly Kind[];
-const lookOf = ({ kind, step, side, wind, toward, density, isHazy }: Form): string => `${kind} ${step} ${side} ${wind} ${toward} ${density} ${isHazy}`;
+/** What goes first if there is no room for all: the higher, the longer it stays. */
+const needOf = ({ kind, part }: Form): number => (part === 'falling' ? 2 : kind === 'fog' ? 1 : 0);
+const lookOf = ({ kind, part, step, side, wind, toward, density, isHazy }: Form): string => `${kind} ${part} ${step} ${side} ${wind} ${toward} ${density} ${isHazy}`;
 
 /** What the air is like around a point of a level: the mean of the areas there. */
 export function surroundings(climes: Climes, level: number): (x: number, y: number) => Air | undefined {
