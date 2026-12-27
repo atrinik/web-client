@@ -1,4 +1,5 @@
 import type { ReadonlySignal, Signal } from '@preact/signals';
+import type { Choosing } from './choosing.ts';
 import type { Dyeing, Model } from './dyeing.ts';
 import type { Thing } from './inventory.ts';
 
@@ -49,6 +50,8 @@ export interface Ware extends Pick<Thing, 'face' | 'name' | 'facts' | 'text' | '
   readonly things?: readonly Thing[];
   /** Missing if there is nothing to see on the player. */
   readonly trial?: Trial;
+  /** For another look: what the player chooses. */
+  readonly looks?: Choosing;
   /** `thing` is the number of one of `things`; `undefined` means that none is chosen. */
   deal(count: number, thing?: number): Deal;
 }

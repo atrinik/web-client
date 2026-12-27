@@ -2,11 +2,16 @@ import type { App } from '../app.ts';
 import type { ServerEntry } from '../net/directory.ts';
 import { settings } from '../settings.ts';
 import { useSignal } from '@preact/signals';
+import type { Library } from '../assets/library.ts';
+import { Choosing } from '../play/choosing.ts';
+import { Studio } from '../posing.ts';
 import type { Ref } from 'preact';
-import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import type { Character } from '../server.ts';
 import { signUp } from '../servers.ts';
 import { Icon } from './icon.tsx';
+import { Choices, Hat } from './look.tsx';
+import { FRONT, Portrait, Turn, type Drawn } from './mirror.tsx';
 import { Failing, Waiting } from './waiting.tsx';
 
 /** Puts the keyboard where the screen begins, before anyone can type: later it could take a password away from its field. */
@@ -86,10 +91,10 @@ export function Login({ app }: { app: App }) {
   );
 }
 
-function NameField({ first, hint }: { first: Ref<HTMLInputElement>; hint: string | undefined }) {
+function NameField({ first, hint, typed }: { first: Ref<HTMLInputElement>; hint: string | undefined; typed?: (name: string) => void }) {
   return (
     <label>Character name
-      <input name="name" ref={first} autocomplete="off" spellcheck={false} required {...(hint && { 'aria-describedby': 'about-names' })} />
+      <input name="name" ref={first} autocomplete="off" spellcheck={false} required {...(typed && { onInput: (event: InputEvent) => typed((event.currentTarget as HTMLInputElement).value.trim()) })} {...(hint && { 'aria-describedby': 'about-names' })} />
       {hint && <small id="about-names">{hint}</small>}
     </label>
   );
@@ -124,26 +129,61 @@ function Name({ app, character, done }: { app: App; character: Character; done: 
 const about = ({ level, region, inWorld }: Character): string =>
   [level > 0 && `Level ${level}`, region !== '???' && region, inWorld && 'still in the world'].filter(Boolean).join(', ');
 
+/** Draws people while there is no game yet, once `wanted`; nothing where that does not work. */
+function useStudio(library: Library | undefined, wanted: boolean): Drawn['view'] {
+  const view = useSignal<Drawn['view']>(undefined);
+  const files = wanted ? library?.figures : undefined;
+  useEffect(() => {
+    if (!files?.choices) return;
+    const studio = new Studio();
+    studio.open(files, settings.value.drawing === 'auto' ? undefined : settings.value.drawing).then(() => (view.value = studio), (error: unknown) => console.warn('no pictures to choose a look by:', error));
+    return () => {
+      studio.close();
+      view.value = undefined;
+    };
+  }, [files]);
+  return view.value;
+}
+
 function Create({ app, done }: { app: App; done?: () => void }) {
   const first = useFirst<HTMLInputElement>();
-  const { races = [], hint } = app.making.value ?? {};
+  const { races = [], hint, offers } = app.making.value ?? {};
   const chosen = useSignal({ race: 0, form: 0 });
+  const name = useSignal('');
+  const facing = useSignal(FRONT);
   const race = races[chosen.value.race];
   const form = race?.forms[chosen.value.form] ?? race?.forms[0];
   const library = app.library.value;
+  const looks = useMemo(() => new Choosing(() => app.library.value?.figures, () => {
+    const { races: all = [], offers: some } = app.making.value ?? {};
+    const people = all[chosen.value.race]?.people;
+    return some?.find((offer) => offer.people === people);
+  }, () => {
+    const its = app.making.value?.races[chosen.value.race];
+    return { name: name.value, animation: (its?.forms[chosen.value.form] ?? its?.forms[0])?.animation ?? '' };
+  }), [app]);
+  const view = useStudio(library, offers !== undefined && offers.length > 0);
+  const { choices, then } = looks;
+  const canChoose = choices.length > 0;
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
-    if (form) app.create(String(new FormData(event.currentTarget as HTMLFormElement).get('name') ?? '').trim(), form.archetype);
+    if (form) app.create(String(new FormData(event.currentTarget as HTMLFormElement).get('name') ?? '').trim(), form.archetype, looks.pairs);
   };
   return (
-    <form onSubmit={submit}>
+    <form onSubmit={submit} class={canChoose ? 'making' : ''}>
       <h2>New character</h2>
       <div class="row" role="group" aria-label="Race">
         {races.map(({ name }, at) => (
           <button type="button" key={name} aria-pressed={at === chosen.value.race} onClick={() => (chosen.value = { ...chosen.value, race: at })}>{name}</button>
         ))}
       </div>
-      {race && (
+      {race && canChoose && (
+        <div class="mirror sitter">
+          <figure><div>{then && view && <Portrait play={{ view }} model={then} facing={facing.value} />}</div></figure>
+          <Turn facing={facing}><Hat hat={looks.hat} /></Turn>
+        </div>
+      )}
+      {race && !canChoose && (
         <div class="about">
           <Icon library={library} face={form && library?.number(form.face)} size={96} />
           {race.description && <p class="quiet">{race.description}</p>}
@@ -156,7 +196,16 @@ function Create({ app, done }: { app: App; done?: () => void }) {
           </button>
         ))}
       </div>
-      <NameField first={first} hint={hint} />
+      {canChoose && <p class="quiet">The gender is for how people talk to your character. The body can be another one.</p>}
+      <NameField first={first} hint={hint} typed={(typed) => (name.value = typed)} />
+      {canChoose && (
+        <div class="looks">
+          <p class="quiet">What you do not choose follows from the name. A barber can change all of this later.</p>
+          <Choices looks={looks} byName={({ kind }) => (kind === 'body' ? 'by gender' : 'by name')} />
+          <button type="button" disabled={!looks.hasPicked} onClick={() => looks.reset()}>By name</button>
+        </div>
+      )}
+      {race && offers && !canChoose && <p class="quiet">{offers.some(({ people }) => people === race.people) ? 'The pictures to choose a look by are not there. Load the page again to choose one.' : `You cannot choose a look for this people yet. That comes with their new pictures.`}</p>}
       <Problem app={app} />
       <div class="row spread">
         {done ? <button type="button" onClick={done}>Back</button> : <button type="button" onClick={() => app.leave()}>Log out</button>}

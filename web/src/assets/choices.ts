@@ -1,0 +1,139 @@
+import type { Body, Look } from './figures.ts';
+
+/** What somebody has chosen for their look, as the server says it: option, value, option, value and so on. */
+export interface Chosen { readonly people: number; readonly pairs: readonly number[] }
+
+export interface Value { readonly number: number; readonly name: string; readonly colour?: number; readonly shape?: string }
+/** Something to choose. Those of a kind that the page does not know are left out. */
+export interface Option {
+  readonly number: number;
+  readonly name: string;
+  readonly kind: 'body' | 'colour' | 'shape';
+  /** The option that has the colour of this one. */
+  readonly colouredBy: number | undefined;
+  readonly values: ReadonlyMap<number, Value>;
+}
+/** A body of a people, and the shapes that it has where nothing was chosen, by their option. */
+export interface OwnBody { readonly figure: string; readonly own: ReadonlyMap<number, string> }
+export interface People {
+  readonly number: number;
+  readonly name: string;
+  readonly bodies: ReadonlyMap<number, OwnBody>;
+  /** The body that belongs to an animation. */
+  readonly animations: ReadonlyMap<string, number>;
+}
+/** What `choices.json` says, as decision 0011 of `atrinik/server` tells. What is offered comes from the server. */
+export interface Choices { readonly options: ReadonlyMap<number, Option>; readonly peoples: ReadonlyMap<number, People> }
+
+/** Marks a colour that is no entry of the list, so that black differs from none. */
+export const FREE_COLOUR = 0x0100_0000;
+const KINDS: readonly string[] = ['body', 'colour', 'shape'];
+const FIGURES: readonly string[] = ['man', 'woman'] satisfies readonly Body[];
+
+type Fields = Readonly<Record<string, unknown>>;
+const wrong = (what: string): never => { throw new Error(`choices.json: ${what}`); };
+const fields = (value: unknown, what: string): Fields => (typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Fields : wrong(`${what} is no object`));
+const list = (value: unknown, what: string): Fields[] => (Array.isArray(value) ? value.map((each) => fields(each, `one of ${what}`)) : wrong(`${what} is no list`));
+const text = (value: unknown, what: string): string => (typeof value === 'string' && value !== '' ? value : wrong(`${what} is no text`));
+const count = (value: unknown, what: string): number => (Number.isInteger(value) && (value as number) > 0 && (value as number) < FREE_COLOUR ? value as number : wrong(`${what} is no number`));
+function numbered<T extends { readonly number: number }>(all: readonly T[], what: string): ReadonlyMap<number, T> {
+  const known = new Map(all.map((each) => [each.number, each]));
+  return known.size === all.length ? known : wrong(`a number of ${what} comes twice`);
+}
+
+/** Reads the list; fails if anything of a known kind is not as known. */
+export function readChoices(file: unknown): Choices {
+  const { version, options, peoples } = fields(file, 'the file');
+  if (version !== 1) wrong(`version ${String(version)}`);
+  const known = numbered(list(options, 'options').filter(({ kind }) => KINDS.includes(text(kind, 'a kind'))).map((option): Option => {
+    const [name, kind] = [text(option['name'], 'the name of an option'), option['kind'] as Option['kind']];
+    return {
+      number: count(option['number'], name), name, kind, colouredBy: option['coloured_by'] === undefined ? undefined : count(option['coloured_by'], `what colours ${name}`),
+      values: numbered(list(option['values'], name).map((value): Value => {
+        const its = text(value['name'], `a name of ${name}`);
+        const { colour, shape } = value;
+        return {
+          number: count(value['number'], its), name: its,
+          ...(kind === 'colour' && { colour: typeof colour === 'string' && /^#[0-9a-f]{6}$/i.test(colour) ? parseInt(colour.slice(1), 16) : wrong(`the colour ${its}`) }),
+          ...(kind === 'shape' && { shape: text(shape, `the shape of ${its}`) }),
+        };
+      }), name),
+    };
+  }), 'options');
+  return {
+    options: known,
+    peoples: numbered(list(peoples, 'peoples').map((people): People => {
+      const name = text(people['name'], 'the name of a people');
+      const bodies = new Map(list(people['bodies'], `bodies of ${name}`).map((body) => [count(body['body'], `a body of ${name}`), {
+        figure: text(body['figure'], `a figure of ${name}`),
+        own: new Map(list(body['own'], `what a ${name} has`).map((own) => [count(own['option'], `an option of ${name}`), text(own['shape'], `a shape of ${name}`)])),
+      }]));
+      return {
+        number: count(people['number'], name), name, bodies,
+        animations: new Map(list(people['animations'], `animations of ${name}`).map((each) => [text(each['animation'], `an animation of ${name}`), count(each['body'], `its body of ${name}`)])),
+      };
+    }), 'peoples'),
+  };
+}
+
+/** The value that was chosen for an option; nothing if none was. */
+export function valueOf({ pairs }: Pick<Chosen, 'pairs'>, option: number): number | undefined {
+  for (let at = 0; at + 1 < pairs.length; at += 2) if (pairs[at] === option) return pairs[at + 1];
+  return undefined;
+}
+/** The same choices with other values over them, as pairs whose options rise. */
+export function withValues(pairs: readonly number[], values: ReadonlyMap<number, number>): readonly number[] {
+  const all = new Map(values);
+  for (let at = 0; at + 1 < pairs.length; at += 2) if (!all.has(pairs[at]!)) all.set(pairs[at]!, pairs[at + 1]!);
+  return [...all].sort(([one], [other]) => one - other).flat();
+}
+
+export const optionOf = ({ options }: Choices, kind: Option['kind']): Option | undefined => [...options.values()].find((option) => option.kind === kind);
+
+/** A body with its number, if the page has pictures of it. */
+interface Found { readonly number: number; readonly body: Body; readonly own: OwnBody['own'] }
+const found = (people: People | undefined, number: number | undefined): Found | undefined => {
+  const known = number === undefined ? undefined : people?.bodies.get(number);
+  return known && FIGURES.includes(known.figure) ? { number: number!, body: known.figure as Body, own: known.own } : undefined;
+};
+/** Which body shows somebody: the chosen one, or else that of their animation. Nothing for whoever is none of the new people, whatever was chosen. */
+export function bodyFor(choices: Choices, animation: string, chosen?: Chosen): Found | undefined {
+  const its = [...choices.peoples.values()].find(({ animations }) => animations.has(animation));
+  if (!its) return undefined;
+  const people = chosen && choices.peoples.get(chosen.people);
+  const option = optionOf(choices, 'body');
+  return (people && option && found(people, valueOf(chosen, option.number))) ?? found(its, its.animations.get(animation));
+}
+
+/**
+ * The look that a name gives, with what was chosen over it: the same object if that changes nothing. `has` tells whether there is a picture of a shape.
+ * Whatever is not known, or has no picture, counts as not chosen.
+ */
+export function chosenLook({ options, peoples }: Choices, plain: Look, chosen: Chosen, has: (shape: string) => boolean): Look {
+  const of = (people: People | undefined) => [...people?.bodies.values() ?? []].find(({ figure }) => figure === plain.body)?.own;
+  // Whose people is not known has what others with this body have.
+  const own = of(peoples.get(chosen.people)) ?? [...peoples.values()].map(of).find((each) => each) ?? new Map<number, string>();
+  const parts = plain.parts ?? [];
+  const partOf = (shape: string | undefined) => parts.find((part) => part.shape === shape);
+  /** The colour that an option gives, or else what the name does. */
+  const colour = (option: number | undefined, byName: number | null): number | null => {
+    const value = option === undefined ? undefined : valueOf(chosen, option);
+    if (value === undefined || options.get(option!)?.kind !== 'colour') return byName;
+    return value >= FREE_COLOUR ? value - FREE_COLOUR : options.get(option!)!.values.get(value)?.colour ?? byName;
+  };
+  const colourOf = (dye: unknown): number | null => (typeof dye === 'number' ? dye : null);
+  const shapes = [...options.values()].flatMap(({ number, kind, colouredBy, values }) => {
+    if (kind !== 'shape') return [];
+    const value = valueOf(chosen, number);
+    const wanted = value === undefined ? undefined : values.get(value)?.shape;
+    const shape = value === 0 ? undefined : wanted !== undefined && has(wanted) ? wanted : own.get(number);
+    if (shape === undefined) return [];
+    // Everything with the same colour has that of the name, such as a beard that of the hair.
+    const named = [...own].find(([option, its]) => options.get(option)?.colouredBy === colouredBy && partOf(its))?.[1];
+    return [{ shape, dyes: [colour(colouredBy, colourOf(partOf(named)?.dyes?.[0]))] }];
+  });
+  const owned = new Set([...own].flatMap(([option, shape]) => (options.get(option)?.kind === 'shape' ? [shape] : [])));
+  const body = [...options.values()].find(({ kind }) => kind === 'body');
+  const look: Look = { ...plain, dyes: [colour(body?.colouredBy, colourOf(plain.dyes?.[0]))], parts: [...shapes, ...parts.filter(({ shape }) => !owned.has(shape))] };
+  return JSON.stringify(look) === JSON.stringify(plain) ? plain : look;
+}

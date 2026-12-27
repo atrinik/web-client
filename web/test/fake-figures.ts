@@ -59,6 +59,22 @@ export const OUTFITS: Outfits = {
     woman: Array.from({ length: 16 }, (_, at) => ({ shirt: [`dye${at}`], gloves: [`dye${at}`] })),
   },
 };
+/** Like the real list, with a kind of option that nobody knows yet, and a people without pictures. */
+export const CHOICES_FILE = {
+  version: 1,
+  options: [
+    { number: 1, name: 'body', kind: 'body', coloured_by: 2, values: [{ number: 1, name: 'man' }, { number: 2, name: 'woman' }] },
+    { number: 2, name: 'skin', kind: 'colour', free_colours: false, values: [{ number: 1, name: 'ivory', colour: '#f8dfd0' }, { number: 2, name: 'dark_brown', colour: '#4a3029' }] },
+    { number: 3, name: 'hair_colour', kind: 'colour', free_colours: false, values: [{ number: 1, name: 'raven', colour: '#1c1f2b' }, { number: 2, name: 'crimson', colour: '#c4203a' }] },
+    { number: 4, name: 'hair_style', kind: 'shape', coloured_by: 3, values: [{ number: 1, name: 'long', shape: 'hair_long' }, { number: 2, name: 'gloves', shape: 'gloves' }] },
+    { number: 90, name: 'size', kind: 'size', values: 'whatever this is' },
+  ],
+  peoples: [
+    { number: 1, name: 'human', race: 'human', bodies: [{ body: 1, figure: 'man', own: [{ option: 4, shape: 'hair' }] }, { body: 2, figure: 'woman', own: [{ option: 4, shape: 'hair' }] }], animations: [{ animation: 'human_male', body: 1 }, { animation: 'human_female', body: 2 }], offers: [] },
+    { number: 3, name: 'dwarf', race: 'dwarf', bodies: [], animations: [], offers: [] },
+    { number: 5, name: 'ogre', race: 'ogre', bodies: [{ body: 1, figure: 'ogre_man', own: [] }], animations: [{ animation: 'ogre_male', body: 1 }], offers: [] },
+  ],
+};
 /** A few items, each in a colour of its own: 0x2000 and up. */
 export const LOOKS_FILE = {
   version: 1,

@@ -7,12 +7,13 @@ import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readChoices } from '../src/assets/choices.ts';
 import { readLooks } from '../src/assets/looks.ts';
 import { credit } from './credits.mjs';
 import { archiveOf } from './release.mjs';
 
-const VERSION = '1.71.0';
-const SHA256 = '5b8bea42fff524fe6dad4237a8ad9c1effe643d3d5d65896369c7b201ea0b3df';
+const VERSION = '1.78.0';
+const SHA256 = 'e8688637bf1d0d25a5adfe3661269203bd004c090188025f92b86abfb623d13b';
 const art = join(import.meta.dirname, '../public/art');
 const out = join(import.meta.dirname, '../public/figures');
 
@@ -34,9 +35,10 @@ try {
     for (const sheet of figure.sheets) for (const part of ['color', 'guide', 'relief']) if (sheet[part] !== undefined) sheet[part] = named(sheet[part]);
     writeFileSync(join(out, `${body}${size}.json`), JSON.stringify(figure));
   }
-  for (const list of ['outfits.json', 'looks.json']) cpSync(join(from, list), join(out, list));
-  // The page would show nobody's gear with a list that it cannot read.
+  for (const list of ['outfits.json', 'looks.json', 'choices.json']) cpSync(join(from, list), join(out, list));
+  // The page would show nobody's gear, or nobody's chosen look, with a list that it cannot read.
   readLooks(JSON.parse(readFileSync(join(out, 'looks.json'), 'utf8')));
+  readChoices(JSON.parse(readFileSync(join(out, 'choices.json'), 'utf8')));
 
   const texts = ['COPYING', 'credits.md'].map((file) => `==== figures/${file} ====\n\n${readFileSync(join(from, file), 'utf8').trim()}\n`).join('\n');
   credit(join(art, 'credits.txt'), 'The pictures of people', `Credits and licences, from content release ${VERSION}\nhttps://github.com/atrinik/content\n\n${texts}`);

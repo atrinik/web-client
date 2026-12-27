@@ -1,10 +1,12 @@
 import { useSignal, type Signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import type { Library } from '../assets/library.ts';
+import type { Choosing } from '../play/choosing.ts';
 import type { Having } from '../play/play.ts';
 import type { Stall, Trial, Ware } from '../play/trade.ts';
 import { litOf, Things } from './dyeing.tsx';
 import { Icon } from './icon.tsx';
+import { Choices, Hat } from './look.tsx';
 import { Areas, FRONT, Mirror, useShown } from './mirror.tsx';
 import { Window } from './parts.tsx';
 import { Details, leaveField, Slots } from './thing.tsx';
@@ -38,6 +40,18 @@ function Tried({ play, library, trial, facing }: Around & { trial: Trial; facing
         {/* The only one that there is needs no choice. */}
         {areas && areas.length > 1 && <><h3>Which part</h3><Areas dyeing={dyes} areas={areas} show={show} /></>}
       </>}
+    </div>
+  );
+}
+
+/** Choosing another look, with the figure before and after. */
+function Looks({ play, looks, facing }: { play: Around['play']; looks: Choosing; facing: Signal<number> }) {
+  if (!play.view?.pose || looks.choices.length === 0) return <p class="quiet">The pictures for this are not there. Load the page again and come back.</p>;
+  return (
+    <div class="trial">
+      <Mirror play={play} now={looks.now} then={looks.then} caption="Then" facing={facing}><Hat hat={looks.hat} /></Mirror>
+      <Choices looks={looks} byName={() => 'as now'} />
+      {looks.hasPicked && <button type="button" onClick={() => looks.reset()}>As I look now</button>}
     </div>
   );
 }
@@ -79,6 +93,7 @@ function Offered({ play, library, ware, fitting: { isOpen, facing } }: Around & 
           {thing && <p><strong>{thing.called}</strong> <small>{thing.facts.join(' · ')}</small></p>}
         </div>
       )}
+      {ware.looks && <Looks play={play} looks={ware.looks} facing={facing} />}
       {ware.trial && (
         <div class="trial">
           <button aria-expanded={isOpen.value} onClick={() => (isOpen.value = !isOpen.value)}>See it on you</button>

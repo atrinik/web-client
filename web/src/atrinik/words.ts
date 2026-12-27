@@ -20,6 +20,7 @@ const REFUSED: Readonly<Partial<Record<Reason, string>>> = {
   [Reason.STAYED]: '',
   [Reason.NAME_TAKEN]: 'Another character already has this name. Please choose another one.',
   [Reason.NAME_NOT_ALLOWED]: 'This name cannot be used here. Please choose another one.',
+  [Reason.LOOK_NOT_OFFERED]: 'Something of this look cannot be chosen any more. Choose again, or go by the name.',
   [Reason.NAME_MISSING]: 'This character needs a name before it can enter.',
   [Reason.TOO_MANY_CHARACTERS]: 'This account has as many characters as it can have.',
 };
@@ -85,6 +86,8 @@ export type Bargain = 'buy' | 'learn' | 'serve' | 'sell';
 /** Why nothing came of it. `what` names what it was about. */
 export function dealRefusal(bargain: Bargain, reason: Reason, what: string): string {
   switch (reason) {
+    case Reason.LOOK_NOT_OFFERED: return 'Something of this look is not to be had any more, so nothing has happened.';
+    case Reason.SAME_LOOK: return 'You look like that already, so it costs you nothing.';
     case Reason.PRICE_CHANGED: return 'The price has just changed, so nothing has happened. Look at the new one first.';
     case Reason.SOLD_OUT: return 'There are not so many left.';
     case Reason.TOO_LITTLE_MONEY: return 'You do not have enough money.';

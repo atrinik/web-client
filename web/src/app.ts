@@ -131,13 +131,13 @@ export class App {
   }
 
   /** Says why a name or race will not do, or asks the server for the character. */
-  create(name: string, archetype: string): void {
+  create(name: string, archetype: string, choices: readonly number[] = []): void {
     if (this.busy.value || !this.#connection?.ready) return;
     const limits = this.making.value?.character;
     this.error.value = limits ? complaint('A character name', name, limits) : '';
     if (this.error.value) return;
     this.busy.value = 'Creating the character…';
-    this.#connection.create(name, archetype);
+    this.#connection.create(name, archetype, choices);
   }
 
   /** Gives a character that has no name one. */

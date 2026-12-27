@@ -1,4 +1,5 @@
 import { Slot, type Condition, type Figure } from '@atrinik/play-protocol';
+import type { Chosen } from '../assets/choices.ts';
 import type { Gear, GearPart } from '../assets/looks.ts';
 
 /** What the page calls the places where something is worn. */
@@ -15,16 +16,18 @@ const partsOf = ({ parts }: Pick<Figure, 'parts'>): readonly GearPart[] => parts
 });
 const isSameList = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((each, at) => each === b[at]);
 const isSamePart = (a: GearPart, b: GearPart | undefined): boolean => a.slot === b?.slot && a.name === b.name && a.magic === b.magic && isSameList(a.colours, b.colours);
-const isSame = (a: Gear, b: Gear): boolean => a.parts.length === b.parts.length && a.parts.every((part, at) => isSamePart(part, b.parts[at])) && isSameList(a.conditions, b.conditions);
+const isSameChosen = (a: Chosen | undefined, b: Chosen | undefined): boolean => a?.people === b?.people && isSameList(a?.pairs ?? [], b?.pairs ?? []);
+const isSame = (a: Gear, b: Gear): boolean => isSameChosen(a.chosen, b.chosen) && a.parts.length === b.parts.length && a.parts.every((part, at) => isSamePart(part, b.parts[at])) && isSameList(a.conditions, b.conditions);
 
-const BARE = { parts: [] };
+const BARE = { parts: [], people: 0, choices: [] };
 
 /** What the server says of somebody's looks; without one of the two, nothing about that has changed. */
-export interface News { readonly figure?: Pick<Figure, 'parts'> | undefined; readonly conditions?: readonly Condition[] | undefined }
+export interface News { readonly figure?: (Pick<Figure, 'parts'> & Partial<Pick<Figure, 'people' | 'choices'>>) | undefined; readonly conditions?: readonly Condition[] | undefined }
 
 /** What somebody wears and their state after such news, the same object if nothing is different. */
 export function gearAfter(before: Gear | undefined, { figure, conditions }: News): Gear {
-  const gear: Gear = { parts: figure ? partsOf(figure) : before?.parts ?? [], conditions: conditions ? [...conditions] : before?.conditions ?? [] };
+  const chosen = figure ? figure.people ? { people: figure.people, pairs: [...figure.choices ?? []] } : undefined : before?.chosen;
+  const gear: Gear = { parts: figure ? partsOf(figure) : before?.parts ?? [], conditions: conditions ? [...conditions] : before?.conditions ?? [], ...(chosen && { chosen }) };
   return before && isSame(before, gear) ? before : gear;
 }
 

@@ -1,10 +1,11 @@
 import {
   decodeServer, encodeClient, Feature, Goodbye_Reason, isCharacterName, Look_Gender, LoginRefused_Reason, MAXIMUM_CHARACTERS,
-  type Characters, type ClientMessage, type Limits, type LoginRefused, type Look, type Refused, type ServerMessage,
+  type Characters, type ClientMessage, type Limits, type LoginRefused, type Look, type PeopleChoices, type Refused, type ServerMessage,
 } from '@atrinik/play-protocol';
 import type { Making } from '../assets/rules.ts';
 import type { Play as AnyPlay } from '../play/play.ts';
 import type { Connection, End, Events, Login, Page, Part } from '../server.ts';
+import { offerOf } from './models.ts';
 import { loadPack, type Pack } from './pack.ts';
 import { Pieces } from './pieces.ts';
 import { Play } from './play.ts';
@@ -156,6 +157,8 @@ class AtrinikConnection implements Connection {
   #trades = false;
   /** The server knows dyeing. */
   #dyes = false;
+  /** The server lets characters choose their look. */
+  #chooses = false;
   /** What came about the character before the page had taken the game. */
   #early: (ItemMessage | FightMessage | TalkMessage | TradeMessage | CallMessage)[] = [];
   /** What the player wants from the server, until it answers. */
@@ -174,8 +177,8 @@ class AtrinikConnection implements Connection {
   get ready(): boolean { return !this.#over && !this.#wish && (this.#list !== undefined || this.#world !== undefined); }
   get lists(): boolean { return this.#lists; }
 
-  create(name: string, look: string): void {
-    if (this.#isName(name)) this.#want('make', (request) => ({ case: 'makeCharacter', value: { request, name, look: Number(look) } }));
+  create(name: string, look: string, choices: readonly number[] = []): void {
+    if (this.#isName(name)) this.#want('make', (request) => ({ case: 'makeCharacter', value: { request, name, look: Number(look), choices: [...choices] } }));
   }
 
   name(id: string, name: string): void {
@@ -221,6 +224,7 @@ class AtrinikConnection implements Connection {
         return request;
       } : undefined,
       dyes: this.#dyes,
+      chooses: this.#chooses,
       target: this.#fights ? (thing, attack) => {
         const request = this.#requests += 1;
         this.#send({ case: 'target', value: { request, thing, attack } });
@@ -336,7 +340,7 @@ class AtrinikConnection implements Connection {
     socket.binaryType = 'arraybuffer';
     socket.onopen = () => {
       opened?.();
-      this.#send({ case: 'hello', value: { features: [Feature.WORLD, Feature.WALKING, Feature.CORRECTIONS, Feature.CHARACTERS, Feature.ITEMS, Feature.FIGHTING, Feature.SPEED, Feature.TALKING, Feature.TRADE, Feature.FIGURES, Feature.RESTING, Feature.DYES, Feature.WEATHER] } });
+      this.#send({ case: 'hello', value: { features: [Feature.WORLD, Feature.WALKING, Feature.CORRECTIONS, Feature.CHARACTERS, Feature.ITEMS, Feature.FIGHTING, Feature.SPEED, Feature.TALKING, Feature.TRADE, Feature.FIGURES, Feature.RESTING, Feature.DYES, Feature.WEATHER, Feature.CHOICES] } });
     };
     socket.onmessage = ({ data }) => this.#receive(data);
     socket.onclose = () => this.#end(this.#reached ? 'the connection was cut' : 'the server cannot be reached', 'cut');
@@ -463,6 +467,7 @@ class AtrinikConnection implements Connection {
     this.#talks = this.#hasItems && features.includes(Feature.TALKING);
     this.#trades = this.#talks && features.includes(Feature.TRADE);
     this.#dyes = this.#hasItems && features.includes(Feature.FIGURES) && features.includes(Feature.DYES);
+    this.#chooses = this.#lists && features.includes(Feature.FIGURES) && features.includes(Feature.CHOICES);
     if (!features.includes(Feature.WORLD)) return this.#end('this server has no world to show', 'broken');
     const { ticket, doubt } = this.#pocket;
     if (this.#login.register && !this.#lists) return this.#events.refused('This server makes no accounts here. Ask whoever runs it for one.', { final: true, code: false });
@@ -533,7 +538,7 @@ class AtrinikConnection implements Connection {
       const characters = list.characters.map(({ number, name, look, level, place, inWorld }) => ({
         id: `${number}`, name, region: place, animation: pack?.animation(look!.animation) ?? 0, level, inWorld,
       }));
-      this.#events.making?.(makingOf(list.looks, pack));
+      this.#events.making?.(makingOf(list.looks, pack, this.#chooses ? list.offers : undefined));
       const isNews = this.#told && !isAnswer;
       this.#told = true;
       this.#pocket.doubt = undefined;
@@ -635,16 +640,15 @@ class AtrinikConnection implements Connection {
 }
 
 /** What new characters can look like, by race. */
-function makingOf(looks: readonly Look[], pack: Pack | undefined): Making {
-  const races = new Map<string, { gender: string; archetype: string; face: string }[]>();
-  for (const { number, race, gender, image, animation } of looks) {
+function makingOf(looks: readonly Look[], pack: Pack | undefined, offers: readonly PeopleChoices[] | undefined): Making {
+  const races = new Map<string, { people: number; forms: { gender: string; archetype: string; face: string; animation: string }[] }>();
+  for (const { number, race, gender, image, animation, people } of looks) {
     const name = race.charAt(0).toUpperCase() + race.slice(1);
-    const forms = races.get(name) ?? [];
-    races.set(name, forms);
+    const { forms } = races.get(name) ?? races.set(name, { people, forms: [] }).get(name)!;
     const still = pack?.library.still(pack.animation(animation) ?? 0);
-    forms.push({ gender: gender === Look_Gender.MALE ? 'male' : gender === Look_Gender.FEMALE ? 'female' : 'other', archetype: `${number}`, face: (still !== undefined && pack?.library.faces[still]?.name) || image });
+    forms.push({ gender: gender === Look_Gender.MALE ? 'male' : gender === Look_Gender.FEMALE ? 'female' : 'other', archetype: `${number}`, face: (still !== undefined && pack?.library.faces[still]?.name) || image, animation });
   }
-  return { races: [...races].map(([name, forms]) => ({ name, description: '', forms })), hint: NAMES, most: MAXIMUM_CHARACTERS };
+  return { races: [...races].map(([name, { people, forms }]) => ({ name, description: '', forms, ...(people > 0 && { people }) })), hint: NAMES, most: MAXIMUM_CHARACTERS, ...(offers && { offers: offers.map(offerOf) }) };
 }
 
 export const atrinik = (browser = BROWSER): Part => {

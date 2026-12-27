@@ -1,9 +1,11 @@
 import { batch, computed, signal, type ReadonlySignal } from '@preact/signals';
-import { MAXIMUM_ACCEPTED, Refused_Reason as Reason, Service_Kind, type Item, type Offer, type Price, type Trade as Told } from '@atrinik/play-protocol';
+import { MAXIMUM_ACCEPTED, Refused_Reason as Reason, Service_Kind, type Item, type Offer, type PeopleChoices, type Price, type Trade as Told } from '@atrinik/play-protocol';
 import { plain } from '../play/markup.ts';
+import type { Choosing, Offer as Offered } from '../play/choosing.ts';
 import type { Thing } from '../play/inventory.ts';
 import type { Counter, Deal, Stall, Trade, Trial, Ware } from '../play/trade.ts';
 import { calledOf, coins, dyesOf, listed, priceOf, spellFacts } from './facts.ts';
+import { offerOf } from './models.ts';
 import { dealRefusal, type Bargain } from './words.ts';
 
 /** A new window, another price and the answer to the last request take no click for so long: it was meant for what showed before. */
@@ -15,7 +17,7 @@ const PARTS = 1000n;
 export interface Market {
   now(): number;
   /** Each asks the server and returns the number of the request. */
-  accept(offer: number, count: number, price: bigint, item: number): number;
+  accept(offer: number, count: number, price: bigint, item: number, choices?: readonly number[]): number;
   sell(thing: number, item: number, count: number, price: bigint): number;
   end(): number;
   /** What the player carries, in the order in which it shows. */
@@ -24,6 +26,8 @@ export interface Market {
   show(item: Item): Thing;
   /** What an offered item would look like on the player, if that can be seen. */
   trial?(item: Item, thing: Thing): Trial | undefined;
+  /** Lets the player choose another look out of what is offered. */
+  chooses?(offer: Offered): Choosing;
   /** The items that are offered now, which can be looked up. */
   offered(items: readonly Item[]): void;
   /** In copper. */
@@ -52,6 +56,8 @@ export class Trades implements Trade {
   #asked: Asked | undefined;
   /** The requests to close a window. */
   readonly #ends = new Set<number>();
+  /** What the player chooses for each offer of a look, until the window closes. */
+  readonly #looks = new Map<number, Choosing>();
   #keys = 0;
   #since = -Infinity;
 
@@ -103,6 +109,7 @@ export class Trades implements Trade {
   }
 
   #close(): void {
+    this.#looks.clear();
     batch(() => {
       this.#open.value = undefined;
       this.news.value = undefined;
@@ -238,11 +245,12 @@ export class Trades implements Trade {
   #service(offer: Offer, carried: ReturnType<Market['carried']>, prices: Window['prices']): Ware[] {
     const { id, gets, price, costs } = offer;
     if (gets.case !== 'service') return [];
-    const { name, description, image, forItem, kind } = gets.value;
+    const { name, description, image, forItem, kind, offers: looks } = gets.value;
     const terms = this.#terms(offer);
     const none: Deal | undefined = terms.most === 0 ? { label: 'Have it done', after: '', gives: '', problem: 'Not to be had any more.' } : undefined;
     const ware = { ...terms, name: signed(plain(name)), face: image === '' ? undefined : this.#market.face(image), facts: [], text: plain(description) };
     const what = plain(name);
+    if (kind === Service_Kind.LOOK) return this.#look(id, looks, ware, price, costs, none);
     if (!forItem) return [{ ...ware, most: Math.min(1, terms.most), deal: () => none ?? this.#deal('serve', 'Have it done', price, 1, costs, what, `${signed(what)}: done for {sum}.`, () => this.#market.accept(id, 1, price, 0)) }];
     const fitting = carried.flatMap(({ item, thing }) => {
       const its = prices.get(item.id)?.find((one) => one.offer === id)?.price;
@@ -260,6 +268,22 @@ export class Trades implements Trade {
         const its = calledOf({ ...one.item, count: some });
         const deal = this.#deal('serve', 'Have it done', one.price, some, costs, `${what}, ${its}`, `${signed(what)}: done with ${its} for {sum}.`, () => this.#market.accept(id, some, one.price, one.item.id));
         return kind === Service_Kind.WASH ? { ...deal, comes: `All its dyes will be gone: ${listed(dyesOf(one.item))}.` } : deal;
+      },
+    }];
+  }
+
+  /** Another look for the player. The button waits until it can be seen on the figure. */
+  #look(id: number, offered: PeopleChoices | undefined, ware: Omit<Ware, 'deal'>, price: bigint, costs: readonly Item[], none: Deal | undefined): Ware[] {
+    if (!offered || !this.#market.chooses) return [];
+    const looks = this.#looks.get(id) ?? this.#market.chooses(offerOf(offered));
+    this.#looks.set(id, looks);
+    return [{
+      ...ware, most: Math.min(1, ware.most), looks,
+      deal: () => {
+        if (none) return none;
+        const { pairs, isDifferent } = looks;
+        const { run, ...deal } = this.#deal('serve', 'Change it', price, 1, costs, ware.name, `${ware.name}: done for {sum}.`, () => this.#market.accept(id, 1, price, 0, pairs));
+        return isDifferent ? { ...deal, ...(run && { run }) } : { ...deal, after: '', problem: 'Choose something first. You can pay once you look different from now.' };
       },
     }];
   }

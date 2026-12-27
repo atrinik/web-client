@@ -1,3 +1,4 @@
+import type { Chosen } from './choices.ts';
 import type { Body } from './figures.ts';
 
 /** A piece of a picture, as the figure files name it, with the colours of its areas; null is as drawn. */
@@ -19,6 +20,8 @@ export interface Gear {
   readonly parts: readonly GearPart[];
   /** What state they are in, such as poisoned. Not drawn yet. */
   readonly conditions: readonly number[];
+  /** What they have chosen for the look under it; missing if nothing is known of their people. */
+  readonly chosen?: Chosen | undefined;
 }
 
 /** What `looks.json` says, as `docs/FIGURES.md` of `atrinik/content` tells. */

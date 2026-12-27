@@ -58,7 +58,7 @@ export class Fitting {
   /** Nothing if this cannot be seen on the character, or nobody knows yet. */
   of(item: Item, thing: Thing): Trial | undefined {
     const { look: who } = this.#mirror;
-    if (!bodyOf(who.animation)) return undefined;
+    if (!bodyOf(who.animation, who.gear?.chosen, who.choices)) return undefined;
     if (!item.dye && !uncovered(who, this.#mirror.details(item)?.look)) return undefined;
     let trial = this.#trials.get(item);
     if (!trial) this.#trials.set(item, (trial = item.dye ? this.#dye({ item, thing }) : this.#clothes(item)));
