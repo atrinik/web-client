@@ -1,4 +1,4 @@
-import { FigureLibrary, type Figure, type FigureLibraryState, type LookInput, type TextureHandle, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
+import { FigureLibrary, TilewrightError, type Figure, type FigureLibraryState, type LookInput, type TextureHandle, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
 import type { Pixels, Sprite } from './art.ts';
 import { TILE_HEIGHT } from '../world/grid.ts';
 import { Bodies } from './bodies.ts';
@@ -226,6 +226,8 @@ export class Figures {
   readonly #upload: (id: number, pixels: Pixels) => TextureHandle;
   readonly #open: (body: Body, file: FileParts, sheets: Stock['sheets'], more: { readonly firstId: number; readonly maximumBytes: number; readonly onError: (error: unknown) => void }) => FigureLibrary;
   readonly #sitting: FigureFiles['sitting'];
+  /** Counts the frames. */
+  #turn = 0;
   /** Nothing more is to be opened. */
   #ended = false;
   readonly #names = new Map<string, Look>();
@@ -336,8 +338,9 @@ export class Figures {
       console.warn(`no new pictures of a ${body}:`, error);
       empty.failed = true;
       this.#broken.add(empty);
-      // The other size may be good, and somebody may be wearing something in it.
-      if (!SIZES.some((each) => this.#wardrobes[each].get(body)?.library)) {
+      // Another renderer may have no trouble with a good file. The other size may be good, too, and somebody may be wearing something in it.
+      const isFile = !(error instanceof TilewrightError) || error.code === 'invalid-figure';
+      if (isFile && !SIZES.some((each) => this.#wardrobes[each].get(body)?.library)) {
         this.#files.spoil(body);
         this.#known.set(body, undefined);
       }
@@ -354,18 +357,22 @@ export class Figures {
   /** Whether it is known what worn things look like. */
   get wears(): boolean { return this.#looks !== undefined; }
 
+  #bodyOf(animation: string, chosen?: Chosen): Body | undefined {
+    const body = bodyOf(animation, chosen, this.#choices);
+    return body !== undefined && this.#files.names.includes(body) ? body : undefined;
+  }
+
   /** The body that shows somebody; nothing for whoever is none of the new people. */
   body(animation: string, chosen?: Chosen): Body | undefined {
     if (!chosen) {
       if (!this.#bodies.has(animation)) {
-        const body = bodyOf(animation, undefined, this.#choices);
-        this.#bodies.set(animation, body !== undefined && this.#files.names.includes(body) ? body : undefined);
+        this.#bodies.set(animation, this.#bodyOf(animation));
       }
       return this.#bodies.get(animation);
     }
     const known = this.#found.get(chosen);
     if (known?.animation === animation) return known.body;
-    const body = bodyOf(animation, chosen, this.#choices);
+    const body = this.#bodyOf(animation, chosen);
     this.#found.set(chosen, { animation, body });
     return body;
   }
@@ -536,19 +543,28 @@ export class Figures {
       if (wardrobe.library || this.#broken.has(wardrobe)) continue;
       if (this.#fill(each, body, wardrobe).library && this.opened) break;
     }
-    const share = (all: readonly (FigureLibrary | undefined)[], most: number, together: number) => (all.length * most <= together ? most : Math.min(most, together / Math.max(1, all.filter((library) => library && library.state().waiting > 0).length)));
-    const [wardrobes, chairs] = [[...this.#wardrobes[size].values()].map(({ library }) => library), [...this.#chairs[size].values()].map(({ stock }) => stock?.library)];
-    const [workMillis, seatMillis] = [share(wardrobes, WORK_MS, ALL_WORK_MS), share(chairs, SEAT_WORK_MS, ALL_SEATS_WORK_MS)];
-    for (const each of SIZES) for (const { library } of this.#wardrobes[each].values()) {
+    // Another one begins in each frame, so that all have their turn when the time is short.
+    this.#turn += 1;
+    const inTurn = <T>(all: ReadonlyMap<Body, T>): readonly T[] => {
+      const [each, first] = [[...all.values()], this.#turn % Math.max(1, all.size)];
+      return [...each.slice(first), ...each.slice(0, first)];
+    };
+    const clock = (most: number, together: number) => {
+      const end = performance.now() + together;
+      return () => Math.max(0, Math.min(most, end - performance.now()));
+    };
+    const forLooks = clock(WORK_MS, ALL_WORK_MS);
+    for (const each of SIZES) for (const { library } of inTurn(this.#wardrobes[each])) {
       if (!library) continue;
       // Pictures of the other size stay only while somebody still shows them.
       library.maximumBytes = each === size ? this.#bytes : Math.min(this.#bytes, LEFT_BYTES);
-      library.work(each === size ? workMillis : 0);
+      library.work(each === size ? forLooks() : 0);
     }
-    for (const each of SIZES) for (const { stock } of this.#chairs[each].values()) {
+    const forSeats = clock(SEAT_WORK_MS, ALL_SEATS_WORK_MS);
+    for (const each of SIZES) for (const { stock } of inTurn(this.#chairs[each])) {
       if (!stock) continue;
       stock.library.maximumBytes = Math.min(this.#bytes, each === size ? SEAT_BYTES : LEFT_BYTES);
-      stock.library.work(each === size ? seatMillis : 0);
+      stock.library.work(each === size ? forSeats() : 0);
     }
     const all = [...this.#wardrobes[size].values()];
     for (const wardrobe of all) {

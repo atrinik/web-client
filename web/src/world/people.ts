@@ -176,7 +176,7 @@ export class People {
         pace: 0, moved: 0, come: 0, runs: false, jumps: false, until: 0, seat: undefined, waited: 0, absent: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(plain),
       };
       // It goes on with what it had on, also if it was just changing.
-      if (own) Object.assign(person, { look: own.look, size: own.size, tries: own.tries, worn: this.#again(own.worn), before: own.before && this.#again(own.before), seat: own.seat });
+      if (own) Object.assign(person, { look: own.look, size: own.size, tries: own.tries, worn: this.#again(own.worn), before: own.before && this.#again(own.before), seat: own.seat, waited: own.waited, absent: own.absent });
       this.#all.set(input.id, person);
     } else {
       Object.assign(person, now, { plain });
@@ -317,8 +317,8 @@ export class People {
         continue;
       }
       let strip = this.#strip(person, clock, passed);
-      // Its body came late, and what it wears is only a moment behind.
-      if (person === this.#own && person.absent > 0 && person.tries.length > 0 && person.waited < PLAIN_MS) strip = undefined;
+      // Its body came late, and what it wears is only a moment behind. The old picture stays until all of it is there.
+      if (person === this.#own && person.tries.length > 0 && (person.shows === 'old' || (person.absent > 0 && person.waited < PLAIN_MS))) strip = undefined;
       if (person !== this.#own) this.#help(person, passed, strip !== undefined);
       const posture = seats?.get(id);
       const sits = this.#sit(person, posture, clock, passed);

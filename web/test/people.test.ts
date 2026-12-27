@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
-import type { World, TilewrightRenderer } from '@seraphinastudios/tilewright-render';
+import { TilewrightError, type World, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
 import { bodiesOf, BODY_FILES, CHOICES_FILE, COLOURS, fakeFigures, FEET_AT, FILES, LOOKS_FILE, OLD_AND_NEW, OLDER, OUTFITS, SITTING, WIDTH, WOMAN_SITS } from './fake-figures.ts';
 import { FakeWorld, type Any } from './fake-world.ts';
 import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
 import { readChoices } from '../src/assets/choices.ts';
-import { figureFiles, lookOf, type FigureFiles } from '../src/assets/figures.ts';
+import { Figures, figureFiles, lookOf, type FigureFiles } from '../src/assets/figures.ts';
 import { partsOf, type Gear } from '../src/assets/looks.ts';
 import type { AnimationEntry } from '../src/assets/animations.ts';
 import { Cover } from '../src/world/cover.ts';
@@ -1690,7 +1690,8 @@ test('as long as nobody is known the pictures are not taken for ready', () => {
 });
 
 test('time that went by without the files of a body does not count as patience for what is worn', async () => {
-  for (const [at, first] of [[3, ['nothing']], [40, ['nothing', 'old']]] as const) for (const isOwn of [false, true]) {
+  // After half a second the plain clothes would come, but not over the old picture.
+  for (const [at, later, first] of [[3, 20, ['nothing']], [40, 20, ['nothing', 'old']], [40, 60, ['nothing', 'old']]] as const) for (const isOwn of [false, true]) {
     const { files, answers } = arriving();
     const scene = start(undefined, files(false));
     scene.show(place());
@@ -1701,7 +1702,7 @@ test('time that went by without the files of a body does not count as patience f
     const others = isOwn ? [] : [other(1, somebody('human_female', { name: 'Ingrid', gear: STEEL }))];
     const shown = await film(scene, isOwn ? 0 : 2, 120, others, (frame) => {
       if (frame === at) answers.get('woman')!.done(BODY_FILES.woman);
-      if (frame === at + 20) scene.rules.waits = () => false;
+      if (frame === at + later) scene.rules.waits = () => false;
     });
     assert.deepEqual(shown, [...first, '2 steel'], `${isOwn ? 'own' : 'other'}, files after ${at} frames`);
   }
@@ -1749,4 +1750,74 @@ test('a portrait of a body whose files are bad counts as drawn, so that nobody w
   await pause();
   for (let i = 0; i < 5; i += 1) draw();
   assert.deepEqual([poses.isDone(figures), its.bodies.isMissing('woman')], [true, true]);
+});
+
+test('the own character does not vanish again when the place changes while its files are on their way', async () => {
+  const { files, answers } = arriving();
+  const scene = start(undefined, files(false));
+  const ingrid = () => place({ '0,0': somebody('human_female', { name: 'Ingrid', gear: STEEL }) });
+  scene.show(place());
+  scene.frame([]);
+  scene.figures.opened = true;
+  scene.show(ingrid(), true);
+  const shown = await film(scene, 0, 130, [], (frame) => {
+    if (frame === 50) scene.show({ ...ingrid(), generation: 2 } as MapState, true);
+    if (frame === 100) answers.get('woman')!.done(BODY_FILES.woman);
+  });
+  assert.deepEqual(shown.filter((each, at) => each !== 'nothing' || at === 0), ['nothing', 'old', '2 steel']);
+});
+
+test('whoever takes another body while sitting goes on in the old one, never without what they wear', async () => {
+  const { files, answers } = arriving();
+  const scene = start(undefined, files(false));
+  const alda = (...pairs: number[]) => [other(1, somebody('human_male', { name: 'Alda', gear: { ...STEEL, chosen: { people: 1, pairs } } }))];
+  scene.show(place(INGO()));
+  scene.own.seats = new Map([[1, sitting(200, 'Alda')]]);
+  await scene.settle(alda());
+  const shown = await film(scene, 2, 260, alda(1, 2), (frame) => { if (frame === 150) answers.get('woman')!.done(BODY_FILES.woman); });
+  assert.ok(shown.every((each) => each.endsWith(' steel')), shown.join());
+  assert.ok(shown.at(-1)!.startsWith('8 '), shown.join());
+});
+
+test('trouble of one renderer with a body says nothing to the next', (context) => {
+  context.mock.method(console, 'warn', () => {});
+  const files = arriving().files(false);
+  const lost = new Figures({ get maximumTextureSide(): number { throw new TilewrightError('internal', 'lost'); } } as unknown as TilewrightRenderer, () => ({ id: 1 }) as never, files);
+  assert.equal(lost.wear('fine', lost.look('man', 'Ingo')).wardrobe.failed, true);
+  assert.equal(files.bodies.isMissing('man'), false);
+});
+
+test('whoever has a body that the lists do not know keeps the old picture, whatever was chosen', () => {
+  const { woman } = OUTFITS.outfits;
+  const scene = start(undefined, { ...FILES, outfits: { ...OUTFITS, outfits: { woman: woman! } }, bodies: bodiesOf({ woman: BODY_FILES.woman }) });
+  for (const gear of [undefined, chosen()]) {
+    scene.show(place(INGO({ ...(gear && { gear }) })), true);
+    scene.frame();
+    assert.deepEqual(scene.people().map(isOld), [true]);
+  }
+});
+
+test('all bodies together have no more time in a frame than two', async (context) => {
+  const names = ['man', 'b1', 'b2', 'b3', 'b4', 'b5'];
+  const of = (name: string, size: 'fine' | 'half') => ({ ...BODY_FILES.man[size] as object, bodies: { [name]: (BODY_FILES.man[size] as Any)['bodies'].man } });
+  const { figures } = start(undefined, {
+    ...FILES, outfits: { ...OUTFITS, outfits: Object.fromEntries(names.map((name) => [name, OUTFITS.outfits['man']!])) },
+    bodies: bodiesOf(Object.fromEntries(names.map((name) => [name, { fine: of(name, 'fine'), half: of(name, 'half') }]))),
+  });
+  const given: [string, number][] = [];
+  let now = 0;
+  context.mock.method(performance, 'now', () => now);
+  for (const name of names) {
+    const { library } = figures.wear('fine', figures.look(name, 'x')).wardrobe;
+    // Each takes all that it is given.
+    context.mock.method(library!, 'work', (millis: number) => { given.push([name, millis]); now += millis; });
+  }
+  const first = new Set<string>();
+  for (let i = 0; i < names.length; i += 1) {
+    given.length = 0;
+    figures.work('fine');
+    assert.deepEqual([given.length, given.reduce((sum, [, millis]) => sum + millis, 0)], [6, 8]);
+    first.add(given[0]![0]);
+  }
+  assert.equal(first.size, 6, 'each has its turn');
 });
