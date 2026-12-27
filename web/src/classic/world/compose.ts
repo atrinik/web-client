@@ -1,3 +1,4 @@
+import { sameOccluder } from '../../world/changes.ts';
 import type { Structured } from '../../world/cover.ts';
 import { STOREY, TILE_HEIGHT, TILE_WIDTH } from '../../world/grid.ts';
 import { LayerKind, MAXIMUM_DEPTH, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Occluder, type Tile } from '../../world/map.ts';
@@ -53,7 +54,6 @@ function alike(live: MapObject, authored: MapObject): boolean {
   return live.zoom?.[0] === authored.zoom?.[0] && live.zoom?.[1] === authored.zoom?.[1];
 }
 const sameLamp = ({ emitter: a }: MapObject, { emitter: b }: MapObject): boolean => a === b || (a !== undefined && b !== undefined && a.radius === b.radius && a.color.join() === b.color.join());
-const sameOccluder = (a: Occluder, b: Occluder): boolean => (a.bits & 15) === (b.bits & 15) && a.sides === b.sides && a.down === b.down;
 
 /** Sets by level, made when needed. */
 class ByLevel<T extends Map<number, unknown> | Set<number>> extends Map<number, T> {

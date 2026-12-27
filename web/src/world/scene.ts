@@ -6,6 +6,7 @@ import type { Gear } from '../assets/looks.ts';
 import { cornerOf, type Part } from '../assets/pieces.ts';
 import { EDGE } from '../assets/outline.ts';
 import { Buildings } from './buildings.ts';
+import { changeOf, type Size } from './changes.ts';
 import type { Cover } from './cover.ts';
 import { hides } from './covers.ts';
 import type { Spot } from './overlay.ts';
@@ -71,6 +72,10 @@ const HANDS = 16;
 const HANDLE = 0.3;
 /** So many tiles before something that was found, small things can still hide it. */
 const REACH = 5;
+/** The time of day waits for so many frames at most, where all of them bring something new. */
+const PATIENCE = 15;
+/** Light no longer waits once the player is more tiles than this from where they were: what came beyond the edge of the screen may be on it. */
+const AWAY = 2;
 /** More art pixels than this from one frame to the next are a step, and no slope. */
 const STEP = 4;
 
@@ -256,8 +261,15 @@ export class Scene implements Drawn {
   #version = 0;
   /** The highest level that is drawn: with a roof or the ground over the player, their own. */
   #top = Infinity;
-  /** With which frame from now on the light is worked out for what came far off the screen; 0 if it is. */
+  /** With which frame from now on the light is worked out for land that came; 0 if it is. */
   #unlit = 0;
+  /** Whether that light has already waited for more land. */
+  #isPutOff = false;
+  /** Where the player was when it began to wait. */
+  #litAt: readonly [number, number] = [0, 0];
+  /** Whether the next frame has new land or new light to draw, and for how many frames on end the time of day has waited for that. */
+  #isBusy = false;
+  #waited = 0;
   #next = 1;
 
   constructor(world: World, art: Sprites, animations: readonly AnimationEntry[], cover: Cover, mason: Mason, figures?: Figures) {
@@ -571,7 +583,21 @@ export class Scene implements Drawn {
     return head;
   }
 
-  set time(time: SkyTime) { this.#lighting.setTime(time); }
+  /** How much of the world shows, in art pixels. */
+  screen: Size = [Infinity, Infinity];
+
+  /** May be set in every frame. Another sky is work for the renderer, as new land is, so it waits for a frame without any. */
+  set time(time: SkyTime) {
+    if ((this.#isBusy || this.#unlit > 0) && (this.#waited += 1) <= PATIENCE) return;
+    this.#waited = 0;
+    this.#lighting.setTime(time);
+  }
+
+  /** Sets the time for a new place, right before the update that resets the scene. Nothing of the old one is worth waiting for. */
+  arrive(time: SkyTime): void {
+    [this.#isBusy, this.#unlit] = [false, 0];
+    this.time = time;
+  }
 
   /** Whether a level is drawn at all. */
   shows(level: number): boolean { return level <= this.#top; }
@@ -600,14 +626,14 @@ export class Scene implements Drawn {
     const top = this.#highest(state);
     const moved = before?.player.level !== player.level || top !== this.#top;
     this.#top = top;
-    const still = !update.reset && before && before.player.x === state.player.x && before.player.y === state.player.y;
-    if (still && !moved && covered.size === 0 && before.levels.size === state.levels.size && [...before.levels.keys()].every((level) => state.levels.has(level)) && [...update.changed.values()].every((keys) => keys.size === 0)) return;
-    // Upper levels show only under the open sky, so a change of that concerns them all.
-    const everything = update.reset || moved || before === undefined || before.ground !== state.ground;
     // Storeys stand on the ground, also where only a whole map that has just come tells how high that is.
     const { version } = this.#cover;
     const rests = version !== this.#version;
     this.#version = version;
+    const still = !update.reset && before && before.player.x === state.player.x && before.player.y === state.player.y;
+    if (still && !moved && !rests && covered.size === 0 && before.levels.size === state.levels.size && [...before.levels.keys()].every((level) => state.levels.has(level)) && [...update.changed.values()].every((keys) => keys.size === 0)) return;
+    // Upper levels show only under the open sky, so a change of that concerns them all.
+    const everything = update.reset || moved || before === undefined || before.ground !== state.ground;
     const learned = this.#learn(update, before);
     const dirty = new Map<number, Set<number>>();
     const mark = (level: number, keys: Iterable<number>) => {
@@ -628,6 +654,7 @@ export class Scene implements Drawn {
     if (other.length > 0) for (const [level, tiles] of state.levels) if (level > (state.ground ?? 0)) mark(level, other.filter((key) => tiles.has(key)));
     // A tab in the background draws no frames, but what went meanwhile is gone.
     this.#fades.frame(now);
+    const ownBefore = this.#own?.object;
     this.#draw(dirty, now, false, before === undefined || update.reset, this.#covers(update, before));
     for (const [key, { id, figure: { level } }] of this.#figures) if (!this.#shown(level)) {
       this.#remove(id);
@@ -640,16 +667,31 @@ export class Scene implements Drawn {
     this.#shine.drop(isGone);
     this.#weather?.drop(isGone);
     this.#isStale = true;
-    this.#grid.follow(state);
-    this.#settings();
+    const shifted = this.#grid.follow(state);
+    const isSame = !everything && !rests && [...state.levels.keys()].every((level) => before.levels.has(level)) && [...before.levels.keys()].every((level) => state.levels.has(level));
+    const isAtOnce = !isSame || this.#cover.isTurned || !this.#lighting.suits(state, this.#ownEmitter());
+    const change = isAtOnce ? 'now' : changeOf(update, before, [ownBefore, this.#own?.object], this.screen);
+    // Tiles near the edge of what is kept are forgotten with each step, which only matters where a storey stands on them.
+    const lifts = other.length > 0 || (learned.size > 0 && [...state.levels].some(([level, tiles]) => level > (state.ground ?? 0) && [...learned].some((key) => tiles.has(key))));
+    // Somebody who only walks about changes neither the land nor its light.
+    const isLit = change === 'none' && !shifted && !lifts && covered.size === 0 && (still || !this.#lighting.isCrowded);
+    if (change !== 'now') this.#lighting.keep(state, this.#ownEmitter());
+    if (!isLit) this.#settings();
     // The ground before those who stand still may have changed, and they are as high as it is drawn there.
     for (const [who, { id, tile, to, footing, size }] of this.#actors) if (who !== 'self' || !this.#live) {
       const { level } = this.#placed.get(id)!;
       to.height = this.#above(level, ...frontTile(tile, size), footing) + level * STOREY;
     }
-    // Both together would make for a long frame, so the light waits for the next one.
-    if (update.far && !update.reset && before && [...before.levels.keys()].every((level) => state.levels.has(level))) this.#unlit = 2;
-    else this.#light();
+    // Land and light together would make for a long frame, so the light waits for the next one where nobody sees that. If more
+    // land comes for that one, it waits once more, and then no longer.
+    if (!isLit && change === 'now') this.#light();
+    else if (!isLit && (this.#unlit === 0 || (this.#unlit === 1 && !this.#isPutOff))) {
+      this.#isPutOff = this.#unlit === 1;
+      if (!this.#isPutOff) this.#litAt = [player.x, player.y];
+      this.#unlit = 2;
+    }
+    // Where all is new, the frame is a long one anyway, and nobody is to see the light of another time first.
+    if (!isLit && !everything) this.#isBusy = true;
     this.#world.setCutaway({ tile: [state.player.x, state.player.y], level: state.player.level });
   }
 
@@ -823,9 +865,12 @@ export class Scene implements Drawn {
   frame(now: number, live?: Live, others?: readonly Figure[], zoom = 1): readonly [number, number] {
     const state = this.#state;
     if (state === undefined) return [0, 0];
-    if (this.#unlit > 0 && (this.#unlit -= 1) === 0) this.#light();
+    this.#isBusy = false;
     const own = this.#actors.get('self');
     const { x, y, off: [dx, dy] = MIDDLE } = state.player;
+    // Far away after steps without frames, as in a background tab.
+    const isAway = Math.max(Math.abs(x - this.#litAt[0]), Math.abs(y - this.#litAt[1])) > AWAY;
+    if (this.#unlit > 0 && ((this.#unlit -= 1) === 0 || isAway)) this.#light();
     const at = live ? this.#follow(live, now) : own ? this.#at(own, now) : { x: x + dx, y: y + dy, height: this.#height(state.player.level, state.player.x, state.player.y) + state.player.level * STOREY };
     this.#lighting.frame(now, at.x + 0.5, at.y + 0.5);
     // The camera looks at the flat ground, so it climbs with the player.

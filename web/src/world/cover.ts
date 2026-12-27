@@ -26,6 +26,8 @@ export interface Structured {
 export class Cover {
   readonly #levels = new Map<number, Map<number, number>>();
   #generation = -1;
+  /** Whether the last structure told something else of a roof that was known before. */
+  isTurned = false;
   readonly #maps: Structured | undefined;
   /** The last answers of `spread` where whole maps told everything. */
   readonly #spread = new Map<number, { readonly name: string; readonly stops: Uint8Array }>();
@@ -35,6 +37,7 @@ export class Cover {
   /** Applies a structure to the map update it was sent for. Returns the levels that changed. */
   apply(structure: Structure | undefined, state: MapState): Set<number> {
     const changed = new Set<number>();
+    this.isTurned = false;
     if (state.generation !== this.#generation) {
       for (const level of this.#levels.keys()) changed.add(level);
       this.#levels.clear();
@@ -48,6 +51,7 @@ export class Cover {
       for (const { x, y, stops } of cells) {
         const key = tileKey(left + x, top + y);
         if (known.get(key) === stops) continue;
+        if (known.has(key)) this.isTurned = true;
         known.set(key, stops);
         changed.add(level);
       }

@@ -105,10 +105,12 @@ are sharp and as large as the player chose. Five times a second it moves those t
 waits. In between they only follow their heads. With `health` there is a bar as well (`world/bars.ts`).
 
 **One tile, several frames.** A frame at a new tile has the most to do. A source with `rest` says that `fill`
-left some of it for the next frame: the new server's far edge of the world follows the player like that. An
-update that is `far` changes only what is well off the screen, and the scene works out its light with the
-next frame. Whatever is on the screen changes at once; where the edge could be seen, on a large screen with a
-small picture, nothing is left for later.
+left some of it for the next frame: the new server's far edge of the world follows the player like that. Where
+the edge could be seen, on a large screen with a small picture, nothing is left for later. The scene compares the
+changed tiles of each update by itself (`world/changes.ts`), whichever server it is from. If somebody only walked,
+no light is worked out again. If new land and its light are well off the screen (`scene.screen`), the light comes with
+the next frame, or the one after it if more land comes meanwhile. Whatever is on the screen changes at once,
+together with its light.
 
 `test/boundaries.test.ts` fails when shared code or a shared test imports from a
 server's folder, types included. Only `servers.ts` may, with `import()`.
