@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { ItemGroup, ItemLook_Takes, Slot, Feature, Goodbye_Reason, Line_Kind, Look_Gender, LoginRefused_Reason, Refused_Reason, Thing_Danger, Thing_Kind } from '@atrinik/play-protocol';
+import { ItemGroup, ItemLook_Takes, ItemUse, WeatherCalled_Call, Slot, Feature, Goodbye_Reason, Line_Kind, Look_Gender, LoginRefused_Reason, Refused_Reason, Thing_Danger, Thing_Kind } from '@atrinik/play-protocol';
 import type { Play } from '../../src/atrinik/play.ts';
 import { refusal } from '../../src/atrinik/words.ts';
 import { change } from '../../src/settings.ts';
@@ -644,6 +644,31 @@ test('things reach the game that they belong to, and refusals whoever asked', as
   server.instead = undefined;
   await enter();
   assert.deepEqual(food(), [], 'the next character has its own');
+});
+
+test('whoever calls the weather is told beside the inventory what came of it, and how long to wait', async (t) => {
+  const { app, server, enter, settle } = await atList(t, (one) => (one.features = [...one.features, Feature.ITEMS]));
+  const call = (by: string) => server.line.say({ case: 'weatherCalled', value: { area: 'here', by, call: WeatherCalled_Call.RAIN } });
+  server.instead = () => {
+    server.arrive('Mira');
+    server.line.say({ case: 'inventory', value: { isStart: true, items: [{ id: 1, name: 'scroll', group: ItemGroup.BOOKS, count: 3, use: ItemUse.READ }], money: { copper: 0n, grams: 0 }, load: { grams: 1, limitGrams: 9 } } });
+  };
+  await enter();
+  const { inventory, lines } = app.play.value as unknown as Play;
+  const read = async (answer: (request: number) => void) => {
+    server.instead = answer;
+    inventory!.shelves()[0]!.things[0]!.deeds().find(({ label }) => label === 'Read')!.run(0);
+    await settle();
+    return inventory!.refused.value?.text;
+  };
+  call('Tom');
+  assert.equal(inventory!.refused.value, undefined, 'others see it among the messages only');
+  assert.equal(await read((request) => {
+    call('Mira');
+    server.line.say({ case: 'done', value: { request } });
+  }), 'Mira has called the rain.');
+  assert.equal(await read((request) => server.refuse(request, Refused_Reason.WEATHER_CALLED, 2520)), 'The sky needs rest. Try again in 42 minutes.');
+  assert.deepEqual(lines.value.map(({ text }) => text), ['Tom has called the rain.', 'Mira has called the rain.', 'The sky needs rest. Try again in 42 minutes.']);
 });
 
 test('a dye reaches the window, and a server without dyes has no such window', async (t) => {

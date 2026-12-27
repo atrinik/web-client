@@ -178,6 +178,12 @@ test('weather that somebody calls begins from what there is, and so does what co
   // The clock of the page may be a little behind.
   assert.equal(climate.at('here', 5049).rain, 40);
   assert.deepEqual([climate.at('here', 5650).rain, climate.at('here', 6850).snow, climate.at('here', 8000)], [20, 30, { rain: 0, snow: 60, fog: 0, wind: 30, direction: 10 }]);
+  // When it is over the ordinary weather comes back, in the same way.
+  const [air, left] = all(20_650);
+  assert.deepEqual(air, { rain: 0, snow: 0, fog: 0, wind: 30, direction: 10 });
+  climate.weather(told({ start: { ground: { tick: 20_600, ...(left as { snow: number; wet: number }) } }, lines: [line('RAIN', [20_650, 0], [21_850, 40]), line('WIND', [20_650, 30, 10])] }));
+  assert.deepEqual(all(20_650), [air, left]);
+  assert.equal(climate.at('here', 21_250).rain, 20);
 });
 
 test('clouds come before the rain, as far ahead as it is told', () => {

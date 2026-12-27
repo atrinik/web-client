@@ -70,18 +70,6 @@ test('everybody around is told who has called the weather', async (t) => {
   assert.deepEqual(app.play.value!.lines.value.map(({ text }) => text), ['Mira has called the rain.', 'Mira has called the snow.', 'Mira has cleared the sky.'], 'and nothing of a call that the page does not know');
 });
 
-test('whoever has called the weather sees it beside the inventory too, and nobody else', async (t) => {
-  const { app, lines, logIn } = start(t, { prepare: (line) => normal(line, [Feature.WORLD, Feature.ITEMS]) });
-  await logIn();
-  const { inventory } = app.play.value as Play;
-  const say = (by: string) => lines[0]!.say({ case: 'weatherCalled', value: { area: 'here', by, call: Call.RAIN } });
-  say('Mira');
-  assert.equal(inventory!.refused.value, undefined);
-  say('walker');
-  assert.equal(inventory!.refused.value!.text, 'walker has called the rain.');
-  assert.equal(app.play.value!.lines.value.length, 2);
-});
-
 test('one cut soon after another waits longer, until a connection has lasted', async (t) => {
   const { lines, logIn, pass } = start(t);
   await logIn();

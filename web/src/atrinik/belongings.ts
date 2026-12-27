@@ -243,7 +243,7 @@ export class Belongings implements Inventory {
     return true;
   }
 
-  /** Tells the player why something did not work, where they see it. */
+  /** Tells the player what came of something, or why nothing did, where they see it. */
   refuse(text: string): void { this.#tell(text); }
 
   /** The world tells the player something. What came of using or taking a thing also shows where they look: on a phone the inventory covers the messages. */
