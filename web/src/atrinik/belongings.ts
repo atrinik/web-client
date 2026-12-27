@@ -217,14 +217,14 @@ export class Belongings implements Inventory {
     return true;
   }
 
-  denied(request: number, reason: Reason): boolean {
+  denied(request: number, reason: Reason, seconds = 0): boolean {
     const waiting = this.#waiting.get(request);
     if (!waiting) return false;
     this.#waiting.delete(request);
     batch(() => {
       waiting.over?.();
-      if (waiting.failed) waiting.failed(itemRefusal(waiting.errand, reason, waiting.what));
-      else if (waiting.errand !== 'close' && !waiting.quiet?.includes(reason)) this.#tell(itemRefusal(waiting.errand, reason, waiting.what));
+      if (waiting.failed) waiting.failed(itemRefusal(waiting.errand, reason, waiting.what, seconds));
+      else if (waiting.errand !== 'close' && !waiting.quiet?.includes(reason)) this.#tell(itemRefusal(waiting.errand, reason, waiting.what, seconds));
     });
     return true;
   }
@@ -243,7 +243,7 @@ export class Belongings implements Inventory {
     return true;
   }
 
-  /** Tells the player why something did not work, where they see it. */
+  /** Tells the player what came of something, or why nothing did, where they see it. */
   refuse(text: string): void { this.#tell(text); }
 
   /** The world tells the player something. What came of using or taking a thing also shows where they look: on a phone the inventory covers the messages. */
