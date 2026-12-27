@@ -12,7 +12,8 @@ import { bodiesOf, BODY_FILES, CHOICES_FILE, FILES } from './fake-figures.ts';
 function files(...long: readonly ('man' | 'woman')[]): FigureFiles {
   const of = (size: 'fine' | 'half', body: 'man' | 'woman') => {
     const file = BODY_FILES[body][size] as { shapes: Record<string, unknown> };
-    return long.includes(body) ? { ...file, shapes: { ...file.shapes, hair_long: file.shapes['hair'], beard_full: file.shapes['hair'] } } : file;
+    const other = { ...file.shapes['hair'] as object, areas: ['fur'] };
+    return long.includes(body) ? { ...file, shapes: { ...file.shapes, hair_long: other, beard_full: { ...other, areas: ['skin'] } } } : file;
   };
   return { ...FILES, bodies: bodiesOf({ man: { fine: of('fine', 'man'), half: of('half', 'man') }, woman: { fine: of('fine', 'woman'), half: of('half', 'woman') } }), choices: readChoices(CHOICES_FILE, ['man', 'woman']) };
 }
@@ -157,6 +158,11 @@ test('hair stands in the way of paying until the figure has shown it', () => {
   looks.hat.value = false;
   shows('hair');
   assert.equal(why(), 'lost');
+  looks.hat.value = true;
+  shows('hair_long');
+  assert.equal(why(), 'hidden', 'its picture has come, under the hat');
+  looks.hat.value = false;
+  shows('hair');
   shows('hair_long');
   assert.equal(why(), undefined, 'it can come later');
   looks.pick(1, 2);
@@ -171,4 +177,26 @@ test('hair from before does not keep anybody from another colour of the skin', (
   assert.deepEqual([looks.hindrance, looks.isDifferent], [undefined, true]);
   looks.pick(1, 2);
   assert.equal((looks.hindrance as { why: string } | undefined)?.why, 'coming');
+});
+
+test('nobody pays for a style that is the hair they have, by another name', () => {
+  const same = (body: 'man' | 'woman', isSame: boolean): BodyFile => {
+    const of = (size: 'fine' | 'half') => {
+      const file = BODY_FILES[body][size] as { shapes: Record<string, object> };
+      const hair = file.shapes['hair']!;
+      // Under a hat both have a picture of their own name.
+      return { ...file, shapes: { ...file.shapes, hair: { ...hair, instead: 'hair_low' }, hair_low: hair, hair_long_low: hair, hair_long: { ...hair, instead: 'hair_long_low', ...(!isSame && { areas: ['fur'] }) } } };
+    };
+    return { fine: of('fine'), half: of('half') };
+  };
+  const pictures: FigureFiles = { ...FILES, bodies: bodiesOf({ man: same('man', true), woman: same('woman', false) }), choices: readChoices(CHOICES_FILE, ['man', 'woman']) };
+  const { looks, one, who } = choosing({ pictures });
+  assert.deepEqual([one('Hair style').now?.name, one('Hair style').isChosen], ['Long', false], 'the window says so');
+  looks.pick(4, 1);
+  assert.deepEqual([looks.pairs, looks.isDifferent], [[4, 1], false]);
+  looks.pick(4, 0);
+  assert.equal(looks.isDifferent, true);
+  looks.pick(4, 1);
+  who.value = { name: 'Mira', animation: 'human_female' };
+  assert.equal(looks.isDifferent, true, 'the other body has other hair');
 });

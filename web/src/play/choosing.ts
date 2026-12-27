@@ -1,5 +1,5 @@
 import { batch, computed, signal, type ReadonlySignal } from '@preact/signals';
-import { bodyFor, chosenLook, deciding, FREE_COLOUR, optionOf, valueOf, withValues, type Choices, type Chosen, type Option } from '../assets/choices.ts';
+import { bodyFor, chosenLook, deciding, FREE_COLOUR, optionOf, shapesOf, valueOf, withValues, type Choices, type Chosen, type Option } from '../assets/choices.ts';
 import { lookOf, type FigureFiles, type Look } from '../assets/figures.ts';
 import type { Gear } from '../assets/looks.ts';
 import type { Model } from './dyeing.ts';
@@ -47,6 +47,32 @@ const hasShape = ({ bodies }: FigureFiles, body: Look['body'], shape: string): b
   });
 };
 
+/** For each body, what shapes are called that have the same pictures: a man's own hair is that of a style. */
+const TWINS = new WeakMap<Choices, Map<Look['body'], ReadonlyMap<string, string>>>();
+/** A look with the names of the styles, so that two that look the same are the same. */
+function named({ bodies, choices }: FigureFiles, look: Look | undefined): Look | undefined {
+  const file = look && bodies.use(look.body);
+  if (!file || !choices) return look;
+  let known = TWINS.get(choices);
+  if (!known) TWINS.set(choices, (known = new Map()));
+  let names = known.get(look.body);
+  if (!names) {
+    const [first, all] = [new Map<string, string>(), new Map<string, string>()];
+    for (const shape of shapesOf(choices)) {
+      const pictures = JSON.stringify(Object.values(file).map((size) => {
+        const { shapes = {} } = size as { readonly shapes?: Readonly<Record<string, { readonly instead?: string }>> };
+        const its = shapes[shape];
+        // Under a hat another one shows, whose name says nothing either.
+        return its ? { ...its, instead: its.instead === undefined ? undefined : shapes[its.instead] } : shape;
+      }));
+      if (!first.has(pictures)) first.set(pictures, shape);
+      all.set(shape, first.get(pictures)!);
+    }
+    known.set(look.body, (names = all));
+  }
+  return { ...look, parts: (look.parts ?? []).map((part) => ({ ...part, shape: names.get(part.shape) ?? part.shape })) };
+}
+
 /** The colours to choose from, whether one can do without or not. */
 const palette = ({ kind, values }: Choice): string => (kind === 'colour' ? values.filter(({ number }) => number > 0).map(({ color }) => color).sort().join() : '');
 /** Puts together what has the same colours, where the first of it is. */
@@ -71,10 +97,10 @@ export class Choosing {
   readonly #picked = signal(NOTHING);
   /** Which pieces of which body a figure has shown, or had to leave out since they could not be loaded. */
   readonly #shown = signal<ReadonlyMap<string, boolean>>(new Map());
-  readonly #before = computed(() => this.#look(this.#sitter().gear?.chosen?.pairs ?? []));
+  readonly #before = computed(() => this.#named(this.#sitter().gear?.chosen?.pairs ?? []));
   /** Everything as it would be, with what was chosen before. */
   readonly #all = computed(() => withValues(this.#sitter().gear?.chosen?.pairs ?? [], this.#mine.value));
-  readonly #after = computed(() => this.#look(this.#all.value));
+  readonly #after = computed(() => this.#named(this.#all.value));
   /** What the player has picked of what is offered: the rest is of another people. */
   readonly #mine: ReadonlySignal<ReadonlyMap<number, number>> = computed(() => {
     const options = this.#offer()?.options ?? [];
@@ -113,10 +139,13 @@ export class Choosing {
     const known = new Map(this.#shown.peek());
     for (const { shape } of this.#shapes(model.gear.chosen?.pairs ?? [])) {
       const isThere = parts.some((part) => part.shape === shape);
-      // Under a hat only a part of the hair shows, or none.
-      if (!isThere || !model.gear.parts.some(({ slot }) => slot === 'head')) known.set(`${body} ${shape}`, isThere);
+      const [key, hasHat] = [`${body} ${shape}`, model.gear.parts.some(({ slot }) => slot === 'head')];
+      // Under a hat only a part of the hair shows, or none. But then its picture is there after all.
+      if (!isThere || !hasHat) known.set(key, isThere);
+      else if (known.get(key) === false) known.delete(key);
     }
-    if ([...known].some(([key, isThere]) => this.#shown.peek().get(key) !== isThere)) this.#shown.value = known;
+    const before = this.#shown.peek();
+    if (known.size !== before.size || [...known].some(([key, isThere]) => before.get(key) !== isThere)) this.#shown.value = known;
   };
   /** Why the player cannot have what they have picked, or not yet; nothing if they can. */
   get hindrance(): { readonly why: 'coming' | 'lost' | 'hidden'; readonly what: string } | undefined {
@@ -147,6 +176,11 @@ export class Choosing {
     const [files, { name, animation }, chosen] = [this.#files(), this.#sitter(), this.#chosen(pairs)];
     const body = files?.choices && bodyFor(files.choices, animation, chosen)?.body;
     return body === undefined ? undefined : chosenLook(files!.choices!, lookOf(files!.outfits, body, name), chosen, (shape) => hasShape(files!, body, shape));
+  }
+
+  #named(pairs: readonly number[]): Look | undefined {
+    const files = this.#files();
+    return files && named(files, this.#look(pairs));
   }
 
   /** All bodies of the people that is offered something. */
@@ -180,7 +214,8 @@ export class Choosing {
         return kind === 'colour' ? known !== undefined || (value === 0 && follows !== undefined) : value === 0 || (known !== undefined && bodies.every((body) => hasShape(files, body, known.shape!)));
       };
       const now = this.#has(choices, option, look, chosen);
-      const none = follows === undefined ? NONE[name] ?? 'None' : `Like the ${(choices.options.get(follows)?.name ?? '').replace(/_colou?r$/, '').replaceAll('_', ' ')}`;
+      const followed = follows === undefined ? undefined : choices.options.get(follows);
+      const none = followed === undefined ? NONE[name] ?? 'None' : `Like the ${followed.name.replace(/_colou?r$/, '').replaceAll('_', ' ')}`;
       const of = (value: number): Choosable => ({
         number: value, name: value === 0 ? none : signed(option.values.get(value)?.name ?? ''),
         color: css(value === 0 && follows !== undefined ? this.#colour(choices, follows, chosen) : option.values.get(value)?.colour),

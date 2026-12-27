@@ -135,7 +135,7 @@ try {
     }
     await shot(who, 'new');
     await page.getByRole('button', { name: 'By name', exact: true }).click();
-    assert.equal(await page.locator('.options [aria-pressed=true]').count(), 3);
+    assert.equal(await page.locator('.options [aria-pressed=true]').count(), 4, 'a man has parted hair by himself');
     // Ada keeps what she chooses, and Bo leaves it to the name.
     if (who === 'Ada') {
       await pick(who, 'Body', 'Woman');

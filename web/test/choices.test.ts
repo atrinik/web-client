@@ -35,6 +35,7 @@ test('a beard has the colour of the hair, also of hair that is not there, until 
   assert.deepEqual([beard(8, 1), beard(4, 0, 8, 1), beard(8, 1, 9, 0)], [byName, byName, byName]);
   assert.deepEqual([beard(3, 2, 8, 1), beard(3, 2, 4, 0, 8, 1, 9, 0), beard(3, 0x0100_0000, 8, 1)], [[0xc4203a], [0xc4203a], [0]]);
   assert.deepEqual([beard(3, 2, 8, 1, 9, 1), hair(look([3, 2, 8, 1, 9, 1]))!.dyes], [[0x1c1f2b], [0xc4203a]]);
+  assert.deepEqual(beard(3, 2, 8, 1, 9, 99), [0xc4203a], 'a colour that is not known counts as not chosen');
   assert.equal(beard(8, 0), undefined);
 });
 

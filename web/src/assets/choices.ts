@@ -96,10 +96,17 @@ export function withValues(pairs: readonly number[], values: ReadonlyMap<number,
   return [...all].sort(([one], [other]) => one - other).flat();
 }
 
-/** The option that says a colour: the one itself, or the one that it follows as long as nothing was chosen for it. */
+/** The option that says a colour: the one itself, or the one that it follows as long as nothing was chosen for it, or nothing that is known. */
 export function deciding(options: Choices['options'], number: number, chosen: Pick<Chosen, 'pairs'>): Option | undefined {
-  const option = options.get(number);
-  return option?.follows !== undefined && !valueOf(chosen, number) ? options.get(option.follows) : option;
+  const [option, value] = [options.get(number), valueOf(chosen, number)];
+  if (option?.follows === undefined || (value !== undefined && (value >= FREE_COLOUR || option.values.has(value)))) return option;
+  return options.get(option.follows);
+}
+
+/** All shapes that can be chosen, in the order of the list, and then those that bodies have by themselves. */
+export function shapesOf({ options, peoples }: Choices): readonly string[] {
+  const chosen = [...options.values()].flatMap(({ kind, values }) => (kind === 'shape' ? [...values.values()].map(({ shape }) => shape!) : []));
+  return [...new Set([...chosen, ...[...peoples.values()].flatMap(({ bodies }) => [...bodies.values()].flatMap(({ own }) => [...own.values()]))])];
 }
 
 export const optionOf = ({ options }: Choices, kind: Option['kind']): Option | undefined => [...options.values()].find((option) => option.kind === kind);

@@ -3,7 +3,7 @@ import type { Pixels, Sprite } from './art.ts';
 import { TILE_HEIGHT } from '../world/grid.ts';
 import { Bodies } from './bodies.ts';
 import { readBuilds, type Build, type Sits } from './builds.ts';
-import { bodyFor, chosenLook, readChoices, type Choices, type Chosen } from './choices.ts';
+import { bodyFor, chosenLook, readChoices, shapesOf, type Choices, type Chosen } from './choices.ts';
 import { piecesOf, readLooks, type Gear, type Looks } from './looks.ts';
 
 const FIGURES = 'figures/';
@@ -184,11 +184,17 @@ function sheetsOf({ shapes, sheets }: FileParts, base: string): ReadonlyMap<stri
 
 const placesOf = ({ shapes }: FileParts): Stock['places'] => new Map(Object.entries(shapes).map(([name, { place }]) => [name, place]));
 
+/** How every picture begins. */
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 async function fetchPicture(address: string, signal: AbortSignal): Promise<Blob> {
   const response = await fetch(address, { signal });
   // A site may answer with a page instead of a picture.
   if (!response.ok || response.headers.get('content-type')?.includes('html')) throw new Error(`no picture, but ${response.status}`);
-  return response.blob();
+  const blob = await response.blob();
+  // The library would leave out what is none, and not tell.
+  const start = new Uint8Array(await blob.slice(0, PNG.length).arrayBuffer());
+  if (PNG.some((byte, at) => start[at] !== byte)) throw new Error('no picture, but something else');
+  return blob;
 }
 
 /** What people do that has pictures of its own; those to walk come with those to stand. */
@@ -258,13 +264,15 @@ export class Figures {
     const fetchSheet = options.fetchSheet ?? fetchPicture;
     this.#bytes = options.bytes ?? MOST_BYTES;
     this.#sitting = sitting;
+    const shapes = choices ? shapesOf(choices) : [];
     this.#open = (body, file, sheets, more) => {
       // What nobody goes without. The rest is only worn.
       const plain = new Set(['hair', ...outfits.outfits[body]!.flatMap((outfit) => Object.keys(outfit)), ...file.bodies[body]?.wears ?? []].flatMap((name) => sheets.get(name) ?? []));
       const worn = new Set([...sheets.values()].flat().filter((address) => !plain.has(address)));
+      const chosen = new Set(shapes.flatMap((name) => sheets.get(name) ?? []));
       return new FigureLibrary(renderer, file, {
         ...more, base, outline: OUTLINE,
-        fetchSheet: (address, signal) => (worn.has(address) ? this.#insist(fetchSheet, address, signal) : fetchSheet(address, signal)),
+        fetchSheet: (address, signal) => (worn.has(address) ? this.#insist(fetchSheet, address, signal) : chosen.has(address) ? this.#heed(fetchSheet, address, signal) : fetchSheet(address, signal)),
       });
     };
   }
@@ -432,6 +440,22 @@ export class Figures {
     if (pieces.length === 0) return plain;
     const taken = new Set(pieces.map(({ shape }) => places.get(shape)));
     return this.#same({ ...plain, parts: [...plain.parts!.filter(({ shape }) => !taken.has(places.get(shape))), ...pieces] });
+  }
+
+  /** Loads a picture that everybody needs and that can be chosen as well, such as that of plain hair, and keeps in mind whether that works. The library asks again by itself. */
+  async #heed(fetchSheet: NonNullable<FigureOptions['fetchSheet']>, address: string, signal: AbortSignal): Promise<Blob> {
+    try {
+      const blob = await fetchSheet(address, signal);
+      if (this.#lost.delete(address)) this.version += 1;
+      return blob;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!this.#lost.has(address)) {
+        this.#lost.add(address);
+        this.version += 1;
+      }
+      throw error;
+    }
   }
 
   /** Loads a picture of something worn, however often it takes. The library would leave the thing out meanwhile, and what was under it is gone. */
