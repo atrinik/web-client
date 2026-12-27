@@ -47,7 +47,7 @@ export class Hardship {
     if (isTired) this.#tell('tired', `You are too cold now: outside, health and mana do not come back. ${WARMS}`);
     if (isNumb) this.#tell('numb', `You are numb with cold: you walk and strike ${NUMB} % slower.`);
     if (snow > 0) this.#tell('snow', 'The snow is deep here, so you walk slower. It is easier on roads and on paths that are kept clear.');
-    if (sight < 18) this.#tell('fog', 'The weather closes in: you see less far than usual, and others see you from as near only.');
+    if (sight < 18) this.#tell('fog', 'The weather closes in: you cannot see as far as usual, and nobody further away sees you either.');
     const why = [...(snow > 0 ? [snow] : []), ...(isNumb ? [NUMB] : []), ...(load > 0 ? [load] : [])];
     const all = Math.min(MOST, why.reduce((sum, one) => sum + one, 0));
     const together = why.length > 1 ? ` With ${[...(isNumb ? ['the cold'] : []), ...(load > 0 ? ['your load'] : [])].join(' and ')} it is ${all} % in all.` : '';

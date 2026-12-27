@@ -84,7 +84,7 @@ try {
   const first = await until(ada, 'deep snow', ({ signs, shown, veil, sight }) => 'snow' in signs && shown.length > 0 && veil && sight?.tiles === 11, 90);
   assert.deepEqual([first.strain, first.sight?.tiles], [{ isOutside: true, snow: 25, sight: 11 }, 11]);
   assert.equal(first.signs['snow']!.amount, '−25%');
-  assert.ok(first.lines.some((line) => /snow is deep/.test(line)) && first.lines.some((line) => /see less far/.test(line)), JSON.stringify(first.lines));
+  assert.ok(first.lines.some((line) => /snow is deep/.test(line)) && first.lines.some((line) => /closes in/.test(line)), JSON.stringify(first.lines));
   ok('the page says why one is slow, and how far one sees');
 
   const name = `Bo ${letters}`;
