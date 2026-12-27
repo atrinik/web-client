@@ -23,7 +23,7 @@ export class Hardship {
   readonly now = signal<readonly Effect[]>([]);
   readonly #around: Around;
   #cold = { now: 0, goal: 0 };
-  /** What the player has been told, until it is over. */
+  /** What the player has been told. */
   readonly #told = new Set<string>();
   #shown = '';
 
@@ -41,7 +41,8 @@ export class Hardship {
     const { strain: { isOutside, snow, sight }, load } = this.#around;
     const { now, goal } = this.#cold;
     const [isTired, isNumb] = [isOutside && now >= TIRING, isOutside && now >= NUMBING];
-    if (now === 0 && goal === 0) for (const what of ['cold', 'tired', 'numb']) this.#told.delete(what);
+    // Whoever warms up and freezes once more is told again what that does, but not each time after a fire that it is cold.
+    if (now === 0) for (const what of ['tired', 'numb']) this.#told.delete(what);
     if (goal >= TIRING && now < TIRING) this.#tell('cold', `It is bitterly cold here. Once you are too cold, health and mana do not come back outside. ${WARMS}`);
     if (isTired) this.#tell('tired', `You are too cold now: outside, health and mana do not come back. ${WARMS}`);
     if (isNumb) this.#tell('numb', `You are numb with cold: you walk and strike ${NUMB} % slower.`);

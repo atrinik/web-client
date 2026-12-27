@@ -383,3 +383,9 @@ test('what may be of use on something nearby can be tried, and nothing else', ()
   open(50, []);
   assert.match(does('saw')[0]!, /^Put into/, 'unless something is open');
 });
+
+test('a load above the limit slows by 5 % for each tenth of it, up to half', () => {
+  const { own, tell } = start([]);
+  const slow = (grams: number) => { tell({ load: { grams, limitGrams: 5000 } }); return own.slowness; };
+  assert.deepEqual([0, 5000, 5001, 5499, 5500, 7000, 9499, 9500, 50_000].map(slow), [0, 0, 5, 5, 10, 25, 45, 50, 50]);
+});

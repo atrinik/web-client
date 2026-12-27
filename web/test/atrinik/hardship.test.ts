@@ -55,6 +55,8 @@ test('each thing is told once, and again only after one was warm', () => {
   assert.deepEqual(after.around.notes, [], 'nor after a lost connection');
   cold(0, 0);
   cold(1, 100);
+  assert.equal(around.notes.length, 3, 'nor that it is cold after each fire');
+  cold(50, 100);
   assert.equal(around.notes.length, 4);
 });
 
