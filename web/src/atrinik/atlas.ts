@@ -3,6 +3,7 @@ import type { WalkTile } from '@seraphinastudios/tilewright-pack/walk';
 import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type Emitter, type MapObject, type Occluder, type Tile } from '../world/map.ts';
 import type { Grid } from './sight.ts';
 import type { Pack } from './pack.ts';
+import { floorOf, type Floor } from './weather.ts';
 
 /** The render layers of the pack. The rest, such as `sys`, has nothing to see. */
 const LAYERS: Readonly<Record<string, number>> = {
@@ -38,6 +39,8 @@ export interface Cell {
   readonly sky: boolean;
   /** The name of the area whose weather its zone has, or nothing. */
   readonly area: string;
+  /** What snow does on it. */
+  readonly floor: Floor;
   readonly light: number;
   readonly occluder: Occluder;
   /** Whether its door shows as open; undefined without one. */
@@ -367,6 +370,8 @@ export class Atlas implements Grid {
     const grounds = piece.ground.flatMap((layer) => (layer[at] ? [{ look: layer[at]! - 1, z: 0 }] : []));
     const here = [...grounds, ...piece.things.slice(starts[at], starts[at + 1])].map(({ look, z }) => ({ look: piece.looks[look]!, index: look, z }));
     const height = piece.heights[at]!;
+    // What lies on top counts, if it says anything.
+    const floor = here.findLast(({ look }) => text(look.fields.get('weather_ground')) !== '');
     const ground = grounds.length > 0 || here.some(({ look }) => look.tag === 'ground');
     const roof = here.some(({ look }) => look.roof);
     // An open door stops neither sight nor people; whatever else is there still does.
@@ -391,7 +396,7 @@ export class Atlas implements Grid {
       return this.#thing(piece, index, layer, height + z - under, look.tag === 'door' ? open ?? look.body === 'none' : false) ?? [];
     });
     return {
-      height, ground, opaque, covers: ground || roof, sky: hasSky(zone), area: text(zone?.get('weather_area')), light: number(zone?.get('light')) * LIGHT, shown,
+      height, ground, opaque, covers: ground || roof, sky: hasSky(zone), area: text(zone?.get('weather_area')), floor: floorOf(text(floor?.look.fields.get('weather_ground'))), light: number(zone?.get('light')) * LIGHT, shown,
       occluder: {
         bits: (opaque ? Bit.BLOCKS : 0) | (ground ? Bit.FLOOR : 0) | (roof ? Bit.ROOF : 0) | (opaque && here.some(({ look }) => look.tag === 'door') ? Bit.DOOR : 0),
         sides: opaque ? 0xffff : 0, down: ground || roof ? 15 : 0,

@@ -1,7 +1,8 @@
 import { GROUND_STEP_TICKS, WeatherLine_Kind, type AreaWeather, type Calendar, type Lightning, type Weather, type WeatherPoint } from '@atrinik/play-protocol';
 import type { Air } from '../world/magic/skies.ts';
 import { fixed, type SkyTime } from '../world/sky.ts';
-import { groundAfter, momentAt, skyAt, strengthAt, temperatureAt, type Ground, type Moment } from './weather.ts';
+import { SIGHT } from './sight.ts';
+import { groundAfter, momentAt, sightIn, skyAt, snowSlows, strengthAt, temperatureAt, type Floor, type Ground, type Moment } from './weather.ts';
 
 const NOON = fixed(12);
 /** So long before the first drops the sky begins to cover: two minutes, as long before as the server tells of a change. */
@@ -18,6 +19,9 @@ interface Area {
   warmer: number;
   /** The weather is also under roofs. */
   isInsideToo: boolean;
+  /** Deep snow makes slower here, and fog hides what is far away. */
+  readonly snowSlows: boolean;
+  readonly limitsSight: boolean;
   ground: Ground;
   /** The tick of the last step of the ground. */
   stepped: number;
@@ -75,8 +79,8 @@ export class Climate {
   #hear({ area: name, start, lines }: AreaWeather): void {
     let area = this.#areas.get(name);
     if (start?.ground) {
-      const { warmer, isInsideToo, ground: { tick, snow, wet } } = start;
-      this.#areas.set(name, (area = { warmer, isInsideToo, ground: { snow, wet }, stepped: tick, lines: new Map(), isStale: false }));
+      const { warmer, isInsideToo, snowSlows, limitsSight, ground: { tick, snow, wet } } = start;
+      this.#areas.set(name, (area = { warmer, isInsideToo, snowSlows, limitsSight, ground: { snow, wet }, stepped: tick, lines: new Map(), isStale: false }));
     }
     if (!area || area.isStale) return;
     for (const { kind, points } of lines) {
@@ -124,6 +128,15 @@ export class Climate {
 
   /** Whether the weather of an area is also under roofs. */
   isInsideToo(name: string): boolean { return this.#areas.get(name)?.isInsideToo ?? false; }
+
+  /** How far one sees under the open sky of an area, in tiles. */
+  sight(name: string, tick: number): number { return this.#areas.get(name)?.limitsSight ? sightIn(this.at(name, tick)) : SIGHT; }
+
+  /** The areas where fog or a storm hides something, and how far one sees there; empty if there are none. */
+  hiding(tick: number): string { return [...this.#areas.keys()].flatMap((name) => (this.sight(name, tick) < SIGHT ? `${name} ${this.sight(name, tick)}` : [])).join(); }
+
+  /** How many percent slower the snow of an area makes somebody on a ground. */
+  slows(name: string, floor: Floor, tick: number): number { return this.#areas.get(name)?.snowSlows ? snowSlows(floor, this.ground(name, tick)?.snow ?? 0) : 0; }
 
   /** How much clouds cover the sky of an area, 0 to 1. They come before the rain, as far ahead as the server says. */
   clouds(name: string, tick: number): number {

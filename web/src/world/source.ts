@@ -4,6 +4,7 @@ import type { MapObject, MapState, MapUpdate } from './map.ts';
 import type { Posture } from './poses.ts';
 import type { Sign } from './signs.ts';
 import type { SkyTime } from './sky.ts';
+import type { Sight } from './mist.ts';
 import type { Climes } from './magic/skies.ts';
 
 /** Where the player's character is right now, between tiles: (3, 4) is the middle of tile (3, 4). */
@@ -76,6 +77,8 @@ export interface WorldSource {
   skies?(now: number): Climes | undefined;
   /** The flashes of lightning since the last time, asked for each frame. */
   flashes?(now: number): readonly Flash[];
+  /** How far one sees, asked for each frame; nothing where neither fog nor a storm hides anything. */
+  sight?(now: number): Sight | undefined;
   /** The player is somewhere else, of which nothing can be shown yet. */
   readonly hidden?: boolean;
   /** Takes up more of the world that is there without a word from the server; nothing if there is no more for now. Without `all` only what the last time left. */

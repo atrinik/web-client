@@ -16,6 +16,7 @@ import { slow, type Frame } from './slow.ts';
 import { Finds, type Screen } from './world/finds.ts';
 import { STRETCH } from './world/ground.ts';
 import { LayerKind, type MapState, type MapUpdate } from './world/map.ts';
+import { Mist } from './world/mist.ts';
 import { Names } from './world/names.ts';
 import { Bars } from './world/bars.ts';
 import { Signs } from './world/signs.ts';
@@ -98,6 +99,7 @@ export class Game implements WorldView {
   /** How often the player was taken elsewhere. */
   #jumps: number | undefined;
   readonly #names = new Names();
+  readonly #mist = new Mist();
   readonly controls: Controls;
   readonly #events: GameEvents;
   readonly #options: GameOptions;
@@ -150,7 +152,7 @@ export class Game implements WorldView {
     this.#fresh();
     this.view.className = 'world';
     this.overlay.element.prepend(this.#names.element, this.#bars.element, this.#signs.element);
-    this.view.append(surface, this.overlay.element);
+    this.view.append(surface, this.#mist.element, this.overlay.element);
     this.#events = events;
     this.controls = new Controls(surface, moving, (x, y) => this.#target(x, y), this.#abort.signal, options.keys);
     surface.addEventListener('pointermove', (event) => { if (event.pointerType !== 'touch') events.hover(this.#hover(event)); }, { signal: this.#abort.signal });
@@ -317,7 +319,7 @@ export class Game implements WorldView {
     this.#veil.frame(now, this.#source.hidden === true, pending);
     this.#events.framed?.({ now, own: this.#worked, away: !this.#drawn || this.#veil.dark > 0 || document.hidden, loading: pending > 0 });
     this.#worked = 0;
-    if (dark !== this.#veil.dark) this.canvas.style.opacity = this.#names.element.style.opacity = this.#bars.element.style.opacity = this.#signs.element.style.opacity = this.#veil.dark === 0 ? '' : `${1 - this.#veil.dark}`;
+    if (dark !== this.#veil.dark) this.canvas.style.opacity = this.#mist.element.style.opacity = this.#names.element.style.opacity = this.#bars.element.style.opacity = this.#signs.element.style.opacity = this.#veil.dark === 0 ? '' : `${1 - this.#veil.dark}`;
     const all = now - this.#filled > FILL_MS;
     if ((all || this.#source.rest) && this.#veil.fills) {
       const update = this.#source.fill(all);
@@ -391,7 +393,8 @@ export class Game implements WorldView {
       scene.time = this.time;
       const own = this.#source.own?.(now, this.#veil.dark === 1);
       // Numbers belong to where the player was.
-      if (own?.jump !== this.#jumps) this.overlay.clear();
+      const jumped = own?.jump !== this.#jumps;
+      if (jumped) this.overlay.clear();
       this.#jumps = own?.jump;
       scene.enchant(this.effects, performance.now());
       const center = scene.frame(performance.now(), own, this.#source.others?.(now), this.#zoom);
@@ -415,6 +418,12 @@ export class Game implements WorldView {
       const spot = target && scene.actor(target.id);
       // Asked for once: with each new name in between, the page would be laid out anew.
       const size = { width: this.canvas.clientWidth, height: this.canvas.clientHeight };
+      const middle = this.#place({ x: own?.x ?? center[0], y: own?.y ?? center[1], height: scene.spot(own?.x ?? center[0], own?.y ?? center[1], own?.level ?? 0).height }, center, size);
+      // As far to the side as down along the ground, whichever way the view is turned.
+      this.#mist.frame(now, this.#source.sight?.(now), this.time, jumped, middle, (tiles) => {
+        const [part, to] = [tiles / Math.SQRT2, ([x, y]: readonly [number, number]) => this.#place({ x: center[0] + x, y: center[1] + y, height: 0 }, center, size)];
+        return [to([part, -part])[0] - to([0, 0])[0], to([part, part])[1] - to([0, 0])[1]];
+      });
       const [labels, on] = [[...scene.labels()], (at: Spot) => this.#place(at, center, size)];
       this.#names.draw(now, labels, on, size);
       this.#bars.draw(labels, on);

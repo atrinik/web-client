@@ -11,6 +11,17 @@ export interface Today {
   readonly hour: number;
 }
 
+/** What the weather does to whoever is somewhere. */
+export interface Strain {
+  /** Under the open sky, where there is weather. */
+  readonly isOutside: boolean;
+  /** How many percent slower snow makes. */
+  readonly snow: number;
+  /** How far one sees, in tiles. */
+  readonly sight: number;
+}
+export const SHELTERED: Strain = { isOutside: false, snow: 0, sight: 18 };
+
 /** The calendar and the weather of the world. */
 export interface Outside {
   /** Nothing in a world without a calendar. */

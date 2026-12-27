@@ -358,6 +358,12 @@ export class Belongings implements Inventory {
     return { text: `Carrying ${kilograms(grams)} of ${kilograms(limitGrams)}${isTooMuch ? '. That is too much, so you walk slower' : ''}`, isTooMuch };
   }
 
+  /** How many percent slower the load makes: 5 for each tenth above the limit, by the server's rule. */
+  get slowness(): number {
+    const { grams, limitGrams } = this.#load.value;
+    return grams <= limitGrams ? 0 : 5 * Math.min(10, Math.floor(((grams - limitGrams) * 10) / Math.max(1, limitGrams)) + 1);
+  }
+
   get money(): Inventory['money'] {
     const copper = this.#money.value;
     return { text: coins(copper), drop: (count) => this.#ask({ case: 'dropMoney', value: { copper: BigInt(count) } }, { errand: 'drop', what: 'money' }), copper: Number(copper) };

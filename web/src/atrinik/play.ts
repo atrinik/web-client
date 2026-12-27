@@ -1,4 +1,5 @@
-import { signal, type Signal } from '@preact/signals';
+import { computed, signal, type ReadonlySignal, type Signal } from '@preact/signals';
+import type { Effect } from '../play/effects.ts';
 import { Line_Kind, type ClientMessage, type Line as Said, type Place } from '@atrinik/play-protocol';
 import { colorOf, plain } from '../play/markup.ts';
 import type { Line, Play as AnyPlay, WorldView } from '../play/play.ts';
@@ -13,6 +14,7 @@ import { Dyes } from './dyes.ts';
 import { Fitting } from './fitting.ts';
 import { Hands, type Handled } from './hands.ts';
 import type { Look } from './others.ts';
+import { Hardship } from './hardship.ts';
 import { Own } from './own.ts';
 import type { Pack } from './pack.ts';
 import { Quests } from './quests.ts';
@@ -89,7 +91,9 @@ export class Play implements AnyPlay {
   readonly crafts?: Hands;
   readonly cooldown?: Hands['cooldown'];
   readonly condition?: Own;
-  readonly effects?: Own;
+  /** What the weather does to the character. */
+  readonly hardship: Hardship;
+  readonly effects?: { readonly now: ReadonlySignal<readonly Effect[]> };
   readonly talk?: Talks;
   readonly trade?: Trades;
   readonly journal?: Quests;
@@ -127,13 +131,16 @@ export class Play implements AnyPlay {
         get look() { return look.value; }, note: (text) => this.note(text),
       });
     }
+    this.hardship = new Hardship({ get strain() { return world.strain; }, get load() { return own?.slowness ?? 0; }, note: (text) => this.note(text) });
     if (target) {
-      this.condition = this.effects = new Own({
+      const own = this.condition = new Own({
         now: link.now, face: (image) => this.#pack.value?.face(image, false), note: (text) => this.note(text), announce: (text) => {
           this.announcement.value = { text, color: 'ffe066' };
           world.magic.rises(link.now());
         },
       });
+      const { hardship } = this;
+      this.effects = { now: computed(() => [...hardship.now.value, ...own.now.value]) };
       this.combat = new Combat({
         now: link.now, ask: (thing, attack) => {
           if (attack) this.resting?.acts();
@@ -226,7 +233,7 @@ export class Play implements AnyPlay {
     });
     const { combat, condition } = this;
     world.player = {
-      get foe() { return combat?.foe; }, get health() { return condition?.percent; }, knocked: () => this.inventory?.refuse('A hit made you stand up. To strike back, attack again (C).'),
+      get foe() { return combat?.foe; }, get health() { return condition?.percent; }, feels: () => this.hardship.feel(), knocked: () => this.inventory?.refuse('A hit made you stand up. To strike back, attack again (C).'),
       saw: () => {
         combat?.saw();
         this.resting?.saw(world.sits);
@@ -315,6 +322,7 @@ export class Play implements AnyPlay {
   resume(before: AnyPlay): void {
     if (!(before instanceof Play)) return;
     this.world.resume(before.world);
+    this.hardship.resume(before.hardship);
     this.chart = before.chart;
     this.chart.restart();
     this.place.value = before.place.value;
