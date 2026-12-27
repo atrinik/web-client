@@ -10,11 +10,16 @@ export const LINES: Readonly<Record<Side, HiddenLineInput>> = { own: line(0.68, 
 /** Whose line counts first. */
 const ORDER: readonly Side[] = ['own', 'enemy', 'other'];
 
-/** Tilewright counts an object with such a line for so many times its art, wherever it is and even if nothing covers it. */
-const TIMES = 26;
+/**
+ * Tilewright counts an object with such a line for 26 times its art, wherever it is and even if nothing covers it. Where a
+ * floor above cuts the art, it counts the box around each piece several times: up to 7 times as much. Only Tilewright
+ * knows whom a floor cuts, so everybody counts as if one did.
+ */
+const TIMES = 26 * 7;
 /**
  * What the lines may take of `MOST_SAMPLES`, which is all that Tilewright draws; if it is asked for more, it stops. The other half is for everything else.
- * At the largest zoom about 1,900 people fit, or 400 creatures if half of them are of the largest kinds. Of more, only the nearest have a line.
+ * At the largest zoom, where a screen of 1920 by 1080 pixels shows about 100 tiles, about 230 people fit, or 60 creatures if half of
+ * them are of the largest kinds. Of more, only the nearest have a line.
  */
 export const MOST_LINES = 2 ** 31;
 
@@ -40,7 +45,7 @@ export class Hidden {
 
   clear(): void { this.#all.clear(); }
 
-  /** Gives everybody their line. Call it in each frame, after they are put in their places. */
+  /** Gives everybody their line. Call it in each frame, after they are put in their places and have their pictures. */
   frame(zoom: number, [x, y]: readonly [number, number]): void {
     let all: { readonly id: number; readonly side: Side; readonly object: WorldObjectInput; readonly samples: number }[] = [];
     let left = this.#most;

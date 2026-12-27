@@ -57,8 +57,9 @@ second one uses it; on the ground and in containers the second click takes it.
 What lies behind a wall or a tree, such as loot, shows through it with a golden
 outline; a click there walks to it.
 People and creatures behind walls, roofs, trees and rock show as a thin outline: yours
-green, enemies red and all others white. Lamps, plants and other small things do not
-count; `web/src/world/covers.ts` says which those are.
+green, whoever is no friend (on the new server: whoever can be attacked) red, and all
+others white. Lamps, plants and other small things do not count;
+`web/src/world/covers.ts` says which those are.
 A click on someone peaceful offers to talk; answers in the window can be clicked
 or, where it has a box, typed. Where a link stands for a text command, the command
 goes to the chat line first, to be looked at and sent with Enter.

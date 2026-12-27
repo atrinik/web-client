@@ -317,9 +317,10 @@ export class Scene implements Drawn {
     return { frames: sprites.map((sprite) => ({ ...sprite!, pivot: pivotOf(sprite!.frame), millis: Math.max(1, object.animated!.speed) * TICK_MS })) };
   }
 
-  /** Gives the new people their pictures; see `People.frame`. */
+  /** Gives the new people their pictures; see `People.frame`. Then everybody has their outline, whose costs go by the picture. */
   dress(clock: number, zoom: number, gear?: Gear, shoots?: boolean, seats?: ReadonlyMap<number, Posture>): void {
     this.#people?.frame(clock, zoom, (id) => this.#fades.hold(id), gear, shoots, seats && seats.size > 0 ? this.#seated(seats) : undefined);
+    if (this.#state) this.#hidden.frame(zoom, [this.#state.player.x, this.#state.player.y]);
   }
 
   /** The same by the numbers of what is drawn. */
@@ -430,13 +431,13 @@ export class Scene implements Drawn {
   /** Lets something that was found show through the small things before it as well. They may have been drawn anew since the last time. */
   #uncover(id: number): void {
     const { level, x, y } = this.#placed.get(id)!;
-    const [small, last] = [[] as number[], this.#before.get(id)];
+    const [small, already] = [[] as number[], [...this.#before.values()].flat()];
     for (let dy = -1; dy <= REACH; dy += 1) for (let dx = -1; dx <= REACH; dx += 1) {
       if (dx + dy < 0 || Math.abs(dx - dy) > 2) continue;
       for (const main of this.#tiles.get(level)?.get(tileKey(x + dx, y + dy))?.values() ?? []) for (const each of [main, ...this.#upper.get(main) ?? []]) {
         if (each === id) continue;
         if (this.#world.get(each)?.hides === false) this.#world.update(each, { hides: undefined });
-        else if (!last?.includes(each)) continue;
+        else if (!already.includes(each)) continue;
         small.push(each);
       }
     }
@@ -843,7 +844,6 @@ export class Scene implements Drawn {
     }
     if (others) this.#others(others, now);
     this.#fades.frame(now);
-    this.#hidden.frame(zoom, [state.player.x, state.player.y]);
     this.#world.setRoundFog(fogAround(center, state.width, state.whole));
     return center;
   }

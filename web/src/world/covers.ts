@@ -16,8 +16,8 @@ const COVERS = `
 /** What is too small to hide anybody, or lets one see through: it draws over people as always, but nobody behind it has an outline for it. */
 const SMALL = `
   lantern lantern2 lantern2_magic lamp torch candle candle2 candlelight brazier glower oil_lamp campfire fire fire_cauld
-  plant potted_plant pot_wall water_plant water_lily grain grassd_m tree_branch tree_cut tree_small tree_c mushroom straw thorns
-  small_stones stone crystal crystal_ball crystal_rune crystal_blue_s crystal_green_s crystal_purple_s crystal_red_s crystal_white_s crystal_yellow_s
+  plant potted_plant pot_wall water_plant water_lily grain grassd_m tree_branch tree_cut tree_small tree_smalld tree_c mushroom straw thorns
+  small_stones stone rock_alch skin crystal crystal_ball crystal_rune crystal_blue_s crystal_green_s crystal_purple_s crystal_red_s crystal_white_s crystal_yellow_s
   cave_deco pile_skulls bone bones chained_skel prison_deco spider_web web rubbish trash_wood wood_pile seashell starfish
   altar shrine throne bench chair couch bed bedpost hammock desk table drawers bar bank rack rows clock mirror mirror_big announcement marker
   sign dir_signs wallsign mailbox depositbox scarecrow target anvil forge kitchen kettle cauldron lab_cauld basin bath_tub

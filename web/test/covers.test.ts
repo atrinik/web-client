@@ -12,8 +12,8 @@ test('everything that can stand on a map is sorted by whether it hides people', 
 });
 
 test('the longest word counts, and a word ends where the letters do', () => {
-  assert.deepEqual(['tree5.101', 'tree_branch2.101', 'treehouse.101', 'barrel_water', 'bar.111', 'wall_stone.d.111', 'wall_well.111', 'crystal2.101', 'crystal_red.101', 'crystal_red_s.101'].map(covers),
-    [true, false, undefined, false, false, true, false, false, true, false]);
+  assert.deepEqual(['tree5.101', 'tree_branch2.101', 'tree_smalld.101', 'treehouse.101', 'barrel_water', 'bar.111', 'rock_alch.101', 'skin.101', 'wall_stone.d.111', 'wall_well.111', 'crystal2.101', 'crystal_red.101', 'crystal_red_s.101'].map(covers),
+    [true, false, false, undefined, false, false, false, false, true, false, false, true, false]);
 });
 
 test('of unknown things, those that lie about and effects hide nobody', () => {
