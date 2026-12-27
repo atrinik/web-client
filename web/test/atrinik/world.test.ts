@@ -207,12 +207,11 @@ const arrived = (level: number, x: number, y: number, plane = 'town') =>
 const moved = (x: number, y: number, facing = 0) => message<Sight>({ case: 'sight', value: { tick: 2, things: [{ id: 7, position: position(0, x, y), facing }] } });
 const LIST = message<List>({ case: 'pieces', value: { chunks: [{ level: 0, x: 0, y: 0, names: [name(1)] }, { level: 1, x: 0, y: 0, names: [name(2)] }] } });
 
-function start(level = 0, x = 10.5, y = 10.5) {
-  const around = { now: 0 };
+function start(level = 0, x = 10.5, y = 10.5, around?: { now: number }) {
   const known = new Map<string, Piece>();
   let wanted: readonly string[] = [];
   const stock: Stock = { want: (names) => (wanted = names), get: (key) => known.get(key), settled: (key) => known.has(key), all: () => known, adopt: (before) => { for (const [key, value] of before.all()) known.set(key, value); }, stop() {} };
-  const world = new World(stock, { walks: true, now: () => around.now, send() {} });
+  const world = new World(stock, { walks: true, now: () => around?.now ?? performance.now(), send() {} });
   world.arrived(arrived(level, x, y));
   const deliver = (digit: number, value: Piece) => {
     known.set(hex(digit), value);
@@ -225,7 +224,7 @@ function start(level = 0, x = 10.5, y = 10.5) {
     deliver(2, ROOFS);
     return world.fill()!;
   };
-  return { world, wanted: () => wanted, deliver, all, around };
+  return { world, wanted: () => wanted, deliver, all };
 }
 const tile = (world: World, level: number, x: number, y: number) => world.state!.levels.get(level)?.get(tileKey(x, y));
 
@@ -1118,7 +1117,8 @@ function winter(world: World, fog: number, snow = 0, more = {}): void {
 }
 
 test('thick fog hides what is further away, and lets it be seen again', () => {
-  const { world, all, around } = start();
+  const around = { now: 0 };
+  const { world, all } = start(0, 10.5, 10.5, around);
   winter(world, 100);
   all();
   world.own(around.now);
@@ -1136,7 +1136,8 @@ test('thick fog hides what is further away, and lets it be seen again', () => {
 });
 
 test('from a house one sees all of the room, but not far into the fog', () => {
-  const { world, all, around } = start(0, 23.5, 23.5);
+  const around = { now: 0 };
+  const { world, all } = start(0, 23.5, 23.5, around);
   winter(world, 100, 90_000);
   all();
   assert.deepEqual(world.strain, { isOutside: false, snow: 0, sight: 18 });
