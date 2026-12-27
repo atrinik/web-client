@@ -46,7 +46,10 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 .choices button:hover { background: #20262c; }
 
 .choices .character { grid-template-columns: 64px 1fr; align-items: center; }
-.choices .character .icon { grid-row: span 2; }
+.choices .character :is(.icon, .face) { grid-row: span 2; }
+/* The picture as it is, without most of what is around the figure. */
+.face { position: relative; width: 64px; height: 88px; border-radius: 6px; background: #545c61; overflow: hidden; }
+.face canvas { position: absolute; top: -11px; left: -8px; image-rendering: pixelated; }
 .choices .character strong { align-self: end; }
 .choices .character small { grid-column: 2; align-self: start; }
 .icon { display: grid; grid-template: 100% / 100%; place-items: center; overflow: hidden; }

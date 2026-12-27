@@ -3,13 +3,11 @@ import type { Signal } from '@preact/signals';
 import type { Choice, Choosing } from '../play/choosing.ts';
 import { Spot } from './mirror.tsx';
 
-/** How the colours are laid out while that is being decided. */
-const spots = new URLSearchParams(location.search).get('colours') === 'spots';
-
+/** Colours are spots without their names, since there are many; the name of the one that is chosen or pointed at stands above them. */
 function Values({ looks, choice: { option, name, kind, values, now, isChosen }, byName }: { looks: Choosing; choice: Choice; byName: string }) {
   /** The one under the pointer or in focus, whose name shows. */
   const pointed = useSignal<string | undefined>(undefined);
-  const small = kind === 'colour' && spots;
+  const small = kind === 'colour';
   return (
     <>
       <h3>{name}<small>{pointed.value ?? now?.name}{pointed.value === undefined && !isChosen && ` (${byName})`}</small></h3>
@@ -19,7 +17,7 @@ function Values({ looks, choice: { option, name, kind, values, now, isChosen }, 
             <button type="button" aria-pressed={now?.number === value.number} {...(small && { 'aria-label': value.name, title: value.name })} onClick={() => looks.pick(option, value.number)}
               onPointerEnter={(event) => { if (small && event.pointerType !== 'touch') pointed.value = value.name; }} onPointerLeave={() => (pointed.value = undefined)}
               onFocus={() => { if (small) pointed.value = value.name; }} onBlur={() => (pointed.value = undefined)}>
-              {kind === 'colour' && <Spot color={value.color} />}{!small && <span>{value.name}</span>}
+              {small ? <Spot color={value.color} /> : <span>{value.name}</span>}
             </button>
           </li>
         ))}

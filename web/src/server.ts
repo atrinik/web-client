@@ -1,8 +1,11 @@
+import type { Chosen } from './assets/choices.ts';
 import type { Library } from './assets/library.ts';
 import type { Making, Rules } from './assets/rules.ts';
 import type { Play } from './play/play.ts';
 
 export interface Character {
+  /** What it looks like, if the server says more than its picture: what shows it, and what was chosen. */
+  readonly look?: { readonly animation: string; readonly chosen?: Chosen | undefined } | undefined;
   /** What it is called on this connection. */
   readonly id: string;
   /** Empty if it has none yet, and needs one before it can enter. */

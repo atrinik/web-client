@@ -537,6 +537,7 @@ class AtrinikConnection implements Connection {
       if (this.#over || this.#list !== list) return;
       const characters = list.characters.map(({ number, name, look, level, place, inWorld }) => ({
         id: `${number}`, name, region: place, animation: pack?.animation(look!.animation) ?? 0, level, inWorld,
+        look: { animation: look!.animation, ...(look!.people > 0 && { chosen: { people: look!.people, pairs: [...look!.choices] } }) },
       }));
       this.#events.making?.(makingOf(list.looks, pack, this.#chooses ? list.offers : undefined));
       const isNews = this.#told && !isAnswer;

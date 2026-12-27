@@ -6,7 +6,7 @@
  *   ATRINIK_INVITE_FILE=path [ATRINIK_BARBER=name] npm run e2e:looks -- [chromium|firefox|webkit] [directory for screenshots]
  */
 import assert from 'node:assert/strict';
-import { randomBytes, randomInt } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Page } from 'playwright-core';
 import type { Play } from '../src/atrinik/play.ts';
@@ -45,17 +45,17 @@ async function until(page: Page, what: string, holds: (now: State) => boolean, s
     await page.waitForTimeout(50);
   }
 }
-/** The figures beside the choices, once they are drawn and stay so. */
-async function drawn(page: Page, count: number): Promise<string[]> {
-  const now = () => page.locator('.mirror canvas').evaluateAll((all) => all.map((each) => {
+/** What tells the figures beside the choices apart, once they are drawn and stay so. The last one is to be another than `before`. */
+async function drawn(page: Page, count: number, { before = '', which = '.mirror canvas' } = {}): Promise<string[]> {
+  const now = () => page.locator(which).evaluateAll((all) => all.map((each) => {
     const canvas = each as HTMLCanvasElement;
     const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
     return [new Set(new Uint32Array(data.buffer)).size, canvas.toDataURL()] as const;
   }));
   for (let [last, tries] = ['', 0]; ; tries += 1) {
     const all = await now();
-    const pictures = all.map(([, picture]) => picture);
-    if (all.length === count && all.every(([colours]) => colours > 5) && pictures.join() === last) return pictures;
+    const pictures = all.map(([, picture]) => createHash('sha256').update(picture).digest('hex').slice(0, 12));
+    if (all.length === count && all.every(([colours]) => colours > 5) && pictures.join() === last && pictures.at(-1) !== before) return pictures;
     last = pictures.join();
     assert.ok(tries < 60, `${count} figures with colours: ${all.map(([colours]) => colours).join()}`);
     await page.waitForTimeout(200);
@@ -65,6 +65,11 @@ async function pick(who: Who, option: string, value: string): Promise<void> {
   const button = pages.get(who)!.getByRole('group', { name: option, exact: true }).getByRole('button', { name: value, exact: true });
   await (who === 'Bo' ? button.tap() : button.click());
   assert.equal(await button.getAttribute('aria-pressed'), 'true');
+}
+/** The figure of the character in the list. */
+async function listed(page: Page): Promise<string> {
+  await page.locator('.face canvas').waitFor();
+  return (await drawn(page, 1, { which: '.face canvas' }))[0]!;
 }
 async function enter(page: Page): Promise<void> {
   await page.waitForFunction(() => window.atrinik.app.busy.value === '' && window.atrinik.app.characters.value.length > 0);
@@ -93,26 +98,26 @@ try {
     await page.getByRole('button', { name: 'Male', exact: true }).click();
     const called = page.getByLabel('Character name');
     await called.fill(`${who} ${letters}`);
-    const [plain] = await drawn(page, 1);
+    const [plain = ''] = await drawn(page, 1);
     // Another name is somebody else, as long as nothing is chosen.
     await called.fill('Borin');
-    assert.notEqual((await drawn(page, 1))[0], plain);
+    await drawn(page, 1, { before: plain });
     await called.fill(`${who} ${letters}`);
+    await page.waitForTimeout(1000);
     assert.equal((await drawn(page, 1))[0], plain);
     await pick(who, 'Body', 'Woman');
     await pick(who, 'Skin', 'Ebony');
     await pick(who, 'Hair colour', phone ? 'Ice blue' : 'Crimson');
-    const [chosen] = await drawn(page, 1);
-    assert.notEqual(chosen, plain);
+    await page.waitForTimeout(1000);
+    const [chosen] = await drawn(page, 1, { before: plain });
     await called.fill('Borin');
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(1000);
     await called.fill(`${who} ${letters}`);
     assert.equal((await drawn(page, 1))[0], chosen, 'the choices stay');
     for (const button of ['With a hat', 'Turn left']) {
-      const [before] = await drawn(page, 1);
+      const [before = ''] = await drawn(page, 1);
       await page.getByRole('button', { name: button }).click();
-      await page.waitForTimeout(500);
-      assert.notEqual((await drawn(page, 1))[0], before, button);
+      await drawn(page, 1, { before });
     }
     await shot(who, 'new');
     await page.getByRole('button', { name: 'By name', exact: true }).click();
@@ -124,6 +129,8 @@ try {
       await pick(who, 'Hair colour', 'Crimson');
     }
     await page.getByRole('button', { name: 'Create character' }).click();
+    await listed(page);
+    await shot(who, 'list');
     await enter(page);
   }));
   ok('both make a character, and see what they choose');
@@ -142,13 +149,11 @@ try {
     const looks = page.locator('.trade .ware').filter({ hasText: 'A new look' }).last();
     await (who === 'Bo' ? looks.tap() : looks.click());
     const deal = page.locator('.trade .deal .primary');
-    const [now, then] = await drawn(page, 2);
+    const [now = '', then] = await drawn(page, 2);
     assert.equal(then, now);
     assert.equal(await deal.isDisabled(), true, 'nothing to pay for');
     await pick(who, 'Skin', 'Ivory');
-    const after = await drawn(page, 2);
-    assert.equal(after[0], now);
-    assert.notEqual(after[1], now);
+    assert.equal((await drawn(page, 2, { before: now }))[0], now);
     assert.equal(await deal.isDisabled(), false);
     await shot(who, 'barber');
     await page.getByRole('button', { name: 'As I look now' }).click();
@@ -179,6 +184,28 @@ try {
     await until(page, 'the look after a new login', (now) => now.own.join() === own.join(), 30);
   });
   ok('it stays after a new login');
+  // A browser has only a few renderers for a page. Opening and closing the list takes one each time.
+  await both(async (who, page) => {
+    await page.reload();
+    await page.getByRole('button', { name: 'New test server' }).click();
+    await page.fill('[name=account]', `${who} ${letters}`);
+    await secret(page, 'password', password);
+    await page.getByRole('button', { name: 'Log in' }).last().click();
+    const first = await listed(page);
+    for (let i = 0; i < 20; i += 1) {
+      await page.evaluate(() => { window.atrinik.app.stage.value = 'login'; });
+      await page.locator('.face').waitFor({ state: 'detached' });
+      await page.evaluate(() => { window.atrinik.app.stage.value = 'characters'; });
+      // Some are closed before they have begun to draw.
+      if (i % 4 === 0) assert.equal(await listed(page), first);
+      else await page.waitForTimeout(100);
+    }
+    assert.equal(await listed(page), first);
+    await enter(page);
+    await page.waitForTimeout(500);
+    await shot(who, 'after');
+  });
+  ok('the list can be opened again and again, and the game still draws');
   assert.deepEqual(errors, []);
 } catch (error) {
   await Promise.all(PEOPLE.map((who) => shot(who, 'failed').catch(() => undefined)));
