@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { GROUND_STEP_TICKS, decodeServer, encodeServer, WeatherLine_Kind, type AreaWeather, type Calendar, type Weather, type WeatherPoint } from '@atrinik/play-protocol';
 import { Climate } from '../../src/atrinik/climate.ts';
-import { momentAt, skyAt, strengthAt, temperatureAt } from '../../src/atrinik/weather.ts';
+import { floorOf, momentAt, sightIn, skyAt, snowSlows, strengthAt, temperatureAt } from '../../src/atrinik/weather.ts';
 
 type Point = Omit<WeatherPoint, '$typeName' | '$unknown'>;
 interface AreaJson { start?: { warmer?: number; ground: { tick?: number; snow?: number; wet?: number } }; lines: { kind: string; points: Partial<Point>[] }[] }
@@ -187,4 +187,32 @@ test('lightning strikes once, at its time, and only at tiles of this arrival', (
   assert.deepEqual(climate.flashes(9), []);
   assert.deepEqual(climate.flashes(12), [{ tick: 10, area: 'here', tile: { level: 0, x: 4, y: 5 } }, { tick: 12, area: 'here' }]);
   assert.deepEqual(climate.flashes(12), []);
+});
+
+test('fog and storms shorten the sight, by the rule of the server', () => {
+  const fog = (strength: number) => sightIn({ rain: 0, snow: 0, fog: strength });
+  assert.deepEqual([0, 40, 41, 47, 60, 80, 100].map(fog), [18, 18, 18, 17, 15, 12, 9]);
+  const snow = (strength: number, more = 0) => sightIn({ rain: 0, snow: strength, fog: more });
+  assert.deepEqual([snow(74), snow(75), snow(100), snow(100, 100), snow(75, 50)], [18, 16, 12, 9, 16]);
+  assert.equal(sightIn({ rain: 100, snow: 0, fog: 0 }), 12);
+});
+
+test('deep snow slows by the ground that it lies on', () => {
+  const on = (kind: string) => [0, 29_999, 30_000, 60_000, 85_000, 100_000].map((deep) => snowSlows(floorOf(kind), deep));
+  assert.deepEqual(on('soil'), [0, 0, 10, 15, 25, 25]);
+  assert.deepEqual(on('hard'), [0, 0, 0, 10, 10, 10]);
+  assert.deepEqual(on('snow'), [10, 10, 10, 15, 25, 25]);
+  for (const kind of ['path', 'water', 'none', '']) assert.deepEqual(on(kind), [0, 0, 0, 0, 0, 0], kind);
+});
+
+test('only areas that say so hide or slow anything', () => {
+  const of = (snowSlows: boolean, limitsSight: boolean) => {
+    const climate = new Climate();
+    climate.calendar(calendarOf(Object.keys(examples.calendars)[0]!));
+    const { areas, areasGone } = told({ start: { ground: { snow: 90_000 } }, lines: [{ kind: 'KIND_FOG', points: [{ strength: 100 }] }] });
+    climate.weather({ areas: areas.map((area) => ({ ...area, start: { ...area.start!, snowSlows, limitsSight } })), areasGone } as Weather);
+    return [climate.slows('here', 'soil', 0), climate.sight('here', 0), climate.hiding(0), climate.sight('elsewhere', 0)];
+  };
+  assert.deepEqual(of(false, false), [0, 18, '', 18]);
+  assert.deepEqual(of(true, true), [25, 9, 'here 9', 18]);
 });

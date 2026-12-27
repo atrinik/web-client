@@ -116,6 +116,7 @@ export function itemRefusal(errand: Errand, reason: Reason, what: string): strin
     case Reason.TOO_HEAVY: return errand === 'takeAll' ? 'All of that is too heavy for you.' : `The ${what} would be too heavy for you. If there are several, take fewer at a time.`;
     case Reason.TOO_MANY_ITEMS: return 'You carry too many different things. Drop some first.';
     case Reason.CANNOT_DROP: return `The ${what} cannot be dropped here.`;
+    case Reason.TOO_WET: return `The ${what} does not burn in this rain. Light it under a roof.`;
     case Reason.CANNOT_WEAR: return `The ${what} cannot be worn there.`;
     case Reason.LEVEL_TOO_LOW: return `Your level is too low for the ${what}.`;
     case Reason.CURSED: return `A curse keeps you from taking off the ${what}.`;

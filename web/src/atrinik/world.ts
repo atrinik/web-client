@@ -364,30 +364,31 @@ export class World implements WorldSource, Outside {
   #feel(now: number): void {
     if (now >= this.#felt && now - this.#felt < FEEL_MS) return;
     this.#felt = now;
-    const hiding = this.#waiting ? '' : this.climate.hiding(this.#tick(now));
+    const hiding = this.#waiting || !this.climate.known ? '' : this.climate.hiding(this.#tick(now));
     if (hiding !== this.#hiding) [this.#hiding, this.#dirty] = [hiding, true];
     this.player?.feels?.();
   }
 
   /** What the weather does to whoever stands where the player is. */
   get strain(): Strain {
-    const [at, tick] = [this.#at, this.#tick()];
+    const at = this.#at;
     const cell = at && this.#atlas.cell(at.level, at.x, at.y);
-    if (!cell || cell.area === '' || this.#waiting || !this.#isWet(at.level, at.x, at.y)) return SHELTERED;
+    if (!cell || cell.area === '' || this.#waiting || !this.climate.known || !this.#isWet(at.level, at.x, at.y)) return SHELTERED;
+    const tick = this.#tick();
     return { isOutside: true, snow: this.climate.slows(cell.area, cell.floor, tick), sight: this.climate.sight(cell.area, tick) };
   }
 
   /** The fog that one sees. Under a roof it still hides those who are outside in it, but not the room. */
   sight(now: number): Reach | undefined {
     const { area } = this;
-    const tiles = area === '' || this.#waiting ? SIGHT : this.climate.sight(area, this.#tick(now));
+    const tiles = area === '' || this.#waiting || !this.climate.known ? SIGHT : this.climate.sight(area, this.#tick(now));
     return tiles < SIGHT ? { tiles, thick: this.strain.isOutside ? 1 : 0.5 } : undefined;
   }
 
   /** How far one sees a tile from the player's, in tiles: from both ends the shorter distance counts. */
   #reaches(): (level: number, x: number, y: number) => number {
-    const tick = this.#tick();
     if (this.#waiting || this.#hiding === '') return () => SIGHT;
+    const tick = this.#tick();
     const from = this.strain.sight;
     return (level, x, y) => {
       const area = this.#atlas.cell(level, x, y)?.area ?? '';

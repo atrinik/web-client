@@ -208,10 +208,11 @@ const moved = (x: number, y: number, facing = 0) => message<Sight>({ case: 'sigh
 const LIST = message<List>({ case: 'pieces', value: { chunks: [{ level: 0, x: 0, y: 0, names: [name(1)] }, { level: 1, x: 0, y: 0, names: [name(2)] }] } });
 
 function start(level = 0, x = 10.5, y = 10.5) {
+  const around = { now: 0 };
   const known = new Map<string, Piece>();
   let wanted: readonly string[] = [];
   const stock: Stock = { want: (names) => (wanted = names), get: (key) => known.get(key), settled: (key) => known.has(key), all: () => known, adopt: (before) => { for (const [key, value] of before.all()) known.set(key, value); }, stop() {} };
-  const world = new World(stock);
+  const world = new World(stock, { walks: true, now: () => around.now, send() {} });
   world.arrived(arrived(level, x, y));
   const deliver = (digit: number, value: Piece) => {
     known.set(hex(digit), value);
@@ -224,7 +225,7 @@ function start(level = 0, x = 10.5, y = 10.5) {
     deliver(2, ROOFS);
     return world.fill()!;
   };
-  return { world, wanted: () => wanted, deliver, all };
+  return { world, wanted: () => wanted, deliver, all, around };
 }
 const tile = (world: World, level: number, x: number, y: number) => world.state!.levels.get(level)?.get(tileKey(x, y));
 
@@ -1107,6 +1108,55 @@ test('fog in a cave says nothing of what the player has not seen', () => {
 test('a roof on the level of its floor keeps the floor dry', () => {
   const atlas = atlasOf({ a: piece((x) => (x === 1 ? { ground: GRASS, things: [ROOF] } : x === 2 ? { things: [ROOF] } : { ground: GRASS })) }, [[0, 0, 0, 'a']]);
   assert.deepEqual([0, 1, 2].map((x) => atlas.isUnderSky(0, x, 0)), [true, false, true]);
+});
+
+/** Fog over the made-up town, and snow so deep, which do something there. */
+function winter(world: World, fog: number, snow = 0, more = {}): void {
+  const months = Array.from({ length: 12 }, () => ({ name: 'Month', season: 'Season', temperature: -20 }));
+  world.climate.calendar(message<Calendar>({ case: 'calendar', value: { dayTicks: 90_000, midnight: -45_000, day: 3, month: 2, year: 4, months } }));
+  world.climate.weather(message<Weather>({ case: 'weather', value: { areas: [{ area: 'town', start: { ground: { tick: 0, snow }, snowSlows: true, limitsSight: true, ...more }, lines: [{ kind: WeatherLine_Kind.FOG, points: [{ tick: 0, strength: fog }] }] }] } }));
+}
+
+test('thick fog hides what is further away, and lets it be seen again', () => {
+  const { world, all, around } = start();
+  winter(world, 100);
+  all();
+  world.own(around.now);
+  world.fill();
+  const lit = (x: number) => world.state!.levels.get(0)!.get(tileKey(x, 10))?.fog === false;
+  assert.deepEqual([lit(19), lit(20)], [true, false], 'nine tiles, by the rule of the server');
+  assert.deepEqual(world.sight(around.now), { tiles: 9, thick: 1 });
+  // It lifts, although nobody moves and nothing is said about any tile.
+  winter(world, 40);
+  around.now += 300;
+  world.own(around.now);
+  assert.ok(world.fill());
+  assert.equal(lit(20), true);
+  assert.equal(world.sight(around.now), undefined);
+});
+
+test('from a house one sees all of the room, but not far into the fog', () => {
+  const { world, all, around } = start(0, 23.5, 23.5);
+  winter(world, 100, 90_000);
+  all();
+  assert.deepEqual(world.strain, { isOutside: false, snow: 0, sight: 18 });
+  assert.deepEqual(world.sight(around.now), { tiles: 9, thick: 0.5 });
+});
+
+test('one is told how much slower the snow makes on the ground under the feet', () => {
+  const on = (kind: string) => {
+    const { world, deliver } = start();
+    winter(world, 0, 90_000);
+    world.list(LIST);
+    world.use(pack());
+    deliver(1, piece(() => ({ ground: { fields: { image: 'grass', weather_ground: 'soil' } }, things: kind === '' ? [] : [{ layer: 'floor', tag: 'ground', subLayer: 1, fields: { image: 'grass', weather_ground: kind } }] })));
+    deliver(2, piece(() => undefined));
+    world.fill();
+    return world.strain;
+  };
+  assert.deepEqual(on(''), { isOutside: true, snow: 25, sight: 18 });
+  assert.equal(on('hard').snow, 10, 'what lies on top counts');
+  assert.equal(on('path').snow, 0);
 });
 
 test('a server without a calendar has noon, no date and no weather', () => {
