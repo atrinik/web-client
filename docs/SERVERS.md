@@ -124,7 +124,7 @@ It is offered only while developing, by an address given by hand ([README](../RE
 | File | What it does |
 |---|---|
 | `index.ts` | One connection: the login, the characters, signs of life, coming back with the token, and why it ended |
-| `words.ts` | What the server refuses, in plain words |
+| `words.ts` | What the server refuses, and who has called the weather, in plain words |
 | `transport.ts` | WebTransport in the form of a `WebSocket`: one stream, and datagrams for steps and positions |
 | `pieces.ts` | Fetches the listed pieces of the world, near ones first, and checks each against its name. The browser's ordinary cache keeps them |
 | `atlas.ts` | Lays the pieces side by side and turns what is on each tile into `Tile` and `MapObject` |

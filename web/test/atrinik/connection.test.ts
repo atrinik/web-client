@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Feature, Goodbye_Reason, LoginRefused_Reason } from '@atrinik/play-protocol';
+import { Feature, Goodbye_Reason, LoginRefused_Reason, WeatherCalled_Call as Call } from '@atrinik/play-protocol';
 import { addresses } from '../../src/atrinik/index.ts';
 import { Play } from '../../src/atrinik/play.ts';
 import type { Play as AnyPlay } from '../../src/play/play.ts';
@@ -57,6 +57,17 @@ test('after a cut the page comes back at once, without the password, and keeps t
   assert.deepEqual(lines[1]!.heard, ['hello', 'resume', 'tokenReceived']);
   assert.equal(app.lost.value, undefined);
   assert.deepEqual(app.play.value!.lines.value.map(({ text }) => text), ['Hello']);
+});
+
+test('everybody around is told who has called the weather', async (t) => {
+  const { app, lines, logIn } = start(t);
+  await logIn();
+  const say = (by: string, call: Call) => lines[0]!.say({ case: 'weatherCalled', value: { area: 'here', by, call } });
+  say('Mira', Call.RAIN);
+  say('Mira', Call.SNOW);
+  say('Mira', Call.CLEAR);
+  say('Mira', 9 as Call);
+  assert.deepEqual(app.play.value!.lines.value.map(({ text }) => text), ['Mira has called the rain.', 'Mira has called the snow.', 'Mira has cleared the sky.'], 'and nothing of a call that the page does not know');
 });
 
 test('one cut soon after another waits longer, until a connection has lasted', async (t) => {
