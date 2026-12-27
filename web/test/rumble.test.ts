@@ -86,7 +86,8 @@ test('thunder from far away is heard while the sound rests', async () => {
   now = heard({});
   for (let i = 0; i < 70; i += 1) tick();
   context.state = 'suspended';
-  context.resume = async () => { [context.state, context.resumed] = ['running', context.resumed + 1]; };
+  // As in a browser, it does not go on at once.
+  context.resume = async () => { await null; [context.state, context.resumed] = ['running', context.resumed + 1]; };
   const before = made.length;
   rumble.thunder({ light: 0.5, far: 40 });
   await new Promise((done) => setTimeout(done));

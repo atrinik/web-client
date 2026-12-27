@@ -1091,7 +1091,8 @@ test('fog in a cave says nothing of what the player has not seen', () => {
     world.list(LIST);
     world.use(pack());
     // Behind a wall there is another room, or rock.
-    deliver(1, piece((x) => (x > 14 && !hasRoom ? undefined : { ground: GRASS, zone: 2, things: x === 14 ? [WALL] : [] })));
+    const cave = piece((x) => (x > 14 && !hasRoom ? undefined : { ground: GRASS, zone: 2, things: x === 14 ? [WALL] : [] }));
+    deliver(1, { ...cave, zones: cave.zones.map(() => cave.zones[1]!) });
     deliver(2, piece(() => undefined));
     const known = world.fill()!.state.levels.get(0)!;
     const climes = world.skies(performance.now())!;
