@@ -4,6 +4,8 @@ import type { Body, Look } from './figures.ts';
 export interface Chosen { readonly people: number; readonly pairs: readonly number[] }
 
 export interface Value { readonly number: number; readonly name: string; readonly colour?: number; readonly shape?: string }
+/** Pictures that lie over a shape and only colour it, such as streaks in hair. */
+export interface Layer { /** What follows the name of the shape in that of the pictures. */ readonly ending: string; readonly colouredBy: number }
 /** Something to choose. Those of a kind that the page does not know are left out. */
 export interface Option {
   readonly number: number;
@@ -13,6 +15,8 @@ export interface Option {
   readonly colouredBy: number | undefined;
   /** The option whose colour this one has as long as it has none of its own, such as that of the hair for a beard. */
   readonly follows: number | undefined;
+  /** What can lie over a chosen shape, in the order of drawing. */
+  readonly layers: readonly Layer[];
   readonly values: ReadonlyMap<number, Value>;
 }
 /** A body of a people, and the shapes that it has where nothing was chosen, by their option. */
@@ -56,6 +60,7 @@ export function readChoices(file: unknown, bodies: Iterable<Body>): Choices {
     return {
       number: count(option['number'], name), name, kind, colouredBy: option['coloured_by'] === undefined ? undefined : count(option['coloured_by'], `what colours ${name}`),
       follows: option['follows'] === undefined ? undefined : count(option['follows'], `what ${name} follows`),
+      layers: option['layers'] === undefined ? [] : list(option['layers'], `layers of ${name}`).map((layer) => ({ ending: text(layer['ending'], `an ending of ${name}`), colouredBy: count(layer['coloured_by'], `what colours a layer of ${name}`) })),
       values: numbered(list(option['values'], name).map((value): Value => {
         const its = text(value['name'], `a name of ${name}`);
         const { colour, shape } = value;
@@ -109,6 +114,21 @@ export function shapesOf({ options, peoples }: Choices): readonly string[] {
   return [...new Set([...chosen, ...[...peoples.values()].flatMap(({ bodies }) => [...bodies.values()].flatMap(({ own }) => [...own.values()]))])];
 }
 
+/**
+ * The layers over what was chosen for an option, with the option of each. `has` tells whether there is a picture of a shape: ask for no other, since the
+ * library would take a longer name for the shape itself, and dye all of it. Whoever has not chosen a shape has none, whatever they have by themselves.
+ */
+export function layersOf({ options }: Choices, option: Option, { pairs }: Pick<Chosen, 'pairs'>, has: (shape: string) => boolean): readonly { readonly shape: string; readonly option: Option }[] {
+  const shape = option.values.get(valueOf({ pairs }, option.number) ?? 0)?.shape;
+  return shape === undefined || !has(shape) ? [] : option.layers.flatMap(({ ending, colouredBy }) => {
+    const its = options.get(colouredBy);
+    return its?.kind === 'colour' && has(shape + ending) ? [{ shape: shape + ending, option: its }] : [];
+  });
+}
+
+/** Whether a value is a colour that can be drawn, and not none or one of a newer list. */
+export const isColour = ({ kind, values }: Option, value: number | undefined): boolean => kind === 'colour' && value !== undefined && (value >= FREE_COLOUR || values.has(value));
+
 export const optionOf = ({ options }: Choices, kind: Option['kind']): Option | undefined => [...options.values()].find((option) => option.kind === kind);
 
 /** A body with its number, if the page has pictures of it. */
@@ -130,7 +150,8 @@ export function bodyFor(choices: Choices, animation: string, chosen?: Chosen): F
  * The look that a name gives, with what was chosen over it: the same object if that changes nothing. `has` tells whether there is a picture of a shape.
  * Whatever is not known, or has no picture, counts as not chosen.
  */
-export function chosenLook({ options, peoples }: Choices, plain: Look, chosen: Chosen, has: (shape: string) => boolean): Look {
+export function chosenLook(choices: Choices, plain: Look, chosen: Chosen, has: (shape: string) => boolean): Look {
+  const { options, peoples } = choices;
   const of = (people: People | undefined) => [...people?.bodies.values() ?? []].find(({ figure }) => figure === plain.body)?.own;
   // Whose people is not known has what others with this body have.
   const own = of(peoples.get(chosen.people)) ?? [...peoples.values()].map(of).find((each) => each) ?? new Map<number, string>();
@@ -144,7 +165,8 @@ export function chosenLook({ options, peoples }: Choices, plain: Look, chosen: C
     return value >= FREE_COLOUR ? value - FREE_COLOUR : option.values.get(value)?.colour ?? byName;
   };
   const colourOf = (dye: unknown): number | null => (typeof dye === 'number' ? dye : null);
-  const shapes = [...options.values()].flatMap(({ number, kind, colouredBy, values }) => {
+  const shapes = [...options.values()].flatMap((option) => {
+    const { number, kind, colouredBy, values } = option;
     if (kind !== 'shape') return [];
     const value = valueOf(chosen, number);
     const wanted = value === undefined ? undefined : values.get(value)?.shape;
@@ -153,7 +175,11 @@ export function chosenLook({ options, peoples }: Choices, plain: Look, chosen: C
     // Everything with the same colour has that of the name, such as a beard that of the hair.
     const root = (option: number | undefined) => (option === undefined ? undefined : options.get(option)?.follows ?? option);
     const named = [...own].find(([option, its]) => root(options.get(option)?.colouredBy) === root(colouredBy) && partOf(its))?.[1];
-    return [{ shape, dyes: [colour(colouredBy, colourOf(partOf(named)?.dyes?.[0]))] }];
+    const over = layersOf(choices, option, chosen, has).flatMap((layer) => {
+      const dye = colour(layer.option.number, null);
+      return dye === null ? [] : [{ shape: layer.shape, dyes: [dye] }];
+    });
+    return [{ shape, dyes: [colour(colouredBy, colourOf(partOf(named)?.dyes?.[0]))] }, ...over];
   });
   const owned = new Set([...own].flatMap(([option, shape]) => (options.get(option)?.kind === 'shape' ? [shape] : [])));
   const body = [...options.values()].find(({ kind }) => kind === 'body');

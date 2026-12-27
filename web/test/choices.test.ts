@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bodyFor, chosenLook, readChoices, valueOf, withValues } from '../src/assets/choices.ts';
 import { lookOf } from '../src/assets/figures.ts';
-import { CHOICES_FILE, OUTFITS } from './fake-figures.ts';
+import { CHOICES_FILE, LAYERS_FILE, OUTFITS } from './fake-figures.ts';
 
 const CHOICES = readChoices(CHOICES_FILE, ['man', 'woman']);
 const PLAIN = lookOf(OUTFITS, 'man', 'Mira');
@@ -59,6 +59,12 @@ test('an option of a kind that the page does not know is left out', () => {
   assert.deepEqual([...CHOICES.options.keys()], [1, 2, 3, 4, 8, 9]);
 });
 
+test('layers that are not as known are refused', () => {
+  for (const layers of ['x', [{}], [{ ending: '_tips' }], [{ ending: '', coloured_by: 6 }], [{ ending: '_tips', coloured_by: 'tips' }]]) {
+    assert.throws(() => readChoices({ ...LAYERS_FILE, options: LAYERS_FILE.options.map((option) => ('layers' in option ? { ...option, layers } : option)) }, ['man']), /choices\.json/, JSON.stringify(layers));
+  }
+});
+
 test('a list that is not as known is refused', () => {
   const changed = (change: (file: any) => void) => { const file = structuredClone(CHOICES_FILE); change(file); return () => readChoices(file, []); };
   assert.throws(changed((file) => (file.version = 2)), /version 2/);
@@ -73,4 +79,18 @@ test('a list that is not as known is refused', () => {
 test('choices are put together in the order of their options', () => {
   assert.deepEqual(withValues([1, 2, 90, 7], new Map([[3, 4], [1, 1]])), [1, 1, 3, 4, 90, 7]);
   assert.deepEqual([valueOf({ pairs: [1, 2, 4, 0] }, 4), valueOf({ pairs: [1, 2] }, 2)], [0, undefined]);
+});
+
+test('streaks, tips and shadows lie right over a chosen style, each only if it has a picture and a colour', () => {
+  const choices = readChoices(LAYERS_FILE, ['man', 'woman']);
+  const all = ['hair', 'hair_long', 'hair_long_shade', 'hair_long_streaks', 'hair_long_tips', 'hair_shaved', 'hair_shaved_shade', 'hair_shaved_streaks', 'beard_full'];
+  const over = (pairs: number[], shapes = all) => chosenLook(choices, PLAIN, { people: 1, pairs }, (shape) => shapes.includes(shape)).parts!.filter(({ shape }) => /hair|beard/.test(shape)).map(({ shape, dyes }) => [shape, dyes![0]]);
+  const [raven, crimson, ash] = [0x1c1f2b, 0xc4203a, 0x777777];
+  assert.deepEqual(over([3, 1, 4, 1, 5, 2, 6, 3, 7, 1]), [['hair_long', raven], ['hair_long_shade', raven], ['hair_long_streaks', crimson], ['hair_long_tips', ash]]);
+  // An unknown name would be looked up without its last word, and dye all the hair.
+  assert.deepEqual(over([3, 1, 4, 2, 6, 2]), [['hair_shaved', raven]], 'shaved hair with a colour for the tips');
+  assert.deepEqual(over([3, 1, 4, 1, 5, 2], all.filter((shape) => shape !== 'hair_long_streaks')), [['hair_long', raven]], 'the picture is lost for now');
+  assert.deepEqual(over([3, 1, 4, 1, 5, 0, 6, 99]), [['hair_long', raven]], 'none, and one that is not known');
+  assert.deepEqual(over([3, 1, 5, 2, 7, 2]), [['hair', raven]], 'no style was chosen');
+  assert.deepEqual(over([3, 1, 4, 0, 5, 2, 8, 1]), [['beard_full', raven]], 'a bald head');
 });

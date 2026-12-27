@@ -6,7 +6,7 @@ import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
 import type { FigureFiles, Look } from '../src/assets/figures.ts';
 import type { Gear } from '../src/assets/looks.ts';
 import { Choosing, grouped, type Choice, type Offer, type Sitter } from '../src/play/choosing.ts';
-import { bodiesOf, BODY_FILES, CHOICES_FILE, FILES } from './fake-figures.ts';
+import { bodiesOf, BODY_FILES, CHOICES_FILE, FILES, LAYERS_FILE } from './fake-figures.ts';
 
 /** The made-up pictures, with those of long hair for these bodies. */
 function files(...long: readonly ('man' | 'woman')[]): FigureFiles {
@@ -201,4 +201,118 @@ test('nobody pays for a style that is the hair they have, by another name', () =
   looks.pick(4, 1);
   who.value = { name: 'Mira', animation: 'human_female' };
   assert.equal(looks.isDifferent, true, 'the other body has other hair');
+});
+
+/** Long hair with everything over it, and shaved hair without tips. A man's own hair is the long one. */
+function layered(): FigureFiles {
+  const of = (body: 'man' | 'woman') => (size: 'fine' | 'half') => {
+    const file = BODY_FILES[body][size] as { shapes: Record<string, object> };
+    const hair = file.shapes['hair']!;
+    const [long, shaved] = [body === 'man' ? hair : { ...hair, areas: ['fur'] }, { ...hair, areas: ['skin'] }];
+    return { ...file, shapes: { ...file.shapes, hair_long: long, hair_shaved: shaved, beard_full: { ...hair, areas: ['beard'] }, ...Object.fromEntries(['long_shade', 'long_streaks', 'long_tips', 'shaved_shade', 'shaved_streaks'].map((name) => [`hair_${name}`, hair])) } };
+  };
+  const both = (body: 'man' | 'woman') => ({ fine: of(body)('fine'), half: of(body)('half') });
+  return { ...FILES, bodies: bodiesOf({ man: both('man'), woman: both('woman') }), choices: readChoices(LAYERS_FILE, ['man', 'woman']) };
+}
+const COLOURED: Offer = { people: 1, options: [{ option: 1, values: [1, 2] }, { option: 3, values: [1, 2] }, { option: 4, values: [1, 2, 0] }, ...[5, 6, 7].map((option) => ({ option, values: [1, 2, 3, 0] }))] };
+const woman = (...pairs: readonly number[]) => choosing({ offer: COLOURED, pictures: layered(), sitter: { animation: 'human_female', gear: { parts: [], conditions: [], chosen: { people: 1, pairs } } } });
+
+test('streaks, tips and shadows can be chosen for a style that has them, and share the colours of the hair', () => {
+  const { looks, names, one } = woman(3, 1);
+  assert.deepEqual([names(), looks.lacking], [['Body', 'Hair colour', 'Hair style'], { style: 4, why: 'no style', what: ['streaks', 'tips', 'shadows'] }], 'the hair of a woman is no style');
+  looks.pick(4, 1);
+  assert.deepEqual([names(), looks.lacking], [['Body', 'Hair colour', 'Hair style', 'Streaks', 'Tips', 'Shadows'], undefined]);
+  assert.deepEqual([one('Streaks').now?.name, one('Streaks').values.at(-1)?.name, one('Streaks').isChosen], ['None', 'None', true]);
+  looks.pick(6, 2);
+  assert.equal(one('Tips').now?.name, 'Crimson');
+  looks.pick(4, 2);
+  assert.deepEqual([names().includes('Tips'), looks.lacking], [false, { style: 4, why: 'not here', what: ['tips'] }]);
+  looks.pick(4, 0);
+  assert.deepEqual([names(), looks.lacking], [['Body', 'Hair style'], undefined], 'nobody misses them on a bald head');
+});
+
+test('shadows that are darker than the hair come first, whatever colour it gets', () => {
+  const { looks, one } = woman(3, 2, 4, 1);
+  const order = () => one('Shadows').values.map(({ name }) => name);
+  // Ash is lighter than crimson, and everything is lighter than raven.
+  assert.deepEqual(order(), ['Raven', 'Crimson', 'Ash', 'None']);
+  looks.pick(3, 1);
+  assert.deepEqual(order(), ['Raven', 'Crimson', 'Ash', 'None']);
+  assert.deepEqual(one('Streaks').values.map(({ name }) => name), ['Raven', 'Crimson', 'Ash', 'None']);
+  const reversed = choosing({ offer: { people: 1, options: [{ option: 3, values: [1, 2] }, { option: 4, values: [1] }, { option: 7, values: [0, 3, 2, 1] }] }, pictures: layered(), sitter: { animation: 'human_female', gear: { parts: [], conditions: [], chosen: { people: 1, pairs: [3, 2, 4, 1] } } } });
+  assert.deepEqual(reversed.one('Shadows').values.map(({ name }) => name), ['Raven', 'None', 'Ash', 'Crimson']);
+});
+
+test('streaks in hair that is like a style by itself choose that style as well', () => {
+  const { looks, names, one } = choosing({ offer: COLOURED, pictures: layered() });
+  assert.deepEqual([names().includes('Streaks'), one('Hair style').now?.name], [true, 'Long']);
+  looks.pick(5, 0);
+  assert.deepEqual([looks.pairs, looks.isDifferent], [[5, 0], false], 'none of them needs no style');
+  looks.pick(5, 2);
+  assert.deepEqual([looks.pairs, looks.isDifferent], [[4, 1, 5, 2], true]);
+  looks.pick(4, 2);
+  looks.pick(6, 2);
+  assert.deepEqual(looks.pairs, [4, 2, 5, 2, 6, 2], 'a style that was chosen stays');
+});
+
+test('nobody pays for streaks that the figure has not shown, or that this style cannot have', () => {
+  const { looks } = woman(3, 1, 4, 1);
+  const shows = (...shapes: string[]) => looks.seen(looks.then!, { body: looks.then!.body, parts: shapes.map((shape) => ({ shape })) } as Look);
+  looks.pick(5, 2);
+  shows('hair_long');
+  assert.deepEqual(looks.hindrance, { why: 'lost', what: 'Streaks' });
+  shows('hair_long', 'hair_long_streaks');
+  assert.deepEqual([looks.hindrance, looks.isDifferent], [undefined, true]);
+  looks.pick(5, 0);
+  assert.deepEqual([looks.hindrance, looks.isDifferent], [undefined, false]);
+  const bare = woman(3, 1, 4, 2).looks;
+  bare.pick(6, 2);
+  assert.deepEqual([bare.isDifferent, bare.hindrance], [false, undefined], 'shaved hair has no tips');
+});
+
+test('a colour or a style of a newer list keeps nobody from anything', () => {
+  const shows = (looks: Choosing, ...shapes: string[]) => looks.seen(looks.then!, { body: looks.then!.body, parts: shapes.map((shape) => ({ shape })) } as Look);
+  const { looks, one } = woman(3, 1, 4, 1, 5, 99);
+  assert.equal(one('Streaks').now?.name, 'None');
+  looks.pick(4, 2);
+  shows(looks, 'hair_shaved');
+  assert.deepEqual([looks.hindrance, looks.isDifferent, looks.pairs], [undefined, true, [4, 2]]);
+  const man = (...pairs: readonly number[]) => choosing({ offer: COLOURED, pictures: layered(), sitter: { gear: { parts: [], conditions: [], chosen: { people: 1, pairs } } } });
+  const newer = man(4, 77);
+  assert.deepEqual([newer.one('Hair style').now?.name, newer.looks.lacking, newer.names().includes('Streaks')], ['Long', undefined, true]);
+  assert.deepEqual(woman(4, 77).looks.lacking?.why, 'no style');
+});
+
+test('hair that is only like a style has no streaks until that style is chosen', () => {
+  const sitter = { gear: { parts: [], conditions: [], chosen: { people: 1, pairs: [3, 1, 5, 2] } } };
+  const { looks, one } = choosing({ offer: COLOURED, pictures: layered(), sitter });
+  assert.equal(one('Streaks').now?.name, 'None', 'as the figure shows');
+  looks.pick(5, 2);
+  assert.deepEqual([one('Streaks').now?.name, looks.pairs, looks.isDifferent], ['Crimson', [4, 1], true]);
+  const without = choosing({ offer: { people: 1, options: COLOURED.options.map((each) => (each.option === 4 ? { option: 4, values: [2, 0] } : each)) }, pictures: layered(), sitter });
+  assert.deepEqual([without.names().includes('Streaks'), without.looks.lacking?.why], [false, 'no style'], 'that style is not on offer');
+});
+
+test('nobody pays for streaks or tips in the colour of the hair, but shadows show', () => {
+  for (const [option, isDifferent] of [[5, false], [6, false], [7, true]] as const) {
+    const { looks } = woman(3, 2, 4, 1);
+    looks.pick(option, 2);
+    assert.equal(looks.isDifferent, isDifferent, `${option}`);
+    looks.pick(option, 1);
+    assert.equal(looks.isDifferent, true);
+  }
+  const { looks } = woman(3, 2, 4, 1, 5, 2);
+  looks.pick(5, 0);
+  assert.equal(looks.isDifferent, false, 'nor for taking them out');
+  looks.pick(3, 1);
+  looks.pick(5, 2);
+  assert.equal(looks.isDifferent, true, 'with another colour of the hair they show');
+  for (const [under, over] of [[[5, 1], 6], [[7, 1], 5], [[7, 1], 6]] as const) {
+    const tips = woman(3, 2, 4, 1, ...under).looks;
+    tips.pick(over, 2);
+    assert.equal(tips.isDifferent, true, `${over} hides ${under[0]}`);
+  }
+  const under = woman(3, 2, 4, 1, 6, 1).looks;
+  under.pick(5, 2);
+  assert.equal(under.isDifferent, false, 'what lies over them does not make them show');
 });
