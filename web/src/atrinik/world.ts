@@ -364,10 +364,12 @@ export class World implements WorldSource, Outside {
   #feel(now: number): void {
     if (now >= this.#felt && now - this.#felt < FEEL_MS) return;
     this.#felt = now;
-    const hiding = this.#waiting || !this.climate.known ? '' : this.climate.hiding(this.#tick(now));
-    if (hiding !== this.#hiding) [this.#hiding, this.#dirty] = [hiding, true];
+    if (this.#hides(now) !== this.#hiding) this.#dirty = true;
     this.player?.feels?.();
   }
+
+  /** Where fog hides something now. */
+  #hides(now: number): string { return this.#waiting || !this.climate.known ? '' : this.climate.hiding(this.#tick(now)); }
 
   /** What the weather does to whoever stands where the player is. */
   get strain(): Strain {
@@ -375,7 +377,7 @@ export class World implements WorldSource, Outside {
     const cell = at && this.#atlas.cell(at.level, at.x, at.y);
     if (!cell || cell.area === '' || this.#waiting || !this.climate.known || !this.#isWet(at.level, at.x, at.y)) return SHELTERED;
     const tick = this.#tick();
-    return { isOutside: true, snow: this.climate.slows(cell.area, cell.floor, tick), sight: this.climate.sight(cell.area, tick) };
+    return { isOutside: true, isHarsh: this.climate.isHarsh(cell.area), snow: this.climate.slows(cell.area, cell.floor, tick), sight: this.climate.sight(cell.area, tick) };
   }
 
   /** The fog that one sees. Under a roof it still hides those who are outside in it, but not the room. */
@@ -806,6 +808,8 @@ export class World implements WorldSource, Outside {
   /** Works out what is in sight, from the middle of the player's tile. */
   #look(): void {
     const { level, x, y } = this.#at!;
+    // Asked here, so that already the first picture of a place leaves out what fog hides.
+    this.#hiding = this.#hides(this.#link.now());
     const from = `${this.#plane} ${this.#atlas.version} ${this.#atlas.doors} ${level} ${x} ${y} ${this.#hiding}`;
     if (from === this.#lookedFrom) return;
     this.#lookedFrom = from;

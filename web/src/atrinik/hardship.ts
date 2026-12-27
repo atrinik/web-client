@@ -33,20 +33,22 @@ export class Hardship {
   cold(cold: Cold | undefined, isStart: boolean): void {
     if (cold) this.#cold = { now: cold.now, goal: cold.goal };
     else if (isStart) this.#cold = { now: 0, goal: 0 };
+    // Whoever warms up and freezes once more is told again what that does, but not each time after a fire that it is cold.
+    if (cold?.now === 0) for (const what of ['tired', 'numb']) this.#told.delete(what);
     this.feel();
   }
 
   /** Looks again at what the weather does. */
   feel(): void {
-    const { strain: { isOutside, snow, sight }, load } = this.#around;
+    const { strain: { isOutside, isHarsh, snow, sight }, load } = this.#around;
     const { now, goal } = this.#cold;
-    const [isTired, isNumb] = [isOutside && now >= TIRING, isOutside && now >= NUMBING];
-    // Whoever warms up and freezes once more is told again what that does, but not each time after a fire that it is cold.
-    if (now === 0) for (const what of ['tired', 'numb']) this.#told.delete(what);
+    // Nobody says whether an area chills. One where it goes on getting colder does, and gentle ones do nothing at all.
+    const isExposed = isOutside && (isHarsh || goal > 0);
+    const [isTired, isNumb] = [isExposed && now >= TIRING, isExposed && now >= NUMBING];
     if (goal >= TIRING && now < TIRING) this.#tell('cold', `It is bitterly cold here. Once you are too cold, health and mana do not come back outside. ${WARMS}`);
     if (isTired) this.#tell('tired', `You are too cold now: outside, health and mana do not come back. ${WARMS}`);
     if (isNumb) this.#tell('numb', `You are numb with cold: you walk and strike ${NUMB} % slower.`);
-    if (snow > 0) this.#tell('snow', 'The snow is deep here, so you walk slower. It is easier on roads and on paths that are kept clear.');
+    if (snow > 0) this.#tell('snow', 'The snow is deep here, so you walk slower. Roads are easier, and paths that are kept clear are free of it.');
     if (sight < 18) this.#tell('fog', 'The weather closes in: you cannot see as far as usual, and nobody further away sees you either.');
     const why = [...(snow > 0 ? [snow] : []), ...(isNumb ? [NUMB] : []), ...(load > 0 ? [load] : [])];
     const all = Math.min(MOST, why.reduce((sum, one) => sum + one, 0));
@@ -57,7 +59,7 @@ export class Hardship {
       const does = isNumb ? `Health and mana do not come back, and you walk and strike ${NUMB} % slower.` : isTired ? 'Health and mana do not come back out here.' : goal >= TIRING ? 'From 50 on, health and mana do not come back outside.' : '';
       effects.push({ key: 'cold', sign: 'cold', face: undefined, name: 'Cold', state: `${now} of 100`, amount: `${now}`, ends: undefined, isHarmful: isTired, text: [moves, does, goal > 0 || isTired ? WARMS : ''].filter(Boolean).join(' ') });
     }
-    if (snow > 0) effects.push({ key: 'snow', sign: 'snow', face: undefined, name: 'Deep snow', amount: `−${snow}%`, ends: undefined, isHarmful: false, state: 'as long as you stand in it', text: `You walk ${snow} % slower here. It is easier on roads and cleared paths.${together}` });
+    if (snow > 0) effects.push({ key: 'snow', sign: 'snow', face: undefined, name: 'Deep snow', amount: `−${snow}%`, ends: undefined, isHarmful: false, state: 'as long as you stand in it', text: `You walk ${snow} % slower here. Roads are easier, and cleared paths are free of it.${together}` });
     // Whoever looks at them is told only of what is new.
     const shown = JSON.stringify(effects);
     if (shown !== this.#shown) [this.#shown, this.now.value] = [shown, effects];

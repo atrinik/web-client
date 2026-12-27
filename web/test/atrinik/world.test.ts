@@ -1121,10 +1121,9 @@ test('thick fog hides what is further away, and lets it be seen again', () => {
   const { world, all } = start(0, 10.5, 10.5, around);
   winter(world, 100);
   all();
-  world.own(around.now);
-  world.fill();
   const lit = (x: number) => world.state!.levels.get(0)!.get(tileKey(x, 10))?.fog === false;
-  assert.deepEqual([lit(19), lit(20)], [true, false], 'nine tiles, by the rule of the server');
+  assert.deepEqual([lit(19), lit(20)], [true, false], 'nine tiles, by the rule of the server, in the first picture already');
+  world.own(around.now);
   assert.deepEqual(world.sight(around.now), { tiles: 9, thick: 1 });
   // It lifts, although nobody moves and nothing is said about any tile.
   winter(world, 40);
@@ -1140,8 +1139,31 @@ test('from a house one sees all of the room, but not far into the fog', () => {
   const { world, all } = start(0, 23.5, 23.5, around);
   winter(world, 100, 90_000);
   all();
-  assert.deepEqual(world.strain, { isOutside: false, snow: 0, sight: 18 });
+  assert.deepEqual(world.strain, { isOutside: false, isHarsh: false, snow: 0, sight: 18 });
   assert.deepEqual(world.sight(around.now), { tiles: 9, thick: 0.5 });
+});
+
+test('fog hides whoever is outside in it from a house too', () => {
+  const { world, deliver } = start(0, 10.5, 10.5);
+  winter(world, 100);
+  world.list(LIST);
+  world.use(pack());
+  // The player stands under a roof, and there is nothing in between.
+  deliver(1, piece((x) => ({ ground: GRASS, ...(x <= 10 && { things: [ROOF] }) })));
+  deliver(2, piece(() => undefined));
+  world.fill();
+  const lit = (x: number) => tile(world, 0, x, 10)?.fog === false;
+  assert.deepEqual([world.strain.isOutside, lit(1), lit(19), lit(20)], [false, true, true, false]);
+});
+
+test('the weather is felt while the world is drawn, a few times a second', () => {
+  const around = { now: 0 };
+  const { world, all } = start(0, 10.5, 10.5, around);
+  let felt = 0;
+  world.player = { want: () => undefined, locked() {}, jumped() {}, reaches() {}, feels: () => { felt += 1; } };
+  all();
+  for (; around.now < 1000; around.now += 10) world.own(around.now);
+  assert.equal(felt, 4);
 });
 
 test('one is told how much slower the snow makes on the ground under the feet', () => {
@@ -1155,7 +1177,7 @@ test('one is told how much slower the snow makes on the ground under the feet', 
     world.fill();
     return world.strain;
   };
-  assert.deepEqual(on(''), { isOutside: true, snow: 25, sight: 18 });
+  assert.deepEqual(on(''), { isOutside: true, isHarsh: true, snow: 25, sight: 18 });
   assert.equal(on('hard').snow, 10, 'what lies on top counts');
   assert.equal(on('path').snow, 0);
 });

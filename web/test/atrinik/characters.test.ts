@@ -819,6 +819,21 @@ test('a server without items has no inventory', async (t) => {
   assert.deepEqual([inventory, takeAll, combat, condition, effects, resting], Array(6).fill(undefined));
 });
 
+test('how cold the character is shows among what works on it', async (t) => {
+  const { app, server, enter, settle } = await atList(t, (one) => (one.features = [...one.features, Feature.ITEMS, Feature.FIGHTING]));
+  const vitals = { health: 20, maxHealth: 32, mana: 1, maxMana: 1 };
+  server.instead = () => {
+    server.arrive('Mira');
+    server.line.say({ case: 'own', value: { isStart: true, vitals, progress: { level: 1, experience: 0n, levelFrom: 0n, nextLevel: 400n }, cold: { now: 12, goal: 40 } } });
+  };
+  await enter();
+  const signs = () => app.play.value!.effects!.now.value.map(({ name, amount }) => [name, amount]);
+  assert.deepEqual(signs(), [['Cold', '12']]);
+  server.line.say({ case: 'own', value: { cold: { now: 0, goal: 0 } } });
+  await settle();
+  assert.deepEqual(signs(), []);
+});
+
 const speech = (number: number, text: string) => ({ number, thing: 9, title: 'Mira', parts: [{ text }], answers: [{ number: 4, text: 'Yes' }] });
 
 test('what is said shows among the messages: aloud with the speaker, the rest as it is', async (t) => {

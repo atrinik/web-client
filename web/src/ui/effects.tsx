@@ -39,7 +39,7 @@ export function EffectsBar({ play, library }: { play: Having<'effects'>; library
           const seconds = left(effect, time);
           return (
             <button key={effect.key} class={effect.isHarmful ? 'slot bad' : 'slot'} aria-pressed={shown === effect} title={effect.text ? `${effect.name}: ${effect.text}` : effect.name}
-              aria-label={effect.name} onClick={() => (chosen.value = shown === effect ? '' : effect.key)}>
+              aria-label={effect.amount === undefined ? effect.name : `${effect.name}, ${effect.amount}`} onClick={() => (chosen.value = shown === effect ? '' : effect.key)}>
               {effect.sign ? <svg class={`sign ${effect.sign}`} viewBox="0 0 24 24" aria-hidden="true">{SIGNS[effect.sign]}</svg> : effect.face === undefined ? <Ailing /> : <Icon library={library} face={effect.face} size={32} />}
               {(effect.amount ?? seconds) !== undefined && <b aria-hidden="true">{effect.amount ?? brief(seconds!)}</b>}
             </button>

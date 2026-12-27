@@ -5,7 +5,7 @@ import { Hardship } from '../../src/atrinik/hardship.ts';
 import type { Strain } from '../../src/play/outside.ts';
 
 function hiker() {
-  const around = { strain: { isOutside: true, snow: 0, sight: 18 } as Strain, load: 0, notes: [] as string[], note(text: string) { around.notes.push(text); } };
+  const around = { strain: { isOutside: true, isHarsh: true, snow: 0, sight: 18 } as Strain, load: 0, notes: [] as string[], note(text: string) { around.notes.push(text); } };
   const hardship = new Hardship(around);
   const cold = (now: number, goal: number, isStart = false) => hardship.cold({ now, goal } as Cold, isStart);
   const sign = (key: string) => hardship.now.value.find((one) => one.key === key);
@@ -37,7 +37,7 @@ test('the sign for the cold says what it does and what helps', () => {
 test('under a roof the cold does nothing any more', () => {
   const { around, hardship, cold, sign } = hiker();
   cold(90, 100);
-  around.strain = { isOutside: false, snow: 0, sight: 18 };
+  around.strain = { isOutside: false, isHarsh: false, snow: 0, sight: 18 };
   cold(90, 0);
   hardship.feel();
   assert.equal(sign('cold')!.isHarmful, false);
@@ -62,7 +62,7 @@ test('each thing is told once, and again only after one was warm', () => {
 
 test('the sign for the snow adds up all that makes slower, up to half', () => {
   const { around, hardship, cold, sign } = hiker();
-  around.strain = { isOutside: true, snow: 15, sight: 18 };
+  around.strain = { isOutside: true, isHarsh: true, snow: 15, sight: 18 };
   hardship.feel();
   assert.equal(sign('snow')!.amount, '−15%');
   assert.doesNotMatch(sign('snow')!.text, /in all/);
@@ -72,4 +72,23 @@ test('the sign for the snow adds up all that makes slower, up to half', () => {
   around.load = 50;
   hardship.feel();
   assert.match(sign('snow')!.text, /50 % in all/);
+});
+
+test('in a gentle place the cold does nothing any more either, unless it goes on', () => {
+  const { around, cold, sign } = hiker();
+  around.strain = { isOutside: true, isHarsh: false, snow: 0, sight: 18 };
+  cold(90, 0);
+  assert.deepEqual([sign('cold')!.isHarmful, sign('cold')!.text, around.notes], [false, 'You are getting warmer.', []]);
+  cold(90, 100);
+  assert.equal(sign('cold')!.isHarmful, true, 'nobody gets colder where nothing chills');
+});
+
+test('looking before the server has said how cold one is forgets nothing', () => {
+  const { hardship, cold } = hiker();
+  cold(80, 100);
+  const after = hiker();
+  after.hardship.resume(hardship);
+  after.hardship.feel();
+  after.cold(80, 100, true);
+  assert.deepEqual(after.around.notes, []);
 });

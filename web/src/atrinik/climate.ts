@@ -132,6 +132,9 @@ export class Climate {
   /** How far one sees under the open sky of an area, in tiles. */
   sight(name: string, tick: number): number { return this.#areas.get(name)?.limitsSight ? sightIn(this.at(name, tick)) : SIGHT; }
 
+  /** Whether the weather of an area does anything that the page is told of. */
+  isHarsh(name: string): boolean { const area = this.#areas.get(name); return area !== undefined && (area.snowSlows || area.limitsSight); }
+
   /** The areas where fog or a storm hides something, and how far one sees there; empty if there are none. */
   hiding(tick: number): string { return [...this.#areas.keys()].flatMap((name) => (this.sight(name, tick) < SIGHT ? `${name} ${this.sight(name, tick)}` : [])).join(); }
 

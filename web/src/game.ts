@@ -26,7 +26,7 @@ import { Skies } from './world/magic/skies.ts';
 import { Weather } from './world/magic/weather.ts';
 import { Mason } from './world/walls.ts';
 import { fixed, type SkyTime } from './world/sky.ts';
-import type { Flash, WorldSource } from './world/source.ts';
+import type { Flash, Live, WorldSource } from './world/source.ts';
 import { Scene, type Placed } from './world/scene.ts';
 import { TILE_HEIGHT, TILE_WIDTH } from './world/grid.ts';
 import { Veil } from './veil.ts';
@@ -418,12 +418,8 @@ export class Game implements WorldView {
       const spot = target && scene.actor(target.id);
       // Asked for once: with each new name in between, the page would be laid out anew.
       const size = { width: this.canvas.clientWidth, height: this.canvas.clientHeight };
-      const middle = this.#place({ x: own?.x ?? center[0], y: own?.y ?? center[1], height: scene.spot(own?.x ?? center[0], own?.y ?? center[1], own?.level ?? 0).height }, center, size);
-      // As far to the side as down along the ground, whichever way the view is turned.
-      this.#mist.frame(now, this.#source.sight?.(now), this.time, jumped, middle, (tiles) => {
-        const [part, to] = [tiles / Math.SQRT2, ([x, y]: readonly [number, number]) => this.#place({ x: center[0] + x, y: center[1] + y, height: 0 }, center, size)];
-        return [to([part, -part])[0] - to([0, 0])[0], to([part, part])[1] - to([0, 0])[1]];
-      });
+      // Only where there is weather that hides something.
+      if (this.#source.sight) this.#shroud(scene, now, own, center, size, jumped);
       const [labels, on] = [[...scene.labels()], (at: Spot) => this.#place(at, center, size)];
       this.#names.draw(now, labels, on, size);
       this.#bars.draw(labels, on);
@@ -465,6 +461,17 @@ export class Game implements WorldView {
       this.#lit = now;
       this.canvas.animate([{ filter: bright(0) }, { filter: bright(0.75), offset: 0.08 }, { filter: bright(0.15), offset: 0.3 }, { filter: bright(0.4), offset: 0.4 }, { filter: bright(0) }], 550);
     }
+  }
+
+  /** Draws the fog that hides what is further away. */
+  #shroud(scene: Scene, now: number, own: Live | undefined, center: readonly [number, number], size: { readonly width: number; readonly height: number }, jumped: boolean): void {
+    const [x, y] = [own?.x ?? center[0], own?.y ?? center[1]];
+    const middle = this.#place({ x, y, height: scene.spot(x, y, own?.level ?? 0).height }, center, size);
+    // As far to the side as down along the ground, whichever way the view is turned.
+    this.#mist.frame(now, this.#source.sight!(now), this.time, jumped, middle, (tiles) => {
+      const [part, to] = [tiles / Math.SQRT2, ([x, y]: readonly [number, number]) => this.#place({ x: center[0] + x, y: center[1] + y, height: 0 }, center, size)];
+      return [to([part, -part])[0] - to([0, 0])[0], to([part, part])[1] - to([0, 0])[1]];
+    });
   }
 
   /** Where a spot is on the page, seen from the canvas's corner. */

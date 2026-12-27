@@ -15,12 +15,14 @@ export interface Today {
 export interface Strain {
   /** Under the open sky, where there is weather. */
   readonly isOutside: boolean;
+  /** The weather does something there, so that cold may as well. */
+  readonly isHarsh: boolean;
   /** How many percent slower snow makes. */
   readonly snow: number;
   /** How far one sees, in tiles. */
   readonly sight: number;
 }
-export const SHELTERED: Strain = { isOutside: false, snow: 0, sight: 18 };
+export const SHELTERED: Strain = { isOutside: false, isHarsh: false, snow: 0, sight: 18 };
 
 /** The calendar and the weather of the world. */
 export interface Outside {
