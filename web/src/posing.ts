@@ -91,8 +91,9 @@ export class Studio {
   close(): void {
     this.#ended = true;
     cancelAnimationFrame(this.#frame);
-    this.#renderer?.destroy();
+    // A browser has only a few of these for a page, and the game needs one.
     this.#figures?.destroy();
-    this.#renderer = undefined;
+    this.#renderer?.destroy();
+    this.#figures = this.#renderer = this.#canvas = undefined;
   }
 }

@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import type { World } from '@seraphinastudios/tilewright-render';
-import { COLOURS, fakeFigures, FEET_AT, FILES, LOOKS_FILE, OLD_AND_NEW, OLDER, OUTFITS, SITTING, WIDTH, WOMAN_SITS } from './fake-figures.ts';
+import { CHOICES_FILE, COLOURS, fakeFigures, FEET_AT, FILES, LOOKS_FILE, OLD_AND_NEW, OLDER, OUTFITS, SITTING, WIDTH, WOMAN_SITS } from './fake-figures.ts';
 import { FakeWorld, type Any } from './fake-world.ts';
-import { figureFiles, lookOf } from '../src/assets/figures.ts';
+import { readChoices } from '../src/assets/choices.ts';
+import { figureFiles, lookOf, type FigureFiles } from '../src/assets/figures.ts';
 import { partsOf, type Gear } from '../src/assets/looks.ts';
 import type { AnimationEntry } from '../src/assets/animations.ts';
 import { Cover } from '../src/world/cover.ts';
@@ -1430,4 +1431,72 @@ test('how many have an outline goes by the pictures of the same frame, also whil
     assert.ok(room >= 0 && (lined().length === crowd.length || room < Math.max(...people().map(samples))), `${lined().length} have one, with room for ${room} samples`);
   }
   assert.equal(lined().length, crowd.length, 'and all do with their own pictures, which are smaller');
+});
+
+// What people have chosen for their looks.
+/** The list, and long hair whose picture is that of the axe, since any will do. */
+const CHOOSING: FigureFiles = (() => {
+  const of = (file: any) => ({ ...file, shapes: { ...file.shapes, hair_long: { ...file.shapes.axe, place: 'hair' } } });
+  const { fine, half } = FILES.files;
+  return { ...SITTING, files: { fine: { man: of(fine.man), woman: of(fine.woman) }, half: { man: of(half.man), woman: of(half.woman) } }, choices: readChoices(CHOICES_FILE) };
+})();
+const chosen = (...pairs: number[]): Gear => ({ parts: [], conditions: [], chosen: { people: 1, pairs } });
+const [IVORY, RAVEN] = [0xf8dfd0, 0x1c1f2b];
+
+test('a chosen look is one object for the same things, and that of the name where it changes nothing', () => {
+  const { figures } = fakeFigures(undefined, CHOOSING);
+  const look = (...pairs: number[]) => figures.look('man', 'Ingo', chosen(...pairs).chosen);
+  const plain = figures.look('man', 'Ingo');
+  assert.deepEqual([look(), look(90, 1), look(2, 77)].map((each) => each === plain), [true, true, true]);
+  assert.equal(look(2, 1, 3, 1), look(2, 1, 3, 1, 90, 4));
+  assert.deepEqual([look(2, 1).dyes, look(3, 1).parts![0]], [[IVORY], { shape: 'hair', dyes: [RAVEN] }]);
+  assert.equal(fakeFigures(undefined, FILES).figures.look('man', 'Ingo', chosen(2, 1).chosen).dyes![0] === IVORY, false, 'without the list everybody looks as before');
+});
+
+test('everybody shows the look that they have chosen, near and far, on the feet and sitting, and changes it', async () => {
+  const scene = start(undefined, CHOOSING);
+  scene.show(place(INGO({ gear: chosen(2, 1) })));
+  const who = (gear: Gear | undefined) => [other(1, somebody('human_male', { name: 'Alda', ...(gear && { gear }) }))];
+  /** The library that the picture is from, and the colours in it. */
+  const shown = (at: number) => {
+    const { texture } = scene.people()[at]!['animation'].frames[0];
+    return [Math.floor(texture.id / 1_000_000), scene.composed.findLast(({ id }) => id === texture.id)!.layers.flatMap(({ dyes }) => dyes?.map((dye) => dye?.color) ?? [])] as const;
+  };
+  await scene.settle(who(undefined));
+  const plain = shown(1);
+  assert.deepEqual([shown(0)[0], shown(0)[1].includes(IVORY), plain[0], plain[1].includes(IVORY)], [1, true, 1, false]);
+  await scene.settle(who(chosen(1, 2, 2, 1, 3, 1)));
+  assert.deepEqual([shown(1)[0], shown(1)[1].includes(IVORY), shown(1)[1].includes(RAVEN)], [2, true, true], 'as a woman');
+  await scene.settle(who(chosen(1, 2, 2, 1, 3, 1)), { zoom: 1 });
+  assert.deepEqual([shown(1)[0], shown(1)[1].includes(RAVEN)], [4, true]);
+  await scene.settle(who(undefined));
+  assert.deepEqual(shown(1), plain);
+  // The own character changes as well.
+  scene.show(place(INGO({ gear: chosen(1, 2, 2, 1) })));
+  await scene.settle(who(undefined));
+  assert.deepEqual([shown(0)[0], shown(0)[1].includes(IVORY)], [2, true]);
+  scene.own.seats = new Map([[OWN_SIGN, sitting(100)]]);
+  await scene.settle(who(undefined), { passed: 50 });
+  assert.deepEqual([shown(0)[0], shown(0)[1].includes(IVORY)], [6, true], 'sitting as a woman does');
+});
+
+test('hair whose picture cannot be loaded gives way to that of the body until it can', async () => {
+  const scene = start(undefined, CHOOSING, 5);
+  scene.show(place(INGO()));
+  const who = [other(1, somebody('human_male', { name: 'Alda', gear: chosen(4, 1) }))];
+  const { figures, rules } = scene;
+  const hair = () => figures.look('man', 'Alda', who[0]!.object.gear!.chosen).parts![0]!.shape;
+  rules.fails = (name) => name.includes('axe');
+  for (let i = 0; hair() !== 'hair'; i += 1) {
+    assert.ok(i < 500);
+    scene.frame(who);
+    await pause();
+  }
+  rules.fails = () => false;
+  for (let i = 0; hair() !== 'hair_long'; i += 1) {
+    assert.ok(i < 500);
+    scene.frame(who);
+    await pause();
+  }
+  await scene.settle(who);
 });

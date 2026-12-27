@@ -1,6 +1,7 @@
 import { FigureLibrary, type Figure, type FigureLibraryState, type LookInput, type TextureHandle, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
 import type { Pixels, Sprite } from './art.ts';
 import { TILE_HEIGHT } from '../world/grid.ts';
+import { bodyFor, chosenLook, readChoices, type Choices, type Chosen } from './choices.ts';
 import { piecesOf, readLooks, type Gear, type Looks } from './looks.ts';
 
 const FIGURES = 'figures/';
@@ -9,9 +10,11 @@ export type Body = 'man' | 'woman';
 export type Size = 'fine' | 'half';
 const [BODIES, SIZES] = [['man', 'woman'], ['fine', 'half']] as const;
 
-/** Who is drawn as one of these, by the name of the animation. */
+/** Who is drawn as one of these, by the name of the animation, for a page without the list of choices. */
 const PEOPLE: Readonly<Record<string, Body>> = { human_male: 'man', half_elf_male: 'man', human_female: 'woman', half_elf_female: 'woman' };
-export const bodyOf = (animation: string): Body | undefined => (Object.hasOwn(PEOPLE, animation) ? PEOPLE[animation] : undefined);
+/** The body that shows somebody: the one that they have chosen, or that of their animation. */
+export const bodyOf = (animation: string, chosen?: Chosen, choices?: Choices): Body | undefined =>
+  (choices ? bodyFor(choices, animation, chosen)?.body : Object.hasOwn(PEOPLE, animation) ? PEOPLE[animation] : undefined);
 
 /** How high the head is above the feet, in art pixels, whatever is on it. */
 const HEADS = { man: 33, woman: 32 } as const;
@@ -56,6 +59,8 @@ export interface FigureFiles {
   readonly outfits: Outfits;
   /** What worn items look like; missing if the page cannot tell, and then nobody shows any. */
   readonly looks?: Looks;
+  /** What people can choose for their looks; missing if the page cannot tell, and then everybody looks as their name says. */
+  readonly choices?: Choices;
   /** Loads the file for a body that sits. Nobody asks before somebody does. */
   readonly sitting?: (size: Size, body: Body) => Promise<unknown>;
   /** Where the pictures are. */
@@ -73,11 +78,12 @@ export async function figureFiles(page: string, limit = FILES_MS): Promise<Figur
   };
   // Without this list people only wear their plain clothes.
   const wearing = load('looks').then(readLooks).catch((error: unknown) => void console.warn('nobody shows what they wear:', error));
+  const choosing = load('choices').then(readChoices).catch((error: unknown) => void console.warn('nobody shows a chosen look:', error));
   try {
     const [man, woman, smallMan, smallWoman, outfits] = await Promise.all([load('man'), load('woman'), load('man.half'), load('woman.half'), load('outfits') as Promise<Outfits>]);
     if (outfits.version !== 1) throw new Error(`outfits of version ${outfits.version}`);
-    const looks = await wearing;
-    return { files: { fine: { man, woman }, half: { man: smallMan, woman: smallWoman } }, outfits, base, ...(looks && { looks }), sitting: (size, body) => load(`${body}.sit${size === 'half' ? '.half' : ''}`, AbortSignal.timeout(limit)) };
+    const [looks, choices] = [await wearing, await choosing];
+    return { files: { fine: { man, woman }, half: { man: smallMan, woman: smallWoman } }, outfits, base, ...(looks && { looks }), ...(choices && { choices }), sitting: (size, body) => load(`${body}.sit${size === 'half' ? '.half' : ''}`, AbortSignal.timeout(limit)) };
   } catch (error) {
     console.warn('no new pictures of people:', error);
     return undefined;
@@ -183,7 +189,12 @@ export class Figures {
   /** Nothing more is to be opened. */
   #ended = false;
   readonly #names = new Map<string, Look>();
-  /** The looks with something worn, so that equal ones are the same object. */
+  readonly #choices: Choices | undefined;
+  /** The body of each animation, and what was found for each choice, so that nothing is looked up twice. */
+  readonly #bodies = new Map<string, Body | undefined>();
+  readonly #found = new WeakMap<Chosen, { readonly animation: string; readonly body: Body | undefined }>();
+  readonly #made = new WeakMap<Chosen, { readonly plain: Look; readonly version: number; readonly look: Look }>();
+  /** The looks with something worn or chosen, so that equal ones are the same object. */
   readonly #dressed = new Map<string, Look>();
   readonly #looks: Looks | undefined;
   /** The pictures of worn things that could not be loaded so far. */
@@ -196,9 +207,10 @@ export class Figures {
   opened = false;
 
   /** Fails if the files do not fit this device or version. */
-  constructor(renderer: TilewrightRenderer, upload: (id: number, pixels: Pixels) => TextureHandle, { files, outfits, base, looks, sitting }: FigureFiles, options: FigureOptions = {}) {
+  constructor(renderer: TilewrightRenderer, upload: (id: number, pixels: Pixels) => TextureHandle, { files, outfits, base, looks, choices, sitting }: FigureFiles, options: FigureOptions = {}) {
     this.#outfits = outfits;
     this.#looks = looks;
+    this.#choices = choices;
     this.#again = options.again ?? AGAIN_MS;
     this.#patience = options.patience ?? SHEET_MS;
     const fetchSheet = options.fetchSheet ?? fetchPicture;
@@ -239,12 +251,52 @@ export class Figures {
   /** Whether it is known what worn things look like. */
   get wears(): boolean { return this.#looks !== undefined; }
 
-  /** The look that goes with a name, always the same object. */
-  look(body: Body, name: string): Look {
+  /** The body that shows somebody; nothing for whoever is none of the new people. */
+  body(animation: string, chosen?: Chosen): Body | undefined {
+    if (!chosen) {
+      if (!this.#bodies.has(animation)) this.#bodies.set(animation, bodyOf(animation, undefined, this.#choices));
+      return this.#bodies.get(animation);
+    }
+    const known = this.#found.get(chosen);
+    if (known?.animation === animation) return known.body;
+    const body = bodyOf(animation, chosen, this.#choices);
+    this.#found.set(chosen, { animation, body });
+    return body;
+  }
+
+  /**
+   * The look that goes with a name, and with what was chosen: always the same object for the same things. What has no picture, or none that can be
+   * loaded for now, counts as not chosen.
+   */
+  look(body: Body, name: string, chosen?: Chosen): Look {
     const key = `${body} ${name}`;
-    let look = this.#names.get(key);
-    if (!look) this.#names.set(key, (look = lookOf(this.#outfits, body, name)));
+    let plain = this.#names.get(key);
+    if (!plain) this.#names.set(key, (plain = lookOf(this.#outfits, body, name)));
+    if (!chosen || !this.#choices) return plain;
+    const made = this.#made.get(chosen);
+    if (made?.plain === plain && made.version === this.version) return made.look;
+    // By its exact name: the library would take something else for one that it does not know.
+    const has = (shape: string) => SIZES.every((size) => this.#wardrobes[size][body].places.has(shape) && !this.#isLost(size, body, shape));
+    const own = chosenLook(this.#choices, plain, chosen, has);
+    const look = own === plain ? plain : this.#same(own);
+    this.#made.set(chosen, { plain, version: this.version, look });
     return look;
+  }
+
+  /** Whether a picture of a piece cannot be loaded for now. Those of people who sit count as well, or the wearer would never be seen to. */
+  #isLost(size: Size, body: Body, shape: string): boolean {
+    return this.#lost.size > 0 && [this.#wardrobes[size][body].sheets, this.#chairs[size][body].stock?.sheets].some((each) => each?.get(shape)?.some((address) => this.#lost.has(address)));
+  }
+
+  /** The object that stands for all looks like this one. Those that nobody asked for in a long time are forgotten. */
+  #same(look: Look): Look {
+    const key = JSON.stringify(look);
+    const same = this.#dressed.get(key) ?? look;
+    // Those that were asked for last stay longest.
+    this.#dressed.delete(key);
+    this.#dressed.set(key, same);
+    if (this.#dressed.size > MOST_LOOKS) this.#dressed.delete(this.#dressed.keys().next().value!);
+    return same;
   }
 
   /**
@@ -253,20 +305,11 @@ export class Figures {
    */
   dressed(size: Size, plain: Look, gear: Gear, shoots: boolean): Look {
     if (!this.#looks) return plain;
-    const { places, sheets } = this.#wardrobes[size][plain.body];
-    // Those of people who sit count as well, or the wearer would never be seen to.
-    const isLost = (shape: string) => [sheets, this.#chairs[size][plain.body].stock?.sheets].some((each) => each?.get(shape)?.some((address) => this.#lost.has(address)));
-    const pieces = piecesOf(this.#looks, plain.body, gear, (shape) => (isLost(shape) ? undefined : places.get(shape)), shoots);
+    const { places } = this.#wardrobes[size][plain.body];
+    const pieces = piecesOf(this.#looks, plain.body, gear, (shape) => (this.#isLost(size, plain.body, shape) ? undefined : places.get(shape)), shoots);
     if (pieces.length === 0) return plain;
     const taken = new Set(pieces.map(({ shape }) => places.get(shape)));
-    const look: Look = { ...plain, parts: [...plain.parts!.filter(({ shape }) => !taken.has(places.get(shape))), ...pieces] };
-    const key = JSON.stringify(look);
-    const same = this.#dressed.get(key) ?? look;
-    // Those that were asked for last stay longest.
-    this.#dressed.delete(key);
-    this.#dressed.set(key, same);
-    if (this.#dressed.size > MOST_LOOKS) this.#dressed.delete(this.#dressed.keys().next().value!);
-    return same;
+    return this.#same({ ...plain, parts: [...plain.parts!.filter(({ shape }) => !taken.has(places.get(shape))), ...pieces] });
   }
 
   /** Loads a picture of something worn, however often it takes. The library would leave the thing out meanwhile, and what was under it is gone. */
