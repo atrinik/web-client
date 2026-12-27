@@ -1084,23 +1084,22 @@ test('open land without an area stays dry, also beside one with rain', () => {
 });
 
 test('fog in a cave says nothing of what the player has not seen', () => {
-  const { world, deliver } = start();
-  world.climate.calendar(message<Calendar>({ case: 'calendar', value: { dayTicks: 90_000, midnight: 0, day: 1, month: 1, year: 1, months: [{ name: 'Month', season: 'Season', temperature: 5 }] } }));
-  world.climate.weather(message<Weather>({ case: 'weather', value: { areas: [{ area: 'town', start: { isInsideToo: true, ground: { tick: 0 } }, lines: [{ kind: WeatherLine_Kind.FOG, points: [{ tick: 0, strength: 60 }] }] }] } }));
-  world.list(LIST);
-  world.use(pack());
-  // Two rooms with a wall between them.
-  deliver(1, piece((x) => ({ ground: GRASS, zone: 2, things: x === 14 ? [WALL] : [] })));
-  deliver(2, piece(() => undefined));
-  const { levels } = world.fill()!.state;
-  const climes = world.skies(performance.now())!;
-  assert.equal(climes.isDry(0, 10, 10), false, 'under a roof too');
-  let unseen = 0;
-  for (let y = 0; y < 32; y += 1) for (let x = 0; x < 32; x += 1) if (!levels.get(0)!.has(tileKey(x, y))) {
-    unseen += 1;
-    assert.equal(climes.isDry(0, x, y), true);
-  }
-  assert.ok(unseen > 0);
+  const dry = (hasRoom: boolean) => {
+    const { world, deliver } = start();
+    world.climate.calendar(message<Calendar>({ case: 'calendar', value: { dayTicks: 90_000, midnight: 0, day: 1, month: 1, year: 1, months: [{ name: 'Month', season: 'Season', temperature: 5 }] } }));
+    world.climate.weather(message<Weather>({ case: 'weather', value: { areas: [{ area: 'town', start: { isInsideToo: true, ground: { tick: 0 } }, lines: [{ kind: WeatherLine_Kind.FOG, points: [{ tick: 0, strength: 60 }] }] }] } }));
+    world.list(LIST);
+    world.use(pack());
+    // Behind a wall there is another room, or rock.
+    deliver(1, piece((x) => (x > 14 && !hasRoom ? undefined : { ground: GRASS, zone: 2, things: x === 14 ? [WALL] : [] })));
+    deliver(2, piece(() => undefined));
+    const known = world.fill()!.state.levels.get(0)!;
+    const climes = world.skies(performance.now())!;
+    assert.equal(known.has(tileKey(20, 10)), false);
+    return Array.from({ length: 32 * 32 }, (_, at) => climes.isDry(0, at % 32, at >> 5));
+  };
+  assert.deepEqual(dry(true), dry(false));
+  assert.equal(dry(true)[10 * 32 + 10], false, 'there is fog where the player is, under a roof too');
 });
 
 test('a roof on the level of its floor keeps the floor dry', () => {

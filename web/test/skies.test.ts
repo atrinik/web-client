@@ -125,7 +125,8 @@ test('only what may be on the screen has weather, and the whole screen does', ()
   const at = (height: number) => {
     const { world, skies } = start();
     const [state, hill] = [place(0, [0, 1]), { ...FULL, height }];
-    (state.levels as Map<number, Map<number, Tile>>).set(0, new Map([...state.levels.get(0)!.keys()].map((key) => [key, hill])));
+    // Under a house that nobody has entered no ground is known.
+    (state.levels as Map<number, Map<number, Tile>>).set(0, new Map([...state.levels.get(0)!.keys()].filter((key) => key !== tileKey(0, 0) && key % 7 === 0).map((key) => [key, hill])));
     skies.frame(state, () => true, everywhere({ rain: 60 }), 0, 'all', 1, view);
     return Math.max(...[...world.effects.values()].filter(({ level }: any) => level === 1).map(({ position: [x, y] }: any) => x + y));
   };

@@ -25,7 +25,7 @@ export const delayOf = (far: number): number => Math.min(5, 0.05 + far * TILE_SE
 /** So long a change takes to be heard, in seconds. */
 const EASE = 0.6;
 /** After so many steps without anything to hear the sound rests, which spares the battery. */
-const STILL = 40;
+const STILL = 60;
 const STEP_MS = 250;
 /** Loops shorter than these seconds are noticed as such. */
 const LOOP = 7;
@@ -77,6 +77,7 @@ export class Rumble {
   #isMute = false;
   #isAsked = false;
   #isWaking = false;
+  #isResting = false;
   /** So many times in a row there was nothing to hear. */
   #still = 0;
 
@@ -93,6 +94,7 @@ export class Rumble {
     this.#outside = outside;
     this.#stop?.();
     this.#stop = undefined;
+    [this.#isWaking, this.#isResting, this.#still] = [false, false, 0];
     if (outside) {
       this.#stop = this.#every(() => this.#hear());
       this.#hear();
@@ -107,9 +109,11 @@ export class Rumble {
     // The last thunder rolls out first.
     this.#still = isStill ? this.#still + 1 : 0;
     if (this.#still > STILL) {
-      if (this.#sounds!.context.state === 'running') void this.#sounds!.context.suspend().catch(() => {});
+      if (!this.#isResting) void this.#sounds!.context.suspend().catch(() => {});
+      this.#isResting = true;
       return;
     }
+    this.#isResting = false;
     const sounds = this.#ready();
     if (!sounds) return;
     this.#ease(sounds.rain.gain, mix.rain * 0.5);
@@ -122,8 +126,18 @@ export class Rumble {
   }
 
   /** The thunder of a flash, later and duller the further away it is. */
-  thunder({ far, light }: Flash): void {
-    if (!this.#outside) return;
+  thunder(flash: Flash): void {
+    const outside = this.#outside;
+    if (!outside) return;
+    this.#still = 0;
+    const sounds = this.#sounds;
+    if (!sounds || !this.#isResting) return this.#roll(flash);
+    // Rain far away has thunder too. The sound was on before, so the browser lets it go on.
+    this.#isResting = false;
+    void sounds.context.resume().then(() => { if (this.#outside === outside) this.#roll(flash); }).catch(() => {});
+  }
+
+  #roll({ far, light }: Flash): void {
     const sounds = this.#ready();
     if (!sounds || sounds.context.state !== 'running') return;
     const { context, walls, rolls } = sounds;

@@ -214,17 +214,17 @@ export class Skies {
     const found: { key: string; form: Form; square: Square }[] = [];
     for (const [level, tiles] of state.levels) if (shows(level)) {
       const around = surroundings(climes, level);
+      // Storeys stand on the open ground below them, which is not always known. So it counts as high as the highest around.
+      let rest = 0;
+      if (view && level > (state.ground ?? 0)) for (const { height } of state.levels.get(state.ground ?? 0)?.values() ?? []) rest = Math.max(rest, height);
       const squares = squaresOf({ level, x, y, reach: REACH, has: (x, y) => (tiles.get(tileKey(x, y))?.objects.size ?? 0) > 0, isCovered: (x, y) => climes.isDry(level, x, y) });
       for (const square of squares) {
         const side = SIDES[square.size]!;
         if (view) {
-          let [low, high, rest] = [Infinity, -Infinity, 0];
-          // Storeys stand on the open ground below them.
-          const ground = level > (state.ground ?? 0) ? state.levels.get(state.ground ?? 0) : undefined;
+          let [low, high] = [Infinity, -Infinity];
           for (let dy = 0; dy < side; dy += 1) for (let dx = 0; dx < side; dx += 1) {
             const up = tiles.get(tileKey(square.x + dx, square.y + dy))?.height;
             if (up !== undefined) [low, high] = [Math.min(low, up), Math.max(high, up)];
-            rest = Math.max(rest, ground?.get(tileKey(square.x + dx, square.y + dy))?.height ?? 0);
           }
           if (!isInView(view, square, side, low + level * STOREY, high + rest + level * STOREY)) continue;
         }

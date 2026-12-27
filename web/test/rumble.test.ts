@@ -72,11 +72,30 @@ test('the sound rests where there is nothing to hear for a while, and comes back
   now = undefined;
   tick();
   assert.equal(context.suspended, 0, 'thunder still rolls');
-  for (let i = 0; i < 50; i += 1) tick();
-  assert.ok(context.suspended > 0);
+  for (let i = 0; i < 70; i += 1) tick();
+  assert.equal(context.suspended, 1);
   [now, context.state] = [heard({ rain: 50 }), 'suspended'];
   tick();
   assert.equal(context.resumed, 1);
+});
+
+test('thunder from far away is heard while the sound rests', async () => {
+  const { rumble, context, made, tick } = start('running');
+  let now: Heard | undefined = heard({ rain: 50 });
+  rumble.listen(outside(() => now));
+  now = heard({});
+  for (let i = 0; i < 70; i += 1) tick();
+  context.state = 'suspended';
+  context.resume = async () => { [context.state, context.resumed] = ['running', context.resumed + 1]; };
+  const before = made.length;
+  rumble.thunder({ light: 0.5, far: 40 });
+  await new Promise((done) => setTimeout(done));
+  assert.ok(made.length > before);
+  const { suspended } = context;
+  for (let i = 0; i < 48; i += 1) tick();
+  assert.equal(context.suspended, suspended, 'it rolls out first');
+  for (let i = 0; i < 20; i += 1) tick();
+  assert.equal(context.suspended, suspended + 1);
 });
 
 test('thunder is heard only by whoever listens', () => {

@@ -340,17 +340,16 @@ export class World implements WorldSource, Outside {
 
   skies(now: number): Climes | undefined {
     if (this.#waiting) return undefined;
-    const tick = this.#tick(now);
+    const [tick, isInCave] = [this.#tick(now), this.climate.isInsideToo(this.area)];
     return {
       air: (level, x, y) => {
         const area = this.#atlas.cell(level, x, y)?.area;
         return area ? this.climate.at(area, tick) : undefined;
       },
       isDry: (level, x, y) => {
-        const area = this.#atlas.cell(level, x, y)?.area;
-        // Only what the player knows of a cave tells where its fog lies, so that it says nothing of rooms beside.
-        if (area && this.climate.isInsideToo(area)) return this.#state?.levels.get(level)?.has(tileKey(x, y)) !== true;
-        return area === '' || !this.#isWet(level, x, y);
+        // What the player does not know is all alike in a cave with weather, or its fog would tell of rooms beside. Nothing is drawn there.
+        if (isInCave && this.#state?.levels.get(level)?.has(tileKey(x, y)) !== true) return false;
+        return this.#atlas.cell(level, x, y)?.area === '' || !this.#isWet(level, x, y);
       },
     };
   }
