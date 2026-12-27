@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decodeServer, encodeClient, encodeServer, ItemGroup, Refused_Reason as Reason, Service_Kind, Spell_Aim, type Inventory as Told, type Trade as Message } from '@atrinik/play-protocol';
+import { readChoices } from '../../src/assets/choices.ts';
 import { Belongings } from '../../src/atrinik/belongings.ts';
 import { priceOf } from '../../src/atrinik/facts.ts';
 import { Trades } from '../../src/atrinik/trades.ts';
+import { Choosing } from '../../src/play/choosing.ts';
 import type { Stall } from '../../src/play/trade.ts';
+import { CHOICES_FILE, FILES } from '../fake-figures.ts';
 
 type Content = NonNullable<Parameters<typeof encodeServer>[0]['message']>;
 /** As it comes from the server, which also shows that it may say so. */
@@ -33,7 +36,8 @@ function start(items: Carried = [goods(1, 'arrow', { count: 50 }), goods(2, 'rin
   };
   const trades = new Trades({
     now: () => around.now, carried: () => things.carried(), show: (item) => things.show(item), offered: (all) => things.offered(all), get money() { return things.copper; },
-    accept: (offer, count, price, item) => ask({ case: 'accept', value: { request: 1, offer, count, price, item } }, 'accept', offer, count, price, item),
+    accept: (offer, count, price, item, choices = []) => ask({ case: 'accept', value: { request: 1, offer, count, price, item, choices: [...choices] } }, 'accept', offer, count, price, item, ...(choices.length > 0 ? [choices] : [])),
+    chooses: (offer) => new Choosing(() => ({ ...FILES, choices: readChoices(CHOICES_FILE) }), () => offer, () => ({ name: 'Mira', animation: 'human_male' })),
     sell: (thing, item, count, price) => ask({ case: 'sell', value: { request: 1, thing, item, count, price } }, 'sell', thing, item, count, price),
     end: () => ask({ case: 'endTrade', value: { request: 1 } }, 'end'),
     face: (image) => image.length, note: (text) => notes.push(text),
@@ -264,4 +268,31 @@ test('washing names the thing and the dyes that go', () => {
   assert.deepEqual([deal.label, deal.comes], ['Have it done for free', 'All its dyes will be gone: woad and dark madder.']);
   deal.run!();
   assert.deepEqual(asked.at(-1), ['accept', 8, 1, 0n, 1]);
+});
+
+test('another look is paid for once it can be seen, and the choice is over with the window', () => {
+  const { trades, open, tell, ware, asked, done, refuse, notes } = start();
+  const look = (id: number, price: bigint) => service(id, 'a new look', price, { kind: Service_Kind.LOOK, offers: { people: 1, options: [{ option: 1, values: [1, 2] }, { option: 2, values: [1, 2] }] } });
+  open([look(1, 0n)]);
+  const chair = () => ware('services', 'A new look');
+  const { looks } = chair();
+  assert.deepEqual([looks!.choices.map(({ name }) => name), chair().deal(1).run], [['Body', 'Skin'], undefined]);
+  assert.match(chair().deal(1).problem, /different/);
+  looks!.pick(1, 1);
+  assert.equal(chair().deal(1).run, undefined, 'the body that shows already');
+  looks!.pick(2, 1);
+  assert.equal(chair().looks, looks, 'it stays while the window is open');
+  assert.equal(chair().deal(1).label, 'Change it for free');
+  chair().deal(1).run!();
+  assert.deepEqual(asked, [['accept', 1, 1, 0n, 0, [1, 1, 2, 1]]]);
+  assert.match(refuse(Reason.LOOK_NOT_OFFERED)!, /nothing has happened/);
+  chair().deal(1).run!();
+  tell({ offersGone: [1], offers: [look(2, 50_000n)] });
+  done();
+  assert.deepEqual([chair().looks!.hasPicked, chair().price, notes.at(-1)], [false, '50 copper', 'A new look: done for nothing.']);
+  chair().looks!.pick(2, 2);
+  assert.equal(chair().deal(1).label, 'Change it for 50 copper');
+  trades.close();
+  open([look(2, 50_000n)]);
+  assert.equal(chair().looks!.hasPicked, false);
 });

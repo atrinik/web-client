@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { signal } from '@preact/signals';
+import { readChoices } from '../src/assets/choices.ts';
+import type { FigureFiles } from '../src/assets/figures.ts';
+import type { Gear } from '../src/assets/looks.ts';
+import { Choosing, grouped, type Choice, type Offer, type Sitter } from '../src/play/choosing.ts';
+import { CHOICES_FILE, FILES } from './fake-figures.ts';
+
+/** The made-up pictures, with those of long hair for these bodies. */
+function files(...long: readonly ('man' | 'woman')[]): FigureFiles {
+  const of = (size: 'fine' | 'half', body: 'man' | 'woman') => {
+    const file = FILES.files[size][body] as { shapes: Record<string, unknown> };
+    return long.includes(body) ? { ...file, shapes: { ...file.shapes, hair_long: file.shapes['hair'] } } : file;
+  };
+  return { ...FILES, files: { fine: { man: of('fine', 'man'), woman: of('fine', 'woman') }, half: { man: of('half', 'man'), woman: of('half', 'woman') } }, choices: readChoices(CHOICES_FILE) };
+}
+const OFFER: Offer = { people: 1, options: [{ option: 1, values: [2, 1] }, { option: 2, values: [1, 2, 55] }, { option: 4, values: [1, 0] }, { option: 3, values: [2, 1] }, { option: 90, values: [0, 7] }] };
+const HELM: Gear['parts'][number] = { slot: 'head', name: 'helmet', colours: [0x0100_2001], magic: 0 };
+const SWORD: Gear['parts'][number] = { slot: 'weapon', name: 'sword', colours: [], magic: 0 };
+
+function choosing({ sitter = {}, pictures = files('man', 'woman'), ...more }: { offer?: Offer | undefined; sitter?: Partial<Sitter>; pictures?: FigureFiles } = {}) {
+  const offer = 'offer' in more ? more.offer : OFFER;
+  const [who, what] = [signal<Sitter>({ name: 'Mira', animation: 'human_male', ...sitter }), signal(offer)];
+  const looks = new Choosing(() => pictures, () => what.value, () => who.value);
+  return { looks, who, what, names: () => looks.choices.map(({ name }) => name), one: (name: string) => looks.choices.find((choice) => choice.name === name)! };
+}
+
+test('it shows what is offered as far as the page can draw it, in the order of the server and with names', () => {
+  const { looks, names, one } = choosing();
+  assert.deepEqual(names(), ['Body', 'Skin', 'Hair style', 'Hair colour'], 'a size is nothing that this page knows');
+  assert.deepEqual(one('Skin').values, [{ number: 1, name: 'Ivory', color: '#f8dfd0' }, { number: 2, name: 'Dark brown', color: '#4a3029' }]);
+  assert.deepEqual(one('Hair style').values.map(({ name }) => name), ['Long', 'None']);
+  assert.deepEqual([one('Body').now?.name, one('Body').isChosen, looks.hasPicked, looks.pairs], ['Man', false, false, []]);
+});
+
+test('a style needs its picture for both bodies', () => {
+  const { looks, names, one } = choosing({ pictures: files('man') });
+  assert.deepEqual(one('Hair style').values.map(({ name }) => name), ['None']);
+  looks.pick(4, 1);
+  assert.equal(names().includes('Hair colour'), true);
+});
+
+test('nothing is offered to a people that has nothing, or without pictures', () => {
+  for (const off of [{ offer: undefined }, { offer: { people: 3, options: OFFER.options } }, { offer: { people: 5, options: OFFER.options }, sitter: { animation: 'ogre_male' } }, { offer: { people: 99, options: OFFER.options } }]) {
+    assert.deepEqual(choosing(off).names(), []);
+  }
+  const { looks } = choosing();
+  const without = new Choosing(() => undefined, () => OFFER, () => ({ name: 'Mira', animation: 'human_male' }));
+  assert.deepEqual([without.choices, without.then, looks.then?.body], [[], undefined, 'man']);
+});
+
+test('the figure follows the name and the gender where nothing was chosen', () => {
+  const { looks, who } = choosing();
+  looks.pick(2, 1);
+  who.value = { name: 'Theo', animation: 'human_female' };
+  assert.deepEqual([looks.then!.body, looks.then!.name, looks.then!.gear.chosen, looks.pairs], ['woman', 'Theo', { people: 1, pairs: [2, 1] }, [2, 1]]);
+  looks.pick(1, 1);
+  assert.deepEqual([looks.now!.body, looks.then!.body, looks.pairs], ['woman', 'man', [1, 1, 2, 1]]);
+  looks.reset();
+  assert.deepEqual([looks.then!.body, looks.pairs, looks.isDifferent], ['woman', [], false]);
+});
+
+test('what was picked for one people is not sent for another', () => {
+  const { looks, what } = choosing();
+  looks.pick(2, 1);
+  what.value = { people: 1, options: [{ option: 2, values: [2] }] };
+  assert.deepEqual([looks.pairs, looks.hasPicked], [[], false]);
+  what.value = undefined;
+  assert.deepEqual(looks.pairs, []);
+});
+
+test('only what can be seen counts as different', () => {
+  const chosen = { people: 1, pairs: [2, 2, 4, 0, 90, 5] };
+  const { looks, names, one } = choosing({ sitter: { gear: { parts: [], conditions: [], chosen } } });
+  assert.deepEqual([names(), one('Skin').now?.name, one('Skin').isChosen, one('Hair style').now?.name], [['Body', 'Skin', 'Hair style'], 'Dark brown', true, 'None']);
+  looks.pick(2, 2);
+  looks.pick(1, 1);
+  assert.deepEqual([looks.pairs, looks.isDifferent], [[1, 1], false], 'the body that the character has anyway');
+  looks.pick(3, 1);
+  assert.equal(looks.isDifferent, false, 'a colour for no hair');
+  looks.pick(4, 1);
+  assert.deepEqual([looks.isDifferent, looks.pairs, looks.then!.gear.chosen!.pairs], [true, [1, 1, 3, 1, 4, 1], [1, 1, 2, 2, 3, 1, 4, 1, 90, 5]], 'what the page does not know stays');
+});
+
+test('the hat is that of the character, or some hat', () => {
+  const on = ({ then }: Choosing) => then!.gear.parts.map(({ name }) => name);
+  const { looks } = choosing({ sitter: { gear: { parts: [HELM, SWORD], conditions: [3] } } });
+  assert.deepEqual([on(looks), looks.then!.gear.conditions], [['sword'], []]);
+  looks.hat.value = true;
+  assert.deepEqual(on(looks), ['helmet', 'sword']);
+  const bare = choosing().looks;
+  bare.hat.value = true;
+  assert.deepEqual([on(bare), bare.isDifferent], [['hat'], false]);
+});
+
+test('what has the same colours shares a list, where the first of it is', () => {
+  const colour = (option: number, colours: readonly string[], mayBeNone = false): Choice => ({
+    option, name: `${option}`, kind: 'colour', now: undefined, isChosen: false,
+    values: [...(mayBeNone ? [{ number: 0, name: 'None' }] : []), ...colours.map((color, at) => ({ number: at + 1, name: color, color }))],
+  });
+  const style = (option: number): Choice => ({ ...colour(option, []), kind: 'shape', values: [{ number: 1, name: 'long' }] });
+  const [skin, hair] = [['#111111', '#222222'], ['#333333', '#444444']];
+  const options = (all: readonly Choice[]) => grouped(all).map((group) => group.map(({ option }) => option));
+  assert.deepEqual(options([colour(2, skin), colour(3, hair), style(4), style(5)]), [[2], [3], [4], [5]]);
+  assert.deepEqual(options([colour(2, skin), colour(3, hair), style(4), colour(6, hair, true), colour(7, [...hair].reverse(), true)]), [[2], [3, 6, 7], [4]]);
+  assert.deepEqual(options(choosing().looks.choices), [[1], [2], [4], [3]]);
+});

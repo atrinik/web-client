@@ -21,6 +21,7 @@ class Server {
   inside: string | undefined;
   arrivals = 0;
   features: Feature[] = [Feature.WORLD, Feature.WALKING, Feature.CHARACTERS];
+  offers = [{ people: 1, options: [{ option: 2, values: [3, 1] }] }];
   accounts = new Map([['walker', 'secret']]);
   /** The numbers of the steps that came, and what each request asked for. */
   readonly steps: number[] = [];
@@ -30,7 +31,7 @@ class Server {
     // As from afar: never before the page has done what it was about to do.
     line.answer = (what, value) => queueMicrotask(() => this.#answer(what, value));
   };
-  list(request = 0): void { this.line.say({ case: 'characters', value: { request, characters: this.characters, looks: LOOKS } }); }
+  list(request = 0): void { this.line.say({ case: 'characters', value: { request, characters: this.characters, looks: LOOKS, ...(this.features.includes(Feature.CHOICES) && { looks: LOOKS.map((look) => ({ ...look, people: 1 })), offers: this.offers }) } }); }
   arrive(name = this.inside): void {
     this.inside = name;
     this.line.say({ case: 'arrived', value: { tick: 1, arrival: this.arrivals += 1, plane: 'town', chunkTiles: 32, ownId: 7, self: { position: { level: 0, x: 512, y: 512, aboveGround: 0 } }, walking: { speed: 4, radius: 0.25 } } });
@@ -161,6 +162,24 @@ test('a new character shows in the list', async (t) => {
   assert.deepEqual([what, name, look], ['makeCharacter', "Ann-Marie O'Neil", 3]);
 });
 
+test('what each people can choose is told, and what was chosen is sent', async (t) => {
+  const { app, server, settle } = await atList(t, (one) => { one.features = [...one.features, Feature.FIGURES, Feature.CHOICES]; });
+  const { races, offers } = app.making.value!;
+  assert.deepEqual([offers, races.map(({ people, forms }) => [people, forms.at(-1)!.animation])], [server.offers, [[1, ''], [1, 'human_male']]]);
+  app.create('Annie', '3', [2, 3]);
+  await settle();
+  server.instead = (request) => server.refuse(request, Refused_Reason.LOOK_NOT_OFFERED);
+  app.create('Bella', '3');
+  await settle();
+  assert.deepEqual(server.asked.map(([, { choices }]) => choices), [[2, 3], []]);
+  assert.match(app.error.value, /cannot be chosen any more/);
+});
+
+test('a server that knows no choosing offers none', async (t) => {
+  const { app } = await atList(t);
+  assert.equal(app.making.value!.offers, undefined);
+});
+
 test('a name that cannot be is not sent', async (t) => {
   const { app, server, shows, settle } = await atList(t);
   for (const name of ['Bob', ' Mira', 'Mi  ra', 'Mirä', 'A'.repeat(21), '-Mira', 'x'.repeat(200)]) {
@@ -211,7 +230,7 @@ test('every refusal at the list is told in words, and the player can go on', asy
 });
 
 test('no reason that belongs to the list is without words', () => {
-  for (const [name, reason] of Object.entries(Refused_Reason)) if (typeof reason === 'number' && reason < 20 && reason !== Refused_Reason.STAYED) {
+  for (const [name, reason] of Object.entries(Refused_Reason)) if (typeof reason === 'number' && reason < 20 && reason !== Refused_Reason.STAYED && reason !== Refused_Reason.SAME_LOOK) {
     assert.ok(reason === Refused_Reason.UNSPECIFIED || refusal('make', reason, 1) !== refusal('make', Refused_Reason.UNSPECIFIED, 1), name);
   }
   assert.match(refusal('make', Refused_Reason.TOO_MANY_ATTEMPTS, 1), /in a second\./);

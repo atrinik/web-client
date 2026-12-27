@@ -31,6 +31,7 @@
     "e2e:weather": "node e2e/weather.ts",
     "e2e:winter": "node e2e/winter.ts",
     "e2e:island": "node e2e/island.ts",
+    "e2e:looks": "node e2e/looks.ts",
     "pack-art": "node tools/pack-art.mjs",
     "fetch-figures": "node tools/fetch-figures.mjs",
     "fetch-items": "node tools/fetch-items.mjs",
@@ -49,7 +50,7 @@
     "wrangler": "^4.177.0"
   },
   "dependencies": {
-    "@atrinik/play-protocol": "https://github.com/atrinik/protocol/releases/download/v2.46.0/atrinik-play-protocol-2.46.0.tgz",
+    "@atrinik/play-protocol": "https://github.com/atrinik/protocol/releases/download/v2.47.0/atrinik-play-protocol-2.47.0.tgz",
     "@preact/signals": "^2.12.0",
     "@seraphinastudios/tilewright-pack": "https://github.com/seraphinastudios/tilewright-world/releases/download/v0.41.0/seraphinastudios-tilewright-pack-0.41.0.tgz",
     "@seraphinastudios/tilewright-render": "https://github.com/seraphinastudios/tilewright-renderer/releases/download/v1.87.0/seraphinastudios-tilewright-render-1.87.0.tgz",

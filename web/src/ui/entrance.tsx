@@ -2,11 +2,18 @@ import type { App } from '../app.ts';
 import type { ServerEntry } from '../net/directory.ts';
 import { settings } from '../settings.ts';
 import { useSignal } from '@preact/signals';
+import { bodyOf } from '../assets/figures.ts';
+import type { Library } from '../assets/library.ts';
+import { Choosing } from '../play/choosing.ts';
+import type { Model } from '../play/dyeing.ts';
+import { Studio } from '../posing.ts';
 import type { Ref } from 'preact';
-import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import type { Character } from '../server.ts';
 import { signUp } from '../servers.ts';
 import { Icon } from './icon.tsx';
+import { Choices, Hat } from './look.tsx';
+import { FRONT, Portrait, Turn, type Drawn } from './mirror.tsx';
 import { Failing, Waiting } from './waiting.tsx';
 
 /** Puts the keyboard where the screen begins, before anyone can type: later it could take a password away from its field. */
@@ -86,10 +93,10 @@ export function Login({ app }: { app: App }) {
   );
 }
 
-function NameField({ first, hint }: { first: Ref<HTMLInputElement>; hint: string | undefined }) {
+function NameField({ first, hint, typed }: { first: Ref<HTMLInputElement>; hint: string | undefined; typed?: (name: string) => void }) {
   return (
     <label>Character name
-      <input name="name" ref={first} autocomplete="off" spellcheck={false} required {...(hint && { 'aria-describedby': 'about-names' })} />
+      <input name="name" ref={first} autocomplete="off" spellcheck={false} required {...(typed && { onInput: (event: InputEvent) => typed((event.currentTarget as HTMLInputElement).value.trim()) })} {...(hint && { 'aria-describedby': 'about-names' })} />
       {hint && <small id="about-names">{hint}</small>}
     </label>
   );
@@ -124,26 +131,84 @@ function Name({ app, character, done }: { app: App; character: Character; done: 
 const about = ({ level, region, inWorld }: Character): string =>
   [level > 0 && `Level ${level}`, region !== '???' && region, inWorld && 'still in the world'].filter(Boolean).join(', ');
 
-function Create({ app, done }: { app: App; done?: () => void }) {
+/** What draws people here, once it can, and whether it never will. */
+interface Pictures extends Drawn { readonly isOut: boolean }
+
+/** Draws people while there is no game yet, once `wanted`. */
+function useStudio(library: Library | undefined, wanted: boolean): Pictures {
+  const view = useSignal<Drawn['view']>(undefined);
+  const isOut = useSignal(false);
+  const files = wanted ? library?.figures : undefined;
+  useEffect(() => {
+    if (!files?.choices) return;
+    isOut.value = false;
+    const studio = new Studio({
+      ready: () => (view.value = studio),
+      failed: (error) => {
+        console.warn('no pictures of people here:', error);
+        isOut.value = true;
+        view.value = undefined;
+      },
+    });
+    void studio.open(files, settings.value.drawing === 'auto' ? undefined : settings.value.drawing);
+    return () => {
+      studio.close();
+      view.value = undefined;
+    };
+  }, [files]);
+  return { view: view.value, isOut: isOut.value || !files?.choices };
+}
+
+/** A character in the list, in plain clothes; its old picture if it has no new one. */
+function Face({ library, character, pictures: { view, isOut } }: { library: Library | undefined; character: Character; pictures: Pictures }) {
+  const { look, name } = character;
+  const choices = library?.figures?.choices;
+  const model = useMemo((): Model | undefined => {
+    const body = look && bodyOf(look.animation, look.chosen, choices);
+    return body && { body, name, gear: { parts: [], conditions: [], ...(look.chosen && { chosen: look.chosen }) }, shoots: false };
+  }, [look, name, choices]);
+  if (!model || isOut) return <Icon library={library} face={library?.still(character.animation)} size={64} />;
+  return <span class="likeness" aria-hidden="true">{view && <Portrait play={{ view }} model={model} facing={FRONT} />}</span>;
+}
+
+function Create({ app, pictures: { view }, done }: { app: App; pictures: Pictures; done?: () => void }) {
   const first = useFirst<HTMLInputElement>();
-  const { races = [], hint } = app.making.value ?? {};
+  const { races = [], hint, offers } = app.making.value ?? {};
   const chosen = useSignal({ race: 0, form: 0 });
+  const name = useSignal('');
+  const facing = useSignal(FRONT);
   const race = races[chosen.value.race];
   const form = race?.forms[chosen.value.form] ?? race?.forms[0];
   const library = app.library.value;
+  const looks = useMemo(() => new Choosing(() => app.library.value?.figures, () => {
+    const { races: all = [], offers: some } = app.making.value ?? {};
+    const people = all[chosen.value.race]?.people;
+    return some?.find((offer) => offer.people === people);
+  }, () => {
+    const its = app.making.value?.races[chosen.value.race];
+    return { name: name.value, animation: (its?.forms[chosen.value.form] ?? its?.forms[0])?.animation ?? '' };
+  }), [app]);
+  const { choices, then } = looks;
+  const canChoose = choices.length > 0;
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
-    if (form) app.create(String(new FormData(event.currentTarget as HTMLFormElement).get('name') ?? '').trim(), form.archetype);
+    if (form) app.create(String(new FormData(event.currentTarget as HTMLFormElement).get('name') ?? '').trim(), form.archetype, looks.pairs);
   };
   return (
-    <form onSubmit={submit}>
+    <form onSubmit={submit} class={canChoose ? 'making' : ''}>
       <h2>New character</h2>
       <div class="row" role="group" aria-label="Race">
         {races.map(({ name }, at) => (
           <button type="button" key={name} aria-pressed={at === chosen.value.race} onClick={() => (chosen.value = { ...chosen.value, race: at })}>{name}</button>
         ))}
       </div>
-      {race && (
+      {race && canChoose && (
+        <div class="mirror sitter">
+          <figure><div>{then && view && <Portrait play={{ view }} model={then} facing={facing.value} />}</div></figure>
+          <Turn facing={facing}><Hat hat={looks.hat} /></Turn>
+        </div>
+      )}
+      {race && !canChoose && (
         <div class="about">
           <Icon library={library} face={form && library?.number(form.face)} size={96} />
           {race.description && <p class="quiet">{race.description}</p>}
@@ -156,7 +221,16 @@ function Create({ app, done }: { app: App; done?: () => void }) {
           </button>
         ))}
       </div>
-      <NameField first={first} hint={hint} />
+      {canChoose && <p class="quiet">The gender is for how people talk to your character. The body can be another one.</p>}
+      <NameField first={first} hint={hint} typed={(typed) => (name.value = typed)} />
+      {canChoose && (
+        <div class="looks">
+          <p class="quiet">What you do not choose follows from the name. A barber can change all of this later.</p>
+          <Choices looks={looks} byName={({ kind }) => (kind === 'body' ? 'by gender' : 'by name')} />
+          <button type="button" aria-disabled={!looks.hasPicked} onClick={() => looks.reset()}>By name</button>
+        </div>
+      )}
+      {race && offers && !canChoose && <p class="quiet">{offers.some(({ people }) => people === race.people) ? 'The pictures to choose a look by are not there. Load the page again to choose one.' : `You cannot choose a look for this people yet. That comes with their new pictures.`}</p>}
       <Problem app={app} />
       <div class="row spread">
         {done ? <button type="button" onClick={done}>Back</button> : <button type="button" onClick={() => app.leave()}>Log out</button>}
@@ -176,11 +250,13 @@ export function Characters({ app }: { app: App }) {
   const choosing = app.characters.value.length > 0 && creating.value !== app.characters.value.length && !nameless;
   useEffect(() => { if (choosing) first.current?.focus(); }, [choosing]);
   const characters = app.characters.value;
+  // One for the list and for a new character, since a browser allows only a few.
+  const pictures = useStudio(app.library.value, (app.making.value?.offers?.length ?? 0) > 0 || characters.some(({ look }) => look));
   if (!app.connection?.ready && characters.length === 0) {
     return <main class="entrance"><h1>{app.server.value?.name}</h1><Problem app={app} /><div><button onClick={() => app.leave()}>Log out</button></div></main>;
   }
   if (characters.length === 0 || creating.value === characters.length) {
-    return <main class="entrance"><h1>{app.account}</h1><Create app={app} {...(characters.length > 0 && { done: () => { app.error.value = ''; creating.value = -1; } })} /></main>;
+    return <main class="entrance"><h1>{app.account}</h1><Create app={app} pictures={pictures} {...(characters.length > 0 && { done: () => { app.error.value = ''; creating.value = -1; } })} /></main>;
   }
   if (nameless) return <main class="entrance"><h1>{app.account}</h1><Name app={app} character={nameless} done={() => { app.error.value = naming.value = ''; }} /></main>;
   const library = app.library.value;
@@ -197,7 +273,7 @@ export function Characters({ app }: { app: App }) {
               app.error.value = '';
               naming.value = character.id;
             }}>
-              <Icon library={library} face={library?.still(character.animation)} size={64} />
+              <Face library={library} character={character} pictures={pictures} />
               <strong>{character.name || 'Needs a name'}</strong>
               <small>{about(character)}</small>
             </button>

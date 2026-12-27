@@ -1,4 +1,5 @@
 import { computed, signal, type ReadonlySignal, type Signal } from '@preact/signals';
+import { Choosing, type Offer } from '../play/choosing.ts';
 import type { Effect } from '../play/effects.ts';
 import { Line_Kind, type ClientMessage, type Line as Said, type Place, type WeatherCalled } from '@atrinik/play-protocol';
 import { colorOf, plain } from '../play/markup.ts';
@@ -15,6 +16,7 @@ import { Fitting } from './fitting.ts';
 import { Hands, type Handled } from './hands.ts';
 import type { Look } from './others.ts';
 import { Hardship } from './hardship.ts';
+import type { Wearer } from './models.ts';
 import { Own } from './own.ts';
 import type { Pack } from './pack.ts';
 import { Quests } from './quests.ts';
@@ -53,6 +55,8 @@ export interface Link {
   ask?: ((asked: Asked) => number) | undefined;
   /** The server knows dyeing. */
   readonly dyes?: boolean | undefined;
+  /** Whether the server lets characters choose their look. */
+  readonly chooses?: boolean | undefined;
   /** Asks for a target; missing if the server knows no fighting. Returns the number of the request. */
   target?: ((thing: number, attack: boolean) => number) | undefined;
   /** Sends a request of a talk, which gets its number; missing if the server knows no talking. Returns the number. */
@@ -104,6 +108,8 @@ export class Play implements AnyPlay {
   readonly notice = signal<Notice | undefined>(undefined);
   /** What the character looks like to others. */
   readonly #look: Signal<Look>;
+  /** The same, with the list of what can be chosen. */
+  readonly #wearer: ReadonlySignal<Wearer> = computed(() => ({ ...this.#look.value, choices: this.#pack.value?.library.figures?.choices }));
   readonly #pack = signal<Pack | undefined>(undefined);
   chart = new Chart();
   view: WorldView | undefined;
@@ -118,7 +124,7 @@ export class Play implements AnyPlay {
     this.world = this.outside = world;
     this.#link = link;
     this.#look = signal(world.ownLook);
-    const look = this.#look;
+    const [look, wearer] = [this.#look, this.#wearer];
     const { ask, target, talk: speak, trade: deal, act, sit } = link;
     if (ask) {
       const inventory = this.inventory = new Belongings({ ask, face: (item) => this.#pack.value && bagFaceOf(this.#pack.value, item), note: (text) => this.note(text), dyes: link.dyes ? (chosen) => this.dyeing!.start(chosen) : undefined });
@@ -129,7 +135,7 @@ export class Play implements AnyPlay {
     if (link.dyes && own) {
       this.dyeing = new Dyes({
         now: link.now, carried: () => own.carried(), details: (item) => own.details(item), dye: (...asked) => own.dye(...asked),
-        get look() { return look.value; }, note: (text) => this.note(text),
+        get look() { return wearer.value; }, note: (text) => this.note(text),
       });
     }
     this.hardship = new Hardship({ get strain() { return world.strain; }, get load() { return own?.slowness ?? 0; }, note: (text) => this.note(text) });
@@ -195,10 +201,11 @@ export class Play implements AnyPlay {
       this.resting.saw(world.sits);
     }
     if (deal && things) {
-      const fitting = link.dyes ? new Fitting({ carried: () => things.carried(), details: (item) => things.details(item), get look() { return look.value; } }) : undefined;
+      const fitting = link.dyes ? new Fitting({ carried: () => things.carried(), details: (item) => things.details(item), get look() { return wearer.value; } }) : undefined;
       this.trade = new Trades({
         now: link.now, carried: () => things.carried(), show: (item) => things.show(item), trial: (item, thing) => fitting?.of(item, thing), offered: (items) => things.offered(items), get money() { return things.copper; },
-        accept: (offer, count, price, item) => deal((request) => ({ case: 'accept', value: { request, offer, count, price, item } })),
+        accept: (offer, count, price, item, choices = []) => deal((request) => ({ case: 'accept', value: { request, offer, count, price, item, choices: [...choices] } })),
+        ...(link.chooses && { chooses: (offer: Offer) => new Choosing(() => this.#pack.value?.library.figures, () => offer, () => look.value) }),
         sell: (thing, item, count, price) => deal((request) => ({ case: 'sell', value: { request, thing, item, count, price } })),
         end: () => deal((request) => ({ case: 'endTrade', value: { request } })),
         face: (image) => this.#pack.value?.face(image, false), note: (text) => this.note(text),

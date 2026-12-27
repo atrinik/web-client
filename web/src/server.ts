@@ -1,8 +1,11 @@
+import type { Chosen } from './assets/choices.ts';
 import type { Library } from './assets/library.ts';
 import type { Making, Rules } from './assets/rules.ts';
 import type { Play } from './play/play.ts';
 
 export interface Character {
+  /** What it looks like, if the server says more than its picture: what shows it, and what was chosen. */
+  readonly look?: { readonly animation: string; readonly chosen?: Chosen | undefined } | undefined;
   /** What it is called on this connection. */
   readonly id: string;
   /** Empty if it has none yet, and needs one before it can enter. */
@@ -76,7 +79,8 @@ export interface Connection {
   readonly ready: boolean;
   /** Whether the player has a list of characters to go back to. */
   readonly lists: boolean;
-  create(name: string, archetype: string): void;
+  /** `choices` are options and values for the look, one after the other. */
+  create(name: string, archetype: string, choices?: readonly number[]): void;
   /** Gives a character without a name one. */
   name?(id: string, name: string): void;
   /** Takes a character into the game. The world may show before the character has entered. */

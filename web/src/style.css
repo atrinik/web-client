@@ -46,7 +46,10 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 .choices button:hover { background: #20262c; }
 
 .choices .character { grid-template-columns: 64px 1fr; align-items: center; }
-.choices .character .icon { grid-row: span 2; }
+.choices .character :is(.icon, .likeness) { grid-row: span 2; }
+/* The picture as it is, without most of what is around the figure. */
+.likeness { position: relative; width: 64px; height: 88px; border-radius: 6px; background: #545c61; overflow: hidden; }
+.likeness canvas { position: absolute; top: -11px; left: -8px; image-rendering: pixelated; }
 .choices .character strong { align-self: end; }
 .choices .character small { grid-column: 2; align-self: start; }
 .icon { display: grid; grid-template: 100% / 100%; place-items: center; overflow: hidden; }
@@ -226,7 +229,6 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .slot .spots .spot { width: 8px; height: 8px; }
 .ware .spots { display: inline-flex; gap: 4px; margin-left: 0.5rem; vertical-align: middle; }
 .ware .spots .spot { width: 0.7rem; height: 0.7rem; }
-:is(.dyeing, .trial) h3 small { margin-left: 0.6rem; font-weight: 400; color: var(--quiet); }
 .dyeing summary { margin-top: 0.5rem; cursor: pointer; color: var(--quiet); }
 .dyeing .deal { margin-top: 0.6rem; }
 .dyeing .deal p { margin: 0; }
@@ -245,6 +247,36 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 @media (prefers-reduced-motion: reduce) { .mirror .lit { animation: none; } }
 .mirror .turn { grid-column: 1 / -1; justify-content: center; }
 .mirror .turn button { min-width: 2.75rem; min-height: 2.4rem; font-size: 1.1rem; }
+/* Choosing a look. */
+:is(.dyeing, .trial, .looks) h3 small { margin-left: 0.6rem; font-weight: 400; color: var(--quiet); }
+.options .areas { grid-template-columns: repeat(auto-fill, minmax(6.6rem, 1fr)); }
+.options .areas.spots { grid-template-columns: repeat(auto-fill, minmax(2.75rem, 1fr)); }
+.options .areas.spots button { justify-content: center; padding: 0; }
+.options .areas.spots .spot { width: 1.7rem; height: 1.7rem; }
+.options .sharing { flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.45rem; }
+.options .sharing button { display: flex; gap: 0.45rem; align-items: center; min-height: 2.4rem; }
+.looks { display: grid; gap: 0.6rem; justify-items: start; }
+.looks .options { width: 100%; }
+.looks h3 { margin: 0.6rem 0 0.35rem; font-size: 0.95rem; font-weight: 600; }
+.sitter { grid-template-columns: 1fr; margin: 0; }
+.sitter figure > div { width: 240px; }
+.trial .turn { flex-wrap: wrap; }
+/* The list of choices is long, and the figures stay in view above it. */
+.at-barber .mirror { position: sticky; top: -0.85rem; z-index: 1; padding: 0.5rem 0; background: #101317; }
+.at-barber .mirror figure > div { width: 110px; }
+.trade:has(.at-barber) { scroll-padding-top: 15rem; }
+/* The figure stays in sight beside the choices, or above them where there is no room. */
+.entrance:has(.making) { max-width: 54rem; padding-top: 6vh; }
+.making { grid-template-columns: 16rem minmax(0, 1fr); column-gap: 2rem; align-items: start; }
+.making > * { grid-column: 2; }
+.making > h2 { grid-column: 1 / -1; }
+.making > .sitter { grid-column: 1; grid-row: 2 / span 20; position: sticky; top: 1rem; }
+@media (max-width: 700px) {
+  .making { grid-template-columns: minmax(0, 1fr); }
+  .making > * { grid-column: 1; }
+  .making > .sitter { grid-row: auto; top: 0; z-index: 1; padding: 0.4rem 0; background: #000; }
+  .making .sitter figure > div { width: 120px; }
+}
 /* What is worn, in the shape of a body. */
 .body-places { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 2px; }
 .body-places .slot { width: auto; height: auto; padding: 3px 2px 2px; }

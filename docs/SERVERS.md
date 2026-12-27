@@ -204,6 +204,15 @@ part of a body that is, or from which side it shows. One request is under way at
 which the choice follows. The figures in the window are drawn by the renderer of the world, just before a frame, and copied from its canvas (`pose` of the `WorldView`), each only once
 until something about it changes or a picture of something worn, which was missing, can be loaded.
 
+**Looks.** With `FEATURE_CHOICES` players choose the body, the skin and the hair of their character. The list of what there is comes with the pictures
+(`figures/choices.json`, read by `assets/choices.ts`), and the server says which of it is offered. The page shows what is in both and has a picture, and draws the groups from the
+list, so a new option of a kind that it knows needs no code; other kinds are left out. What nobody has chosen follows from the name and the animation, as before, and so does what this page
+does not know: that is no reason to refuse anybody's look, and a barber leaves it as it is. A choice goes along in `Gear.chosen`, and `Figures.look` makes one object of the same look.
+`play/choosing.ts` is what a window needs, `ui/look.tsx` shows it, for a new character and at a barber, who is a service in the trade window. Trying sends nothing, and
+paying is possible only once the figure looks different. Before there is a game, a small renderer of its own draws the figures (`Studio` in `posing.ts`), also those in the list of characters,
+which wear plain clothes there. It rests while nothing changes. Without it, or once it breaks, one can still choose, by the names, and the list shows the old pictures.
+Options with the same colours share one list, with a button for each of them above it: hair is to have several colours.
+
 **Trying on.** "See it on you" in the trade window shows what somebody offers on the player's own figure before anything is paid. `atrinik/fitting.ts` makes a `Trial` of each offered
 pot of dye, and of whatever else the server has told a look of: clothes take the place of what is worn there, and a dye is tried on the player's own things, beginning with what is worn and shows most, with a `Dyes` of its own that can use up nothing.
 It asks only `Examine`, and it draws only the `look` in the answer. For a thing that is not identified that is the look of its plain kind, so the figure tells no more than the picture

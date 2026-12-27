@@ -1,8 +1,12 @@
+import type { Offer } from '../play/choosing.ts';
+
 /** What a server says about accounts and characters, and the names of what it has. */
 export interface Race {
   readonly name: string;
   readonly description: string;
-  readonly forms: readonly { readonly gender: string; readonly archetype: string; readonly face: string }[];
+  readonly forms: readonly { readonly gender: string; readonly archetype: string; readonly face: string; /** Which picture it has in the world, by name. */ readonly animation?: string }[];
+  /** The number of the people, where the server lets some choose their look. */
+  readonly people?: number;
 }
 
 /** The characters a name or password may have, and how many. */
@@ -17,6 +21,8 @@ export interface Making {
   readonly hint?: string;
   /** How many characters an account can have. */
   readonly most?: number;
+  /** What each people can choose for the look; missing if the server knows no choosing. */
+  readonly offers?: readonly Offer[];
 }
 
 export interface Rules extends Making {

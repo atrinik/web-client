@@ -665,6 +665,17 @@ test('what people wear and their state come with them, and change without them',
   assert.equal(see({ things: [wearer(8)] })[0]!.gear, undefined, 'a server without the feature says nothing');
 });
 
+test('what people have chosen comes with their figure', () => {
+  const { world, around } = yard([0, 0]);
+  const see = (value: object) => { world.see(sight(value)); return world.others(around.now)[0]!.object; };
+  const first = see({ things: [wearer(8, { figure: { parts: [plate], people: 1, choices: [2, 3, 4, 0] } })] });
+  assert.deepEqual(first.gear, { parts: drawn, conditions: [], chosen: { people: 1, pairs: [2, 3, 4, 0] } });
+  assert.equal(see({ figures: [{ id: 8, figure: { parts: [plate], people: 1, choices: [2, 3, 4, 0] } }] }), first, 'the same again is nothing new');
+  assert.equal(see({ conditions: [{ id: 8, conditions: [Condition.POISON] }] }).gear!.chosen, first.gear!.chosen, 'a state changes nothing about it');
+  assert.deepEqual(see({ figures: [{ id: 8, figure: { parts: [plate], people: 1, choices: [2, 4, 4, 0] } }] }).gear!.chosen!.pairs, [2, 4, 4, 0]);
+  assert.equal(see({ figures: [{ id: 8, figure: { parts: [plate] } }] }).gear!.chosen, undefined);
+});
+
 test('parts at unknown places are left out, and everything else goes on as the server says it', () => {
   const { world, around } = yard([0, 0]);
   world.see(sight({ things: [

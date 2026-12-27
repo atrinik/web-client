@@ -6,8 +6,6 @@ import type { Gear } from '../assets/looks.ts';
 import { LayerKind, type MapObject } from './map.ts';
 import { type Course, doneOf, newCourse, poseAt, type Posture, restAt, type Shot, wayTo } from './poses.ts';
 
-/** Who is drawn as one of the new people, by the name of the animation. All others keep their pictures. */
-const BODIES: Readonly<Record<string, Body>> = { human_male: 'man', half_elf_male: 'man', human_female: 'woman', half_elf_female: 'woman' };
 /** Without a direction people face the viewer. */
 const VIEWER = 4;
 /** How many tiles the feet go in one round, two steps, and how quick a round can be. Whoever is faster than that slides, but still has steps. */
@@ -59,7 +57,8 @@ interface Seat {
 }
 
 interface Person {
-  /** What their name gives them, and that with what they wear. */
+  name: string;
+  /** What their name and their choices give them, and that with what they wear. */
   plain: Look;
   look: Look;
   size: Size;
@@ -139,9 +138,10 @@ export class People {
     this.#animations = animations;
   }
 
-  #body({ layer, animated, face }: MapObject): Body | undefined {
+  /** The body of whoever is one of the new people. All others keep their pictures. */
+  #body({ layer, animated, face, gear }: MapObject): Body | undefined {
     const name = layer % 7 === LayerKind.LIVING && animated ? this.#animations[face]?.name : undefined;
-    return name !== undefined && Object.hasOwn(BODIES, name) ? BODIES[name] : undefined;
+    return name === undefined ? undefined : this.#figures.body(name, gear?.chosen);
   }
 
   /** What stands in for the picture of an object while its size is worked out; nothing if it is none of the new people. */
@@ -157,9 +157,10 @@ export class People {
       this.#all.delete(input.id);
       return input;
     }
-    const plain = this.#figures.look(body, (object.name ?? '').replace(MARKS, ''));
+    const name = (object.name ?? '').replace(MARKS, '');
+    const plain = this.#figures.look(body, name, object.gear?.chosen);
     const direction = object.animated!.direction;
-    const now = { facing: direction > 1 ? Math.min(8, direction - 1) : VIEWER, strikes: (object.animated!.flags & Flag.ATTACKING) !== 0, isOwn, zoom: input.scale ?? [1, 1], old, gear: object.gear, shoots: object.shoots ?? false };
+    const now = { name, facing: direction > 1 ? Math.min(8, direction - 1) : VIEWER, strikes: (object.animated!.flags & Flag.ATTACKING) !== 0, isOwn, zoom: input.scale ?? [1, 1], old, gear: object.gear, shoots: object.shoots ?? false };
     const { texture: _, frame: __, pivot: ___, ...rest } = input;
     let person = this.#all.get(input.id);
     if (!person) {
@@ -267,11 +268,13 @@ export class People {
     this.#size = zoom <= 1 ? 'half' : 'fine';
     [this.#gear, this.#shoots] = [gear, shoots];
     this.#figures.work(this.#size, this.dressing);
+    const isNews = this.#figures.version !== this.#version;
+    this.#version = this.#figures.version;
+    // What was chosen may have lost its picture, or have one again.
+    if (isNews) for (const person of this.#all.values()) if (person.gear?.chosen) person.plain = this.#figures.look(person.plain.body, person.name, person.gear.chosen);
     // Before anybody else asks for pictures.
     this.#fit(passed);
     this.pending = 0;
-    const isNews = this.#figures.version !== this.#version;
-    this.#version = this.#figures.version;
     for (const [id, person] of this.#all) {
       if (!this.#world.get(id)) {
         this.#all.delete(id);
@@ -395,8 +398,10 @@ export class People {
   #help(person: Person, passed: number, isThere: boolean): void {
     const { before, worn, look, plain, size } = person;
     if (!before) {
-      // Better in plain clothes than not at all.
-      if (!isThere && look !== plain && person.waited >= PLAIN_MS) Object.assign(person, { before: this.#figures.wear(size, plain), changing: 0 });
+      // Better in plain clothes, and with the hair of the body, than not at all.
+      if (isThere || person.waited < PLAIN_MS) return;
+      const bare = this.#figures.bare(plain.body, person.name, person.gear?.chosen);
+      if (look !== bare) Object.assign(person, { before: this.#figures.wear(size, bare), changing: 0 });
       return;
     }
     person.changing += passed;
