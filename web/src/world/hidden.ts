@@ -14,7 +14,7 @@ const ORDER: readonly Side[] = ['own', 'enemy', 'other'];
 const TIMES = 26;
 /**
  * What the lines may take of `MOST_SAMPLES`, which is all that Tilewright draws; if it is asked for more, it stops. The other half is for everything else.
- * At the largest zoom about 700 people fit. Of more, only the nearest have a line.
+ * At the largest zoom about 1,900 people fit, or 400 creatures if half of them are of the largest kinds. Of more, only the nearest have a line.
  */
 export const MOST_LINES = 2 ** 31;
 

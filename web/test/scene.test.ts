@@ -149,7 +149,7 @@ test('only who is drawn has an outline: nobody out of sight, in a storey that is
 });
 
 test('lamps, plants and what lies about hide nobody, and walls and trees do', () => {
-  const { show, drawn } = start(new Set(), { 2: 'wall_stone_w.111', 3: 'lantern_black.101', 4: 'tree5.101', 5: 'plant3.101', 6: 'sword2.101', 7: 'picture1.u.101', 8: 'sail_reffed_e.101', 10: 'shelf3a.101' });
+  const { show, drawn } = start(new Set(), { 2: 'fence_3.101', 3: 'lantern_black.101', 4: 'tree5.101', 5: 'plant3.101', 6: 'sword2.101', 7: 'picture1.u.101', 8: 'sail_reffed_e.101', 10: 'shelf3a.101' });
   show(state(0, 0, { 0: Object.fromEntries([[WALL, 2], [WALL, 3], [WALL, 4], [ITEM2, 5], [ITEM, 6], [EFFECT, 7], [EFFECT, 8], [ITEM2, 10], [LIVING, 9]].map(([layer, face], at) => [`${at},0`, tile([object(FLOOR, 1), object(layer!, face!)])])) }));
   assert.deepEqual([2, 4, 8, 10, 9].map((face) => drawn(face)[0]!['hides'] ?? true), [true, true, true, true, true]);
   assert.deepEqual([3, 5, 6, 7].map((face) => drawn(face)[0]!['hides'] ?? true), [false, false, false, false]);
