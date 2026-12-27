@@ -23,12 +23,16 @@ export interface People {
   readonly animations: ReadonlyMap<string, number>;
 }
 /** What `choices.json` says, as decision 0011 of `atrinik/server` tells. What is offered comes from the server. */
-export interface Choices { readonly options: ReadonlyMap<number, Option>; readonly peoples: ReadonlyMap<number, People> }
+export interface Choices {
+  readonly options: ReadonlyMap<number, Option>;
+  readonly peoples: ReadonlyMap<number, People>;
+  /** The bodies that there are pictures of. */
+  readonly bodies: ReadonlySet<Body>;
+}
 
 /** Marks a colour that is no entry of the list, so that black differs from none. */
 export const FREE_COLOUR = 0x0100_0000;
 const KINDS: readonly string[] = ['body', 'colour', 'shape'];
-const FIGURES: readonly string[] = ['man', 'woman'] satisfies readonly Body[];
 
 type Fields = Readonly<Record<string, unknown>>;
 const wrong = (what: string): never => { throw new Error(`choices.json: ${what}`); };
@@ -41,8 +45,8 @@ function numbered<T extends { readonly number: number }>(all: readonly T[], what
   return known.size === all.length ? known : wrong(`a number of ${what} comes twice`);
 }
 
-/** Reads the list; fails if anything of a known kind is not as known. */
-export function readChoices(file: unknown): Choices {
+/** Reads the list; fails if anything of a known kind is not as known. `bodies` are those that there are pictures of. */
+export function readChoices(file: unknown, bodies: Iterable<Body>): Choices {
   const { version, options, peoples } = fields(file, 'the file');
   if (version !== 1) wrong(`version ${String(version)}`);
   const known = numbered(list(options, 'options').filter(({ kind }) => KINDS.includes(text(kind, 'a kind'))).map((option): Option => {
@@ -61,6 +65,7 @@ export function readChoices(file: unknown): Choices {
     };
   }), 'options');
   return {
+    bodies: new Set(bodies),
     options: known,
     peoples: numbered(list(peoples, 'peoples').map((people): People => {
       const name = text(people['name'], 'the name of a people');
@@ -92,9 +97,9 @@ export const optionOf = ({ options }: Choices, kind: Option['kind']): Option | u
 
 /** A body with its number, if the page has pictures of it. */
 interface Found { readonly number: number; readonly body: Body; readonly own: OwnBody['own'] }
-const found = (people: People | undefined, number: number | undefined): Found | undefined => {
+const found = (drawn: Choices['bodies'], people: People | undefined, number: number | undefined): Found | undefined => {
   const known = number === undefined ? undefined : people?.bodies.get(number);
-  return known && FIGURES.includes(known.figure) ? { number: number!, body: known.figure as Body, own: known.own } : undefined;
+  return known && drawn.has(known.figure) ? { number: number!, body: known.figure, own: known.own } : undefined;
 };
 /** Which body shows somebody: the chosen one, or else that of their animation. Nothing for whoever is none of the new people, whatever was chosen. */
 export function bodyFor(choices: Choices, animation: string, chosen?: Chosen): Found | undefined {
@@ -102,7 +107,7 @@ export function bodyFor(choices: Choices, animation: string, chosen?: Chosen): F
   if (!its) return undefined;
   const people = chosen && choices.peoples.get(chosen.people);
   const option = optionOf(choices, 'body');
-  return (people && option && found(people, valueOf(chosen, option.number))) ?? found(its, its.animations.get(animation));
+  return (people && option && found(choices.bodies, people, valueOf(chosen, option.number))) ?? found(choices.bodies, its, its.animations.get(animation));
 }
 
 /**

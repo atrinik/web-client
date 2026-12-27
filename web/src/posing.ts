@@ -36,6 +36,11 @@ export class Poses {
       try {
         // Other things can be shown than before.
         if (!sitter.dressed || sitter.version !== figures.version) [sitter.dressed, sitter.version] = [figures.wear('fine', figures.dressed('fine', figures.look(body, name, gear.chosen), gear, shoots)), figures.version];
+        // There is none, unless its files come later.
+        if (!sitter.dressed.wardrobe.library && sitter.dressed.wardrobe.failed) {
+          sitter.drawn = figures.version;
+          continue;
+        }
         const strip = sitter.dressed.figure.strip('idle', facing);
         // Until its own picture is there.
         if (strip?.facing !== facing) continue;
