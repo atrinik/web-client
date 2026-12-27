@@ -1100,6 +1100,7 @@ test('fog in a cave says nothing of what the player has not seen', () => {
     return Array.from({ length: 32 * 32 }, (_, at) => climes.isDry(0, at % 32, at >> 5));
   };
   assert.deepEqual(dry(true), dry(false));
+  assert.equal(dry(true)[10 * 32 + 20], false, 'or the squares of fog would change with each step');
   assert.equal(dry(true)[10 * 32 + 10], false, 'there is fog where the player is, under a roof too');
 });
 
