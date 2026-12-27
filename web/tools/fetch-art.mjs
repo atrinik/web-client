@@ -15,7 +15,9 @@ const out = join(import.meta.dirname, '../public/art');
 const directory = mkdtempSync(join(tmpdir(), 'atrinik-art-'));
 try {
   const archive = await archiveOf(`https://github.com/atrinik/content/releases/download/v${VERSION}/${name}.tar.gz`, SHA256, directory);
-  execFileSync('tar', ['-xzf', archive, `${name}/lib/atrinik.0`, `${name}/attribution`], { cwd: directory });
+  execFileSync('tar', ['-xzf', archive, ...['atrinik.0', 'archetypes', 'animations'].map((file) => `${name}/lib/${file}`), `${name}/attribution`], { cwd: directory });
+  // Before anything is packed: a new thing may hide people or not, and somebody has to say which.
+  execFileSync(process.execPath, [join(import.meta.dirname, 'standing.mjs'), join(directory, name, 'lib')], { stdio: 'inherit' });
   execFileSync(process.execPath, [join(import.meta.dirname, 'pack-art.mjs'), join(directory, name, 'lib/atrinik.0'), out], { stdio: 'inherit' });
   const attribution = join(directory, name, 'attribution');
   const files = readdirSync(attribution, { recursive: true, withFileTypes: true })

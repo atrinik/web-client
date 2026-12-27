@@ -6,7 +6,7 @@ import type { Outline, Sprite } from '../src/assets/art.ts';
 import { EDGE, outline, points } from '../src/assets/outline.ts';
 import { Cover } from '../src/world/cover.ts';
 import { AT_ONCE, Finds, type Drawn, type Screen } from '../src/world/finds.ts';
-import { HIDDEN } from '../src/world/look.ts';
+import { FOUND } from '../src/world/look.ts';
 import { tileKey, type MapObject, type MapState, type Tile } from '../src/world/map.ts';
 import { Scene, type Placed } from '../src/world/scene.ts';
 import { Mason } from '../src/world/walls.ts';
@@ -167,7 +167,7 @@ test('an outline is laid around a thing, comes and goes with it and cannot be po
   const [{ id }] = [...it.lying()] as [Placed];
   assert.deepEqual(it.stand(id), { foot: { x: 1.5, y: 1.5, height: 0 }, offset: [10 - 24, 0], width: 20, height: 20 });
   it.reveal(id, { outline: undefined });
-  assert.deepEqual([world.objects.size, world.get(id)!['showThrough']], [1, HIDDEN.thing], 'no outline yet');
+  assert.deepEqual([world.objects.size, world.get(id)!['showThrough']], [1, FOUND], 'no outline yet');
   it.reveal(id, { outline: line });
   it.reveal(id, { outline: line });
   assert.equal(world.objects.size, 2);
@@ -180,6 +180,26 @@ test('an outline is laid around a thing, comes and goes with it and cannot be po
   show([]);
   assert.ok([...world.objects.values()].every((each) => each['frame'].width === 20), 'no outline of what is gone');
   assert.equal([...it.lying()].length, 0);
+});
+
+test('small things hide nobody, except before something that was found', () => {
+  // Of what has no name in the table, only this layer is small.
+  const plant = object(ITEM);
+  const { it, world, show, line } = scene([object(ITEM + 1), plant]);
+  const small = [...world.objects.values()].find(({ rank }) => rank === ITEM)!['id'];
+  const [{ id }] = [...it.lying()].filter((one) => one.id !== small) as [Placed];
+  const hides = () => [...world.objects.values()].filter(({ rank, showThrough }) => rank === ITEM && !showThrough).map((each) => each['hides'] ?? true);
+  assert.deepEqual(hides(), [false]);
+  it.reveal(id, { outline: line });
+  assert.deepEqual(hides(), [true], 'or it would not show behind that');
+  const around = [...world.objects.values()].find((each) => each['showThrough'] === 1)!;
+  assert.equal(around['hides'], false, 'nor does the outline hide anybody');
+  // It is drawn anew, and the next look sees to it.
+  show([it.find(id)!.object, { ...plant, height: 1 }]);
+  it.reveal(id, { outline: line });
+  assert.deepEqual(hides(), [true]);
+  it.reveal(id, undefined);
+  assert.deepEqual(hides(), [false]);
 });
 
 test('an outline fits things that are drawn larger or beside their tile', () => {

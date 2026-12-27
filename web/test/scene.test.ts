@@ -4,11 +4,13 @@ import type { World } from '@seraphinastudios/tilewright-render';
 import { FakeWorld } from './fake-world.ts';
 import type { AnimationEntry } from '../src/assets/animations.ts';
 import { Cover, type Structure, type Structured } from '../src/world/cover.ts';
-import { HIDDEN, lamp, LIGHTING, serverLight } from '../src/world/look.ts';
+import { lamp, LIGHTING, serverLight } from '../src/world/look.ts';
 import { tileKey, type MapObject, type MapState, type MapUpdate, type Tile } from '../src/world/map.ts';
 import { Scene, type Sprites } from '../src/world/scene.ts';
 import type { Outline, Pieces, Sprite } from '../src/assets/art.ts';
 import { asShape, mason, MATERIALS } from './kinds-table.ts';
+import { FADE_MS } from '../src/world/fades.ts';
+import { LINES } from '../src/world/hidden.ts';
 import { Grid } from '../src/world/grid.ts';
 import { fixed } from '../src/world/sky.ts';
 import { Stage } from '../src/world/magic/stage.ts';
@@ -93,10 +95,64 @@ test('the frames of an animation hold still, however wide they are', () => {
   assert.deepEqual([pivot, offset, shadow !== undefined, contact !== undefined], [undefined, [0, 0], true, true]);
 });
 
-test('creatures show through what hides them, but doors do not', () => {
-  const { show, drawn } = start();
+test('creatures show as an outline behind what hides them, but doors do not', () => {
+  const { scene, show, drawn } = start();
   show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), object(WALL, 2), object(WALL + 7, 3, { door: true }), object(LIVING, 4)]) } }));
-  assert.deepEqual([1, 2, 3, 4].map((face) => drawn(face)[0]!['showThrough']), [undefined, undefined, undefined, HIDDEN.living]);
+  scene.frame(0);
+  assert.deepEqual([1, 2, 3, 4].map((face) => drawn(face)[0]!['hiddenLine']), [undefined, undefined, undefined, LINES.own]);
+});
+
+test('the outline tells who is an enemy, also when somebody becomes one', () => {
+  const { scene, show, drawn } = start();
+  const lines = () => [4, 5, 6, 7].map((face) => drawn(face)[0]?.['hiddenLine']);
+  const place = (friend: boolean) => state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), me]), '1,0': tile([object(LIVING, 4, { target: { id: 7, friend } })]), '2,0': tile([object(LIVING, 5, { target: { id: 8, friend: true } })]), '3,0': tile([object(LIVING, 6)]) } });
+  show(place(true));
+  scene.frame(0);
+  assert.deepEqual([...lines(), drawn(9)[0]!['hiddenLine']], [LINES.other, LINES.other, LINES.other, undefined, LINES.own]);
+  show(place(false), 10);
+  scene.frame(10);
+  assert.deepEqual(lines(), [LINES.enemy, LINES.other, LINES.other, undefined]);
+  // On the new server they are told of apart from the tiles, and nothing else about them has to change.
+  const wolf = { key: 1, who: 9, level: 0, x: 1, y: 0, object: object(LIVING, 7) };
+  for (const [canBeAttacked, line] of [[false, LINES.other], [true, LINES.enemy], [false, LINES.other]] as const) {
+    scene.frame(20, undefined, [{ ...wolf, ...(canBeAttacked && { canBeAttacked }) }]);
+    assert.equal(lines()[3], line);
+  }
+});
+
+test('only who is drawn has an outline: nobody out of sight, in a storey that is not shown or in remembered land', () => {
+  const { world, scene, show, drawn } = start();
+  const outlined = () => [...world.objects.values()].filter((each) => each['hiddenLine'] && each['alpha'] !== 0).map((each) => each['texture'].id).sort();
+  const rat = (face: number, id: number) => object(LIVING, face, { target: { id, friend: false } });
+  const house = (more: Tiles, upper: MapObject[] = [rat(5, 2)]) => state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), me]), ...more }, 1: { '0,0': tile([object(FLOOR, 1), ...upper]) } });
+  show(house({ '2,0': tile([object(FLOOR, 1), rat(4, 1)]) }));
+  scene.frame(0);
+  const shown = [...scene.shows(1) ? [5] : [], 4, 9].sort();
+  assert.deepEqual(outlined(), shown);
+  assert.equal(drawn(5).length, scene.shows(1) ? 1 : 0);
+  // What is remembered is walls and floors: the rat goes, and its outline fades with it.
+  show(house({ '2,0': tile([object(FLOOR, 1), object(WALL, 2)], { fog: true }) }), 1000);
+  scene.frame(1000 + FADE_MS / 2);
+  assert.deepEqual(drawn(4).map((each) => [each['alpha'], each['hiddenLine']]), [[0.5, LINES.enemy]], 'as it does itself');
+  scene.frame(1000 + FADE_MS);
+  assert.deepEqual([drawn(4).length, outlined()], [0, shown.filter((face) => face !== 4)]);
+  // The same for those who are told of apart from the tiles, who are nowhere where nothing is known.
+  const wolf = { key: 1, who: 9, level: 0, x: 2, y: 0, object: object(LIVING, 7) };
+  scene.frame(2000, undefined, [wolf, { ...wolf, key: 2, x: 9, object: object(LIVING, 8) }, { ...wolf, key: 3, level: 3, object: object(LIVING, 8) }]);
+  assert.deepEqual([drawn(7).length, drawn(8).length], [1, 0]);
+  scene.frame(2300, undefined, [wolf]);
+  scene.frame(2400, undefined, []);
+  scene.frame(2400 + FADE_MS / 2, undefined, []);
+  assert.ok(drawn(7).every((each) => each['alpha'] < 1));
+  scene.frame(2400 + FADE_MS, undefined, []);
+  assert.equal(drawn(7).length, 0);
+});
+
+test('lamps, plants and what lies about hide nobody, and walls and trees do', () => {
+  const { show, drawn } = start(new Set(), { 2: 'wall_stone_w.111', 3: 'lantern_black.101', 4: 'tree5.101', 5: 'plant3.101', 6: 'sword2.101', 7: 'picture1.u.101', 8: 'sail_reffed_e.101', 10: 'shelf3a.101' });
+  show(state(0, 0, { 0: Object.fromEntries([[WALL, 2], [WALL, 3], [WALL, 4], [ITEM2, 5], [ITEM, 6], [EFFECT, 7], [EFFECT, 8], [ITEM2, 10], [LIVING, 9]].map(([layer, face], at) => [`${at},0`, tile([object(FLOOR, 1), object(layer!, face!)])])) }));
+  assert.deepEqual([2, 4, 8, 10, 9].map((face) => drawn(face)[0]!['hides'] ?? true), [true, true, true, true, true]);
+  assert.deepEqual([3, 5, 6, 7].map((face) => drawn(face)[0]!['hides'] ?? true), [false, false, false, false]);
 });
 
 test('things on a bridge stand on the bridge', () => {

@@ -7,11 +7,13 @@ import { cornerOf, type Part } from '../assets/pieces.ts';
 import { EDGE } from '../assets/outline.ts';
 import { Buildings } from './buildings.ts';
 import type { Cover } from './cover.ts';
+import { hides } from './covers.ts';
 import type { Spot } from './overlay.ts';
 import { Fades } from './fades.ts';
 import { floorOf, floorsOf, footingOf, footingOfEnd, frontOf, groundOf, hasFloor, isDeck, SLOPE, topOf, type Footing } from './ground.ts';
 import type { Drawn, Stand } from './finds.ts';
-import { fogAround, HIDDEN, WATER } from './look.ts';
+import { Hidden, type Side } from './hidden.ts';
+import { fogAround, FOUND, WATER } from './look.ts';
 import { Lighting } from './light.ts';
 import type { At } from './magic/magic.ts';
 import { spellNamed, type Spell } from './magic/names.ts';
@@ -67,6 +69,8 @@ const HEAD = 34;
 const HANDS = 16;
 /** The part of a weapon, from the middle of the handle, that is still handle. */
 const HANDLE = 0.3;
+/** So many tiles before something that was found, small things can still hide it. */
+const REACH = 5;
 /** More art pixels than this from one frame to the next are a step, and no slope. */
 const STEP = 4;
 
@@ -213,6 +217,10 @@ export class Scene implements Drawn {
   readonly #hung = new Map<number, { readonly input: WorldObjectInput; text: string }>();
   readonly #actors = new Map<string, Actor>();
   readonly #figures = new Map<number, Drawing>();
+  /** Everybody, who shows as an outline behind things. */
+  readonly #hidden: Hidden;
+  /** The small things before something that was found, which count as covers for as long as it shows through them. */
+  readonly #before = new Map<number, readonly number[]>();
   /** When the figures were last drawn. After a pause, or in a new world, nobody saw who came and went. */
   #figured = -Infinity;
   /** Tiles with art still on its way. */
@@ -255,6 +263,7 @@ export class Scene implements Drawn {
   constructor(world: World, art: Sprites, animations: readonly AnimationEntry[], cover: Cover, mason: Mason, figures?: Figures) {
     this.#world = world;
     this.#fades = new Fades(world);
+    this.#hidden = new Hidden(world);
     this.#people = figures && new People(world, figures, animations);
     this.#art = art;
     this.#animations = animations;
@@ -401,7 +410,8 @@ export class Scene implements Drawn {
       this.#world.update(id, { showThrough: 0 });
       return this.#conceal(id);
     }
-    if (before === undefined) this.#world.update(id, { showThrough: HIDDEN.thing });
+    this.#uncover(id);
+    if (before === undefined) this.#world.update(id, { showThrough: FOUND });
     if (before || (before === 0 && !shown.outline)) return;
     const drawn = this.#world.get(id)!;
     const { face = 0, zoom, animated } = this.#placed.get(id)?.object ?? {};
@@ -412,13 +422,38 @@ export class Scene implements Drawn {
     this.#revealed.set(id, line);
     if (shown.outline) this.#world.put({
       id: line, level: drawn.level ?? 0, surface: drawn.surface ?? 0, tile: drawn.tile, anchor: 'standing', rank: drawn.rank!, subLayer: drawn.subLayer! + 1,
-      ...shown.outline.sprite, ...(pivot && { pivot: [pivot[0] + EDGE, pivot[1] + EDGE] }), z: drawn.z ?? 0, offset: drawn.offset ?? [0, 0], showThrough: 1, emissive: true, pickable: false,
+      ...shown.outline.sprite, ...(pivot && { pivot: [pivot[0] + EDGE, pivot[1] + EDGE] }), z: drawn.z ?? 0, offset: drawn.offset ?? [0, 0], showThrough: 1, hides: false, emissive: true, pickable: false,
       ...(drawn.footprint && { footprint: drawn.footprint }), ...(scale && { scale }), ...(drawn.rotation && { rotation: drawn.rotation }),
     });
   }
 
+  /** Lets something that was found show through the small things before it as well. They may have been drawn anew since the last time. */
+  #uncover(id: number): void {
+    const { level, x, y } = this.#placed.get(id)!;
+    const [small, last] = [[] as number[], this.#before.get(id)];
+    for (let dy = -1; dy <= REACH; dy += 1) for (let dx = -1; dx <= REACH; dx += 1) {
+      if (dx + dy < 0 || Math.abs(dx - dy) > 2) continue;
+      for (const main of this.#tiles.get(level)?.get(tileKey(x + dx, y + dy))?.values() ?? []) for (const each of [main, ...this.#upper.get(main) ?? []]) {
+        if (each === id) continue;
+        if (this.#world.get(each)?.hides === false) this.#world.update(each, { hides: undefined });
+        else if (!last?.includes(each)) continue;
+        small.push(each);
+      }
+    }
+    this.#shrink(id, small);
+    if (small.length > 0) this.#before.set(id, small);
+  }
+
+  /** Those before something that was found hide nobody again, except for `still`. */
+  #shrink(id: number, still: readonly number[] = []): void {
+    const before = this.#before.get(id) ?? [];
+    this.#before.delete(id);
+    for (const each of before) if (!still.includes(each) && this.#world.get(each) && ![...this.#before.values()].some((others) => others.includes(each))) this.#world.update(each, { hides: false });
+  }
+
   /** Takes an outline away. */
   #conceal(id: number): void {
+    this.#shrink(id);
     const line = this.#revealed.get(id);
     if (line) this.#world.remove(line);
     this.#revealed.delete(id);
@@ -745,13 +780,14 @@ export class Scene implements Drawn {
       // The height that is kept is that of the ground: where none is known, it is taken from there again.
       const { z, offset } = this.#stands(this.#along(figure, moves), tile, { up: up + height - ground + (flies ?? 0), lean }, object.align ?? 0);
       const looks = known !== undefined && before!.object === object && !known.waits;
+      const id = known?.id ?? this.#next++;
+      if (flies === undefined) this.#hidden.add(id, sideOf(figure.canBeAttacked === true));
       // The ground may also change under somebody who stands still.
       if (looks && !moves && !known.moves && known.height === height && known.z === z && known.surface === surface) {
         // Their health may be another.
         [known.at, known.figure] = [now, figure];
         continue;
       }
-      const id = known?.id ?? this.#next++;
       const place = { tile, level, surface, z, subLayer: depthOf(figure, tile), offset };
       let [waits, tall] = [false, known?.tall];
       if (!looks) {
@@ -807,6 +843,7 @@ export class Scene implements Drawn {
     }
     if (others) this.#others(others, now);
     this.#fades.frame(now);
+    this.#hidden.frame(zoom, [state.player.x, state.player.y]);
     this.#world.setRoundFog(fogAround(center, state.width, state.whole));
     return center;
   }
@@ -818,13 +855,14 @@ export class Scene implements Drawn {
     this.#weather?.clear();
     [this.#sky, this.#isStale] = ['', true];
     this.#fades.clear();
+    this.#hidden.clear();
     this.#lighting.clear();
     for (const level of this.#levels) {
       this.#world.setFog(level, null);
       if (level !== 0) this.#world.setLevel(level, null);
     }
     for (const [level, surfaces] of this.#surfaces) for (const surface of surfaces) this.#world.setSurface(level, surface, null);
-    for (const map of [this.#surfaces, this.#shadows, this.#tiles, this.#placed, this.#upper, this.#roofed, this.#rocky, this.#hung, this.#actors, this.#figures, this.#waiting, this.#ground, this.#lying, this.#revealed, this.#large]) map.clear();
+    for (const map of [this.#surfaces, this.#shadows, this.#tiles, this.#placed, this.#upper, this.#roofed, this.#rocky, this.#hung, this.#actors, this.#figures, this.#waiting, this.#ground, this.#lying, this.#revealed, this.#before, this.#large]) map.clear();
     this.#buildings.clear();
     this.#mason.materials?.forget();
     this.#levels.clear();
@@ -1280,6 +1318,7 @@ export class Scene implements Drawn {
       && !(drawn.scale || drawn.rotation || drawn.glow || drawn.showThrough || drawn.emissive || drawn.overhead)) this.#hung.set(id, { input: drawn, text: '' });
     const placed = { id, level, x: tileX(key), y: tileY(key), object };
     this.#placed.set(id, placed);
+    if (living) this.#hidden.add(id, who === 'self' ? 'own' : sideOf(object.target?.friend === false));
     if (drawn && drawn.anchor === 'standing' && isItem(object) && !object.exit) this.#lying.add(id);
     if (drawn && object.double && drawn.anchor === 'standing' && !living) {
       const upper = this.#next++;
@@ -1329,7 +1368,7 @@ export class Scene implements Drawn {
       : [0, 1].map((column) => ({ first: [column, 0], size: [1, 2] }));
     const pieces = this.#art.pieces(object.face, box, whole.pivot, parts);
     if (!pieces || pieces === 'loading') return pieces;
-    const { level, surface, rank, subLayer, alpha, emissive } = whole;
+    const { level, surface, rank, subLayer, alpha, emissive, hides } = whole;
     // Of the front one of some tiles, on which Tilewright puts what stands on them.
     const floor = (tile: readonly [number, number], size: readonly [number, number]) => this.#floor(level!, surface!, tileKey(...frontTile(tile, size))) ?? 0;
     return pieces.flatMap((piece, at) => {
@@ -1343,7 +1382,7 @@ export class Scene implements Drawn {
         ...(flat ? { rank: rank!, subLayer: subLayer! } : { rank: LayerKind.WALL, subLayer: subLayer! + 2 }),
         texture: piece.texture, frame: piece.frame, pivot: piece.pivot, ...(alpha !== undefined && { alpha }), ...(emissive && { emissive }),
       };
-      return [flat ? { ...input, anchor: 'ground' as const } : { ...input, anchor: 'standing' as const, footprint: size, underfoot: true, z: whole.z! + floor([x, y], box) - floor(tile, size), offset: whole.offset! }];
+      return [flat ? { ...input, anchor: 'ground' as const } : { ...input, ...(hides === false && { hides }), anchor: 'standing' as const, footprint: size, underfoot: true, z: whole.z! + floor([x, y], box) - floor(tile, size), offset: whole.offset! }];
     }).map((piece, at) => (at === 0 ? piece : { ...piece, id: this.#next++ }));
   }
 
@@ -1477,7 +1516,7 @@ export class Scene implements Drawn {
       ...(!flat && {
         z, offset: [right + (object.align ?? 0), down],
         ...(footprint && { footprint }),
-        ...(living && { showThrough: HIDDEN.living }),
+        ...(!hides(object, this.#art.name(frames[0]!)) && { hides: false }),
         ...(fine ? { scale: fine.scale } : zoom && { scale: zoom }),
         // The game counts degrees anticlockwise, and Tilewright clockwise.
         ...(object.rotate && { rotation: -object.rotate }),
@@ -1692,6 +1731,7 @@ const sizeOf = (zoom: MapObject['zoom']): readonly [number, number] | undefined 
   zoom?.map((percent) => (percent === 0 ? 1 : Math.min(MAXIMUM_SCALE, Math.abs(percent) / 100))) as [number, number] | undefined;
 /** The picture of an object, or the first of several. */
 const pictureOf = ({ frame, pivot, animation }: WorldObjectInput) => (frame ? { frame, pivot } : animation?.frames[0]);
+const sideOf = (isEnemy: boolean): Side => (isEnemy ? 'enemy' : 'other');
 const spotOf = (level: number, key: number, object: MapObject) => `${level} ${firstTile(key, object)}`;
 
 const hex = (color: string): [number, number, number] =>

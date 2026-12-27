@@ -13,8 +13,11 @@ function check(object: Any): void {
   // Pictures that stay together need all to name a pivot or none, so here every picture has one.
   for (const each of object['animation']?.frames ?? (object['texture'] ? [object] : [])) assert.ok(each.pivot?.length === 2 && each.pivot.every(Number.isFinite), `a picture without a pivot: ${each.pivot}`);
   for (const { frame } of object['glow'] ? object['animation']?.frames ?? [object] : []) assert.ok(object['glow'].radius <= Math.min(frame.width, frame.height), `a glow of ${object['glow'].radius} is wider than its picture: ${frame.width} by ${frame.height}`);
+  if (object['anchor'] === 'ground') assert.ok(!object['hiddenLine'] && object['hides'] !== false, 'only what stands takes a line or hides nobody');
+  assert.ok(object['hides'] === undefined || typeof object['hides'] === 'boolean', `hides must be true or false: ${object['hides']}`);
+  assert.ok(!(object['hiddenLine'] && object['showThrough']), 'an object takes a line or shows through, not both');
   if (!object['texture']) assert.equal(object['pivot'], undefined, 'only a texture takes a pivot');
-  if (object['faces'] || object['shapes']) for (const name of ['scale', 'rotation', 'glow', 'contact', 'showThrough']) assert.ok(!object[name], `faces take no ${name}`);
+  if (object['faces'] || object['shapes']) for (const name of ['scale', 'rotation', 'glow', 'contact', 'showThrough', 'hiddenLine']) assert.ok(!object[name], `faces take no ${name}`);
 }
 
 function checkEffect({ height = 0, level = 0, surface = 0, startMillis = 0, position = [] }: Any): void {
