@@ -22,9 +22,12 @@ export class Poses {
     return () => this.#sitters.delete(sitter);
   }
 
-  /** Draws one of those who wait for it, by way of the canvas of the renderer, which shows something else next. */
-  draw(renderer: TilewrightRenderer, figures: Figures, from: HTMLCanvasElement): void {
-    if (renderer.width < POSE.width || renderer.height < POSE.height) return;
+  /**
+   * Draws one of those who wait for it, by way of the canvas of the renderer, which shows something else next. Without one the picture is read back,
+   * since WebGPU leaves a canvas empty that is not in the page. The renderer can do nothing else until the promise for that is settled.
+   */
+  draw(renderer: TilewrightRenderer, figures: Figures, from?: HTMLCanvasElement): Promise<void> | undefined {
+    if (renderer.width < POSE.width || renderer.height < POSE.height) return undefined;
     for (const sitter of this.#sitters) {
       if (sitter.drawn === figures.version) continue;
       const { canvas, model: { body, name, gear, shoots }, facing } = sitter;
@@ -37,28 +40,39 @@ export class Poses {
         const { texture, frame, pivot } = strip.animation.frames[0]!;
         const [x, y] = [POSE.feet[0] - Math.round(pivot![0]), POSE.feet[1] - Math.round(pivot![1])];
         renderer.submit(renderer.scene({ clearColor: POSE.behind }).sprite({ id: 1, texture, frame: frame!, x, y, width: frame!.width, height: frame!.height, sampling: 'nearest' }));
+        const paint = (put: (context: CanvasRenderingContext2D) => void) => {
+          [canvas.width, canvas.height] = [POSE.width, POSE.height];
+          put(canvas.getContext('2d')!);
+        };
+        if (!from) {
+          sitter.drawn = figures.version;
+          return renderer.readFrame().then(({ rgba, width, height }) => {
+            // Somebody else may be asked for by now, on the same canvas.
+            if (this.#sitters.has(sitter)) paint((context) => context.putImageData(new ImageData(new Uint8ClampedArray(rgba), width, height), 0, 0));
+          });
+        }
         // The browser may leave a picture out, and then there is nothing to copy.
-        if (!renderer.render()) return;
-        [canvas.width, canvas.height] = [POSE.width, POSE.height];
-        canvas.getContext('2d')!.drawImage(from, 0, 0, POSE.width, POSE.height, 0, 0, POSE.width, POSE.height);
+        if (!renderer.render()) return undefined;
+        paint((context) => context.drawImage(from, 0, 0, POSE.width, POSE.height, 0, 0, POSE.width, POSE.height));
       } catch (error) {
         // The game goes on without it.
         console.warn('no picture for a window:', error);
       }
       sitter.drawn = figures.version;
-      return;
+      return undefined;
     }
+    return undefined;
   }
 }
 
-/** Draws people in windows while there is no game that could: on a small canvas of its own, which nobody sees. */
+/** Draws people in windows while there is no game that could: with a small renderer of its own, whose canvas nobody sees. */
 export class Studio {
   readonly #poses = new Poses();
-  #canvas: HTMLCanvasElement | undefined;
   #renderer: TilewrightRenderer | undefined;
   #figures: Figures | undefined;
   #ended = false;
   #frame = 0;
+  #isReading = false;
 
   readonly pose: NonNullable<WorldView['pose']> = (canvas, model, facing) => this.#poses.add(canvas, model, facing);
 
@@ -67,7 +81,7 @@ export class Studio {
     const renderer = await renderers.create(() => {
       const canvas = document.createElement('canvas');
       [canvas.width, canvas.height] = [POSE.width, POSE.height];
-      return (this.#canvas = canvas);
+      return canvas;
     }, backend);
     if (this.#ended) return renderer.destroy();
     this.#renderer = renderer;
@@ -78,15 +92,25 @@ export class Studio {
 
   readonly #draw = (): void => {
     this.#frame = requestAnimationFrame(this.#draw);
+    if (this.#isReading) return;
     try {
       // Nobody walks or fights here, so only what shows is loaded.
       this.#figures!.work('fine', true);
-      this.#poses.draw(this.#renderer!, this.#figures!, this.#canvas!);
+      const reading = this.#poses.draw(this.#renderer!, this.#figures!);
+      if (!reading) return;
+      this.#isReading = true;
+      reading.then(() => (this.#isReading = false), (error: unknown) => this.#fail(error));
     } catch (error) {
-      console.warn('no more pictures of people here:', error);
-      this.close();
+      this.#fail(error);
     }
   };
+
+  #fail(error: unknown): void {
+    // Whoever has closed it wants no more pictures.
+    if (this.#ended) return;
+    console.warn('no more pictures of people here:', error);
+    this.close();
+  }
 
   close(): void {
     this.#ended = true;
@@ -94,6 +118,6 @@ export class Studio {
     // A browser has only a few of these for a page, and the game needs one.
     this.#figures?.destroy();
     this.#renderer?.destroy();
-    this.#figures = this.#renderer = this.#canvas = undefined;
+    this.#figures = this.#renderer = undefined;
   }
 }
