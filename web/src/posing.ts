@@ -7,7 +7,10 @@ import { renderers, type Backend } from './renderer.ts';
 
 /** The size of a picture of somebody in a window, where the feet are in it, and what is behind them: neither dark nor bright things get lost on it. */
 const POSE = { width: 80, height: 104, feet: [40, 90], behind: [0.33, 0.36, 0.38, 1] } as const;
-interface Sitter { readonly canvas: HTMLCanvasElement; readonly model: Model; readonly facing: number; /** Hears what they really look like, which may lack a picture. */ readonly seen?: ((look: Look) => void) | undefined; dressed?: Worn; version?: number; /** What could be shown when it was drawn. */ drawn?: number }
+interface Sitter { readonly canvas: HTMLCanvasElement; readonly model: Model; readonly facing: number; /** Hears what they really look like, which may lack a picture. */ readonly seen?: ((look: Look) => void) | undefined; /** The last picture that they are to hear of. */ told?: object; dressed?: Worn; version?: number; /** What could be shown when it was drawn. */ drawn?: number }
+
+/** How long to wait before what is missing is asked for again. The library takes five seconds for that. */
+const AGAIN_MS = 5100;
 
 /** Whoever is to be drawn in a window, until that is done. */
 export class Poses {
@@ -51,7 +54,7 @@ export class Poses {
         const paint = (put: (context: CanvasRenderingContext2D) => void) => {
           [canvas.width, canvas.height] = [POSE.width, POSE.height];
           put(canvas.getContext('2d')!);
-          sitter.seen?.(look);
+          if (sitter.seen) void this.#tell(sitter, figures, look);
         };
         if (!from) {
           sitter.drawn = figures.version;
@@ -73,6 +76,26 @@ export class Poses {
       return undefined;
     }
     return undefined;
+  }
+
+  /** Tells what somebody looks like once it is known whether they can always look so: the picture shows them standing, and says nothing of what they fight in. */
+  async #tell(sitter: Sitter, figures: Figures, look: Look): Promise<void> {
+    const told = (sitter.told = {});
+    const isLast = () => this.#sitters.has(sitter) && sitter.told === told;
+    for (let isAgain = false; ; isAgain = true) {
+      const lacking = await figures.lacking('fine', look);
+      if (!lacking || !isLast()) return;
+      if (lacking.size === 0 && isAgain) {
+        // The picture may be without it.
+        delete sitter.dressed;
+        delete sitter.drawn;
+        return;
+      }
+      sitter.seen!({ ...look, parts: (look.parts ?? []).filter(({ shape }) => !lacking.has(shape)) });
+      if (lacking.size === 0) return;
+      await new Promise((done) => setTimeout(done, AGAIN_MS));
+      if (!isLast()) return;
+    }
   }
 }
 
