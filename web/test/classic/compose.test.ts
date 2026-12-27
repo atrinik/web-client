@@ -410,3 +410,20 @@ test('storeys stand on the ground of a whole map, also where that does not show 
   assert.equal(at(5, 5), undefined, 'the hall below does not show');
   assert.deepEqual(heights(), [100]);
 });
+
+test('what is told of roofs stays the same until the version is another', () => {
+  const plot = (x: number, sky = 1, open = true) => sheet({ x, cells: [cell([grass], open ? OPEN_ABOVE : ROOFED)], sky, name: `${sky}${open}` });
+  const { it, update, give } = world([plot(0)]);
+  const told = () => Array.from({ length: 400 }, (_, at) => it.stops(0, (at % 40) - 5, Math.floor(at / 40)) ?? 'nothing').join();
+  let last = [it.version, told()] as const;
+  const versions = new Set<number>();
+  const steps = [() => give([plot(0), plot(10)]), () => update([[5, 5, live([grass.object])]]), () => update([], { x: 8 }), () => give([plot(0), plot(10, 1, false)]), () => give([plot(10, 1, false), plot(20)]), () => update([], { x: 25 }), () => update([], { x: 5 }, true), () => give([plot(0)])];
+  for (const step of steps) {
+    step();
+    const now = [it.version, told()] as const;
+    if (now[0] === last[0]) assert.equal(now[1], last[1]);
+    else versions.add(now[0]);
+    last = now;
+  }
+  assert.ok(it.isFinal && versions.size >= 4);
+});

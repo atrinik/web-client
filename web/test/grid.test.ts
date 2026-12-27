@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Grid } from '../src/world/grid.ts';
+import { Grid, Sent } from '../src/world/grid.ts';
 import { tileKey, type Level, type MapState, type Tile } from '../src/world/map.ts';
 
 const grid = new Grid();
@@ -35,4 +35,22 @@ test('only marked tiles spread, and what is there stays', () => {
   const out = grid.spread(values, part, 1, from);
   const at = (x: number, y: number) => out[(y - part.origin[1]) * part.width + x - part.origin[0]];
   assert.deepEqual([at(99, 200), at(100, 200), at(101, 200), at(102, 200)], [0, 9, 3, 3]);
+});
+
+test('a single number that is another now is a change, wherever it is', () => {
+  const sent = new Sent();
+  for (const size of [1, 4, 7, 64]) {
+    const values = new Uint8Array(size);
+    assert.deepEqual([sent.changed(`${size}`, [1, null], values), sent.changed(`${size}`, [1, null], values.slice())], [true, false]);
+    for (let at = 0; at < size; at += 1) {
+      const next = values.slice();
+      next[at] = 1;
+      assert.deepEqual([sent.changed(`${size}`, [1, null], next), sent.changed(`${size}`, [1, null], values)], [true, true], `${at} of ${size}`);
+    }
+    assert.equal(sent.changed(`${size}`, [1, 0], values), true);
+    assert.equal(sent.changed(`${size}`, [1, 0], new Uint8Array(size + 4)), true);
+    // A part of something larger, which may begin anywhere.
+    for (const from of [0, 1, 4]) assert.equal(sent.changed(`${size}`, [1, 0], new Uint8Array(size + 9).subarray(from, from + size + 4)), false);
+    assert.equal(sent.changed(`${size}`, [1, 0], values), true, 'the same, but shorter');
+  }
 });

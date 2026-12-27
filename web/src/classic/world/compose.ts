@@ -97,6 +97,8 @@ export class Composer implements Structured {
   #resized = false;
   /** Counts the changes of the atlas. */
   version = 0;
+  /** An atlas never changes: whatever arrives makes a new one. */
+  readonly isFinal = true;
 
   /** Without an area it only hands on what the server shows. */
   constructor(area: Area | undefined) { this.#area = area; }
