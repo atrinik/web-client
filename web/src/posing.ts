@@ -1,13 +1,13 @@
 import type { TilewrightRenderer } from '@seraphinastudios/tilewright-render';
 import type { Pixels } from './assets/art.ts';
-import { Figures, type FigureFiles, type Worn } from './assets/figures.ts';
+import { Figures, type FigureFiles, type Look, type Worn } from './assets/figures.ts';
 import type { Model } from './play/dyeing.ts';
 import type { WorldView } from './play/play.ts';
 import { renderers, type Backend } from './renderer.ts';
 
 /** The size of a picture of somebody in a window, where the feet are in it, and what is behind them: neither dark nor bright things get lost on it. */
 const POSE = { width: 80, height: 104, feet: [40, 90], behind: [0.33, 0.36, 0.38, 1] } as const;
-interface Sitter { readonly canvas: HTMLCanvasElement; readonly model: Model; readonly facing: number; dressed?: Worn; version?: number; /** What could be shown when it was drawn. */ drawn?: number }
+interface Sitter { readonly canvas: HTMLCanvasElement; readonly model: Model; readonly facing: number; /** Hears what they really look like, which may lack a picture. */ readonly seen?: ((look: Look) => void) | undefined; dressed?: Worn; version?: number; /** What could be shown when it was drawn. */ drawn?: number }
 
 /** Whoever is to be drawn in a window, until that is done. */
 export class Poses {
@@ -18,8 +18,8 @@ export class Poses {
   isDone({ version }: Figures): boolean { return [...this.#sitters].every(({ drawn }) => drawn === version); }
 
   /** Draws somebody on a canvas, once their pictures are there. Returns what gives it up. */
-  add(canvas: HTMLCanvasElement, model: Model, facing: number): () => void {
-    const sitter: Sitter = { canvas, model, facing };
+  add(canvas: HTMLCanvasElement, model: Model, facing: number, seen?: (look: Look) => void): () => void {
+    const sitter: Sitter = { canvas, model, facing, seen };
     this.#sitters.add(sitter);
     return () => this.#sitters.delete(sitter);
   }
@@ -44,12 +44,14 @@ export class Poses {
         const strip = sitter.dressed.figure.strip('idle', facing);
         // Until its own picture is there.
         if (strip?.facing !== facing) continue;
+        const { look } = sitter.dressed;
         const { texture, frame, pivot } = strip.animation.frames[0]!;
         const [x, y] = [POSE.feet[0] - Math.round(pivot![0]), POSE.feet[1] - Math.round(pivot![1])];
         renderer.submit(renderer.scene({ clearColor: POSE.behind }).sprite({ id: 1, texture, frame: frame!, x, y, width: frame!.width, height: frame!.height, sampling: 'nearest' }));
         const paint = (put: (context: CanvasRenderingContext2D) => void) => {
           [canvas.width, canvas.height] = [POSE.width, POSE.height];
           put(canvas.getContext('2d')!);
+          sitter.seen?.(look);
         };
         if (!from) {
           sitter.drawn = figures.version;
@@ -92,8 +94,8 @@ export class Studio {
 
   constructor(hears: Hears, create: typeof renderers.create = (...how) => renderers.create(...how)) { [this.#hears, this.#create] = [hears, create]; }
 
-  readonly pose: NonNullable<WorldView['pose']> = (canvas, model, facing) => {
-    const end = this.#poses.add(canvas, model, facing);
+  readonly pose: NonNullable<WorldView['pose']> = (canvas, model, facing, seen) => {
+    const end = this.#poses.add(canvas, model, facing, seen);
     if (this.#rest !== undefined) this.#next();
     return end;
   };

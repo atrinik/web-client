@@ -1,3 +1,4 @@
+import type { Look } from '../assets/figures.ts';
 import type { ReadonlySignal, Signal } from '@preact/signals';
 import type { Moving } from '../controls.ts';
 import type { Message, Self } from '../server.ts';
@@ -30,8 +31,8 @@ export interface WorldView {
   effects: Amount;
   /** How much of the weather shows, and the part of their particles that all effects have. */
   weather: { readonly share: Share; readonly thinned: number };
-  /** Draws somebody on another canvas, once their pictures are there, facing 1 to 8. Returns what gives it up. Missing if there are no such pictures. */
-  readonly pose?: ((canvas: HTMLCanvasElement, model: Model, facing: number) => () => void) | undefined;
+  /** Draws somebody on another canvas, once their pictures are there, facing 1 to 8, and tells what they really look like, which may lack a picture. Returns what gives it up. Missing if there are no such pictures. */
+  readonly pose?: ((canvas: HTMLCanvasElement, model: Model, facing: number, drawn?: (look: Look) => void) => () => void) | undefined;
   stop(): void;
 }
 

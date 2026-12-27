@@ -3,6 +3,7 @@ import { PNG } from 'pngjs';
 import { TilewrightError, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
 import { Figures, type FigureFiles, type Outfits } from '../src/assets/figures.ts';
 import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
+import { readBuilds, type Build } from '../src/assets/builds.ts';
 import { readLooks } from '../src/assets/looks.ts';
 
 const SHAPES = ['hair', 'shirt', 'sleeves', 'trousers', 'boots', 'gloves', 'sword'];
@@ -69,6 +70,8 @@ export const CHOICES_FILE = {
     { number: 2, name: 'skin', kind: 'colour', free_colours: false, values: [{ number: 1, name: 'ivory', colour: '#f8dfd0' }, { number: 2, name: 'dark_brown', colour: '#4a3029' }] },
     { number: 3, name: 'hair_colour', kind: 'colour', free_colours: false, values: [{ number: 1, name: 'raven', colour: '#1c1f2b' }, { number: 2, name: 'crimson', colour: '#c4203a' }] },
     { number: 4, name: 'hair_style', kind: 'shape', coloured_by: 3, values: [{ number: 1, name: 'long', shape: 'hair_long' }, { number: 2, name: 'gloves', shape: 'gloves' }] },
+    { number: 8, name: 'beard', kind: 'shape', coloured_by: 9, values: [{ number: 1, name: 'full', shape: 'beard_full' }] },
+    { number: 9, name: 'beard_colour', kind: 'colour', free_colours: false, follows: 3, values: [{ number: 1, name: 'raven', colour: '#1c1f2b' }, { number: 2, name: 'crimson', colour: '#c4203a' }] },
     { number: 90, name: 'size', kind: 'size', values: 'whatever this is' },
   ],
   peoples: [
@@ -89,12 +92,23 @@ export const LOOKS_FILE = {
   },
 };
 export const COLOURS = { steel: 0x2000, iron: 0x2001, wood: 0x2002, silver: 0x2003, blue: 0x2004, gold: 0x2005, bronze: 0x2006, brown: 0x2007, white: 0x2008, linen: 0x2009 } as const;
+/** The same as in the content, which other clients read as well. */
+export const BODIES_FILE = {
+  version: 1,
+  bodies: {
+    man: { head: 33, sits: { lower: 11, first: [1, 2, 3], next: { 1: [3], 2: [3], 3: [1, 2] }, ways: { 1: [['sit_1', 0, 8]], 2: [['sit_2', 0, 8]], 3: [['sit_1', 0, 5], ['sit_1_3', 0, 3]] } } },
+    woman: { head: 32, sits: { lower: 10, first: [2, 4, 5, 6], next: { 2: [4, 5], 4: [2, 6], 5: [2], 6: [4] }, ways: { 2: [['sit_2', 0, 8]], 4: [['sit_2', 0, 7], ['turn_2_4', 1, 4]], 5: [['sit_2', 0, 7], ['turn_2_5', 1, 4]], 6: [['sit_2', 0, 7], ['turn_2_4', 1, 3], ['turn_4_6', 0, 4]] } } },
+  },
+};
+export const BUILDS = readBuilds(BODIES_FILE);
+/** Bodies that are built like the man. */
+export const likeMen = (...names: readonly string[]): ReadonlyMap<string, Build> => new Map([...BUILDS, ...names.map((name) => [name, BUILDS.get('man')!] as const)]);
 /** The files of bodies that are all there already. */
 export const bodiesOf = (files: Readonly<Record<string, BodyFile>>) => new Bodies(Object.keys(files), () => Promise.reject(new Error('not in this test')), Object.entries(files));
 const both = (body: string, runs: boolean): BodyFile => ({ fine: file(body, 2, runs), half: file(body, 1, runs) });
 export const BODY_FILES = { man: both('man', true), woman: both('woman', true) };
 const release = (runs: boolean): FigureFiles => ({
-  bodies: bodiesOf(runs ? BODY_FILES : { man: both('man', false), woman: both('woman', false) }), outfits: OUTFITS, looks: readLooks(LOOKS_FILE), base: 'http://test/figures/',
+  bodies: bodiesOf(runs ? BODY_FILES : { man: both('man', false), woman: both('woman', false) }), builds: BUILDS, outfits: OUTFITS, looks: readLooks(LOOKS_FILE), base: 'http://test/figures/',
 });
 /** `OLDER` is a release without pictures to run. */
 export const [FILES, OLDER] = [release(true), release(false)];
