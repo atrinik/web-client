@@ -581,6 +581,7 @@ test('whoever gets no picture for three seconds shows the old one, the own chara
   const olaf = [other(9, somebody('human_male', { name: 'Olaf' }))];
   show(place());
   await settle(olaf);
+  for (let i = 0; i < 60; i += 1) frame([]);
   // From now on nothing new can be made, as when the store is full.
   const before = composed.length;
   const state = figures.state().fine['man']!.bytes;
