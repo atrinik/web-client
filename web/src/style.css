@@ -256,6 +256,10 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .sitter { grid-template-columns: 1fr; margin: 0; }
 .sitter figure > div { width: 240px; }
 .trial .turn { flex-wrap: wrap; }
+/* The list of choices is long, and the figures stay in view above it. */
+.at-barber .mirror { position: sticky; top: -0.85rem; z-index: 1; padding: 0.5rem 0; background: #101317; }
+.at-barber .mirror figure > div { width: 110px; }
+.trade:has(.at-barber) { scroll-padding-top: 15rem; }
 /* The figure stays in sight beside the choices, or above them where there is no room. */
 .entrance:has(.making) { max-width: 54rem; padding-top: 6vh; }
 .making { grid-template-columns: 16rem minmax(0, 1fr); column-gap: 2rem; align-items: start; }

@@ -31,6 +31,7 @@
     "e2e:weather": "node e2e/weather.ts",
     "e2e:winter": "node e2e/winter.ts",
     "e2e:island": "node e2e/island.ts",
+    "e2e:looks": "node e2e/looks.ts",
     "pack-art": "node tools/pack-art.mjs",
     "fetch-figures": "node tools/fetch-figures.mjs",
     "fetch-items": "node tools/fetch-items.mjs",

@@ -48,7 +48,7 @@ function Tried({ play, library, trial, facing }: Around & { trial: Trial; facing
 function Looks({ play, looks, facing }: { play: Around['play']; looks: Choosing; facing: Signal<number> }) {
   if (!play.view?.pose || looks.choices.length === 0) return <p class="quiet">The pictures for this are not there. Load the page again and come back.</p>;
   return (
-    <div class="trial">
+    <div class="trial at-barber">
       <Mirror play={play} now={looks.now} then={looks.then} caption="Then" facing={facing}><Hat hat={looks.hat} /></Mirror>
       <Choices looks={looks} byName={() => 'as now'} />
       {looks.hasPicked && <button type="button" onClick={() => looks.reset()}>As I look now</button>}
