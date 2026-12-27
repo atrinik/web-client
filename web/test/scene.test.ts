@@ -2112,7 +2112,12 @@ function town() {
   }
   const count = [first!, second!].flatMap((tiles) => Object.values(tiles)).reduce((sum, { objects }) => sum + objects.size, 0);
   const levels: Record<number, Tiles> = { 0: below!, 1: first!, 2: second! };
-  const go = (stops: number, to: MapState, now: number, reset = false) => { cover.apply(over(stops), to); show(to, now, reset); };
+  /** An update between two frames. */
+  const go = (stops: number, to: MapState, now: number, reset = false) => {
+    if (!reset) scene.frame(now, undefined, []);
+    cover.apply(over(stops), to);
+    show(to, now, reset);
+  };
   /** All that is drawn, whatever its number, and also if it faded in. */
   const all = () => [...world.objects.values()].map(({ id: _, alpha = 1, shadow, ...rest }) => JSON.stringify({ ...rest, alpha, shadow: shadow && { strength: 1, ...shadow } })).sort();
   const upstairs = () => [...world.objects.values()].filter((each) => each['level'] > 0);
@@ -2229,37 +2234,170 @@ test('a storey that goes away while its things still wait never comes, unless it
   }
   assert.equal(new Set(upstairs().map(({ tile: at }) => `${at}`)).size, 19 * 19 - 9);
   go(0, outside, 4000);
+  assert.ok(upstairs().every((each) => each['level'] === 1), 'a new storey does not come all at once either');
   wait(scene, 4000, framesFor(count));
   const other = fresh(outside, 4000);
   for (const each of [scene, other.scene]) each.frame(4000 + FADE_MS);
   assert.deepEqual(all(), other.all());
 });
 
-test('nobody who appears while storeys come shows before the house in front of them is there', () => {
-  // Far away, so that their turn would come late.
-  const [x, y] = [-9, -9];
+test('nobody who appears while storeys come shows before the houses in front of them are there, however many appear', () => {
+  const places = Array.from({ length: 19 * 19 }, (_, at) => [at % 19 - 9, Math.floor(at / 19) - 9] as const).filter(([x, y]) => (x + y * 2) % 3 === 0 && (x !== 0 || y !== 0));
   for (const isApart of [false, true]) {
-    const { scene, levels, go, drawn, tiles } = town();
+    const { scene, levels, count, go, drawn, tiles } = town();
     const thief = object(LIVING, 50, { target: { id: 7, friend: false } });
     const outside = state(0, 0, levels);
     go(0, outside, 0);
     go(255, outside, 1000);
-    scene.frame(1000, undefined, []);
-    const there = isApart ? outside : state(0, 0, { ...levels, 0: { ...levels[0]!, [`${x},${y}`]: tile([object(FLOOR, 1, { height: 8 }), thief], { height: 8 }) } });
-    go(0, there, 1010);
-    // Roofs straight above and in front of them, as the view shows it.
-    const hiding = ['1 -8,-8', '1 -7,-7', '1 -7,-8', '2 -7,-7', '2 -6,-6', '2 -5,-6', '2 -4,-4'];
-    let frames = 0;
-    for (let now = 1026; now <= 1010 + FADE_MS; now += 16) {
-      scene.frame(now, undefined, isApart ? [{ key: 1, who: 7, level: 0, x, y, object: thief }] : []);
-      const [shown] = drawn(50);
-      if (!shown || shown['alpha'] === 0) continue;
-      if (frames === 0) assert.ok(!tiles().has('2 9,0') && !tiles().has('2 -9,9'), 'others are still to come');
-      frames += 1;
-      assert.deepEqual(hiding.filter((at) => !tiles().has(at)), [], `${isApart ? 'apart' : 'on a tile'}, at ${now}`);
+    const there = Object.fromEntries(places.map(([x, y], at) => [`${x},${y}`, tile([object(FLOOR, 1, { height: 8 }), object(LIVING, 50, { target: { id: 7 + at, friend: false } })], { height: 8 })]));
+    go(0, isApart ? outside : state(0, 0, { ...levels, 0: { ...levels[0]!, ...there } }), 1010);
+    // Roofs straight above and in front of somebody, as the view shows it. In the middle there is no house.
+    const hiding = (x: number, y: number) => [[1, 1, 1], [1, 2, 2], [1, 2, 1], [1, 4, 4], [2, 2, 2], [2, 3, 3], [2, 4, 3], [2, 5, 5]].map(([level, right, down]) => `${level} ${x + right!},${y + down!}`).filter((at) => Object.hasOwn(levels[Number(at[0])]!, at.slice(2)));
+    let isWaited = false;
+    for (let now = 1026; now <= 1010 + 16 * framesFor(count) + FADE_MS + 16; now += 16) {
+      scene.frame(now, undefined, isApart ? places.map(([x, y], key) => ({ key, who: 7 + key, level: 0, x, y, object: thief })) : []);
+      const come = tiles();
+      for (const { alpha, tile: [x, y] } of drawn(50) as unknown as { alpha: number; tile: [number, number] }[]) {
+        const missing = hiding(x, y).filter((at) => !come.has(at));
+        if (alpha === 0) isWaited = true;
+        else assert.deepEqual(missing, [], `${isApart ? 'apart' : 'on a tile'}, ${x},${y} at ${now}`);
+      }
     }
-    assert.ok(frames > 10);
+    assert.ok(isWaited);
+    assert.deepEqual(drawn(50).map((each) => each['alpha']), places.map(() => 1), 'in the end all show');
   }
+});
+
+test('storeys come although every frame has new land, and at few frames a second too', () => {
+  for (const [millis, most] of [[16, 2000], [125, 2000]] as const) {
+    const { scene, levels, count, go, show, upstairs, fresh } = town();
+    const outside = state(0, 0, levels);
+    go(0, outside, 0);
+    go(255, outside, 1000);
+    go(0, outside, 1010);
+    let now = 1010;
+    for (let step = 0; upstairs().length < count; step += 1) {
+      now += millis;
+      scene.frame(now, undefined, []);
+      if (now < 1100) assert.equal(upstairs().length, 0, 'at first they wait for a frame without');
+      assert.ok(now - 1010 <= most, `${upstairs().length} of ${count} after ${now - 1010} ms`);
+      show(state(0, 0, { ...levels, 0: { ...levels[0]!, '5,5': tile([object(WALL, 20 + step % 2)]) } }), now);
+    }
+    assert.equal(upstairs().length, fresh(outside, now).upstairs().length);
+  }
+});
+
+test('after a time without frames storeys are back at once, as nobody has seen them missing', () => {
+  const { scene, levels, count, go, upstairs, drawn, cover, show } = town();
+  const outside = state(0, 0, levels);
+  go(0, outside, 0);
+  go(255, outside, 1000);
+  scene.frame(1016, undefined, []);
+  cover.apply(over(0), outside);
+  show(outside, 5000);
+  scene.frame(5000, undefined, [{ key: 1, who: 7, level: 0, x: -9, y: -9, object: object(LIVING, 50) }]);
+  assert.deepEqual([drawn(50).length, upstairs().length], [1, count]);
+});
+
+test('whoever goes up while storeys come is there at once, with all around them', () => {
+  const { scene, levels, go, all, drawn, upstairs, fresh } = town();
+  const outside = state(0, 0, levels);
+  go(0, outside, 0);
+  go(255, outside, 1000);
+  go(0, outside, 1010);
+  scene.frame(1026);
+  scene.frame(1042);
+  assert.ok(upstairs().length > 0);
+  const { '8,3': _, ...second } = levels[2]!;
+  const up = state(8, 3, { 0: { ...levels[0]!, '0,0': levels[0]!['0,1']! }, 1: { ...levels[1]!, '8,3': tile([object(FLOOR, 1), me]) }, 2: second }, 1);
+  go(0, up, 1050);
+  assert.equal(drawn(9).length, 1);
+  const other = fresh(up, 1050);
+  for (const each of [scene, other.scene]) each.frame(4000);
+  assert.deepEqual(all(), other.all());
+});
+
+test('a new map while storeys come is there at once, and so is all with another ground', () => {
+  for (const [ground, isReset] of [[0, true], [1, false]] as const) {
+    const { scene, levels, count, go, upstairs } = town();
+    const outside = state(0, 0, levels);
+    go(0, { ...outside, ground: 0 }, 0);
+    go(255, { ...outside, ground: 0 }, 1000);
+    if (isReset) go(0, { ...outside, ground: 0 }, 1010);
+    go(0, { ...outside, ground }, 1020, isReset);
+    assert.equal(upstairs().length, count);
+    scene.frame(1020);
+    assert.equal(upstairs().length, count);
+  }
+});
+
+test('storeys wait for the light of a step too', () => {
+  const { scene, levels, go, upstairs } = town();
+  const outside = state(0, 0, levels);
+  go(0, outside, 0);
+  go(255, outside, 1000);
+  go(0, outside, 1010);
+  scene.frame(1026);
+  scene.frame(1042);
+  // New land outside the screen, so that its light comes a frame later.
+  const next = state(1, 0, { ...levels, 0: { ...levels[0]!, '0,0': levels[0]!['0,1']!, '1,0': levels[0]!['0,0']!, '10,9': levels[0]!['0,1']! } });
+  go(0, next, 1058);
+  const counts = [upstairs().length];
+  for (const now of [1074, 1090, 1106]) {
+    scene.frame(now);
+    counts.push(upstairs().length);
+  }
+  assert.deepEqual(counts.map((each) => each > counts[0]!), [false, false, false, true]);
+});
+
+test('pictures that arrive while storeys come bring none of them before its turn', () => {
+  const { scene, levels, go, missing, upstairs, tiles } = town();
+  const outside = state(0, 0, levels);
+  missing.add(2);
+  go(0, outside, 0);
+  go(255, outside, 1000);
+  go(0, outside, 1010);
+  // The walls of the first tiles wait for their picture too.
+  scene.frame(1026);
+  scene.frame(1042);
+  const [had, count] = [tiles(), upstairs().length];
+  assert.ok(count > 0);
+  missing.clear();
+  scene.refresh(1050);
+  assert.ok(upstairs().length > count);
+  assert.deepEqual(tiles(), had);
+});
+
+test('an effect upstairs starts with the tile it is on', () => {
+  const { world, scene, levels, count, go, tiles } = town();
+  const magic: Magic = { told() {}, lasting: () => [{ key: 'a', look: 'asleep', at: { level: 1, x: 6, y: 7 } }], happened: () => [] };
+  scene.stage = new Stage(world as unknown as World, (file) => ({ file, lengthMillis: 100, longestLifeMillis: 100 }) as never, magic);
+  scene.enchant('all', 0);
+  const outside = state(0, 0, levels);
+  go(0, outside, 0);
+  go(255, outside, 1000);
+  go(0, outside, 1010);
+  const seen = new Set<boolean>();
+  for (let i = 1; i <= framesFor(count); i += 1) {
+    scene.frame(1010 + i * 16);
+    scene.cast(1010 + i * 16, 1010 + i * 16);
+    const isThere = tiles().has('1 6,7');
+    assert.equal([...world.effects.values()].filter(({ end }) => end === undefined).length, Number(isThere), `frame ${i}`);
+    seen.add(isThere);
+  }
+  assert.equal(seen.size, 2);
+});
+
+test('ground that changes together with the roof over somebody upstairs lifts what stands there', () => {
+  const { show, drawn, cover } = start();
+  const upstairs = { '0,0': tile([object(FLOOR, 1), me]), '2,0': tile([object(WALL, 2)]) };
+  const next = (height: number) => { const ground = tile([object(FLOOR, 1, { height })], { height }); return state(0, 0, { 0: { '0,0': ground, '2,0': ground }, 1: upstairs }, 1); };
+  cover.apply(over(255), next(0));
+  show(next(0));
+  assert.equal(drawn(2)[0]!['z'], 0);
+  cover.apply(over(0), next(16));
+  show(next(16), 1000);
+  assert.equal(drawn(2)[0]!['z'], 16);
 });
 
 test('cave rock is shapes that meet, and can be found', () => {
