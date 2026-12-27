@@ -27,6 +27,8 @@ const [PATIENCE_MS, OWN_PATIENCE_MS] = [3000, 100];
 const PLAIN_MS = 500;
 /** Whoever has a body whose pictures are not there yet shows the old one after this. On a fast line nobody sees that. */
 const ABSENT_MS = 500;
+/** For how long the own character then stays in the old one at most, so that it changes only once. */
+const WHOLE_MS = 15_000;
 /** For how long others may show their last picture while the right one is not there yet. Most come in the next frame. */
 const LATE_MS = 150;
 /** Whoever is so many tiles away at once did not walk. Slow devices draw five frames a second, and people go more than a tile in between. */
@@ -317,8 +319,8 @@ export class People {
         continue;
       }
       let strip = this.#strip(person, clock, passed);
-      // Its body came late, and what it wears is only a moment behind. The old picture stays until all of it is there.
-      if (person === this.#own && person.tries.length > 0 && (person.shows === 'old' || (person.absent > 0 && person.waited < PLAIN_MS))) strip = undefined;
+      // Its body came late, and what it wears is only a moment behind. If the old picture shows by now, that stays until all of it is there.
+      if (person === this.#own && person.absent > 0 && person.tries.length > 0 && person.waited < (person.absent >= ABSENT_MS ? WHOLE_MS : PLAIN_MS)) strip = undefined;
       if (person !== this.#own) this.#help(person, passed, strip !== undefined);
       const posture = seats?.get(id);
       const sits = this.#sit(person, posture, clock, passed);

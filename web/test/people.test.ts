@@ -1760,9 +1760,11 @@ test('the own character does not vanish again when the place changes while its f
   scene.frame([]);
   scene.figures.opened = true;
   scene.show(ingrid(), true);
-  const shown = await film(scene, 0, 130, [], (frame) => {
-    if (frame === 50) scene.show({ ...ingrid(), generation: 2 } as MapState, true);
-    if (frame === 100) answers.get('woman')!.done(BODY_FILES.woman);
+  scene.rules.waits = (name) => name.includes('plate');
+  const shown = await film(scene, 0, 220, [], (frame) => {
+    if (frame === 50 || frame === 120) scene.show({ ...ingrid(), generation: frame } as MapState, true);
+    if (frame === 80) answers.get('woman')!.done(BODY_FILES.woman);
+    if (frame === 160) scene.rules.waits = () => false;
   });
   assert.deepEqual(shown.filter((each, at) => each !== 'nothing' || at === 0), ['nothing', 'old', '2 steel']);
 });
@@ -1820,4 +1822,17 @@ test('all bodies together have no more time in a frame than two', async (context
     first.add(given[0]![0]);
   }
   assert.equal(first.size, 6, 'each has its turn');
+});
+
+test('the own character does not stay in the old picture for something that never comes', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  const { files, answers } = arriving();
+  const scene = start(undefined, files(false));
+  scene.show(place());
+  scene.frame([]);
+  scene.figures.opened = true;
+  scene.show(place({ '0,0': somebody('human_female', { name: 'Ingrid', gear: STEEL }) }), true);
+  scene.rules.fails = (name) => name.includes('run');
+  const shown = await film(scene, 0, 1100, [], (frame) => { if (frame === 40) answers.get('woman')!.done(BODY_FILES.woman); });
+  assert.deepEqual([shown.slice(0, 2), shown.at(-1)!.startsWith('2 ')], [['nothing', 'old'], true], shown.join());
 });
