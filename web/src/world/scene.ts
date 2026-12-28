@@ -408,8 +408,9 @@ export class Scene implements Drawn {
   }
 
   *living(): Generator<Placed> {
-    for (const { id, figure } of this.#figures.values()) {
-      const placed = figure.canBeAttacked && this.#placed.get(id);
+    // Whoever lies dead can be opened, but whoever still fights comes first.
+    for (const isAlive of [true, false]) for (const { id, figure } of this.#figures.values()) {
+      const placed = (isAlive ? figure.canBeAttacked : figure.object.remains !== undefined) && this.#placed.get(id);
       if (placed) yield placed;
     }
   }

@@ -2239,11 +2239,13 @@ test('one that dies on its way falls where it was, and once it is out of the pic
 });
 
 test('what is left of a creature lies there as it fell: at once for whoever comes later, and as its old picture without files', async () => {
-  const { rat, seen, frame, settle, people, world, show } = await rats();
+  const { rat, seen, frame, settle, people, world, show, scene } = await rats();
   const left = { falls: true, remains: 77 };
   await settle([other(1, rat()), other(2, rat(left), 4, 4)]);
   const lying = () => people().at(-1)!['animation'].frames;
   assert.equal(lying().length, 1, 'it does not fall again');
+  frame([other(2, rat(left), 4, 4), { ...other(1, rat()), canBeAttacked: true }]);
+  assert.deepEqual([...scene.living()].map(({ object }) => object.falls ?? false), [false, true], 'behind a wall it can be clicked, too, after those who fight');
   assert.ok(isNew(people().at(-1)!));
   // Whoever dies in sight falls first, and is then that.
   const dead = rat(left);

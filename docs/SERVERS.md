@@ -197,7 +197,8 @@ Ones without a name, as on a server without the list, all look the same. The nam
 they stop nobody. They are slower, so the page learns the pace of each from its positions. Those that stand close
 together are pushed apart. The server does not say so, so the page tells it by the speed and by where they face, and they do not
 move their feet, unless they are pushed roughly ahead: that looks like a slow walk. How long each picture of an animation shows is not told either: it is half a second, as for nearly all creatures in the
-content. The page knows of a creature only while it is in sight. One that dies of a blow and has pictures of that falls and lies there for two seconds, only as a picture; its corpse can be opened at once, but shows after that.
+content. The page knows of a creature only while it is in sight. One that dies of a blow and has pictures of that falls and stays there: a corpse whose `animation` names such a creature is drawn as the creature itself (`falls` and `remains` of a `MapObject`), and a click on it opens it.
+Where the pictures do not come, it has the `image` of the corpse. A creature that leaves no such corpse lies there for two seconds, only as a picture.
 
 **Gear.** With `FEATURE_FIGURES` the server says what each player wears and in which state they are, also of the own character. `atrinik/gear.ts` makes `Gear` of it, which goes along
 with the `MapObject`, the same object for as long as nothing changes, and `world/people.ts` draws it. Of the own character that counts instead of the inventory, so everybody sees the same. Without the feature
