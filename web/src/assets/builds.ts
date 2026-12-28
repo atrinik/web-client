@@ -6,20 +6,26 @@ export interface Sits {
   readonly lower: number;
   /** The poses to begin with. */
   readonly first: readonly number[];
-  /** Those that a change can lead to, for which there are pictures. */
+  /** Those that a change can lead to, for which there are pictures; none if somebody stays in it. */
   readonly next: Readonly<Record<number, readonly number[]>>;
   /** The way down to a pose, and backwards up again: actions with their first picture and the one after the last. */
   readonly ways: Readonly<Record<number, readonly (readonly [action: string, from: number, to: number])[]>>;
 }
 /** What the pictures of a body do not say themselves. */
-export interface Build { /** How high the head is above the feet, in art pixels, whatever is on it. */ readonly head: number; readonly sits: Sits }
+export interface Build {
+  /** How high the head is above the feet, in art pixels, whatever is on it. */
+  readonly head: number;
+  /** How far its steps go, as a share of those of an adult. */
+  readonly step: number;
+  readonly sits: Sits;
+}
 
 function record(value: unknown, what: string): Readonly<Record<string, unknown>> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`${what} is no object`);
   return value as Record<string, unknown>;
 }
-function list(value: unknown, what: string): readonly unknown[] {
-  if (!Array.isArray(value) || value.length === 0) throw new Error(`${what} is no list with something in it`);
+function list(value: unknown, what: string, least = 1): readonly unknown[] {
+  if (!Array.isArray(value) || value.length < least) throw new Error(`${what} is no list with something in it`);
   return value;
 }
 function count(value: unknown, what: string): number {
@@ -32,13 +38,14 @@ export function readBuilds(file: unknown): ReadonlyMap<Body, Build> {
   const { version, bodies } = record(file, 'the list of bodies');
   if (version !== 1) throw new Error(`bodies of version ${String(version)}`);
   return new Map(Object.entries(record(bodies, 'bodies')).map(([body, build]) => {
-    const { head, sits } = record(build, body);
+    const { head, step = 1, sits } = record(build, body);
+    if (typeof step !== 'number' || !(step > 0 && step < 10)) throw new Error(`step of ${body} is no share`);
     const { lower, first, next, ways } = record(sits, `how ${body} sits`);
     const [allNext, allWays] = [record(next, `the changes of ${body}`), record(ways, `the ways of ${body}`)];
     const known: Sits = {
       lower: count(lower, `lower of ${body}`),
       first: list(first, `first of ${body}`).map((pose) => count(pose, `a pose of ${body}`)),
-      next: Object.fromEntries(Object.entries(allNext).map(([pose, others]) => [pose, list(others, `what follows ${pose} of ${body}`).map((other) => count(other, `a pose of ${body}`))])),
+      next: Object.fromEntries(Object.entries(allNext).map(([pose, others]) => [pose, list(others, `what follows ${pose} of ${body}`, 0).map((other) => count(other, `a pose of ${body}`))])),
       ways: Object.fromEntries(Object.entries(allWays).map(([pose, way]) => [pose, list(way, `the way to ${pose} of ${body}`).map((part) => {
         const [action, from, to] = list(part, `a part of the way to ${pose} of ${body}`);
         if (typeof action !== 'string') throw new Error(`the way to ${pose} of ${body} has no action`);
@@ -49,6 +56,6 @@ export function readBuilds(file: unknown): ReadonlyMap<Body, Build> {
     };
     // Whoever gets into a pose has to get there and on from it.
     for (const pose of [...known.first, ...Object.values(known.next).flat()]) if (!known.next[pose] || !known.ways[pose]) throw new Error(`${body} has no way to pose ${pose}, or from it`);
-    return [body, { head: count(head, `head of ${body}`), sits: known }];
+    return [body, { head: count(head, `head of ${body}`), step, sits: known }];
   }));
 }

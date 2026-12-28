@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { doneOf, mix, newCourse, numberOf, poseAt, restAt, wayTo, type Posture } from '../src/world/poses.ts';
-import { BUILDS } from './fake-figures.ts';
+import { BUILDS, YOUNG } from './fake-figures.ts';
 
 const MAN: Readonly<Record<string, number>> = { sit_1: 8, sit_1_3: 3, sit_2: 8, turn_1_3: 4, turn_3_2: 6, rest_1: 4, rest_2: 4, rest_3: 4, sit: 8, rest: 4 };
 const WOMAN: Readonly<Record<string, number>> = { sit_2: 8, turn_2_4: 4, turn_2_5: 4, turn_4_6: 4, rest_2: 4, rest_4: 4, rest_5: 4, rest_6: 4, sit: 8, rest: 4 };
@@ -82,4 +82,10 @@ test('a change takes as long as it has pictures', () => {
   };
   assert.deepEqual([lasts('man', '2 to 3', have('man')), lasts('man', '3 to 1', have('man')), lasts('woman', '2 to 5', have('woman'))], [36, 24, 24]);
   assert.equal(lasts('man', '2 to 3', () => undefined), 0, 'without pictures it is over at once');
+});
+
+test('whoever knows one way to sit stays in it', () => {
+  const only = YOUNG.builds.get('child')!.sits;
+  const has = (action: string) => ({ sit_2: 8, rest_2: 4 })[action];
+  for (const after of [0, 1000, 100_000]) assert.deepEqual([poseAt(only, posture('Roy', after), has).is, restAt(only, posture('Roy', after), has)[0]], [2, 'rest_2']);
 });

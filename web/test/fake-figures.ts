@@ -4,6 +4,7 @@ import { TilewrightError, type TilewrightRenderer } from '@seraphinastudios/tile
 import { Figures, type FigureFiles, type Outfits } from '../src/assets/figures.ts';
 import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
 import { readBuilds, type Build } from '../src/assets/builds.ts';
+import { readFixed } from '../src/assets/fixed.ts';
 import { readLooks } from '../src/assets/looks.ts';
 
 const SHAPES = ['hair', 'shirt', 'sleeves', 'trousers', 'boots', 'gloves', 'sword'];
@@ -25,8 +26,8 @@ export const WOMAN_SITS: Readonly<Record<string, number>> = SITTING_ACTIONS.woma
 export const [FEET_AT, WIDTH] = [40, 14];
 
 /** A figure file with a small box for each piece. Like the real ones, it has one sheet for what everybody needs, one for fights and, in the newer ones, one to run; and the same for each thing that is only worn. */
-function file(body: string, pixels: number, runs: boolean, sits?: Readonly<Record<string, number>>) {
-  const actions: (readonly [string, readonly [count: number, sheet: string]])[] = sits ? Object.entries(sits).map(([action, count]) => [action, [count, 'sit']]) : Object.entries(ACTIONS).filter(([action]) => runs || action !== 'run');
+function file(body: string, pixels: number, runs: boolean, sits?: Readonly<Record<string, number>>, fights = true) {
+  const actions: (readonly [string, readonly [count: number, sheet: string]])[] = sits ? Object.entries(sits).map(([action, count]) => [action, [count, 'sit']]) : Object.entries(ACTIONS).filter(([action]) => (runs || action !== 'run') && (fights || action !== 'strike'));
   const sheets = sits ? ['sit'] : ['move', 'fight', ...(runs ? ['run'] : [])];
   const all = ['', ...Object.keys(WORN).map((name) => `${name}.`)].flatMap((owner) => sheets.map((name) => owner + name));
   /** Where the axe and the bow are, to the right of the feet and up, in half pixels of the world. Behind the body when somebody looks away; nowhere in the last picture of a blow. */
@@ -51,7 +52,8 @@ function file(body: string, pixels: number, runs: boolean, sits?: Readonly<Recor
 }
 
 type Frame = [sheet: number, ...number[]];
-type Whole = Readonly<Record<string, unknown>> & { readonly sheets: readonly object[]; readonly shapes: Readonly<Record<string, { readonly place: string; readonly art: { readonly person: { readonly frames: Readonly<Record<string, readonly (readonly (Frame | null)[])[]>> } } }>> };
+type Drawn = { readonly frames: Readonly<Record<string, readonly (readonly (Frame | null)[])[]>> };
+type Whole = Readonly<Record<string, unknown>> & { readonly bodies: Readonly<Record<string, { readonly art: Drawn }>>; readonly sheets: readonly object[]; readonly shapes: Readonly<Record<string, { readonly place: string; readonly art: { readonly person: Drawn } }>> };
 /** The files with some of the pieces, by their names. */
 const PARTS = new Map<string, object>();
 /** The same file with each thing that is only worn in a file of its own, as the content splits the real ones. */
@@ -59,8 +61,8 @@ export function split(whole: object): object {
   // Pieces may share an object here, which a file cannot.
   const { sheets, shapes, ...rest } = JSON.parse(JSON.stringify(whole)) as Whole;
   /** Some of the pieces with the sheets that they are on. */
-  const only = (names: readonly string[]) => {
-    const frames = names.flatMap((name) => Object.values(shapes[name]!.art.person.frames).flat(2)).filter((frame) => frame !== null);
+  const only = (names: readonly string[], bodies: readonly { readonly art: Drawn }[] = []) => {
+    const frames = [...bodies.map(({ art }) => art), ...names.map((name) => shapes[name]!.art.person)].flatMap(({ frames }) => Object.values(frames).flat(2)).filter((frame) => frame !== null);
     // The body is on the first sheets, which belong to the plain things as well.
     const used = [...new Set(frames.map(([sheet]) => sheet))].sort((a, b) => a - b);
     for (const frame of frames) frame[0] = used.indexOf(frame[0]);
@@ -74,7 +76,7 @@ export function split(whole: object): object {
     PARTS.set(file, { format: 'tilewright.figure-part/1', pixels, frame, feet, ...only(names) });
     return [name, { file, shapes: Object.fromEntries(names.map((each) => [each, shapes[each]!.place])) }];
   });
-  return { ...rest, ...only(Object.keys(shapes).filter(isPlain)), parts: Object.fromEntries(parts) };
+  return { ...rest, ...only(Object.keys(shapes).filter(isPlain), Object.values(rest.bodies)), parts: Object.fromEntries(parts) };
 }
 export const splitBoth = ({ fine, half }: BodyFile): BodyFile => ({ fine: split(fine as object), half: split(half as object) }) as BodyFile;
 
@@ -166,6 +168,37 @@ export const SITTING: FigureFiles = { ...FILES, sitting: async (size, body) => f
 export const SPLIT: FigureFiles = { ...FILES, bodies: bodiesOf({ man: splitBoth(BODY_FILES.man), woman: splitBoth(BODY_FILES.woman) }), sitting: async (size, body) => split(file(body, size === 'fine' ? 2 : 1, true, sittingOf(body))) };
 /** The same, but the small ones know only one pose. */
 export const OLD_AND_NEW: FigureFiles = { ...FILES, sitting: async (size, body) => file(body, size === 'fine' ? 2 : 1, true, size === 'fine' ? sittingOf(body) : { sit: 8, rest: 4 }) };
+
+/** Two children and a teen who always look the same. As in the real files, several bodies share them, and all hair is in files of its own. */
+export const PEOPLE_FILE = {
+  version: 1,
+  people: {
+    childm2: { figure: 'child', body: 'child_shirt', skin: 'fair', hair: 'hair_coils', hair_colour: 'hair10', clothes: ['dye1', 'dye2', 'dye3'] },
+    childf1: { figure: 'child', body: 'child_dress', skin: 'dark', hair: 'hair_braid', hair_colour: 'hair50', clothes: ['dye4', 'dye5', 'dye6'] },
+    teen_helena: { figure: 'teen', body: 'teen_dress', skin: 'dark', hair: 'hair_braid', hair_colour: 'hair51', clothes: ['dye7', 'dye8', 'dye9'], image: 'man.1' },
+  },
+};
+const ONE_WAY = { lower: 8, first: [2], next: { 2: [] }, ways: { 2: [['sit_2', 0, 8]] } };
+export const YOUNG_BODIES_FILE = { version: 1, bodies: { ...BODIES_FILE.bodies, child: { head: 24, step: 0.5, sits: ONE_WAY }, teen: { head: 29, step: 0.88, sits: ONE_WAY } } };
+export const NAMED_OUTFITS: Outfits = { ...OUTFITS, skins: OUTFITS.skins.map((skin, at) => ({ ...skin, name: ['pale', 'fair', 'tan', 'olive', 'brown', 'dark'][at]! })) };
+function youngFile(name: string, pixels: number, sits?: Readonly<Record<string, number>>): object {
+  const { bodies, shapes, places, ...rest } = file(name, pixels, true, sits, false);
+  const body = { ...bodies[name]!, areas: ['leather', 'cloth', 'cloth', 'cloth'] };
+  const hair = shapes['hair'] as { readonly art: object };
+  return split({
+    ...rest, places: places.filter((place) => place.name === 'hair').map(({ name }) => ({ name })),
+    bodies: { [`${name}_shirt`]: body, [`${name}_dress`]: body },
+    shapes: { hair_coils: { ...hair, place: 'hair' }, hair_braid: { ...hair, place: 'hair' } },
+  });
+}
+const youngBoth = (name: string): BodyFile => ({ fine: youngFile(name, 2), half: youngFile(name, 1) });
+export const YOUNG: FigureFiles = (() => {
+  const builds = readBuilds(YOUNG_BODIES_FILE);
+  return {
+    ...FILES, builds, outfits: NAMED_OUTFITS, fixed: readFixed(PEOPLE_FILE, NAMED_OUTFITS, builds), bodies: bodiesOf({ ...BODY_FILES, child: youngBoth('child'), teen: youngBoth('teen') }),
+    sitting: async (size, body) => (body === 'child' || body === 'teen' ? youngFile(body, size === 'fine' ? 2 : 1, { sit_2: 8, rest_2: 4, sit: 8, rest: 4 }) : file(body, size === 'fine' ? 2 : 1, true, sittingOf(body))),
+  };
+})();
 
 const png = new PNG({ width: 10, height: 4 });
 png.data.fill(255);
