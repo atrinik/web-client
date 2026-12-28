@@ -914,6 +914,20 @@ test('whoever stands still looks where the last enemy was, and not where they wa
   assert.deepEqual([west, own()], [8, 8]);
 });
 
+test('whoever stands turns to where they shoot, unless they strike somebody', () => {
+  const { world, around } = yard([0, 0]);
+  const own = () => { world.own(around.now); world.fill(); return tile(world, 0, world.state!.player.x, world.state!.player.y)!.objects.get(LayerKind.LIVING)!.animated!.direction; };
+  const { x, y } = world.walk.spot;
+  world.see(comesTo(9, x / 1024 + 6, y / 1024));
+  const looks = [];
+  for (const at of [{ facing: 0 }, { id: 9 }, { id: 5 }]) { world.aims(at); looks.push(own()); }
+  assert.deepEqual(looks, [2, 4, 4], 'north, then east to somebody far away, and nowhere for nobody');
+  Object.assign(world.player!, { foe: 9 });
+  world.see(comesTo(9, x / 1024 + 1, y / 1024));
+  world.aims({ facing: 0 });
+  assert.equal(own(), 4);
+});
+
 test('health and names of those in sight are known, and a picture tells whose it is', () => {
   const { world, around } = yard([0, 0]);
   let told = 0;

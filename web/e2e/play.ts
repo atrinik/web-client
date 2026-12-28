@@ -344,6 +344,15 @@ try {
   await effects.getByRole('button', { name: 'slowness' }).waitFor({ state: 'detached', timeout: 15_000 });
   ok('effects come with their time and go, and a spell starts the cooldown');
 
+  // A key that shoots or casts names nobody and nothing that a click there would not.
+  for (const [x, y] of [[300, 200], [640, 150], [900, 260], [420, 420], [760, 330], [700, 500]] as const) {
+    await page.mouse.move(x, y);
+    const [pointed, clicked] = await page.evaluate(([x, y]) => {
+      const { game } = window.atrinik;
+      return [game.pointed()?.placed, game.pick(x, y).placed].map((one) => one && [one.id, one.level, one.x, one.y]);
+    }, [x, y] as const);
+    assert.deepEqual(pointed, clicked);
+  }
   // Of two presses in a row the second comes too early and does nothing. The town allows no harmful magic.
   await command(page, '/create spell_minor_healing');
   await page.keyboard.press('k');

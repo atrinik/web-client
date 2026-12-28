@@ -588,11 +588,20 @@ export class World implements WorldSource, Outside {
 
   /** Where the player's character looks to see whom it strikes. The server turns only one that stands. */
   get #toFoe(): number | undefined {
-    const foe = this.player?.foe;
-    const at = foe === undefined ? undefined : this.#others.get(foe)?.at;
+    return this.#towards(this.player?.foe, FACING);
+  }
+
+  #towards(id: number | undefined, most = Infinity): number | undefined {
+    const at = id === undefined ? undefined : this.#others.get(id)?.at;
     const { level, x, y } = this.walk.spot;
-    if (!at || at.level !== level || (at.x === x && at.y === y) || Math.hypot(at.x - x, at.y - y) > FACING * UNITS_PER_TILE) return undefined;
+    if (!at || at.level !== level || (at.x === x && at.y === y) || Math.hypot(at.x - x, at.y - y) > most * UNITS_PER_TILE) return undefined;
     return facingOf(at.x - x, at.y - y);
+  }
+
+  /** The player shoots or casts in a direction, or at somebody. Whoever stands and strikes nobody turns there; the server does not say so. */
+  aims(at: { readonly facing: number } | { readonly id: number }): void {
+    const facing = 'id' in at ? this.#towards(at.id) : at.facing;
+    if (facing !== undefined && this.walk.idle && this.#toFoe === undefined) this.#turn(facing, false);
   }
 
   /** Makes the steps that are due. */

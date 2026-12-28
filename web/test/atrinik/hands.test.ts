@@ -17,9 +17,10 @@ function start(more: Init = {}) {
   const [asked, refused, done]: [Handled[], string[], string[]] = [[], [], []];
   const around = { now: 1000, enemy: undefined as { id: number; isTold: boolean } | undefined, facing: 64, mana: 10, someone: undefined as Being | undefined, pointed: 200 as number | undefined };
   const chosen: number[] = [];
+  const turned: unknown[] = [];
   const carried = new Map<number, { item: Item; thing: Thing }>();
   const hands = new Hands({
-    now: () => around.now, ask: (message) => asked.push(message), get enemy() { return around.enemy; }, means: () => ({ someone: around.someone, facing: around.pointed }), choose: (id) => chosen.push(id), get facing() { return around.facing; }, get mana() { return around.mana; },
+    now: () => around.now, ask: (message) => asked.push(message), get enemy() { return around.enemy; }, means: () => ({ someone: around.someone, facing: around.pointed }), choose: (id) => chosen.push(id), turn: (at) => turned.push('id' in at ? `to ${at.id}` : at.facing), get facing() { return around.facing; }, get mana() { return around.mana; },
     skills: [{ id: 1, name: 'wizardry', image: '', level: 3, growth: { gained: 1, needed: 2 } }],
     carried: (id) => carried.get(id), worn: (place) => [...carried.values()].map(({ item }) => item).find(({ worn }) => worn === place),
     face: (image) => image.length, refuse: (text) => refused.push(text),
@@ -30,7 +31,7 @@ function start(more: Init = {}) {
     carried.set(id, { thing, item: { id, name, count, worn, group: ItemGroup.MAGIC, use: ItemUse.OTHER } as unknown as Item });
   };
   tell({ ...FIRST, ...more });
-  return { hands, chosen, asked, refused, done, around, tell, have, carried, take: () => asked.splice(0) };
+  return { hands, chosen, turned, asked, refused, done, around, tell, have, carried, take: () => asked.splice(0) };
 }
 const cast = (hands: Hands, name: string) => hands.lists('spells')[0]!.crafts.find((one) => one.name === name)!.use();
 const spell = (id: number, at: object) => ({ case: 'cast', value: { spell: id, at } });
@@ -55,7 +56,7 @@ test('shots and spells go to the enemy that was chosen, and else ahead; whom a h
 });
 
 test('what the player points at comes before the target', () => {
-  const { hands, take, around, chosen } = start({ quickSlots: [{ slot: 2, what: { case: 'spell', value: 2 } }] });
+  const { hands, take, around, chosen, turned } = start({ quickSlots: [{ slot: 2, what: { case: 'spell', value: 2 } }] });
   const enemy = { id: 5, canBeAttacked: true, isCreature: true } as Being;
   const act = (someone: Being | undefined, run: () => void) => {
     around.someone = someone;
@@ -73,6 +74,7 @@ test('what the player points at comes before the target', () => {
   assert.deepEqual(act(enemy, () => hands.press(1, {})), spell(2, { case: undefined }));
   assert.deepEqual(act({ id: 6, isCreature: false } as Being, () => hands.press(1, {})), spell(2, thing(6)));
   assert.deepEqual(act({ id: 6, isCreature: false } as Being, () => hands.shoot({})), shot(direction(200)), 'nobody shoots at a friend');
+  assert.deepEqual(turned.splice(0), [200, 'to 5', 'to 7', 'to 5', 'to 6', 200], 'the character turns there, but not to help itself');
   around.pointed = undefined;
   assert.deepEqual(act(undefined, () => hands.shoot({})), shot({ case: undefined }), 'right beside the character there is no direction');
 });

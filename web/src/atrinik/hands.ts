@@ -26,6 +26,8 @@ export interface Reach {
   means(at: Pointed): { readonly someone: Being | undefined; readonly facing: number | undefined };
   /** Makes somebody the target, if the character fights nobody. */
   choose(id: number): void;
+  /** The character turns there to shoot or cast. */
+  turn(at: { readonly facing: number } | { readonly id: number }): void;
   /** Where the character looks, as the server counts it. */
   readonly facing: number;
   readonly mana: number;
@@ -142,6 +144,10 @@ export class Hands implements Shooting, QuickSlots, Crafts {
   #act(action: Action, pointed?: Pointed): void {
     if (this.#asked || isEarly(this.cooldown.value, this.#reach.now(), action.case === 'shoot' ? DRAWN_MS : 0)) return;
     const at = this.#aim(action, pointed);
+    const { enemy } = this.#reach;
+    if (at.case === 'direction') this.#reach.turn({ facing: at.value });
+    else if (at.case === 'thing') this.#reach.turn({ id: at.value });
+    else if (action.case === 'shoot' && enemy) this.#reach.turn(enemy);
     this.#asked = { request: this.#reach.ask(action.case === 'cast' ? { case: 'cast', value: { spell: action.spell, at } } : { case: 'shoot', value: { at } }), action };
   }
 
