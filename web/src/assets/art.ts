@@ -53,8 +53,8 @@ export type Pieces = readonly (Sprite & Piece | undefined)[];
 export interface Pixels { readonly width: number; readonly height: number; readonly rgba: Uint8Array | Uint8ClampedArray }
 
 export interface ArtSource {
-  /** An atlas of the packed art. */
-  atlas(file: string): Promise<Pixels>;
+  /** An atlas of the packed art, and then its pixels, which take a moment to read. */
+  atlas(file: string): Promise<() => Pixels>;
   /** A part of an atlas, for faces that have no file of their own. */
   cut?(file: string, x: number, y: number, width: number, height: number): Promise<Pixels>;
   /** A face's file from the server. */
@@ -65,12 +65,20 @@ export interface ArtSource {
   upload(id: number, pixels: Pixels): TextureHandle;
   /** Learns the colours of what is loaded. */
   readonly colors?: Colors;
+  /** Ends with the world, and nothing is uploaded any more. */
+  readonly signal?: AbortSignal;
 }
 
 /** What it takes to find a face behind something: its outline, which reaches `EDGE` beyond it, and some of its pixels. */
 export interface Outline { readonly sprite: Sprite; readonly points: readonly (readonly [number, number])[] }
 
 type Entry = Sprite | 'loading' | 'missing';
+/** The pixels of an atlas, and when somebody last asked for them. */
+interface Atlas { readonly pixels: Promise<Pixels>; usedAt: number }
+/** So long an unused atlas stays in memory: 4 MiB each. */
+const REST_MS = 5000;
+/** So long the page reads atlases and cuts out faces before it lets the world go on. */
+const WORK_MS = 4;
 /** The textures of outlines, by the numbers of their faces from here. */
 const OUTLINES = 200_000;
 /** The textures of larger pictures cut into pieces, likewise. */
@@ -87,7 +95,8 @@ function part({ width, rgba }: Pixels, left: number, top: number, wide: number, 
 
 /**
  * Finds the art of the server's faces: in the packed atlases if they hold the
- * same file, and from the server otherwise.
+ * same file, and from the server otherwise. Each face has a texture of its own:
+ * what is in sight uses few faces of nearly every atlas.
  */
 export class Art {
   readonly #faces: readonly FaceEntry[];
@@ -97,23 +106,27 @@ export class Art {
   readonly #sprites = new Map<number, Entry>();
   readonly #outlines = new Map<number, Outline | undefined>();
   readonly #pieces = new Map<number, Pieces | 'loading' | 'missing'>();
-  readonly #atlases = new Map<number, Promise<TextureHandle>>();
-  readonly #uploaded = new Map<number, TextureHandle>();
-  /** The pixels of atlases without room, for the faces that are needed of them. */
-  readonly #refused = new Map<number, Pixels>();
+  /** The atlases in memory. Those that are missing stay here. */
+  readonly #atlases = new Map<number, Atlas>();
+  /** The atlases whose colours are known. */
+  readonly #colored = new Set<number>();
+  /** Atlases to be read, and faces to be cut out of them. */
+  readonly #turns: (() => void)[] = [];
+  readonly #rest: number;
   /** What to forget before faces without room are asked for again. */
   readonly #late = new Set<() => void>();
-  /** Faces that came by themselves, because the atlases lack them or found no room. */
+  /** Faces that came from the server because the atlases lack them. */
   fetched = 0;
   /** How many faces are on their way. */
   pending = 0;
 
-  /** `ready` is called when faces asked for before have arrived. */
-  constructor(faces: readonly FaceEntry[], index: ArtIndex, source: ArtSource, ready: () => void) {
+  /** `ready` is called when faces asked for before have arrived. An atlas leaves the memory when nobody took a face out of it for `rest` milliseconds. */
+  constructor(faces: readonly FaceEntry[], index: ArtIndex, source: ArtSource, ready: () => void, rest = REST_MS) {
     this.#faces = faces;
     this.#index = index;
     this.#source = source;
     this.#ready = ready;
+    this.#rest = rest;
   }
 
   /** A face's name, for what is chosen by it, such as water. */
@@ -129,13 +142,6 @@ export class Art {
     if (entry === undefined) {
       this.#sprites.set(face, 'missing');
       return undefined;
-    }
-    const packed = entry.item ? undefined : packedPlace(this.#index, entry);
-    const texture = packed && this.#uploaded.get(packed[1]);
-    if (packed && texture) {
-      const sprite = { texture, frame: { x: packed[2], y: packed[3], width: packed[4], height: packed[5] } };
-      this.#sprites.set(face, sprite);
-      return sprite;
     }
     this.#sprites.set(face, 'loading');
     this.pending += 1;
@@ -187,25 +193,43 @@ export class Art {
     }
     const packed = packedPlace(this.#index, entry);
     if (packed !== undefined) {
-      const [, atlas, x, y, width, height] = packed;
+      const [, atlas, ...place] = packed;
+      let pixels: Pixels | undefined;
       try {
-        return { texture: await this.#atlas(atlas), frame: { x, y, width, height } };
+        pixels = await this.#atlas(atlas);
       } catch (error) {
-        // The face alone is smaller.
-        if (error instanceof NoRoom) return this.#alone(face, entry).catch(() => { throw error; });
         console.warn('an atlas is missing; asking the server instead:', error);
       }
+      if (pixels) return this.#inTurn(() => this.#alone(face, part(pixels, ...place)));
     }
-    return this.#alone(face, entry);
-  }
-
-  async #alone(face: number, entry: FaceEntry): Promise<Sprite> {
     const pixels = await this.#file(face, entry);
     this.fetched += 1;
     this.#source.colors?.face(face, pixels);
-    const texture = this.#source.upload(1_000 + face, pixels);
-    return { texture, frame: { x: 0, y: 0, width: pixels.width, height: pixels.height } };
+    return this.#alone(face, pixels);
   }
+
+  #alone(face: number, pixels: Pixels): Sprite {
+    return { texture: this.#source.upload(1_000 + face, pixels), frame: { x: 0, y: 0, width: pixels.width, height: pixels.height } };
+  }
+
+  /** Does something soon. A new place needs many atlases and hundreds of faces at once, and the world is to move on meanwhile. */
+  #inTurn<Type>(work: () => Type): Promise<Type> {
+    return new Promise((done, fail) => {
+      this.#turns.push(() => {
+        try { done(work()); } catch (error) { fail(error); }
+      });
+      if (this.#turns.length === 1) setTimeout(this.#work);
+    });
+  }
+
+  readonly #work = (): void => {
+    if (this.#source.signal?.aborted) this.#turns.length = 0;
+    for (const since = performance.now(); this.#turns.length > 0 && performance.now() - since < WORK_MS;) {
+      this.#turns[0]!();
+      this.#turns.shift();
+    }
+    if (this.#turns.length > 0) setTimeout(this.#work);
+  };
 
   /** The outline of a face; undefined until it is there. Its pixels are asked for again, since those of the atlases are not kept. */
   outline(face: number): Outline | undefined {
@@ -249,8 +273,6 @@ export class Art {
 
   async #file(face: number, entry: FaceEntry): Promise<Pixels> {
     const place = packedPlace(this.#index, entry);
-    const refused = place && !entry.item && this.#refused.get(place[1]);
-    if (refused) return part(refused, place[2], place[3], place[4], place[5]);
     const packed = entry.size === 0 && place;
     if (entry.item) try {
       return await this.#source.item!(ITEMS + entry.item.full.file);
@@ -266,23 +288,28 @@ export class Art {
     return this.#source.decode(png);
   }
 
-  #atlas(number: number): Promise<TextureHandle> {
+  #atlas(number: number): Promise<Pixels> {
     let atlas = this.#atlases.get(number);
     if (atlas === undefined) {
       const entry = this.#index.atlases[number];
-      atlas = entry === undefined
-        ? Promise.reject(new Error(`no atlas ${number}`))
-        : Promise.resolve(this.#refused.get(number) ?? this.#source.atlas(entry.file)).then((pixels) => {
-          this.#refused.set(number, pixels);
-          const texture = this.#source.upload(1 + number, pixels);
-          this.#refused.delete(number);
-          this.#uploaded.set(number, texture);
-          this.#source.colors?.atlas(entry.file, pixels);
-          return texture;
-        });
-      atlas.catch((error: unknown) => { if (error instanceof NoRoom) this.#late.add(() => this.#atlases.delete(number)); });
-      this.#atlases.set(number, atlas);
+      const pixels = entry === undefined ? Promise.reject(new Error(`no atlas ${number}`)) : this.#source.atlas(entry.file).then((read) => this.#inTurn(() => {
+        const found = read();
+        if (!this.#colored.has(number)) this.#source.colors?.atlas(entry.file, found);
+        this.#colored.add(number);
+        return found;
+      }));
+      this.#atlases.set(number, atlas = { pixels, usedAt: 0 });
+      pixels.then(() => this.#leave(number), () => {});
     }
-    return atlas;
+    atlas.usedAt = performance.now();
+    return atlas.pixels;
+  }
+
+  /** Lets an atlas go when it was not used for a while. The browser still has its file. */
+  #leave(number: number): void {
+    setTimeout(() => {
+      if (performance.now() - this.#atlases.get(number)!.usedAt < this.#rest) this.#leave(number);
+      else this.#atlases.delete(number);
+    }, this.#rest);
   }
 }

@@ -3,7 +3,7 @@ import { Art, type Pixels } from './assets/art.ts';
 import { Figures, type FigureFiles } from './assets/figures.ts';
 import { Materials } from './assets/materials.ts';
 import { Store } from './assets/store.ts';
-import { decode } from './assets/pixels.ts';
+import { decode, unpack } from './assets/pixels.ts';
 import { ART, type Library } from './assets/library.ts';
 import { BOW_MS, partsOf, type Gear } from './assets/looks.ts';
 import { Controls, type Moving, type Target } from './controls.ts';
@@ -232,7 +232,7 @@ export class Game implements WorldView {
       return response.blob();
     };
     const art: Art = new Art(faces, index, {
-      atlas: async (file) => decode(await atlas(file)),
+      atlas: async (file) => unpack(await atlas(file)),
       // The browser has kept the file.
       cut: async (file, ...place) => decode(await atlas(file), place),
       face: (number) => client.face(number),
@@ -244,6 +244,7 @@ export class Game implements WorldView {
       decode: (png) => decode(new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' })),
       upload,
       colors,
+      signal: this.#abort.signal,
     }, arrived);
     this.#art = art;
     const materials = this.#materials = new Materials(kinds?.pictures ?? {}, async (file) => {
