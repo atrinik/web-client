@@ -159,8 +159,9 @@ const over = (value: number, whole: number) => ((value % whole) + whole) % whole
 export class Mason {
   readonly #upload: (id: number, pixels: Pixels) => TextureHandle;
   readonly #textures = new Map<string, TextureHandle>();
-  /** What shows where a texture found no room, and for which version of the materials that was. With the next one all is made anew. */
-  #plain: TextureHandle | undefined;
+  /** What shows where a texture found no room. */
+  readonly #plain: TextureHandle | undefined;
+  /** For which version of the materials that was. With the next one all is made anew. */
   readonly #refused = new Map<string, number>();
   readonly #sheets = new Map<string, ReadonlyMap<string, Art>>();
   readonly #holes = new Map<string, OpeningInput>();
@@ -170,8 +171,9 @@ export class Mason {
   readonly kinds: Kinds | undefined;
   readonly materials: Materials | undefined;
 
-  constructor(upload: (id: number, pixels: Pixels) => TextureHandle, kinds?: Kinds, materials?: Materials) {
+  constructor(upload: (id: number, pixels: Pixels) => TextureHandle, kinds?: Kinds, materials?: Materials, plain?: TextureHandle) {
     this.#upload = upload;
+    this.#plain = plain;
     this.kinds = kinds;
     this.materials = materials;
   }
@@ -319,23 +321,23 @@ export class Mason {
     if (!south && !east) box(back, back, 1, 1, [0, 1]);
   }
 
+  get #version(): number { return this.materials?.version ?? 0; }
+
   /** What was made under a name, or makes it. */
   texture(name: string, make: () => Pixels): TextureHandle {
     const known = this.#textures.get(name);
     if (known !== undefined) return known;
-    const { version } = this.materials ?? { version: 0 };
-    if (this.#refused.get(name) !== version || !this.#plain) try {
+    if (this.#plain && this.#refused.get(name) === this.#version) return this.#plain;
+    try {
       const texture = this.#upload(TEXTURES + this.#textures.size, make());
       this.#textures.set(name, texture);
       this.#refused.delete(name);
       return texture;
     } catch (error) {
-      if (!(error instanceof NoRoom)) throw error;
-      this.#refused.set(name, version);
-      this.#plain ??= this.#upload(TEXTURES - 1, { width: 4, height: 4, rgba: new Uint8ClampedArray(64).map((_, at) => (at % 4 === 3 ? 255 : 110)) });
-      console.warn(`no room for ${name}:`, error);
+      if (!(error instanceof NoRoom && this.#plain)) throw error;
+      this.#refused.set(name, this.#version);
+      return this.#plain;
     }
-    return this.#plain!;
   }
 
   #found({ material, drawn }: Make): Found {
@@ -358,6 +360,8 @@ export class Mason {
     const key = this.#key(make);
     let sheet = this.#sheets.get(key);
     if (sheet === undefined) {
+      // Its pictures take long to make, and each face asks for them.
+      if (this.#plain && this.#refused.get(`wall ${key}`) === this.#version) return { texture: this.#plain };
       const { pixels } = this.#found(make);
       const own = make.cap === 'own';
       const cap = own ? undefined : this.materials?.get(make.cap);

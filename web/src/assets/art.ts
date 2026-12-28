@@ -103,7 +103,7 @@ export class Art {
   readonly #refused = new Map<number, Pixels>();
   /** What to forget before faces without room are asked for again. */
   readonly #late = new Set<() => void>();
-  /** Faces that came from the server because the atlases lack them. */
+  /** Faces that came by themselves, because the atlases lack them or found no room. */
   fetched = 0;
   /** How many faces are on their way. */
   pending = 0;
@@ -144,8 +144,10 @@ export class Art {
       (error: unknown) => {
         // One without room may have some later, so it still is on its way.
         if (error instanceof NoRoom) this.#late.add(() => this.#sprites.delete(face));
-        else this.#sprites.set(face, 'missing');
-        console.warn(`no art for ${entry.name}:`, error);
+        else {
+          this.#sprites.set(face, 'missing');
+          console.warn(`no art for ${entry.name}:`, error);
+        }
       },
     ).finally(() => {
       this.pending -= 1;
@@ -178,7 +180,9 @@ export class Art {
         const [fine, small] = await Promise.all([load(FINE, full, 2), load(HALF, half, 1)]);
         return { ...fine, half: small };
       } catch (error) {
-        console.warn(`the older picture of ${entry.name} stays:`, error);
+        // It is asked for again when its tile is next drawn.
+        if (error instanceof NoRoom) this.#late.add(() => this.#sprites.delete(face));
+        else console.warn(`the older picture of ${entry.name} stays:`, error);
       }
     }
     const packed = packedPlace(this.#index, entry);
@@ -215,7 +219,7 @@ export class Art {
       this.#outlines.set(face, { sprite: { texture, frame: { x: 0, y: 0, width: line.width, height: line.height } }, points: points(pixels) });
     }).catch((error: unknown) => {
       if (error instanceof NoRoom) this.#late.add(() => this.#outlines.delete(face));
-      console.warn(`no outline for ${entry.name}:`, error);
+      else console.warn(`no outline for ${entry.name}:`, error);
     });
     return undefined;
   }
@@ -235,7 +239,7 @@ export class Art {
     }).catch((error: unknown) => {
       this.#pieces.set(face, 'missing');
       if (error instanceof NoRoom) this.#late.add(() => this.#pieces.delete(face));
-      console.warn(`${entry.name} stays in one piece:`, error);
+      else console.warn(`${entry.name} stays in one piece:`, error);
     }).finally(() => {
       this.pending -= 1;
       this.#ready();
