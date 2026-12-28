@@ -19,7 +19,7 @@ const AGAIN_MS = 1000;
 export interface RegionMap extends Region { readonly picture: ImageBitmap }
 
 /** A face as a part of an image file, for use in a page. */
-export interface Picture { readonly url: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+export interface Picture { readonly url: string; /** One of the new pictures of items. */ readonly isNew?: boolean; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 
 /** Loads an image file into the page, which then has it for good. A browser may ask for a mere link again, after a deployment took the file away. */
 async function own(url: string): Promise<string> {
@@ -110,7 +110,7 @@ export class Library {
 
   /** A face for the page, or one of the new pictures of items at half its size; undefined while it is on its way or if there is none. */
   picture(face: number, small = false): Picture | undefined {
-    const key = small ? -face : face;
+    const key = small ? -1 - face : face;
     if (this.#pictures.has(key)) {
       const known = this.#pictures.get(key);
       if (known === undefined) void this.#arrived.value;
@@ -118,8 +118,11 @@ export class Library {
     }
     const entry = this.faces[face];
     if (entry === undefined) return undefined;
-    const item = small ? entry.item?.half : entry.item?.full;
-    const packed = item ? [0, 0, 0, 0, item.width, item.height] as const : packedPlace(this.index, entry);
+    const older = packedPlace(this.index, entry);
+    const listed = small ? entry.item?.half : entry.item?.full;
+    // If the file of a new picture does not come, an older one stays.
+    const item = listed && older && this.#atlas(ITEMS + listed.file).gone ? undefined : listed;
+    const packed = item ? [0, 0, 0, 0, item.width, item.height] as const : older;
     const file = item ? ITEMS + item.file : packed && this.index.atlases[packed[1]] && ART + this.index.atlases[packed[1]]!.file;
     const atlas = packed && file !== undefined ? this.#atlas(file) : undefined;
     // There is no server to ask for these.
@@ -129,7 +132,7 @@ export class Library {
         void this.#arrived.value;
         return undefined;
       }
-      const picture = { url: atlas.url, x: packed[2], y: packed[3], width: packed[4], height: packed[5] };
+      const picture = { url: atlas.url, x: packed[2], y: packed[3], width: packed[4], height: packed[5], ...(item && { isNew: true }) };
       this.#pictures.set(key, picture);
       return picture;
     }

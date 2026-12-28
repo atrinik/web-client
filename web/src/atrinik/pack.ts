@@ -38,8 +38,8 @@ export class Pack {
     const faces: FaceEntry[] = [
       { name: '', size: 0, crc: 0 }, ...[BLOCK, SLAB].map((png) => ({ name: 'missing', size: png.length, crc: assetCrc(png) })),
       ...Object.entries(index.faces).map(([name, [crc]]) => ({ name, size: 0, crc })),
-      // These take the place of older ones with the same name.
-      ...Object.entries(items.pictures).map(([name, item]) => ({ name, size: 0, crc: 0, item })),
+      // These take the place of older ones with the same name, which are there if a file does not come.
+      ...Object.entries(items.pictures).map(([name, item]) => ({ name, size: 0, crc: (Object.hasOwn(index.faces, name) && index.faces[name]?.[0]) || 0, item })),
     ];
     const numbers = new Map(faces.map(({ name }, number) => [name, number]));
     const entries: AnimationEntry[] = [{ name: '', facings: 1, faces: [] }];
@@ -69,6 +69,9 @@ export class Pack {
     const other = item?.inBag ?? (Object.hasOwn(this.#bags, name) ? this.#bags[name] : undefined);
     return (other === undefined ? undefined : this.library.number(other)) ?? face;
   }
+
+  /** The number of what a window shows for a picture. */
+  icon(name: string): number { return this.inBag(this.face(name, false)); }
 
   animation(name: string): number | undefined { return this.#animations.get(name); }
 

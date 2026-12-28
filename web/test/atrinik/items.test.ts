@@ -29,6 +29,7 @@ test('an old item shows its new picture, and another one in a bag', async () => 
   assert.equal(file(inBag('crown.101')), 'crown_bag.png');
   assert.equal(file(face('barrel2.101')), undefined, 'a barrel on the map stays');
   assert.equal(file(inBag('barrel2.101')), 'keg.png');
+  assert.equal(file(library.number('barrel2.101')!), undefined);
   assert.equal(inBag('wand.101'), face('wand.101'), 'what has no new picture stays');
 });
 
