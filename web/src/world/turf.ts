@@ -313,7 +313,7 @@ export class Turf {
       return front >= 0 && front < BEFORE && Math.abs(plant.x - plant.y - left + top) < BESIDE;
     })));
     if (plants.length === 0) return bare;
-    return { text: `${ground} ${grows} ${tall?.corners} ${turned} ${place} ${slope}`, make: () => [...lay(), ...plants.map((plant) => this.#plant(level, surface, x, y, plant, slope, detail))] };
+    return { text: `${ground} ${grows} ${turned} ${place} ${slope} ${plants.map((plant) => [plant.x, plant.y])}`, make: () => [...lay(), ...plants.map((plant) => this.#plant(level, surface, x, y, plant, slope, detail))] };
   }
 
   /** How much higher than the front corner of a tile the ground is at its rear, right and left one; nothing if it is level. */
@@ -367,6 +367,9 @@ export class Turf {
   /** The picture for an edge: it goes round the floors of its soil, or where none is near by what the edges around it show. */
   #edge(tiles: ReadonlyMap<number, Tile>, x: number, y: number, surface: number, name: string): number | undefined {
     const { soils, corners } = edgeAs(name)!;
+    const own = tiles.get(tileKey(x, y))!.objects.get(surface * SUB_LAYERS + LayerKind.FLOOR);
+    // On its own soil there is no edge to see, and it would hide what grows there.
+    if (own && soils.includes(this.#floorOf(own)?.soil ?? '')) return undefined;
     let floor: Floor | undefined;
     let way = 0;
     CORNERS.forEach(([right, left], corner) => {

@@ -280,7 +280,7 @@ test('a bunch shows the plants that the ground shows at its tile', () => {
 
 const object = (layer: number, face: number, more: Partial<MapObject> = {}): MapObject => ({ layer, face, flags: 0, ...more });
 const { FLOOR, FLOOR_MASK, ITEM, WALL } = LayerKind;
-const NAMES = ['', ...FLOORS, 'water.1', 'grassd_m1.101', 'grass_thick_m2.101', 'bridge.1', 'rail.1'];
+const NAMES = ['', ...FLOORS, 'water.1', 'grassd_m1.101', 'grass_thick_m2.101', 'grass_thick_m8.101', 'bridge.1', 'rail.1'];
 const face = (name: string) => NAMES.indexOf(name);
 const tile = (...objects: MapObject[]): Tile => ({
   height: 0, fog: false, light: [], local: [0], occluder: { bits: 0, sides: 0, down: 0 }, objects: new Map(objects.map((each) => [each.layer, each])),
@@ -373,22 +373,51 @@ test('no plant stands before what lies around or a way to go', async () => {
 });
 
 test('tall grass reaches over short grass where its old edge did, and over nothing else', async () => {
-  const [tall, short] = [object(FLOOR_MASK, face('grass_thick_m2.101')), object(FLOOR_MASK, face('grassd_m1.101'))];
-  const tufts = async (floor: string, edge: MapObject) => {
-    const { on } = await turf(Object.fromEntries(Array.from({ length: 64 }, (_, at) => [`${at % 8 - 4},${Math.floor(at / 8) - 4}`, tile(object(FLOOR, face(floor)), edge)])));
-    return Array.from({ length: 64 }, (_, at) => on(at % 8 - 4, Math.floor(at / 8) - 4)).flat().filter((each) => each['anchor'] === 'standing');
-  };
-  const all = await tufts('lawn.1', tall);
+  // At the corners and in the middle: rear 9, right 2, left 9, front 1, middle 3.
+  const [tall, short] = [object(FLOOR_MASK, face('grass_thick_m8.101')), object(FLOOR_MASK, face('grassd_m1.101'))];
+  const field = (of: Tile) => Object.fromEntries(Array.from({ length: 64 }, (_, at) => [`${at % 8 - 4},${Math.floor(at / 8) - 4}`, of]));
+  const tufts = async (...objects: MapObject[]) => [...(await turf(field(tile(...objects)))).world.objects.values()].filter((each) => each['anchor'] === 'standing');
+  const lawn = object(FLOOR, face('lawn.1'));
+  const all = await tufts(lawn, tall);
   assert.ok(all.length > 32, `${all.length} tufts`);
-  // This edge has least at the rear corner and most at the left and front one.
-  for (const { offset: [right, down] } of all) {
-    const [across, along] = [right / 24, down / 12 + 2];
-    assert.ok((across + along) / 2 + (along - across) / 2 > 0.3, `nothing stands in the rear corner, ${across} ${along}`);
+  let right = 0;
+  for (const { offset } of all) {
+    const [across, along] = [offset[0] / 24, offset[1] / 12 + 2];
+    const [x, y] = [(along + across) / 2, (along - across) / 2];
+    assert.ok(Math.min(x, 1 - y) < 0.75, `nothing stands in the right corner, ${x} ${y}`);
+    if (x > y) right += 1;
   }
-  assert.equal((await tufts('lawn.1', short)).length, 0);
-  assert.equal((await tufts('street.1', tall)).length, 0, 'the edge itself shows there');
-  const over = await tufts('meadow.1', tall);
-  assert.deepEqual(over.length, (await tufts('meadow.1', short)).length, 'it is tall already');
+  assert.ok(right < all.length / 2, `${right} of ${all.length} are on the right`);
+  assert.equal((await tufts(lawn, short)).length, 0);
+  assert.equal((await tufts(object(FLOOR, face('street.1')), tall)).length, 0, 'the edge itself shows there');
+  assert.equal((await tufts(lawn, tall, object(WALL, 99, { door: true }))).length, 0, 'nothing grows in a door');
+  assert.equal((await tufts(lawn, tall, object(7 + FLOOR, face('lawn.1')))).length, 0, 'another floor is above it');
+  const meadow = object(FLOOR, face('meadow.1'));
+  assert.equal((await tufts(meadow, tall)).length, (await tufts(meadow, short)).length, 'it is tall already');
+});
+
+test('tall grass makes room for what is dropped there, and comes back', async () => {
+  const [lawn, tall] = [object(FLOOR, face('lawn.1')), object(FLOOR_MASK, face('grass_thick_m2.101'))];
+  const item = tile(lawn, tall, object(ITEM, 99));
+  const places = (on: readonly Record<string, any>[]) => on.map((each) => String(each['offset'])).sort();
+  let changes = 0;
+  for (let x = -3; x <= 3; x += 1) {
+    const { on, draw } = await turf({ [`${x},0`]: tile(lawn, tall) });
+    const before = places(on(x, 0));
+    draw({ [`${x},0`]: item });
+    const now = places(on(x, 0));
+    assert.deepEqual(now, places((await turf({ [`${x},0`]: item })).on(x, 0)));
+    if (now.length < before.length) changes += 1;
+    draw({ [`${x},0`]: tile(lawn, tall) });
+    assert.deepEqual(places(on(x, 0)), before);
+  }
+  assert.ok(changes > 0);
+});
+
+test('an edge over its own soil hides nothing', async () => {
+  const edge = object(FLOOR_MASK, face('grassd_m1.101'));
+  const { on } = await turf({ '0,0': tile(object(FLOOR, face('meadow.1')), edge), '1,0': tile(object(FLOOR, face('dry.1'))) });
+  assert.equal(on(0, 0).filter((each) => each['anchor'] === 'ground').length, 0);
 });
 
 test('an edge goes round the ground beside it, and is not drawn by the scene', async () => {
