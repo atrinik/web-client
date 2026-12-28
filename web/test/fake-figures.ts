@@ -3,7 +3,8 @@ import { PNG } from 'pngjs';
 import { TilewrightError, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
 import { Figures, type FigureFiles, type Outfits } from '../src/assets/figures.ts';
 import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
-import { readBuilds, type Build } from '../src/assets/builds.ts';
+import { readBuilds, type Person } from '../src/assets/builds.ts';
+import { readCreatures } from '../src/assets/creatures.ts';
 import { readFixed } from '../src/assets/fixed.ts';
 import { readLooks } from '../src/assets/looks.ts';
 
@@ -152,7 +153,7 @@ export const BODIES_FILE = {
 };
 export const BUILDS = readBuilds(BODIES_FILE);
 /** Bodies that are built like the man. */
-export const likeMen = (...names: readonly string[]): ReadonlyMap<string, Build> => new Map([...BUILDS, ...names.map((name) => [name, BUILDS.get('man')!] as const)]);
+export const likeMen = (...names: readonly string[]): ReadonlyMap<string, Person> => new Map([...BUILDS, ...names.map((name) => [name, BUILDS.get('man')!] as const)]);
 /** The files of bodies that are all there already. */
 export const bodiesOf = (files: Readonly<Record<string, BodyFile>>) => new Bodies(Object.keys(files), () => Promise.reject(new Error('not in this test')), Object.entries(files));
 const both = (body: string, runs: boolean): BodyFile => ({ fine: file(body, 2, runs), half: file(body, 1, runs) });
@@ -198,6 +199,20 @@ export const YOUNG: FigureFiles = (() => {
     ...FILES, builds, outfits: NAMED_OUTFITS, fixed: readFixed(PEOPLE_FILE, NAMED_OUTFITS, builds), bodies: bodiesOf({ ...BODY_FILES, child: youngBoth('child'), teen: youngBoth('teen') }),
     sitting: async (size, body) => (body === 'child' || body === 'teen' ? youngFile(body, size === 'fine' ? 2 : 1, { sit_2: 8, rest_2: 4, sit: 8, rest: 4 }) : file(body, size === 'fine' ? 2 : 1, true, sittingOf(body))),
   };
+})();
+
+/** A rat with one body and no pieces. As in the real files, each of its deeds has its own times. */
+export const CREATURES_FILE = { version: 1, figures: { rat: { head: 19, walk: 0.4 } }, creatures: { rat_b: { figure: 'rat', colours: [[169, 107, 24], [36, 36, 36]] } } };
+export const RAT_ACTIONS = { idle: [600, 600], walk: [167, 167, 167, 167], strike: [190, 95, 95], hurt: [200, 100], fall: [270, 180, 90] } as const;
+export const RATS: FigureFiles = (() => {
+  const { builds, looks } = readCreatures(CREATURES_FILE);
+  const rat = (pixels: number, actions: Partial<typeof RAT_ACTIONS>) => ({
+    format: 'tilewright.figure/1', pixels, frame: [40, 50], feet: [20, FEET_AT], sheets: [{ size: [10, 4], color: `rat.${pixels}.png` }],
+    actions: Object.fromEntries(Object.entries(actions).map(([action, millis]) => [action, { millis, mode: action === 'idle' || action === 'walk' ? 'loop' : 'once' }])),
+    rest: 'idle', places: [], shapes: {},
+    bodies: { rat: { build: 'rat', areas: ['cloth', 'leather'], art: { frames: Object.fromEntries(Object.entries(actions).map(([action, millis]) => [action, Array.from({ length: 8 }, () => millis.map(() => [0, 0, 0, 10, 4, 15, 4]))])) } } },
+  });
+  return { ...SITTING, builds: new Map([...builds, ...BUILDS]), fixed: looks, bodies: bodiesOf({ ...BODY_FILES, rat: { fine: rat(2, RAT_ACTIONS), half: rat(1, RAT_ACTIONS) } }) };
 })();
 
 const png = new PNG({ width: 10, height: 4 });

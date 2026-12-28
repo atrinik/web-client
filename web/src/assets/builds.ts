@@ -17,8 +17,12 @@ export interface Build {
   readonly head: number;
   /** How far its steps go, as a share of those of an adult. */
   readonly step: number;
-  readonly sits: Sits;
+  /** None for creatures, which never sit. */
+  readonly sits?: Sits;
 }
+
+/** The same for people, of whom all sit. */
+export type Person = Build & { readonly sits: Sits };
 
 function record(value: unknown, what: string): Readonly<Record<string, unknown>> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`${what} is no object`);
@@ -34,7 +38,7 @@ function count(value: unknown, what: string): number {
 }
 
 /** Reads `bodies.json` of the content. */
-export function readBuilds(file: unknown): ReadonlyMap<Body, Build> {
+export function readBuilds(file: unknown): ReadonlyMap<Body, Person> {
   const { version, bodies } = record(file, 'the list of bodies');
   if (version !== 1) throw new Error(`bodies of version ${String(version)}`);
   return new Map(Object.entries(record(bodies, 'bodies')).map(([body, build]) => {

@@ -815,6 +815,36 @@ test('a fight gives its effects to whoever is in it, and a death only shows if i
   assert.deepEqual([...world.magic.lasting(around.now)], []);
 });
 
+test('a creature that is hit says so for a moment, and one that dies stays where it was, as nobody', () => {
+  const { world, around } = yard([0, 0]);
+  around.now = 1000;
+  world.see(comesTo(9, 8.5, 9.5));
+  world.see(comesTo(10, 8.5, 11.5));
+  const seen = () => world.others(around.now).map(({ key, who, x, y, health, object }) => ({ key, who, x, y, health, hurts: object.hurts, falls: object.falls }));
+  const [first, second] = seen();
+  assert.equal(first!.hurts, undefined);
+  const hit = (tick: number) => world.fight(message<Fight>({ case: 'fight', value: { tick, hits: [{ by: 7, on: 9, result: Hit_Result.HIT, amount: 3 }, { by: 7, on: 10, result: Hit_Result.MISSED }] } }));
+  hit(3);
+  assert.deepEqual(seen(), [{ ...first, hurts: true }, second], 'a miss hurts nobody');
+  around.now += 300;
+  assert.deepEqual(seen(), [first, second]);
+  hit(9);
+  see(world, { tick: 9, gone: [9, 10] });
+  const dead = { ...first, who: undefined, health: undefined, falls: true };
+  assert.deepEqual(seen(), [dead], 'the other one only went away');
+  around.now += 1900;
+  assert.deepEqual(seen(), [dead]);
+  around.now += 200;
+  assert.deepEqual(seen(), []);
+  world.see(comesTo(9, 8.5, 9.5));
+  seen();
+  hit(60);
+  see(world, { tick: 60, gone: [9] });
+  assert.equal(seen().length, 1);
+  world.arrived(arrived(0, 10.5, 10.5));
+  assert.deepEqual(seen(), [], 'nobody lies in another place');
+});
+
 test('the player looks at whom they strike, also while walking, but only from near', () => {
   const { world, walk, around } = yard([1, 0]);
   const own = () => tile(world, 0, world.state!.player.x, world.state!.player.y)!.objects.get(LayerKind.LIVING)!.animated!.direction;

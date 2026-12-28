@@ -5,6 +5,7 @@ import { TILE_HEIGHT } from '../world/grid.ts';
 import { Bodies } from './bodies.ts';
 import { readBuilds, type Build, type Sits } from './builds.ts';
 import { bodyFor, chosenLook, ownPieces, readChoices, type Choices, type Chosen } from './choices.ts';
+import { readCreatures, type Creatures } from './creatures.ts';
 import { readFixed, type Fixed } from './fixed.ts';
 import { piecesOf, readLooks, type Gear, type Looks } from './looks.ts';
 
@@ -101,13 +102,16 @@ export async function figureFiles(page: string, limit = FILES_MS): Promise<Figur
   // Without this list people only wear their plain clothes.
   const wearing = load('looks').then(readLooks).catch((error: unknown) => void console.warn('nobody shows what they wear:', error));
   const listed = load('choices').catch((error: unknown) => void console.warn('nobody shows a chosen look:', error));
+  const wild = load('creatures').catch((error: unknown) => void console.warn('no creatures in new pictures:', error));
   const told = load('people').catch((error: unknown) => void console.warn('no children in new pictures:', error));
   try {
-    const [outfits, builds] = await Promise.all([load('outfits') as Promise<Outfits>, load('bodies').then(readBuilds)]);
+    const [outfits, people] = await Promise.all([load('outfits') as Promise<Outfits>, load('bodies').then(readBuilds)]);
     if (outfits.version !== 1) throw new Error(`outfits of version ${outfits.version}`);
     // Nobody can have a body without clothes for it, or one of an unknown height.
-    const names = [...new Set([...Object.keys(outfits.outfits), ...Object.keys(outfits.bodies ?? {})])].filter((body) => NAME.test(body) && builds.has(body) && clothesFor(outfits, body).length > 0);
-    const fixed = fixedIn(await told, outfits, builds);
+    const names = [...new Set([...Object.keys(outfits.outfits), ...Object.keys(outfits.bodies ?? {})])].filter((body) => NAME.test(body) && people.has(body) && clothesFor(outfits, body).length > 0);
+    const creatures = creaturesIn(await wild);
+    const builds = new Map([...creatures.builds, ...people]);
+    const fixed = new Map([...creatures.looks, ...fixedIn(await told, outfits, people)]);
     const bodies = new Bodies([...new Set([...names, ...[...fixed.values()].map(({ look }) => look.body)])], async (body) => {
       const signal = AbortSignal.timeout(limit);
       const [fine, half] = await Promise.all([load(body, signal), load(`${body}.half`, signal)]);
@@ -137,6 +141,18 @@ function fixedIn(list: unknown, outfits: Outfits, builds: ReadonlyMap<Body, Buil
   } catch (error) {
     console.warn('no children in new pictures:', error);
     return new Map();
+  }
+}
+
+function creaturesIn(list: unknown): Creatures {
+  const none: Creatures = { builds: new Map(), looks: new Map() };
+  try {
+    if (list === undefined) return none;
+    const { builds, looks } = readCreatures(list);
+    return { builds, looks: new Map([...looks].filter(([, { look }]) => NAME.test(look.body))) };
+  } catch (error) {
+    console.warn('no creatures in new pictures:', error);
+    return none;
   }
 }
 
@@ -177,6 +193,9 @@ interface Wardrobe {
   readonly runs: boolean;
   /** There are pictures to strike. Children have none. */
   readonly fights: boolean;
+  /** There are pictures of a creature that is hit, and of one that dies. */
+  readonly hurts: boolean;
+  readonly falls: boolean;
   /** Nobody in the world: it asks for pictures so that their sheets are there before somebody needs them. */
   readonly first: Figure | undefined;
   /** The pictures to stand and walk are there. */
@@ -185,7 +204,9 @@ interface Wardrobe {
   ran: boolean;
   /** They cannot be loaded for now. */
   failed: boolean;
-  /** Those to run and to strike are there, too. */
+  /** What else there are pictures of that are not there yet, in the order in which they are asked for. */
+  readonly ahead: string[];
+  /** All of them are there. */
   complete: boolean;
 }
 /** A look of somebody who sits, and how many pictures each action has. */
@@ -396,7 +417,7 @@ export class Figures {
   #wardrobe(size: Size, body: Body): Wardrobe {
     let wardrobe = this.#wardrobes[size].get(body);
     if (!wardrobe) {
-      wardrobe = { library: undefined, places: new Map(), runs: false, fights: false, first: undefined, stands: false, ran: false, failed: false, complete: false };
+      wardrobe = { library: undefined, places: new Map(), runs: false, fights: false, hurts: false, falls: false, first: undefined, stands: false, ran: false, failed: false, ahead: [], complete: false };
       this.#wardrobes[size].set(body, wardrobe);
       if (!this.opened) wardrobe = this.#fill(size, body, wardrobe);
     }
@@ -421,7 +442,13 @@ export class Figures {
       });
       const first = library.figure(inFile(this.#anyOf(body, this.#files.get(body)![size] as FileParts)));
       if (!first) throw new Error(`no body of a ${body}`);
-      const wardrobe: Wardrobe = { library, places: known[size].places, runs: library.actions.includes('run'), fights: library.actions.includes('strike'), first, stands: false, ran: false, failed: false, complete: false };
+      const { actions } = library;
+      // The files of people have those of being hit and of falling as well, but only creatures show them so far.
+      const [hurts, falls] = ['hurt', 'fall'].map((action) => this.isCreature(body) && actions.includes(action)) as [boolean, boolean];
+      const wardrobe: Wardrobe = {
+        library, places: known[size].places, runs: actions.includes('run'), fights: actions.includes('strike'), hurts, falls, first, stands: false, ran: false, failed: false,
+        ahead: [...['run', 'strike'].filter((action) => actions.includes(action)), ...(hurts ? ['hurt'] : []), ...(falls ? ['fall'] : [])], complete: false,
+      };
       this.#wardrobes[size].set(body, wardrobe);
       this.version += 1;
       return wardrobe;
@@ -582,8 +609,11 @@ export class Figures {
   /** How far the steps of a body go, as a share of those of an adult. */
   step(body: Body): number { return this.#builds.get(body)!.step; }
 
-  /** How a body sits that somebody has. */
-  sits(body: Body): Sits { return this.#builds.get(body)!.sits; }
+  /** Whether it is the body of a creature. */
+  isCreature(body: Body): boolean { return this.#builds.get(body)?.sits === undefined; }
+
+  /** How a body sits that somebody has who does. */
+  sits(body: Body): Sits { return this.#builds.get(body)!.sits!; }
 
   /** A clear picture, as high as people of this body are above the near corner of their tile. */
   still(body: Body): Sprite {
@@ -612,6 +642,7 @@ export class Figures {
    * belong to another library, so `last` is what they sat in before, and not what they stood in.
    */
   seat(size: Size, look: Look, last?: Seated): Seated | undefined {
+    if (this.isCreature(look.body)) return undefined;
     const { stock } = this.#chair(size, look.body);
     if (!stock) {
       void this.#bring(size, look.body);
@@ -631,7 +662,7 @@ export class Figures {
   }
 
   /** Whether there may be pictures of somebody who sits, now or soon. */
-  seats(size: Size, { body }: Look): boolean { return this.#sitting !== undefined && this.#chair(size, body).missing === undefined; }
+  seats(size: Size, { body }: Look): boolean { return this.#sitting !== undefined && !this.isCreature(body) && this.#chair(size, body).missing === undefined; }
 
   async #bring(size: Size, body: Body): Promise<void> {
     const chair = this.#chair(size, body);
@@ -697,12 +728,12 @@ export class Figures {
     for (const wardrobe of all) {
       if (!wardrobe.first || wardrobe.complete || (dressing && this.opened && wardrobe.stands)) continue;
       // First what everybody needs, and then what the first run and the first strike would have to wait for.
-      const { stands, runs, ran, fights } = wardrobe;
-      const strip = wardrobe.first.strip(!this.opened || !stands ? 'idle' : runs && !ran ? 'run' : 'strike', 4);
+      const { ahead } = wardrobe;
+      const strip = wardrobe.first.strip((this.opened && wardrobe.stands && ahead[0]) || 'idle', 4);
       if (strip) [wardrobe.stands, wardrobe.failed] = [true, false];
       wardrobe.ran ||= strip?.action === 'run';
-      // The library refuses what the files do not have.
-      wardrobe.complete = fights ? strip?.action === 'strike' : wardrobe.stands && wardrobe.ran === runs;
+      if (strip?.action === ahead[0]) ahead.shift();
+      wardrobe.complete = wardrobe.stands && ahead.length === 0;
     }
     this.opened ||= all.length > 0 && all.every(({ stands, failed }) => stands || failed);
   }

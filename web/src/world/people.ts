@@ -19,7 +19,7 @@ const [RUNS, WALKS, PACE_MS] = [3.2, 1.5, 120];
 const SET_OUT = 1.5;
 /** Whoever has not moved for so long stands. Between two steps there may be a frame without any way. */
 const STOP_MS = 120;
-/** How long each picture of a strike shows. */
+/** How long each picture of a strike of people shows. */
 const STRIKE_MS = 63;
 /** How long somebody may be without a picture before the old one shows; the player's own character is not to be missing. */
 const [PATIENCE_MS, OWN_PATIENCE_MS] = [3000, 100];
@@ -81,6 +81,8 @@ interface Person {
   tries: readonly Trying[];
   facing: number;
   strikes: boolean;
+  hurts: boolean;
+  falls: boolean;
   isOwn: boolean;
   zoom: readonly [number, number];
   /** Their old picture, once it has arrived. */
@@ -98,7 +100,8 @@ interface Person {
   runs: boolean;
   /** They are elsewhere since the last frame, without a way that could be told. */
   jumps: boolean;
-  /** When the strike that shows ends. */
+  /** What they do that is shown to its end, such as a strike, and when it ends. */
+  deed: 'strike' | 'hurt' | 'fall' | undefined;
   until: number;
   seat: Seat | undefined;
   /** For how long they have been waiting for a picture since those of their body are there, and for how long for these. */
@@ -171,7 +174,7 @@ export class People {
     const gear = fixed ? undefined : object.gear;
     const plain = fixed ?? this.#figures.look(body, name, gear?.chosen);
     const direction = object.animated!.direction;
-    const now = { name, facing: direction > 1 ? Math.min(8, direction - 1) : VIEWER, strikes: (object.animated!.flags & Flag.ATTACKING) !== 0, isOwn, zoom: input.scale ?? [1, 1], old, gear, shoots: object.shoots ?? false };
+    const now = { name, facing: direction > 1 ? Math.min(8, direction - 1) : VIEWER, strikes: (object.animated!.flags & Flag.ATTACKING) !== 0, hurts: object.hurts ?? false, falls: object.falls ?? false, isOwn, zoom: input.scale ?? [1, 1], old, gear, shoots: object.shoots ?? false };
     const { texture: _, frame: __, pivot: ___, ...rest } = input;
     let person = this.#all.get(input.id);
     if (!person) {
@@ -180,7 +183,7 @@ export class People {
       const look = isOwn || !now.gear ? plain : this.#figures.dressed(size, plain, now.gear, now.shoots);
       person = {
         ...now, plain, look, size, worn: this.#figures.wear(size, look), before: undefined, spare: undefined, late: 0, known: undefined, changing: 0, tries: [], x: NaN, y: NaN, way: 0, step: (input.id * 0.618) % 1, stood: Infinity,
-        pace: 0, moved: 0, come: 0, runs: false, jumps: false, until: 0, seat: undefined, waited: 0, absent: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(plain),
+        pace: 0, moved: 0, come: 0, runs: false, jumps: false, deed: undefined, until: 0, seat: undefined, waited: 0, absent: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(plain),
       };
       // It goes on with what it had on, also if it was just changing.
       if (own) Object.assign(person, { look: own.look, size: own.size, tries: own.tries, worn: this.#again(own.worn), before: own.before && this.#again(own.before), seat: own.seat, waited: own.waited, absent: own.absent });
@@ -193,6 +196,12 @@ export class People {
     const look = this.#lookOf(person);
     if (person.look !== look) this.#change(person, look, person.size);
     return { ...rest, ...person.picture };
+  }
+
+  /** Whether there are pictures of somebody who dies. Whoever shows nothing new so far goes at once. */
+  falls(id: number): boolean {
+    const person = this.#all.get(id);
+    return person !== undefined && typeof person.shows === 'object' && person.worn.wardrobe.falls;
   }
 
   /** Tells of others who are to show as soon as the game begins. */
@@ -489,8 +498,12 @@ export class People {
     // A blow that has begun is finished. Whoever is fast walks until the pictures to run are there: the last one may face another way.
     // Somebody may just have become a child, and the library refuses what the files do not have.
     const { worn: { wardrobe }, before } = person;
-    const fights = (!wardrobe.library || wardrobe.fights) && (before?.wardrobe ?? wardrobe).fights;
-    const action = fights && (person.strikes || clock < person.until) ? 'strike' : person.stood >= STOP_MS ? 'idle' : person.runs && (person.before ?? person.worn).wardrobe.ran ? 'run' : 'walk';
+    const can = (deed: 'fights' | 'hurts' | 'falls') => (!wardrobe.library || wardrobe[deed]) && (before?.wardrobe ?? wardrobe)[deed];
+    const goesOn = (deed: Person['deed']) => person.deed === deed && clock < person.until;
+    const stands = person.stood >= STOP_MS;
+    // Whoever is hit on the way walks on, or they would slide.
+    if (!stands && person.deed === 'hurt') person.deed = undefined;
+    const action = person.falls && can('falls') ? 'fall' : can('fights') && (person.strikes || goesOn('strike')) ? 'strike' : stands && can('hurts') && (person.hurts || goesOn('hurt')) ? 'hurt' : stands ? 'idle' : person.runs && (person.before ?? person.worn).wardrobe.ran ? 'run' : 'walk';
     const strip = person.tries.length === 0 ? person.worn.figure.strip(action, person.facing) : undefined;
     if (strip && person.before) Object.assign(person, { before: undefined, spare: undefined });
     return this.#meanwhile(person, strip ?? person.before?.figure.strip(action, person.facing), action, passed);
@@ -524,12 +537,17 @@ export class People {
     [person.waited, person.absent] = [0, 0];
     let moment = 0;
     const steps = strip.action === 'walk' || strip.action === 'run';
+    // Creatures take their time, as their files say.
+    const pace = strip.action === 'strike' && !this.#figures.isCreature(person.look.body) ? STRIKE_MS : undefined;
+    const lasts = frames.reduce((sum, { millis }) => sum + (pace ?? millis!), 0);
     if (only !== undefined) moment = only;
     else if (steps) moment = Math.floor(person.step * count);
-    else if (strip.action === 'strike') {
-      // Its pictures may have come after the blow began, and each blow shows from the first one on.
-      if (clock >= person.until) person.until = clock + count * STRIKE_MS;
-      moment = person.until;
+    else if (isDeed(strip.action)) {
+      // Its pictures may have come after the blow began, and each blow shows from the first one on. Nobody gets up again who has fallen.
+      const isOver = clock >= person.until;
+      if (person.deed !== strip.action || (isOver && strip.action !== 'fall')) [person.deed, person.until] = [strip.action, clock + lasts];
+      else if (isOver) only = count - 1;
+      moment = only ?? person.until;
     }
     if (person.shows === strip && person.moment === moment && !person.again) return;
     const [wide, high] = [strip.scale[0] * person.zoom[0], strip.scale[1] * person.zoom[1]];
@@ -538,7 +556,7 @@ export class People {
     // Steps go with the way, so that they are as quick as whoever makes them.
     if (steps || only !== undefined) animation = { frames: [stand(frames[moment]!, 1)] };
     // The renderer's own way to play something once begins with the page. A round that starts now is the same for as long as it lasts.
-    else if (strip.action === 'strike') animation = { frames: frames.map((frame) => stand(frame, STRIKE_MS)), phaseMillis: until(moment, count * STRIKE_MS) };
+    else if (isDeed(strip.action)) animation = { frames: frames.map((frame) => stand(frame, pace ?? frame.millis!)), phaseMillis: until(moment, lasts) };
     else animation = { frames: frames.map((frame) => stand(frame, frame.millis!)), phaseMillis: (id * 618) % 10_000 };
     this.#show(id, person, strip, { animation, scale: [wide, high] }, moment);
   }
@@ -568,6 +586,7 @@ export class People {
   }
 }
 
+const isDeed = (action: string): action is NonNullable<Person['deed']> => action === 'strike' || action === 'hurt' || action === 'fall';
 const sizeOf = (zoom: number): Size => (zoom <= 1 ? 'half' : 'fine');
 /** How far into a loop of this length its clock has to begin for a round to end at `end`. */
 const until = (end: number, length: number): number => (length - (end % length)) % length;

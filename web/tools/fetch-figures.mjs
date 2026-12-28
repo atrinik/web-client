@@ -10,10 +10,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readBuilds } from '../src/assets/builds.ts';
 import { readChoices } from '../src/assets/choices.ts';
+import { readCreatures } from '../src/assets/creatures.ts';
 import { readFixed } from '../src/assets/fixed.ts';
 import { readLooks } from '../src/assets/looks.ts';
 import { credit } from './credits.mjs';
-import { bodiesIn, copyFigures } from './figure-files.mjs';
+import { bodiesIn, copyFigures, creaturesIn } from './figure-files.mjs';
 import { archiveOf } from './release.mjs';
 
 /** The release to show. When you raise it, move the one that was here down to `BEFORE`. */
@@ -39,11 +40,14 @@ try {
   mkdirSync(out, { recursive: true });
   copyFigures(from, out);
   if (before) copyFigures(before, out, { older: true });
-  const bodies = bodiesIn(from);
+  const creatures = creaturesIn(from);
+  const bodies = bodiesIn(from).filter((body) => !creatures.includes(body));
   for (const list of ['outfits.json', 'bodies.json', 'looks.json', 'choices.json']) cpSync(join(from, list), join(out, list));
-  // Releases without children have no such list, and the page always asks for it.
-  if (existsSync(join(from, 'people.json'))) cpSync(join(from, 'people.json'), join(out, 'people.json'));
-  else writeFileSync(join(out, 'people.json'), '{"version":1,"people":{}}\n');
+  // Older releases have no such lists, and the page always asks for them.
+  for (const [list, none] of [['people.json', '{"version":1,"people":{}}\n'], ['creatures.json', '{"version":1,"figures":{},"creatures":{}}\n']]) {
+    if (existsSync(join(from, list))) cpSync(join(from, list), join(out, list));
+    else writeFileSync(join(out, list), none);
+  }
   // The page would show nobody at all, nobody's gear, or nobody's chosen look, with a list that it cannot read.
   const builds = readBuilds(JSON.parse(readFileSync(join(out, 'bodies.json'), 'utf8')));
   for (const body of bodies) if (!builds.has(body)) throw new Error(`nothing about ${body} in bodies.json`);
@@ -54,6 +58,10 @@ try {
     const file = JSON.parse(readFileSync(join(out, `${look.body}${size}.json`), 'utf8'));
     const has = { ...file.shapes, ...file.parts };
     if (!Object.hasOwn(file.bodies, look.variant) || look.parts.some(({ shape }) => !Object.hasOwn(has, shape))) throw new Error(`${look.body}${size} lacks something of ${animation}`);
+  }
+  for (const [animation, { look }] of readCreatures(JSON.parse(readFileSync(join(out, 'creatures.json'), 'utf8'))).looks) for (const size of ['', '.half']) {
+    const { bodies: all, actions } = JSON.parse(readFileSync(join(out, `${look.body}${size}.json`), 'utf8'));
+    if (all[look.body]?.areas.length !== look.dyes.length || !actions.idle || !actions.walk) throw new Error(`${look.body}${size} does not fit ${animation}`);
   }
 
   const textsOf = (folder) => ['COPYING', 'credits.md'].map((file) => `==== figures/${file} ====\n\n${readFileSync(join(folder, file), 'utf8').trim()}\n`).join('\n');

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { TilewrightError, type World, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
-import { BODIES_FILE, bodiesOf, BODY_FILES, BUILDS, CHOICES_FILE, COLOURS, DWARVES, fakeFigures, FEET_AT, FILES, likeMen, LOOKS_FILE, NAMED_OUTFITS, OLD_AND_NEW, OLDER, OUTFITS, PEOPLE_FILE, SITTING, SPLIT, splitBoth, WIDTH, WOMAN_SITS, YOUNG, YOUNG_BODIES_FILE } from './fake-figures.ts';
+import { BODIES_FILE, bodiesOf, BODY_FILES, BUILDS, CHOICES_FILE, COLOURS, DWARVES, fakeFigures, FEET_AT, FILES, likeMen, LOOKS_FILE, NAMED_OUTFITS, OLD_AND_NEW, OLDER, OUTFITS, PEOPLE_FILE, RAT_ACTIONS, RATS, SITTING, SPLIT, splitBoth, WIDTH, WOMAN_SITS, YOUNG, YOUNG_BODIES_FILE } from './fake-figures.ts';
 import { FakeWorld, type Any } from './fake-world.ts';
 import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
 import { readChoices } from '../src/assets/choices.ts';
@@ -22,7 +22,7 @@ import { Mason } from '../src/world/walls.ts';
 import type { At, Magic } from '../src/world/magic/magic.ts';
 import { Stage } from '../src/world/magic/stage.ts';
 
-const NAMES = ['', 'human_male', 'human_female', 'half_elf_male', 'half_elf_female', 'dwarf_male', 'dwarf_female', 'thelra_male', 'thelra_female', 'guard', 'constructor', 'childm2', 'childf1', 'teen_helena'];
+const NAMES = ['', 'human_male', 'human_female', 'half_elf_male', 'half_elf_female', 'dwarf_male', 'dwarf_female', 'thelra_male', 'thelra_female', 'guard', 'constructor', 'childm2', 'childf1', 'teen_helena', 'rat_b'];
 /** Every animation has one face for all: a hundred more than its number. */
 const ANIMATIONS: AnimationEntry[] = NAMES.map((name, at) => ({ name, facings: 25, faces: Array.from({ length: 25 }, () => 100 + at) }));
 const [LIVING, EFFECT] = [5, 6];
@@ -715,12 +715,12 @@ test('the lists come first, and the files of a body once somebody has it', async
   });
   const { sitting, bodies, base, outfits, looks, choices } = (await figureFiles('https://play.test/x?y'))!;
   assert.deepEqual([bodies.names, base, outfits, looks, choices], [['man', 'woman'], 'https://play.test/figures/', OUTFITS, FILES.looks, undefined]);
-  assert.deepEqual(asked.map((url) => url.split('/').at(-1)).sort(), ['bodies.json', 'choices.json', 'looks.json', 'outfits.json', 'people.json'], 'those of bodies come when somebody has them');
+  assert.deepEqual(asked.map((url) => url.split('/').at(-1)).sort(), ['bodies.json', 'choices.json', 'creatures.json', 'looks.json', 'outfits.json', 'people.json'], 'those of bodies come when somebody has them');
   assert.deepEqual([bodies.get('man'), bodies.get('man'), bodies.get('__proto__')], [undefined, undefined, undefined]);
   await pause();
   // Never `deepEqual` for whole files: to tell how two of them differ takes all memory.
   assert.ok(isDeepStrictEqual(bodies.get('man'), BODY_FILES.man), 'the files as they are');
-  assert.deepEqual(asked.slice(5).map((url) => url.split('/').at(-1)), ['man.json', 'man.half.json'], 'each once, and nothing of the other body');
+  assert.deepEqual(asked.slice(6).map((url) => url.split('/').at(-1)), ['man.json', 'man.half.json'], 'each once, and nothing of the other body');
   await assert.rejects(sitting!('fine', 'man'), /no man\.sit/);
   answers['woman.sit.half'] = { small: true };
   assert.deepEqual(await sitting!('half', 'woman'), { small: true });
@@ -2124,4 +2124,110 @@ for (const wrong of ['childm2', 'childf1'] as const) test(`a child with a body t
     for (let i = 0; i < 60; i += 1) { scene.frame(KIDS(), { passed: 100 }); await pause(); }
     assert.deepEqual([shows(bad, isOld), shows(good, isNew)], [true, true]);
   }
+});
+
+/** A rat that stands, and what the world shows of it: how many pictures, the first one's time, and which shows now. */
+async function rats() {
+  const scene = start(undefined, RATS);
+  scene.show(place());
+  const rat = (more: Partial<MapObject> & { flags?: number } = {}) => somebody('rat_b', more as Partial<MapObject>);
+  // Each picture has to be made once.
+  for (const deed of [{ flags: STRIKES }, { hurts: true }, { flags: MOVES }, {}]) await scene.settle([other(1, rat(deed))], { passed: 100 });
+  const seen = () => {
+    const { frames, phaseMillis = 0 } = scene.people()[0]!['animation'];
+    let left = (scene.now() + phaseMillis) % frames.reduce((sum: number, { millis }: Any) => sum + millis, 0);
+    return [frames.map(({ millis }: Any) => millis).join(), frames.findIndex(({ millis }: Any) => (left -= millis) < 0)];
+  };
+  return { ...scene, rat, seen };
+}
+const times = (action: keyof typeof RAT_ACTIONS) => RAT_ACTIONS[action].join();
+
+test('a creature in the list shows as its figure in its own colours, and at its own pace', async () => {
+  const { rat, seen, frame, people, composed } = await rats();
+  assert.ok(isNew(people()[0]!));
+  assert.deepEqual(composed.at(-1)!.layers[0]!.dyes!.map((dye) => dye?.color), [0xa96b18, 0x242424]);
+  assert.equal(seen()[0], times('idle'));
+  const calm = rat();
+  frame([other(1, rat({ flags: STRIKES }))]);
+  assert.deepEqual(seen(), [times('strike'), 0]);
+  frame([other(1, calm)], { passed: 200 });
+  assert.deepEqual(seen(), [times('strike'), 1]);
+  frame([other(1, calm)], { passed: 180 });
+  assert.equal(seen()[0], times('idle'));
+});
+
+test('one round of its steps leads as far as the list says', async () => {
+  const { rat, frame, people } = await rats();
+  const walker = rat({ flags: MOVES });
+  const faces = new Set<number>();
+  // Slower than its quickest steps: 0.2 tiles are half a round, which are two of four pictures.
+  for (let x = 0; x <= 0.2; x += 0.01) {
+    frame([other(1, walker, x)], { passed: 30 });
+    if (x > 0) faces.add(people()[0]!['animation'].frames[0].frame.x + 1000 * people()[0]!['animation'].frames.length);
+  }
+  assert.ok(faces.size >= 2 && faces.size <= 3, `${faces.size} pictures`);
+});
+
+test('a creature that is hit shows it once while it stands, but finishes its own blow first', async () => {
+  const { rat, seen, frame } = await rats();
+  const [calm, hit] = [rat(), rat({ hurts: true })];
+  frame([other(1, hit)]);
+  assert.deepEqual(seen(), [times('hurt'), 0]);
+  frame([other(1, calm)], { passed: 250 });
+  assert.deepEqual(seen(), [times('hurt'), 1]);
+  frame([other(1, calm)], { passed: 60 });
+  assert.equal(seen()[0], times('idle'));
+  frame([other(1, rat({ flags: STRIKES }))]);
+  frame([other(1, hit)], { passed: 100 });
+  assert.equal(seen()[0], times('strike'));
+  // On the way it walks on.
+  frame([other(1, calm)], { passed: 1000 });
+  frame([other(1, hit)]);
+  assert.equal(seen()[0], times('hurt'));
+  for (let step = 1; step <= 5; step += 1) {
+    frame([other(1, hit, 2 + step / 10)]);
+    await pause();
+  }
+  assert.equal(seen()[0], '1', 'one picture of its steps');
+});
+
+test('a creature that dies falls, stays down, and then goes', async () => {
+  const { rat, seen, frame, people, world } = await rats();
+  const { id } = people()[0]!;
+  const dead = rat({ falls: true });
+  // The first frame asks for the pictures, and the fall begins with them.
+  for (let left = 50; left > 0 && seen()[0] !== times('fall'); left -= 1) {
+    frame([other(1, dead)], { passed: 1 });
+    await pause();
+  }
+  assert.deepEqual([seen(), people()[0]!.id], [[times('fall'), 0], id]);
+  frame([other(1, dead)], { passed: 500 });
+  assert.deepEqual(seen(), [times('fall'), 2]);
+  for (const passed of [100, 400, 400]) {
+    frame([other(1, dead)], { passed });
+    assert.equal(people()[0]!['animation'].frames.length, 1, 'the last picture');
+  }
+  frame([]);
+  for (let i = 0; i < 4; i += 1) frame([], { passed: 100 });
+  assert.equal(world.get(id), undefined);
+});
+
+test('without pictures of that whoever dies is gone at once, and nobody appears dead', async () => {
+  const { show, settle, frame, people, rat } = await rats();
+  show(place());
+  frame([other(2, rat({ falls: true }))]);
+  assert.ok(!people().some((each) => each['animation'].frames.length === RAT_ACTIONS.fall.length));
+  await settle([other(3, somebody('guard'))]);
+  frame([other(3, somebody('guard', { falls: true }))]);
+  for (let i = 0; i < 4; i += 1) frame([other(3, somebody('guard', { falls: true }))], { passed: 100 });
+  assert.equal(people().length, 0);
+});
+
+test('creatures never sit, and the files of people who are hit change nothing for them', async () => {
+  const { rat, settle, own, seen, figures } = await rats();
+  own.seats = new Map([[1, { name: 'rat', began: 0, seated: 10, tick: 100 }]]);
+  await settle([other(1, rat())]);
+  assert.equal(seen()[0], times('idle'));
+  assert.equal(figures.seats('fine', figures.fixed('rat_b')!), false);
+  assert.deepEqual([figures.isCreature('rat'), figures.isCreature('man')], [true, false]);
 });

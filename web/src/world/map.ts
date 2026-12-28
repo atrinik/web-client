@@ -32,6 +32,9 @@ export interface MapObject {
   readonly gear?: Gear;
   /** They have just shot, and still hold what they shoot with. */
   readonly shoots?: boolean;
+  /** A creature that has just been hit, and one that has died and is only a picture. */
+  readonly hurts?: boolean;
+  readonly falls?: boolean;
   readonly nameColor?: string;
   readonly height?: number;
   readonly align?: number;

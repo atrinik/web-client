@@ -890,6 +890,8 @@ export class Scene implements Drawn {
       if (flies !== undefined && this.#stage?.isOn && this.#spell(object)?.kind === 'flies') continue;
       const tile: readonly [number, number] = [Math.round(x), Math.round(y)];
       const [at, known] = [tileKey(...tile), this.#figures.get(key)];
+      // Without pictures of that whoever dies is gone at once.
+      if (object.falls && !(known && this.#people?.falls(known.id))) continue;
       const isKnown = this.#shown(level)?.has(at);
       // Where nothing is known, nobody can appear. Whoever walks there stays as high as they were.
       if (isKnown === undefined || (!known && !isKnown)) continue;
