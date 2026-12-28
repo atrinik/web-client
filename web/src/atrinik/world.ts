@@ -96,6 +96,8 @@ export interface Player {
   saw?(): void;
   /** A hit has made the character stand up. */
   knocked?(): void;
+  /** The enemy that the player has chosen, and shoots at. */
+  readonly enemy?: number | undefined;
   /** Whom the character strikes, if anybody. */
   readonly foe?: number | undefined;
   /** The own health, in percent. */
@@ -167,8 +169,6 @@ export class World implements WorldSource, Outside {
   /** Whoever draws, shoots or casts does not walk meanwhile. */
   readonly still = new Standstill();
   #aims: MapObject['aims'];
-  /** Where the player's character looks, by the last word of the server. */
-  #told: number | undefined;
   /** Since when the player's character sits; missing while it stands. */
   #sitting: Sitting | undefined;
   /** The ticks in which it last stood up and was last hurt, until both are known. */
@@ -449,7 +449,6 @@ export class World implements WorldSource, Outside {
           this.ownLook = { name: thing.name, image: thing.image, animation: thing.animation, gear: gearOf(this.#ownLook.gear, thing) };
           this.#sits(tick, thing.sitting);
         }
-        this.#told = thing.facing;
         if (this.walk.idle && this.#toFoe === undefined) this.#turn(thing.facing, false);
         continue;
       }
@@ -541,8 +540,11 @@ export class World implements WorldSource, Outside {
       this.magic.flies(shot, this.#pack?.animation(shot.animation) === undefined ? shot.image || shot.animation : shot.animation, now);
     }
     for (const { thing, kind, ticks } of acts) {
-      // The server turns whoever shoots or casts to where it goes, also on the way and however far that is.
-      if (thing === this.#id && this.#told !== undefined && (kind === Act_Kind.DRAW || kind === Act_Kind.SHOOT || kind === Act_Kind.CAST)) this.#turn(this.#told, this.walk.moving);
+      // Whoever shoots looks where it goes, also on the way and however far that is. The server says so late, or not at all. It turns nobody for a spell that does not fly.
+      if (thing === this.#id && (kind === Act_Kind.DRAW || kind === Act_Kind.SHOOT || (kind === Act_Kind.CAST && shots.length > 0))) {
+        const facing = this.#towards(this.player?.enemy);
+        if (facing !== undefined) this.#turn(facing, this.walk.moving);
+      }
       if (kind === Act_Kind.DRAW) {
         // Whoever draws a bow has it in the hand.
         if (thing === this.#id) {
@@ -618,11 +620,13 @@ export class World implements WorldSource, Outside {
   get facing(): number { return this.#facing; }
 
   /** Where the player's character looks to see whom it strikes. The server turns only one that stands. */
-  get #toFoe(): number | undefined {
-    const foe = this.player?.foe;
-    const at = foe === undefined ? undefined : this.#others.get(foe)?.at;
+  get #toFoe(): number | undefined { return this.#towards(this.player?.foe, FACING); }
+
+  /** Where to look to see somebody, if they are no more than so many tiles away. */
+  #towards(id: number | undefined, most = Infinity): number | undefined {
+    const at = id === undefined ? undefined : this.#others.get(id)?.at;
     const { level, x, y } = this.walk.spot;
-    if (!at || at.level !== level || (at.x === x && at.y === y) || Math.hypot(at.x - x, at.y - y) > FACING * UNITS_PER_TILE) return undefined;
+    if (!at || at.level !== level || (at.x === x && at.y === y) || Math.hypot(at.x - x, at.y - y) > most * UNITS_PER_TILE) return undefined;
     return facingOf(at.x - x, at.y - y);
   }
 
@@ -631,7 +635,7 @@ export class World implements WorldSource, Outside {
     if (this.#stopped) return;
     this.walk.advance(now);
     const [x, y] = this.walk.direction;
-    this.#turn(this.#toFoe ?? (this.walk.goes ? facingOf(x, y) : this.#facing), this.walk.moving);
+    this.#turn(this.#toFoe ?? (this.walk.goes && !this.still.acts(now) ? facingOf(x, y) : this.#facing), this.walk.moving);
   }
 
   /** What a search for a way needs to know. */

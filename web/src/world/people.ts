@@ -532,7 +532,7 @@ export class People {
     const stands = person.stood >= STOP_MS;
     const aim = person.falls ? undefined : this.#aim(person, stands, goesOn);
     // The files may be there, but not the pictures.
-    const hasBow = person.tries.length === 0 && person.archer?.worn.figure.strip('shoot', person.facing) !== undefined;
+    const hasBow = aim === 'shoot' && person.tries.length === 0 && person.archer?.worn.figure.strip('shoot', person.facing) !== undefined;
     // Whoever is hit on the way walks on, or they would slide.
     if (!stands && person.deed === 'hurt') person.deed = undefined;
     if (person === this.#own && stands && person.casts !== undefined && can('casts')) this.#learn(person);

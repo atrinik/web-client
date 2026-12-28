@@ -39,10 +39,13 @@ export class Standstill {
 
   casts(now: number): void { this.#spell = now + CASTS_MS; }
 
+  /** Whether it draws, shoots or casts now. */
+  acts(now: number): boolean { return now < Math.max(this.#until, this.#spell); }
+
   /** Whether it stands now, with so many steps under way that the server has not answered. */
   holds(now: number, steps: number): boolean {
     // The last one takes the place of one that waits, but the server may have begun with that before it heard of it.
-    return this.wanted().some((wanted) => this.#waits(wanted, now, steps)) || now < Math.max(this.#until, this.#spell);
+    return this.wanted().some((wanted) => this.#waits(wanted, now, steps)) || this.acts(now);
   }
 
   /**

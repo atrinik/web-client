@@ -245,7 +245,7 @@ export class Play implements AnyPlay {
     });
     const { combat, condition } = this;
     world.player = {
-      get foe() { return combat?.foe; }, get health() { return condition?.percent; }, feels: () => this.hardship.feel(), knocked: () => this.inventory?.refuse('A hit made you stand up. To strike back, attack again (C).'),
+      get enemy() { return combat?.enemy?.id; }, get foe() { return combat?.foe; }, get health() { return condition?.percent; }, feels: () => this.hardship.feel(), knocked: () => this.inventory?.refuse('A hit made you stand up. To strike back, attack again (C).'),
       saw: () => {
         combat?.saw();
         this.resting?.saw(world.sits);

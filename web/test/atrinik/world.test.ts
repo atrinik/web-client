@@ -746,18 +746,26 @@ test('a bow is drawn until the arrow flies, or a little longer if none does', ()
   assert.deepEqual(after(0), both(undefined, 2), 'something else was thrown');
 });
 
-test('the player looks where an arrow or a spell goes, also on the way', () => {
-  for (const kind of [Act_Kind.DRAW, Act_Kind.SHOOT, Act_Kind.CAST]) {
+test('the player looks at the chosen enemy when shooting or casting, also on the way and from afar', () => {
+  const shot = { from: position(0, 10.5, 10.5), to: position(0, 10.5, 4.5), ticks: 5 };
+  /** Where the player looks after an act that comes so long after setting out to the east, with an enemy far in the north. */
+  const looks = (kind: Act_Kind, after: number, { shots = [shot], enemy = 8 } = {}) => {
     const { world, around, walk } = yard([1, 0]);
-    walk(200);
+    world.player = { ...world.player!, enemy };
+    walk(after);
+    world.see(sight({ things: [{ ...wearer(8, { animation: 'guard' }), position: position(0, world.walk.spot.x / 1024, 4.5) }] }));
     assert.equal(world.facing, 64);
-    // What the server says of the way there comes first, and does not count while the player walks.
-    world.see(sight({ moved: [{ id: world.id, position: position(0, 10.5, 10.5), facing: 0 }] }));
-    assert.equal(world.facing, 64);
-    world.fight(message<Fight>({ case: 'fight', value: { tick: 3, acts: [{ thing: world.id, kind, ticks: 8 }] } }));
-    for (let passed = 0; passed < 200; passed += 10) { walk(10); world.own(around.now); }
-    assert.equal(world.facing, 0, `act ${kind}`);
+    world.fight(message<Fight>({ case: 'fight', value: { tick: 3, acts: [{ thing: world.id, kind, ticks: 8 }], shots } }));
+    const seen = new Set<number>();
+    for (let passed = 0; passed < 200; passed += 10) { walk(10); world.own(around.now); seen.add(world.facing); }
+    return [...seen];
+  };
+  for (const after of [160, 170, 180, 190, 200]) for (const kind of [Act_Kind.DRAW, Act_Kind.SHOOT, Act_Kind.CAST]) {
+    const facings = looks(kind, after);
+    assert.ok(facings.length === 1 && facings[0] === 0, `act ${kind} after ${after}: ${facings.join()}`);
   }
+  assert.deepEqual(looks(Act_Kind.CAST, 170, { shots: [] }), [64], 'a spell that does not fly');
+  assert.deepEqual(looks(Act_Kind.DRAW, 170, { enemy: 0 }), [64], 'without an enemy it flies ahead');
 });
 
 test('whoever draws, shoots or casts stands, and then walks on', () => {
