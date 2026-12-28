@@ -4,9 +4,12 @@ import type { TilewrightRenderer } from '@seraphinastudios/tilewright-render';
 import type { Model } from '../src/play/dyeing.ts';
 import { readChoices } from '../src/assets/choices.ts';
 import type { Figures } from '../src/assets/figures.ts';
+import { partsOf, type Gear } from '../src/assets/looks.ts';
 import { Poses, Studio } from '../src/posing.ts';
-import { bodiesOf, BODY_FILES, CHOICES_FILE, FILES, SHEET } from './fake-figures.ts';
+import { until } from './until.ts';
+import { bodiesOf, BODY_FILES, CHOICES_FILE, fakeFigures, FILES, SHEET, YOUNG } from './fake-figures.ts';
 
+const PLATES: Gear = { parts: partsOf(FILES.looks!, 'body', 'plate_mail.1'), conditions: [] };
 const INGO: Model = { body: 'man', name: 'Ingo', gear: { parts: [], conditions: [] }, shoots: false };
 
 /** A studio in a page that draws a frame every millisecond. */
@@ -245,4 +248,33 @@ test('somebody who cannot be drawn is tried again once something has changed', a
   [rules.fails, rules.version] = [false, 2];
   await draw();
   assert.equal(rules.drawn, 1);
+});
+
+test('somebody of the world looks as there: by name, choices, gear or their own fixed look; without a figure they wait for nothing', async (t) => {
+  const { figures } = fakeFigures(undefined, { ...YOUNG, choices: readChoices(CHOICES_FILE, FILES.bodies.names) });
+  t.after(() => figures.destroy());
+  const wear = t.mock.method(figures, 'wear');
+  const renderer = { width: 80, height: 104 } as TilewrightRenderer;
+  const looks = (who: Parameters<Poses['add']>[1]) => {
+    const poses = new Poses();
+    poses.add({} as HTMLCanvasElement, who, 4);
+    const before = wear.mock.callCount();
+    poses.draw(renderer, figures, {} as HTMLCanvasElement);
+    assert.ok(wear.mock.callCount() > before || poses.isDone(figures), 'nobody waits for a figure that there is not');
+    return wear.mock.callCount() > before ? wear.mock.calls.at(-1)!.arguments[1] : undefined;
+  };
+  const ingo = { name: 'Ingo', animation: 'human_male' };
+  // Its places are known once the file of the body is there.
+  looks(ingo);
+  await until(() => figures.dressed('fine', figures.look('man', 'Ingo'), PLATES, false) !== figures.look('man', 'Ingo'), 'the places of the body');
+  assert.equal(looks(ingo), figures.look('man', 'Ingo'));
+  assert.notDeepEqual(looks(ingo), looks({ ...ingo, name: 'Ada' }));
+  const chosen = { people: 1, pairs: [1, 2, 2, 2] };
+  assert.equal(looks({ ...ingo, gear: { parts: [], conditions: [], chosen } }), figures.look('woman', 'Ingo', chosen));
+  assert.notEqual(figures.look('woman', 'Ingo', chosen), figures.look('woman', 'Ingo'));
+  assert.equal(looks({ ...ingo, gear: PLATES }), figures.dressed('fine', figures.look('man', 'Ingo'), PLATES, false));
+  const dressed = t.mock.method(figures, 'dressed');
+  assert.equal(looks({ name: 'Roy', animation: 'childm2', gear: PLATES }), figures.fixed('childm2'));
+  assert.equal(dressed.mock.callCount(), 0, 'gear never shows on a fixed look');
+  assert.equal(looks({ name: 'Ingo', animation: 'guard' }), undefined);
 });

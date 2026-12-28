@@ -1,7 +1,7 @@
 import type { TilewrightRenderer } from '@seraphinastudios/tilewright-render';
 import type { Pixels } from './assets/art.ts';
 import { Figures, type FigureFiles, type Look, type Worn } from './assets/figures.ts';
-import type { Model } from './play/dyeing.ts';
+import type { Model, Somebody } from './play/dyeing.ts';
 import type { WorldView } from './play/play.ts';
 import { renderers, type Backend } from './renderer.ts';
 
@@ -9,11 +9,11 @@ import { renderers, type Backend } from './renderer.ts';
 const POSE = { width: 80, height: 104, feet: [40, 90], behind: [0.33, 0.36, 0.38, 1] } as const;
 interface Sitter {
   readonly canvas: HTMLCanvasElement;
-  readonly model: Model;
+  readonly model: Model | Somebody;
   readonly facing: number;
   /** Hears what they really look like, which may lack a picture. */
   readonly seen?: ((look: Look) => void) | undefined;
-  dressed?: Worn;
+  dressed?: Worn | undefined;
   version?: number;
   /** What could be shown when it was drawn. */
   drawn?: number;
@@ -34,6 +34,16 @@ interface Check {
 /** How long to wait before what is missing is asked for again. The library takes five seconds for that. */
 const AGAIN_MS = 5100;
 
+/** What they look like: a model as it says, and anybody else as in the world. Nothing for whoever is none of the new people. */
+function looksOf(figures: Figures, model: Model | Somebody): Look | undefined {
+  const { name, gear } = model;
+  const fixed = 'body' in model ? undefined : figures.fixed(model.animation);
+  const body = 'body' in model ? model.body : figures.body(model.animation, gear?.chosen);
+  if (fixed || !body) return fixed;
+  const plain = figures.look(body, name, gear?.chosen);
+  return gear ? figures.dressed('fine', plain, gear, 'body' in model && model.shoots) : plain;
+}
+
 /** Whoever is to be drawn in a window, until that is done. */
 export class Poses {
   readonly #sitters = new Set<Sitter>();
@@ -43,7 +53,7 @@ export class Poses {
   isDone({ version }: Figures): boolean { return [...this.#sitters].every(({ drawn, check }) => drawn === version && (!check?.lacking || check.told !== undefined)); }
 
   /** Draws somebody on a canvas, once their pictures are there. Returns what gives it up. */
-  add(canvas: HTMLCanvasElement, model: Model, facing: number, seen?: (look: Look) => void): () => void {
+  add(canvas: HTMLCanvasElement, model: Model | Somebody, facing: number, seen?: (look: Look) => void): () => void {
     const sitter: Sitter = { canvas, model, facing, seen };
     this.#sitters.add(sitter);
     return () => this.#sitters.delete(sitter);
@@ -59,17 +69,18 @@ export class Poses {
     let isTaken = false;
     let reading: Promise<void> | undefined;
     for (const sitter of this.#sitters) {
-      const { canvas, model: { body, name, gear, shoots }, facing } = sitter;
+      const { canvas, model, facing } = sitter;
       if (sitter.broken === figures.version) continue;
       let texture: object | undefined;
       try {
         // Other things can be shown than before.
         if (!sitter.dressed || sitter.version !== figures.version) {
-          [sitter.dressed, sitter.version] = [figures.wear('fine', figures.dressed('fine', figures.look(body, name, gear.chosen), gear, shoots)), figures.version];
+          const look = looksOf(figures, model);
+          [sitter.dressed, sitter.version] = [look && figures.wear('fine', look), figures.version];
           sitter.check = undefined;
         }
         // There is none, unless its files come later.
-        if (!sitter.dressed.wardrobe.library && sitter.dressed.wardrobe.failed) {
+        if (!sitter.dressed || !sitter.dressed.wardrobe.library && sitter.dressed.wardrobe.failed) {
           sitter.drawn = figures.version;
           continue;
         }

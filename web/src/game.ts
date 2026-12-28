@@ -183,6 +183,8 @@ export class Game implements WorldView {
     return this.#figures?.wears ? (...asked) => this.#poses.add(...asked) : undefined;
   }
 
+  get knows(): WorldView['knows'] { return this.#figures?.wears ? ({ animation, gear }) => this.#figures?.body(animation, gear?.chosen) !== undefined : undefined; }
+
   #resize(step: 1 | -1): void {
     if (this.#events.resize) return this.#events.resize(step);
     this.#zoom = ZOOMS[(ZOOMS as readonly number[]).indexOf(this.#zoom) + step] ?? this.#zoom;

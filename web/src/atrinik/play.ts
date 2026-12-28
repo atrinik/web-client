@@ -165,8 +165,9 @@ export class Play implements AnyPlay {
         picture: (id) => {
           const [look, pack] = [world.look(id), this.#pack.value];
           if (!look || !pack) return {};
+          const who = { id, name: look.name, animation: look.animation, gear: look.gear };
           const number = pack.animation(look.animation);
-          return number === undefined ? { face: pack.face(look.image || look.animation, false) } : { animation: { number } };
+          return number === undefined ? { who, face: pack.face(look.image || look.animation, false) } : { who, animation: { number } };
         },
         face: (item) => this.#pack.value && bagFaceOf(this.#pack.value, item), follow: (goal) => this.moving.follow(goal), note: (text) => this.note(text),
       });
