@@ -209,7 +209,7 @@ interface Wardrobe {
   readonly runs: boolean;
   /** There are pictures to strike. Children have none. */
   readonly fights: boolean;
-  /** There are pictures of a creature that is hit, and of one that dies. */
+  /** There are pictures of somebody who is hit, and of somebody who dies. */
   readonly hurts: boolean;
   readonly falls: boolean;
   /** Nobody in the world: it asks for pictures so that their sheets are there before somebody needs them. */

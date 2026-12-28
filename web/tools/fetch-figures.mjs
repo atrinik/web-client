@@ -61,13 +61,14 @@ try {
     const has = { ...file.shapes, ...file.parts };
     if (!Object.hasOwn(file.bodies, look.variant) || look.parts.some(({ shape }) => !Object.hasOwn(has, shape))) throw new Error(`${look.body}${size} lacks something of ${animation}`);
   }
-  for (const [animation, { shows: { body, gear } }] of readAdults(JSON.parse(readFileSync(join(out, 'people.json'), 'utf8')), Object.keys({ ...outfits.outfits, ...outfits.bodies }), builds, looks, choices)) for (const size of ['', '.half']) {
+  for (const [animation, { shows: { body, gear } }] of readAdults(JSON.parse(readFileSync(join(out, 'people.json'), 'utf8')), Object.keys({ ...outfits.outfits, ...outfits.bodies }), builds, looks, choices)) for (const size of ['', '.half', '.sit', '.sit.half']) {
     const file = JSON.parse(readFileSync(join(out, `${body}${size}.json`), 'utf8'));
     const has = new Set([...Object.keys(file.shapes), ...Object.values(file.parts ?? {}).flatMap(({ shapes }) => Object.keys(shapes))]);
     const worn = gear.parts.flatMap(({ name }) => looks.roles.get(body)?.get(name)?.map(({ shape }) => shape) ?? [name]);
     const chosen = [...choices.options.values()].flatMap(({ number, values }) => values.get(valueOf(gear.chosen, number))?.shape ?? []);
     const lacks = [...worn, ...chosen].filter((shape) => !has.has(shape));
-    if (lacks.length > 0 || !file.actions.strike || !file.actions.hurt || !file.actions.fall) throw new Error(`${body}${size} lacks something of ${animation}: ${lacks.join(', ')}`);
+    const deeds = size.startsWith('.sit') ? [] : ['strike', 'hurt', 'fall'];
+    if (lacks.length > 0 || deeds.some((deed) => !file.actions[deed])) throw new Error(`${body}${size} lacks something of ${animation}: ${lacks.join(', ')}`);
   }
   for (const [animation, { look }] of readCreatures(JSON.parse(readFileSync(join(out, 'creatures.json'), 'utf8'))).looks) for (const size of ['', '.half']) {
     const { bodies: all, actions } = JSON.parse(readFileSync(join(out, `${look.body}${size}.json`), 'utf8'));

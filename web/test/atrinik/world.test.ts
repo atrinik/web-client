@@ -13,7 +13,7 @@ import { Cover } from '../../src/world/cover.ts';
 import { Scene } from '../../src/world/scene.ts';
 import { OWN_SIGN } from '../../src/world/signs.ts';
 import { Mason } from '../../src/world/walls.ts';
-import { FILES, RATS } from '../fake-figures.ts';
+import { FILES, RATS, ADULTS } from '../fake-figures.ts';
 import { FakeWorld, type Any } from '../fake-world.ts';
 import { GRASS, pack, piece, ROOF, ROOFS, SIZE, STREET, WALL, type Spot } from './town.ts';
 
@@ -834,8 +834,8 @@ test('a creature that is hit says so for a moment, and one that dies without a c
   see(world, { tick: 9, gone: [9, 10] });
   const dead = { ...first, who: undefined, health: undefined, falls: true };
   assert.deepEqual(seen(), [dead], 'the other one only went away');
-  around.now += 1900;
-  assert.deepEqual(seen(), [dead]);
+  around.now += 3400;
+  assert.deepEqual(seen(), [dead], 'people fall for 2.7 seconds');
   around.now += 200;
   assert.deepEqual(seen(), []);
   // Without a figure they go at once, as the picture of standing would stay.
@@ -1295,4 +1295,17 @@ test('lightning shows where the player sees the tile, and lights the sky otherwi
   const [hidden] = strike(23, 23);
   assert.equal(hidden!.at, undefined, 'nothing gives away what is not known');
   assert.deepEqual(world.flashes(performance.now() + 1000), [], 'each once');
+});
+
+test('a grown person of the world who is dressed like a player falls where they stood, and their corpse is themselves', () => {
+  const { world, around } = yard([0, 0]);
+  world.use(pack(undefined, ADULTS));
+  world.fill();
+  around.now = 1000;
+  world.see(comesTo(9, 8.5, 9.5, 'guard'));
+  const seen = () => world.others(around.now).map(({ object }) => object.falls ?? false);
+  assert.deepEqual(seen(), [false]);
+  world.fight(message<Fight>({ case: 'fight', value: { tick: 9, hits: [{ by: 7, on: 9, result: Hit_Result.HIT, amount: 3 }] } }));
+  see(world, { tick: 9, gone: [9] });
+  assert.deepEqual(seen(), [true]);
 });

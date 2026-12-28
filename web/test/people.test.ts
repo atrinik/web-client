@@ -2314,7 +2314,7 @@ test('without pictures of that whoever dies is gone at once, and nobody appears 
   assert.equal(people().length, 0);
 });
 
-test('creatures never sit, and the files of people who are hit change nothing for them', async () => {
+test('creatures never sit, and people have files of their own for that', async () => {
   const { rat, settle, own, seen, figures } = await rats();
   own.seats = new Map([[1, { name: 'rat', began: 0, seated: 10, tick: 100 }]]);
   await settle([other(1, rat())]);
@@ -2376,4 +2376,32 @@ test('the page dresses the grown people of the list, and keeps the old pictures 
   delete answers['choices'];
   answers['people'] = ADULTS_FILE;
   assert.deepEqual((await adults())!.get('guard'), { image: 'man.1' });
+});
+
+test('such a person who is killed while sitting does not get up to fall', async () => {
+  const { show, settle, frame, people, own } = start(undefined, ADULTS);
+  show(place());
+  // The files of what they do on their feet are there first.
+  for (const more of [{}, { falls: true }]) await settle([other(5, somebody('guard', more), 5, 5)]);
+  own.seats = new Map([[1, sitting(200)]]);
+  await settle([other(1, somebody('guard'))]);
+  const one = () => people().find(({ tile }) => tile[0] === 2)!;
+  const sat = libraryOf(one());
+  assert.ok(sat > 4, `library ${sat}`);
+  own.seats = undefined;
+  const dead = [other(1, somebody('guard', { falls: true }))];
+  for (let i = 0; i < 40; i += 1) { frame(dead, { passed: 5 }); await pause(); if (i > 2) assert.notEqual(libraryOf(one()), sat, `frame ${i}`); }
+  assert.equal(one()['animation'].frames.length, FALLS);
+});
+
+test('a window shows a grown person of the world as the world does, whatever they are called', async () => {
+  const { figures, composed } = start(undefined, ADULTS);
+  const poses = new Poses();
+  const scene = { sprite: () => scene };
+  const renderer = { width: 200, height: 200, scene: () => scene, submit: () => undefined, readFrame: () => new Promise(() => {}) } as unknown as TilewrightRenderer;
+  poses.add({} as HTMLCanvasElement, { animation: 'guard', name: 'Ingrid', gear: gearOf(['body', 'dress.1']) }, 4);
+  for (let i = 0; i < 30; i += 1) { figures.work('fine', true); void poses.draw(renderer, figures); await pause(); }
+  const seen = new Set(composed.flatMap(({ layers }) => layers.flatMap(({ dyes }) => (dyes ?? []).flatMap((dye) => (dye ? [dye.color] : [])))));
+  assert.deepEqual([COLOURS.steel, COLOURS.bronze, 0xc4203a].map((colour) => seen.has(colour)), [true, true, true]);
+  assert.equal(seen.has(COLOURS.gold) || seen.has(COLOURS.silver), false);
 });

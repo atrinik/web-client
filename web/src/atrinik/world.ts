@@ -58,8 +58,9 @@ const [MOVING, ATTACKING] = [1, 2];
 const EIGHTH_MS = 125;
 /** A strike shows for as long as its pictures take, but no shorter or longer than this. */
 const [BRIEF_MS, LONG_MS] = [250, 750];
-/** Whoever dies and leaves nothing lies there until so long after, if there are pictures of that. The longest fall takes about 1.2 seconds. */
-const FALLEN_MS = 2000;
+/** Whoever dies and leaves nothing lies there until so long after, if there are pictures of that. The longest fall, that of people, takes 2.7 seconds, and
+ *  its pictures may come a little late. */
+const FALLEN_MS = 3500;
 /** Without pictures of one, whoever strikes jumps forward so far, in tiles. */
 const LUNGE = 0.3;
 const [CALM, STRIKING] = [{ striking: false, x: 0, y: 0 }, { striking: true, x: 0, y: 0 }];
