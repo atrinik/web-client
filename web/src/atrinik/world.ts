@@ -42,7 +42,7 @@ const STAND_IN = 'human_male';
 /** For how many eighths of a second each picture of a player or a creature shows. The server does not say; nearly all creatures are drawn for this. */
 const [PLAYER_PACE, CREATURE_PACE] = [1, 4];
 /** The facing that leads along x and y. */
-const facingOf = (x: number, y: number): number => Math.round((Math.atan2(x, -y) / (2 * Math.PI)) * 256) & 255;
+export const facingOf = (x: number, y: number): number => Math.round((Math.atan2(x, -y) / (2 * Math.PI)) * 256) & 255;
 
 const EMPTY: Tile = { height: 0, fog: false, light: [0], local: [0], occluder: { bits: 0, sides: 0, down: 0 }, objects: new Map() };
 const hex = (bytes: Uint8Array): string => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');

@@ -1,207 +1,63 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Cooldown } from '../../src/play/play.ts';
+import type { Pointed } from '../../src/controls.ts';
+import { blank } from '../../src/classic/play/items.ts';
 import { Firing } from '../../src/classic/play/firing.ts';
+import { Aim, Type } from '../../src/play/items.ts';
+import type { Cooldown } from '../../src/play/play.ts';
+import type { Someone } from '../../src/world/around.ts';
 
-/** Something that is no spell. */
-const SKILL = 40;
+const [BOLT, SWARM, MISSILE, HEAL, STRENGTH, PARTY, TRAPS, BOW] = [1, 2, 3, 4, 5, 6, 7, 8];
+const spell = (id: number, aims: number) => ({ ...blank(id, 1), type: Type.SPELL, aims });
+const THINGS = new Map([spell(BOLT, Aim.DIRECTION), spell(SWARM, Aim.DIRECTION), spell(MISSILE, Aim.ENEMY), spell(HEAL, 1 | Aim.SELF | Aim.FRIEND), spell(STRENGTH, 1 | Aim.SELF), spell(PARTY, 1 | Aim.DIRECTION),
+  { ...blank(TRAPS, 1), type: Type.SKILL }, { ...blank(BOW, 1), type: 14 }].map((item) => [item.id, item]));
+const RAT: Someone = { id: 70, friend: false, x: 1, y: 1, level: 0 };
+const ANNA: Someone = { id: 80, friend: true, x: 1, y: 2, level: 0 };
 
-/** A clock that is turned by hand. */
 function range() {
-  const state = { now: 10_000, cooldown: undefined as Cooldown | undefined, fighting: false, target: 7 as number | undefined };
-  const timers = new Set<{ at: number; run: () => void }>();
   const did: unknown[] = [];
-  let held = (): void => {};
-  let holds = false;
+  const state = { now: 10_000, cooldown: undefined as Cooldown | undefined, someone: undefined as Someone | undefined, direction: 3 };
   const firing = new Firing({
-    fire: (id) => did.push([id, state.now - 10_000]),
-    hold: (then) => {
-      if (!state.fighting) return then();
-      [held, holds] = [then, true];
-      did.push('hold');
-    },
-    release: () => { if (holds) did.push('release'); holds = false; },
-    spell: (id) => id !== SKILL,
-    cooldown: () => state.cooldown, target: () => state.target, now: () => state.now,
-    later: (run, ms) => { const timer = { at: state.now + ms, run }; timers.add(timer); return () => timers.delete(timer); },
+    fire: (id, direction) => did.push([id, direction]), get: (id) => THINGS.get(id), means: () => state, select: ({ id }) => did.push(id),
+    aside: (run) => { did.push('aside'); run(); }, cooldown: () => state.cooldown, now: () => state.now,
   });
-  const pass = (ms: number) => {
-    const end = state.now + ms;
-    for (;;) {
-      const [next] = [...timers].filter(({ at }) => at <= end).sort((a, b) => a.at - b.at);
-      if (!next) break;
-      timers.delete(next);
-      state.now = Math.max(state.now, next.at);
-      next.run();
-    }
-    state.now = end;
+  /** What a press does while somebody, or nobody, is under the pointer. */
+  const on = (someone: Someone | undefined, id: number, ...at: [Pointed?]) => {
+    state.someone = someone;
+    firing.press(id, at.length ? at[0] : {});
+    return did.splice(0);
   };
-  const start = (seconds: number) => {
-    state.cooldown = { since: state.now, seconds };
-    firing.started();
-  };
-  return { state, firing, pass, start, held: () => held(), take: () => did.splice(0) };
+  return { state, on };
 }
 
-test('a press goes at once, or when the time is over', () => {
-  const { firing, pass, start, take } = range();
-  firing.press(5);
-  assert.deepEqual([take(), firing.waiting.value], [[[5, 0]], undefined]);
-  start(1);
-  pass(500);
-  firing.press(5);
-  assert.deepEqual([take(), firing.waiting.value], [[], 5]);
-  pass(500);
-  assert.deepEqual([take(), firing.waiting.value], [[[5, 1000]], undefined]);
-  start(1);
-  pass(5000);
-  assert.deepEqual(take(), []);
-});
-
-test('only the last press waits, and it can be taken back', () => {
-  const { state, firing, pass, start, take } = range();
-  start(2);
-  firing.press(5);
-  firing.press(6);
-  firing.press(6);
-  assert.equal(firing.waiting.value, 6, 'a hasty second press changes nothing');
-  pass(500);
-  firing.press(6);
-  assert.equal(firing.waiting.value, undefined);
-  firing.press(9);
-  firing.aimed();
-  assert.equal(firing.waiting.value, 9);
-  state.target = 8;
-  firing.aimed();
-  assert.equal(firing.waiting.value, undefined);
-  firing.press(9);
-  state.target = undefined;
-  pass(5000);
-  assert.deepEqual([take(), firing.waiting.value], [[], undefined], 'nor does it go at nobody');
-});
-
-test('in a fight the striking stops for one press, and the press goes once', () => {
-  const { state, firing, pass, start, held, take } = range();
-  state.fighting = true;
-  start(1.5);
-  firing.press(5);
-  pass(1490);
-  start(1.5); // One more swing, before the server heard of it.
-  held();
-  pass(1490);
-  assert.deepEqual(take(), ['hold']);
-  pass(10);
-  assert.deepEqual(take(), [[5, 2990], 'release']);
-  for (let swing = 0; swing < 4; swing += 1) { start(1.5); pass(1500); }
-  assert.deepEqual(take(), [], 'swings as long as the cooldown bring no second one');
-  start(1.5);
-  firing.press(5);
-  firing.cancel();
-  assert.deepEqual(take(), ['hold', 'release']);
-  held();
-  pass(5000);
-  assert.deepEqual(take(), [], 'what was taken back stays so when the hold comes');
-});
-
-test('without word that the striking has stopped, the press goes all the same', () => {
-  const { state, firing, pass, start, take } = range();
-  state.fighting = true;
-  start(1);
-  firing.press(5);
-  pass(1900);
-  assert.deepEqual(take(), ['hold']);
-  pass(200);
-  assert.deepEqual(take(), [[5, 2000], 'release']);
-});
-
-test('a press that the server found too early waits, but not for ever', () => {
-  const { state, firing, pass, start, take } = range();
-  assert.equal(firing.early(), false, 'nothing was pressed');
-  firing.press(5);
-  start(1);
-  assert.equal(firing.early(), true, 'the cooldown of something else came first');
-  assert.equal(firing.waiting.value, 5);
-  pass(1000);
-  assert.deepEqual(take(), [[5, 0], [5, 1000]]);
-  // The server refuses aloud only once, and then says nothing.
-  assert.equal(firing.early(), true);
-  assert.equal(firing.waiting.value, 5);
-  pass(5000);
-  assert.deepEqual(take(), [[5, 1200], [5, 1400], [5, 1600], [5, 1800]]);
-  assert.deepEqual([firing.waiting.value, firing.early()], [undefined, false]);
-  pass(1000);
-  firing.press(5);
-  firing.press(5);
-  assert.deepEqual(take().length, 1, 'a double tap is one press');
-  firing.cancel();
-  assert.equal(firing.early(), false);
-  firing.press(6);
-  state.target = 9;
-  firing.aimed();
-  assert.equal(firing.early(), false, 'it was meant for another');
-});
-
-test('a press that came too early goes again until it has worked, and then no more', () => {
-  const { state, firing, pass, start, take } = range();
-  state.fighting = true;
-  firing.press(5);
-  assert.equal(firing.early(), true);
-  assert.deepEqual(take(), [[5, 0], 'hold']);
-  pass(2000);
-  pass(450);
-  assert.deepEqual(take(), [[5, 2200], [5, 2400]]);
-  start(1);
-  assert.deepEqual([take(), firing.waiting.value], [['release'], undefined]);
-  assert.equal(firing.early(), true, 'one that was still on its way needs no telling');
-  pass(5000);
-  assert.deepEqual(take(), []);
-  assert.equal(firing.early(), false);
-});
-
-test('one that goes again can be taken back, and is not for another target', () => {
-  const { state, firing, pass, take } = range();
-  for (const end of [() => firing.press(5), () => { state.target = 8; firing.aimed(); }]) {
-    firing.press(5);
-    firing.early();
-    pass(450);
-    assert.equal(take().length, 3);
-    end();
-    pass(5000);
-    assert.deepEqual([take(), firing.waiting.value], [[], undefined]);
+test('shots and bolts go to the enemy under the pointer, or in its direction', () => {
+  const { on, state } = range();
+  for (const id of [BOLT, SWARM, BOW, 0]) {
+    assert.deepEqual(on(RAT, id), [70, [id, 0]]);
+    assert.deepEqual(on(undefined, id), ['aside', [id, 3]]);
+    assert.deepEqual(on(ANNA, id), ['aside', [id, 3]], 'a friend is not shot at, only that way');
+    assert.deepEqual(on(RAT, id, undefined), [[id, 0]], 'a button goes at the target, or ahead');
   }
+  state.direction = 0;
+  assert.deepEqual(on(undefined, BOLT), [[BOLT, 0]], 'right beside the character there is no direction');
 });
 
-test('what is no spell goes once more only: nothing may tell that it has worked', () => {
-  const { firing, pass, start, take } = range();
-  firing.press(SKILL);
-  firing.early();
-  pass(1000);
-  assert.deepEqual([take(), firing.waiting.value], [[[SKILL, 0], [SKILL, 200]], undefined]);
-  start(1); // Of a strike, so the refusal of the last try is still news.
-  assert.equal(firing.early(), true);
-  assert.equal(firing.waiting.value, SKILL, 'it waits again');
+test('what helps goes to a friend under the pointer, and no spell goes to whom it cannot be for', () => {
+  const { on } = range();
+  assert.deepEqual([on(ANNA, HEAL), on(RAT, HEAL), on(undefined, HEAL)], [[80, [HEAL, 0]], [[HEAL, 0]], [[HEAL, 0]]]);
+  assert.deepEqual([on(RAT, MISSILE), on(ANNA, MISSILE), on(undefined, MISSILE)], [[70, [MISSILE, 0]], [[MISSILE, 0]], [[MISSILE, 0]]], 'it needs an enemy, so the target stays');
+  assert.deepEqual([on(RAT, STRENGTH), on(ANNA, STRENGTH), on(undefined, STRENGTH)], [[[STRENGTH, 0]], [[STRENGTH, 0]], [[STRENGTH, 0]]]);
+  assert.deepEqual([on(undefined, PARTY), on(RAT, PARTY)], [[[PARTY, 0]], [70, [PARTY, 0]]]);
+  assert.deepEqual(on(RAT, TRAPS), [[TRAPS, 3]], 'a skill only knows directions');
 });
 
-test('after the last try, word that one has worked still counts', () => {
-  const { firing, pass, start, take } = range();
-  firing.press(5);
-  firing.early();
-  pass(5 * 200 + 50);
-  assert.deepEqual([take().length, firing.waiting.value], [6, undefined]);
-  start(1); // From a try before the last.
-  assert.equal(firing.early(), true, 'the last one was refused, which needs no telling');
-  pass(5000);
-  assert.deepEqual(take(), []);
-});
-
-test('what was meant for nobody goes on when somebody attacks the player', () => {
-  const { state, firing, pass, start, take } = range();
-  state.target = undefined;
-  start(1);
-  firing.press(5);
-  state.target = 7;
-  firing.aimed();
-  assert.equal(firing.waiting.value, 5);
-  pass(1000);
-  assert.deepEqual(take(), [[5, 1000]]);
+test('a press that comes too early does nothing at all, now or later', () => {
+  const { on, state } = range();
+  state.cooldown = { since: 10_000, seconds: 1 };
+  assert.deepEqual([on(RAT, BOLT), on(undefined, BOW)], [[], []]);
+  state.now = 10_699;
+  assert.deepEqual(on(RAT, BOLT), []);
+  // On the way to the server the rest of the time goes by.
+  state.now = 10_700;
+  assert.deepEqual(on(RAT, BOLT), [70, [BOLT, 0]]);
 });

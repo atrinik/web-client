@@ -139,6 +139,15 @@ export class Combat implements AnyCombat {
     this.#ask({ thing: this.#aim.thing, attacks: on });
   }
 
+  /** Makes somebody the target, and walks after nobody. A fight goes on against them. */
+  choose(id: number): void {
+    const being = this.#arena.get(id);
+    const { thing, attacks } = this.#aim;
+    if (!being || thing === id) return;
+    this.stop();
+    this.#ask({ thing: id, attacks: attacks && being.canBeAttacked });
+  }
+
   next(friend: boolean): void {
     const { spot, own } = this.#arena;
     const far = ({ at }: Being) => Math.hypot(at.x - spot.x, at.y - spot.y);

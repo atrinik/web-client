@@ -1,4 +1,5 @@
 import { computed, signal, type ReadonlySignal, type Signal } from '@preact/signals';
+import type { Target } from '../controls.ts';
 import { Choosing, type Offer } from '../play/choosing.ts';
 import type { Effect } from '../play/effects.ts';
 import { Line_Kind, type ClientMessage, type Line as Said, type Place, type WeatherCalled } from '@atrinik/play-protocol';
@@ -21,12 +22,12 @@ import { Own } from './own.ts';
 import type { Pack } from './pack.ts';
 import { Quests } from './quests.ts';
 import { Rest } from './rest.ts';
-import { Steering } from './steering.ts';
+import { pointedTo, Steering } from './steering.ts';
 import { Talks } from './talks.ts';
 import { Trades } from './trades.ts';
 import { STEP_MS, type Spot } from './walk.ts';
 import { callOf } from './words.ts';
-import type { World } from './world.ts';
+import { facingOf, type World } from './world.ts';
 
 /** Messages kept. */
 const MESSAGES = 300;
@@ -185,7 +186,13 @@ export class Play implements AnyPlay {
         now: link.now, ask: (asked) => {
           if (asked.case !== 'setQuickSlot') this.resting?.acts();
           return act(asked);
-        }, get enemy() { return fight.enemy; }, get facing() { return world.facing; }, get mana() { return state.mana.now; }, get skills() { return state.skills; },
+        }, get enemy() { return fight.enemy; },
+        means: (at) => {
+          const [id, to] = [this.#someone(at), pointedTo(at)];
+          return { someone: id === undefined ? undefined : world.being(id), facing: to && facingOf(to.x, to.y) };
+        },
+        // Whoever fights somebody else goes on with that.
+        choose: (id) => { if (fight.foe === undefined) fight.choose(id); }, get facing() { return world.facing; }, get mana() { return state.mana.now; }, get skills() { return state.skills; },
         carried: (id) => things.get(id), worn: (slot) => things.worn(slot), face: (image) => this.#pack.value?.icon(image), refuse: (text) => things.refuse(text),
       });
       this.cooldown = this.hands.cooldown;
@@ -196,7 +203,6 @@ export class Play implements AnyPlay {
         settle: () => {
           this.moving.sit();
           fight?.rest();
-          this.hands?.rest();
         },
       });
       // Whoever comes back into the world may have been sitting all the time.
@@ -220,6 +226,7 @@ export class Play implements AnyPlay {
       changed: () => this.#run(),
       use: () => this.use(),
       clicked: () => this.talk?.forget(),
+      someone: (target) => (fight ? this.#someone(target) : undefined), choose: (who) => fight?.choose(who),
       meant: (who) => this.talk?.goal(who),
       goal: ({ object }) => {
         const [found, who, { inventory }] = [world.finds.of(object), world.who(object), this];
@@ -260,6 +267,12 @@ export class Play implements AnyPlay {
       this.chart.note(state);
       this.map.value = state;
     };
+  }
+
+  /** Somebody else whom the player points at, by their sign or themselves. */
+  #someone({ who, placed }: Target): number | undefined {
+    const id = who ?? (placed && this.world.who(placed.object));
+    return id === undefined || id === this.world.id || !this.world.being(id) ? undefined : id;
   }
 
   /** Walks, also while no frames are drawn. */

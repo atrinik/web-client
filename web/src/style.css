@@ -133,7 +133,6 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .quick .turn button { width: 20px; padding: 0; background: none; line-height: 1; }
 .quick .turn span { font-size: 0.72rem; line-height: 1; color: var(--quiet); }
 .hindered .icon { opacity: 0.4; }
-.waiting { outline: 2px dashed #ffd76a; outline-offset: -2px; }
 .carried { position: fixed; z-index: 2; top: -18px; left: -18px; pointer-events: none; }
 .skills { display: grid; gap: 2px; }
 .skills button { display: flex; gap: 0.6rem; align-items: center; width: 100%; padding: 0.2rem 0.4rem; text-align: left; background: none; }

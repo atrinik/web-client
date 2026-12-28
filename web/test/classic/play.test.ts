@@ -96,53 +96,69 @@ test('the nearest come first, and asking again goes round', () => {
   assert.deepEqual(asked(), [2, 1, 2, 3]);
 });
 
-test('striking that is held back stays so when an enemy hits the player', () => {
+test('being hit starts no fight, and the player\u2019s own goes on', () => {
   const { combat, take, answer } = fight(world([[1, 101, 50]]));
   answer(1, 1, 1);
-  let held = 0;
-  combat.hold(() => (held += 1));
-  answer(1, 1, 1); // Sent before the server heard of it.
-  assert.deepEqual([take(), held], [[[Send.COMBAT, 0, 0]], 0]);
-  answer(1, 1, 0);
-  answer(1, 1, 1); // The server starts it again with a hit,
+  assert.deepEqual([take(), combat.fighting.value], [[[Send.COMBAT, 0, 0]], false]);
   answer(1, 1, 1);
-  assert.deepEqual([take(), held], [[[Send.COMBAT, 0, 0]], 1]);
+  assert.deepEqual(take(), [], 'asked for already');
   answer(1, 1, 0);
-  answer(1, 1, 1); // and with the next one.
-  assert.deepEqual([take(), held, combat.fighting.value], [[[Send.COMBAT, 0, 0]], 1, true]);
-  combat.release();
   answer(1, 1, 1);
-  assert.deepEqual(take(), [[Send.COMBAT, 1, 0]]);
+  assert.deepEqual([take(), combat.fighting.value], [[[Send.COMBAT, 0, 0]], false], 'and with the next one');
+  combat.fight(true);
+  answer(1, 1, 0); // The answer to what was asked before.
+  answer(1, 1, 1);
+  assert.deepEqual([take(), combat.fighting.value], [[[Send.COMBAT, 1, 0]], true]);
+  answer(0, 9, 1);
+  answer(1, 1, 1);
+  assert.deepEqual([take(), combat.fighting.value], [[], true], 'the next enemy is fought, too');
+  answer(1, 1, 0); // A guard ends it.
+  answer(1, 1, 1);
+  assert.deepEqual([take(), combat.fighting.value], [[[Send.COMBAT, 0, 0]], false]);
 });
 
-test('while striking is held back, another enemy that hits the player does not become the target', () => {
+test('the player\u2019s fight goes on after the connection was lost', () => {
+  const [before, after] = [fight(world([[1, 101, 50]])), fight(world([[1, 101, 50]]))];
+  before.combat.fight(true);
+  before.answer(1, 1, 1);
+  after.combat.resume(before.combat);
+  after.answer(1, 1, 1);
+  assert.deepEqual([after.take(), after.combat.fighting.value], [[], true]);
+});
+
+test('a target that is put aside for a shot comes back, and to the player it was never gone', () => {
   const { combat, now, take, answer } = fight(world([[1, 101, 50], [2, 99, 50]]));
-  answer(1, 1, 1);
-  combat.hold(() => {});
-  answer(1, 1, 0);
+  const did: number[] = [];
+  const run = () => did.push(take().length);
+  combat.aside(run);
+  assert.deepEqual([did.splice(0), take()], [[0], []], 'there is none');
+  answer(1, 1);
+  combat.aside(run);
+  assert.deepEqual([did.splice(0), take()], [[1], [[Send.TARGET, 1, 9, 8, 0, 0, 0, 0, 1]]]);
+  answer(0, 9);
+  assert.deepEqual([combat.target.value?.id, combat.aim], [1, 1]);
+  answer(1, 1);
+  answer(0, 9);
+  assert.equal(combat.target.value, undefined, 'only for that shot');
+  answer(1, 1);
+  now.state = world([[2, 99, 50]]);
   take();
-  answer(1, 2, 1);
-  assert.equal(combat.aim, 1);
-  assert.deepEqual(take(), [[Send.TARGET, 1, 9, 8, 0, 0, 0, 0, 1], [Send.COMBAT, 0, 0]]);
-  answer(0, 9, 0); // The server did not find it where it was,
-  answer(1, 2, 1); // and the other hits again.
-  assert.deepEqual(take(), [[Send.TARGET, 1, 9, 8, 0, 0, 0, 0, 1], [Send.COMBAT, 0, 0]]);
+  combat.aside(run);
+  assert.deepEqual([did, take()], [[1], []], 'nobody is chosen who is out of sight');
+  answer(0, 9);
+  assert.equal(combat.target.value, undefined);
+});
+
+test('choosing somebody ends the walk after another, and starts no fight', () => {
+  const { combat, now, take, answer } = fight(world([[1, 104, 50], [2, 96, 50]]));
+  const [one, two] = [1, 2].map((wanted) => around(now.state).find(({ id }) => id === wanted)!);
+  combat.choose(one!);
+  assert.deepEqual([take(), combat.chasing], [[[Send.TARGET, 1, 12, 8, 0, 0, 0, 0, 1]], false]);
+  combat.attack(one!);
   answer(1, 1, 1);
-  answer(1, 1, 0);
-  assert.deepEqual([take(), combat.aim], [[], 1]);
-  combat.select(around(now.state).find(({ id }) => id === 2)!);
   take();
-  answer(1, 2, 1);
-  assert.deepEqual([take(), combat.aim], [[[Send.COMBAT, 0, 0]], 2], 'what the player chooses stays');
-  answer(1, 2, 0);
-  now.state = world([[1, 101, 50]]);
-  answer(1, 1, 1);
-  assert.equal(combat.aim, 1, 'the chosen one is gone');
-  combat.clear();
-  answer(1, 1, 0);
-  take();
-  answer(1, 1, 1);
-  assert.deepEqual(take(), [[Send.COMBAT, 0, 0]], 'nobody is chosen again');
+  combat.choose(two!);
+  assert.deepEqual([take(), combat.chasing], [[[Send.MOVE, 0, 0, 0, 0, 0, 0], [Send.TARGET, 1, 4, 8, 0, 0, 0, 0, 2]], false]);
 });
 
 test('an attack walks after the enemy until it is beside the player', () => {
@@ -297,55 +313,19 @@ test('a friend, or another target, is not walked after', () => {
   assert.equal(combat.target.value?.kind, 'friend');
 });
 
-test('a waiting press holds the fight back unseen, and slots make a wand ready once', (context) => {
-  context.mock.timers.enable({ apis: ['setTimeout'] });
+test('no word of a press that came too early, and slots make a wand ready once', () => {
   const sent: number[][] = [];
   const session = { phase: 'playing', command: (packet: PacketWriter) => sent.push([...packet.frame().subarray(2)]) };
   const play = new Play(session as unknown as Session, 'Zed');
-  const target = (fighting: number, id = 9) => play.receive({ command: Receive.TARGET, body: body(new PacketWriter(Receive.TARGET).u8(1).string('ff0000').string('Rat').u8(3).u32(id).u8(0).u8(fighting).u8(0)) });
   const stats = (write: (packet: PacketWriter) => PacketWriter) => play.receive({ command: Receive.STATS, body: body(write(new PacketWriter(Receive.STATS))) });
   const take = () => sent.splice(0).map(([command, ...rest]) => [command, command === Send.FIRE ? rest[4] : rest[0]]);
-  const cooldown = () => stats((packet) => packet.u8(36).u8(0x3f).u8(0x80).u8(0).u8(0)); // 1 s
-  target(1);
-  cooldown();
+  for (const text of ['You are still recovering.', 'You have no arrows left.']) play.message({ kind: 2, color: 'ffffff', text } as Parameters<Play['message']>[0]);
+  assert.deepEqual(play.lines.value.map(({ text }) => text), ['You have no arrows left.']);
   play.firing.press(5);
-  assert.deepEqual(take(), [[Send.COMBAT, 0]]);
-  target(0);
-  assert.equal(play.combat.fighting.value, true);
-  context.mock.timers.tick(1100);
-  assert.deepEqual(take(), [[Send.FIRE, 5], [Send.COMBAT, 1]]);
-  target(1);
-  assert.deepEqual([play.combat.fighting.value, play.firing.waiting.value], [true, undefined]);
-
-  cooldown();
-  play.firing.press(6);
-  play.combat.fight(false);
-  assert.deepEqual(take(), [[Send.COMBAT, 0], [Send.COMBAT, 0]]);
-  target(0);
-  context.mock.timers.tick(1100);
-  assert.deepEqual(take(), [[Send.FIRE, 6]], 'a fight that the player ended stays ended');
-  assert.equal(play.combat.fighting.value, false);
-
-  play.combat.fight(true);
-  target(1);
-  cooldown();
-  play.combat.fight(false);
-  take();
-  play.firing.press(8); // Before the server has answered.
-  context.mock.timers.tick(1100);
-  assert.deepEqual(take(), [[Send.FIRE, 8]], 'nor does a cast start the fight again');
-  target(0);
-
-  cooldown();
-  play.firing.press(7);
-  play.message({ kind: 2, color: 'ffffff', text: 'YOU HAVE DIED.' } as Parameters<Play['message']>[0]);
-  assert.equal(play.firing.waiting.value, undefined);
-
-  cooldown();
-  play.firing.press(7);
-  stats((packet) => packet.u8(1).u32(0));
-  assert.equal(play.firing.waiting.value, undefined, 'the dead do not cast');
-  take();
+  stats((packet) => packet.u8(36).u8(0x3f).u8(0x80).u8(0).u8(0)); // 1 s
+  play.firing.press(5);
+  assert.deepEqual(take(), [[Send.FIRE, 5]]);
+  stats((packet) => packet.u8(36).u32(0));
 
   const wand = { ...blank(4, 1), type: 109, name: 'wand' };
   play.quick(wand);
@@ -356,6 +336,5 @@ test('a waiting press holds the fight back unseen, and slots make a wand ready o
   assert.equal(play.fires(wand), true);
   assert.equal(play.world.shot, undefined, 'spells are no shots');
   play.firing.press(4);
-  context.mock.timers.tick(1100);
   assert.ok(Math.abs(play.world.shot! - performance.now()) < 1000, 'using it is');
 });
