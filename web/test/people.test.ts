@@ -2212,6 +2212,28 @@ test('a creature that dies falls, stays down, and then goes', async () => {
   assert.equal(world.get(id), undefined);
 });
 
+test('one that dies on its way falls where it was, and once it is out of the picture it does not come back', async () => {
+  const { rat, seen, frame, people, show, world } = await rats();
+  const [walker, dead] = [rat({ flags: MOVES }), rat({ falls: true })];
+  for (let step = 1; step <= 5; step += 1) {
+    frame([other(1, walker, 2 + step / 10)]);
+    await pause();
+  }
+  const { id } = people()[0]!;
+  for (let left = 50; left > 0 && seen()[0] !== times('fall'); left -= 1) {
+    frame([other(1, dead, 2.5)], { passed: 1 });
+    await pause();
+  }
+  assert.deepEqual([seen()[0], people()[0]!.id], [times('fall'), id], 'also right after a step');
+  // Its level is out of the picture, and comes back while the source still tells of it.
+  show(place({}, [1]));
+  for (let i = 0; i < 4; i += 1) frame([other(1, dead, 2.5)], { passed: 100 });
+  assert.equal(world.get(id), undefined);
+  show(place());
+  frame([other(1, dead, 2.5)]);
+  assert.equal(people().length, 0);
+});
+
 test('without pictures of that whoever dies is gone at once, and nobody appears dead', async () => {
   const { show, settle, frame, people, rat } = await rats();
   show(place());
