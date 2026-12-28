@@ -65,7 +65,7 @@ test('a list of ground is checked as a whole', () => {
     { ...LIST, crops: { ...LIST.crops, high: { way: 'up', count: 1, mix: { tuft: 1 } } } }, { ...LIST, crops: { ...LIST.crops, high: { way: 'spread', count: 1, mix: { oak: 1 } } } },
     { ...LIST, things: { ...LIST.things, tuft: { lies: false, variants: [] } } }, { ...LIST, things: { ...LIST.things, tuft: { lies: false, variants: [[[0, 0], [0, 0]]] } } },
     ...[[0, 0, 0, 8, 4, 6], [0.5, 0, 8, 8, 4, 6]].map((cutting) => ({ ...LIST, things: { ...LIST.things, tuft: { lies: false, variants: [[cutting, cutting]] } } })),
-  ]) assert.throws(() => new Land(wrong), /the list of ground is wrong/, JSON.stringify(wrong)?.slice(0, 80));
+  ]) assert.throws(() => new Land(wrong), /the list is wrong/, JSON.stringify(wrong)?.slice(0, 80));
 });
 
 test('the same grows at a place for everybody, wherever they stand and whatever number the tile has', () => {
@@ -320,7 +320,7 @@ async function turf(tiles: Record<string, Tile>, fine = true, up = 0) {
   let id = 0;
   let state: MapState;
   const site: Site = {
-    get state() { return state; }, screen: [480, 270], up, next: () => (id += 1), name: (each) => NAMES[each]!, shows: () => true, isEmpty: () => false,
+    get state() { return state; }, screen: [480, 270], up, next: () => (id += 1), name: (each) => NAMES[each]!, shows: () => true, isEmpty: () => false, isReplaced: () => false,
     whole: (each) => (filled.has(NAMES[each]!) ? colour(48, 24, [0, 0, 255, 255]) : undefined),
     floor: (level, surface, key) => state.levels.get(level)?.get(key)?.objects.get(surface * 7)?.height ?? (state.levels.get(level)?.get(key)?.objects.has(surface * 7) ? 0 : undefined),
   };

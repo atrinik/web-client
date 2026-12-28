@@ -7,6 +7,7 @@ import { itemPictures, NO_ITEMS, type ItemPictures } from '../assets/items.ts';
 import { ART, artIndex, Library } from '../assets/library.ts';
 import { MATERIALS, wallKinds, type Kinds } from '../world/kinds.ts';
 import { land, type Land } from '../world/land.ts';
+import { objects, type Objects } from '../world/objects.ts';
 import { BLOCK, SLAB } from './blocks.ts';
 
 /** The names of the art's animations, which only this part needs, and which release the art is from. `npm run pack-art` writes it. */
@@ -41,7 +42,7 @@ export class Pack {
   readonly #animations = new Map<string, number>();
   readonly #strikes = new Map<string, number>();
 
-  constructor(index: ArtIndex, { release, animations }: Animations, load?: ConstructorParameters<typeof Library>[4], kinds?: Kinds, figures?: FigureFiles, items: ItemPictures = NO_ITEMS, floors?: Land) {
+  constructor(index: ArtIndex, { release, animations }: Animations, load?: ConstructorParameters<typeof Library>[4], kinds?: Kinds, figures?: FigureFiles, items: ItemPictures = NO_ITEMS, floors?: Land, things?: Objects) {
     this.release = release;
     const faces: FaceEntry[] = [
       { name: '', size: 0, crc: 0 }, ...[BLOCK, SLAB].map((png) => ({ name: 'missing', size: png.length, crc: assetCrc(png) })),
@@ -60,7 +61,7 @@ export class Pack {
       this.#animations.set(name, entries.length);
       entries.push({ name, facings: 1, faces: [numbers.get(image) ?? PLAIN] });
     }
-    this.library = new Library(FILES, faces, entries, index, load, kinds, figures, floors);
+    this.library = new Library(FILES, faces, entries, index, load, kinds, figures, floors, things);
   }
 
   /** The number of a picture, of the one with a word less in its name, or of a plain block; `flat` for what lies on the ground. */
@@ -117,8 +118,8 @@ const FILES: Files = {
 const none = (what: string): never => { throw new Missing(`no ${what}`); };
 
 export async function loadPack(): Promise<Pack> {
-  const [index, animations, kinds, figures, items, floors] = await Promise.all([artIndex(), animationsOf(), wallKinds(MATERIALS, true), figureFiles(location.href), itemPictures(), land()]);
-  return new Pack(index, animations, undefined, kinds, figures, items, floors);
+  const [index, animations, kinds, figures, items, floors, things] = await Promise.all([artIndex(), animationsOf(), wallKinds(MATERIALS, true), figureFiles(location.href), itemPictures(), land(), objects()]);
+  return new Pack(index, animations, undefined, kinds, figures, items, floors, things);
 }
 
 async function animationsOf(): Promise<Animations> {

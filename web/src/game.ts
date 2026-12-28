@@ -2,6 +2,7 @@ import type { TilewrightRenderer, World } from '@seraphinastudios/tilewright-ren
 import { Art, type Pixels } from './assets/art.ts';
 import { Figures, type FigureFiles } from './assets/figures.ts';
 import { Materials } from './assets/materials.ts';
+import { Sheets } from './assets/sheets.ts';
 import { Soils } from './assets/soils.ts';
 import { decode } from './assets/pixels.ts';
 import { ART, type Library } from './assets/library.ts';
@@ -116,6 +117,7 @@ export class Game implements WorldView {
   #figures: Figures | undefined;
   #materials: Materials | undefined;
   #soils: Soils | undefined;
+  #sheets: Sheets | undefined;
   /** What worn things show, by the number of their picture. */
   #partsOf: ((worn: Worn) => Gear['parts']) | undefined;
   #worn: readonly Worn[] | undefined;
@@ -178,7 +180,7 @@ export class Game implements WorldView {
   get zoom(): number { return this.#zoom; }
   set zoom(zoom: number) { this.#zoom = zoom; }
   /** How many pictures are on their way. */
-  get pending(): number { return (this.#art?.pending ?? 0) + (this.#materials?.pending ?? 0) + (this.#soils?.pending ?? 0) + (this.#scene?.pending ?? 0); }
+  get pending(): number { return (this.#art?.pending ?? 0) + (this.#materials?.pending ?? 0) + (this.#soils?.pending ?? 0) + (this.#sheets?.pending ?? 0) + (this.#scene?.pending ?? 0); }
   get running(): boolean { return this.#running; }
 
   get pose(): WorldView['pose'] {
@@ -209,7 +211,7 @@ export class Game implements WorldView {
     const ready = this.#source.ready && Promise.race([this.#source.ready, new Promise<void>((done) => this.#abort.signal.addEventListener('abort', () => done()))]);
     this.#smoothed = this.smooth;
     const creating = renderers.create(() => this.#fresh(), this.#options.backend, this.smooth);
-    const [renderer, { client, faces, animations, index, colors, figures, kinds, land }] = await Promise.all([creating, loading, ready]).catch((error: unknown) => {
+    const [renderer, { client, faces, animations, index, colors, figures, kinds, land, objects }] = await Promise.all([creating, loading, ready]).catch((error: unknown) => {
       void creating.then((unused) => unused.destroy(), () => {});
       throw error;
     });
@@ -250,6 +252,13 @@ export class Game implements WorldView {
     const mason = new Mason(upload, kinds, materials);
     if (figures?.looks) this.#partsOf = ({ slot, face }) => partsOf(figures.looks!, slot, faces[face]?.name ?? '');
     this.#scene = new Scene(this.#world, art, animations, this.#source.cover, mason, this.#dressing(renderer, upload, figures));
+    if (objects) this.#scene.sheets = this.#sheets = new Sheets(objects, {
+      load: async (file) => {
+        const response = await fetch(file);
+        if (!response.ok) throw new Error(`no picture ${file}`);
+        return decode(await response.blob());
+      }, upload,
+    }, arrived);
     if (land) this.#scene.soils = this.#soils = new Soils(land, {
       file: async (name) => {
         const response = await fetch(name);
@@ -286,6 +295,7 @@ export class Game implements WorldView {
     if (this.#figures) this.#figures.opened = true;
     materials.rest();
     this.#soils?.rest();
+    this.#sheets?.rest();
     requestAnimationFrame(this.#frame);
   }
 

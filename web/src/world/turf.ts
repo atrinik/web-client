@@ -31,6 +31,8 @@ export interface Site {
   shows(level: number): boolean;
   /** How high the player stands above the ground of level 0. */
   readonly up: number;
+  /** Whether there is a new picture for a floor that is no ground, such as the planks of a bridge. */
+  isReplaced(face: number): boolean;
   /** Whether the picture of a floor is empty. */
   isEmpty(object: MapObject): boolean;
   /** The height that the renderer knows of a floor. */
@@ -107,7 +109,7 @@ export class Turf {
 
   /** The ground picture of a floor; nothing if it is no floor, or one that shows more than the ground of its tile. */
   picture({ layer, face, animated }: MapObject): number | undefined {
-    if (animated || layer % SUB_LAYERS !== LayerKind.FLOOR) return undefined;
+    if (animated || layer % SUB_LAYERS !== LayerKind.FLOOR || this.#site.isReplaced(face)) return undefined;
     const floor = this.#soils.land.floor(this.#site.name(face));
     if (floor) return this.#soils.floor(floor);
     const pixels = this.#site.whole(face);
