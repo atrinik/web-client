@@ -1,4 +1,5 @@
 import type { ReadonlySignal, Signal } from '@preact/signals';
+import type { Somebody } from './dyeing.ts';
 import type { Item } from './items.ts';
 import type { Link } from './markup.ts';
 
@@ -34,6 +35,8 @@ export interface Dialogue {
   readonly icon?: string;
   readonly face?: number;
   readonly animation?: { readonly number: number; readonly facing?: number };
+  /** Who speaks. Where there is a figure of them, it shows over that picture. */
+  readonly who?: Somebody;
   readonly input?: { readonly text: string; readonly prefix: string; readonly raw: boolean; readonly empty: boolean };
   /** Items that the text shows, by their numbers. */
   readonly objects?: ReadonlyMap<number, Item>;

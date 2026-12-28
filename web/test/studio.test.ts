@@ -4,8 +4,9 @@ import type { TilewrightRenderer } from '@seraphinastudios/tilewright-render';
 import type { Model } from '../src/play/dyeing.ts';
 import { readChoices } from '../src/assets/choices.ts';
 import type { Figures } from '../src/assets/figures.ts';
+import { partsOf } from '../src/assets/looks.ts';
 import { Poses, Studio } from '../src/posing.ts';
-import { bodiesOf, BODY_FILES, CHOICES_FILE, FILES, SHEET } from './fake-figures.ts';
+import { bodiesOf, BODY_FILES, CHOICES_FILE, FILES, SHEET, YOUNG } from './fake-figures.ts';
 
 const INGO: Model = { body: 'man', name: 'Ingo', gear: { parts: [], conditions: [] }, shoots: false };
 
@@ -245,4 +246,23 @@ test('somebody who cannot be drawn is tried again once something has changed', a
   [rules.fails, rules.version] = [false, 2];
   await draw();
   assert.equal(rules.drawn, 1);
+});
+
+test('somebody of the world is drawn as there: with what they wear and their own look, and not at all without a figure', async (t) => {
+  const { one, painted, canvas, until } = studio(t);
+  await one.open(YOUNG);
+  one.pose(canvas, INGO, 4);
+  await until('a model', () => painted.times === 1);
+  const { layers } = painted;
+  one.pose(canvas, { name: 'Ingo', animation: 'human_male' }, 4);
+  await until('the same man', () => painted.times === 2);
+  assert.equal(painted.layers, layers);
+  one.pose(canvas, { name: 'Ingo', animation: 'human_male', gear: { parts: partsOf(FILES.looks!, 'body', 'plate_mail.1'), conditions: [] } }, 4);
+  await until('with a coat of plates', () => painted.times === 3);
+  assert.ok(painted.layers > layers);
+  one.pose(canvas, { name: 'Ingo', animation: 'guard' }, 4);
+  one.pose(canvas, { name: 'Roy', animation: 'childm2' }, 4);
+  await until('a child', () => painted.times === 4);
+  await new Promise((done) => setTimeout(done, 50));
+  assert.equal(painted.times, 4, 'a guard has no figure');
 });

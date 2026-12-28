@@ -13,6 +13,9 @@ export interface Model {
   readonly shoots: boolean;
 }
 
+/** Somebody to draw in a window as the world shows them, whoever that is. Keep it while nothing changes, as a model. */
+export interface Somebody { readonly name: string; readonly animation: string; readonly gear?: Gear | undefined }
+
 /** A colour with its name, since not everybody can tell colours apart. */
 export interface Tint { readonly name: string; /** For a style sheet; missing if nobody knows it. */ readonly color?: string | undefined }
 

@@ -1,12 +1,15 @@
 import { useSignal } from '@preact/signals';
+import type { ComponentChildren } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 import { takesKeys } from '../controls.ts';
 import type { Library } from '../assets/library.ts';
 import { colorOf, plain } from '../play/markup.ts';
+import type { Somebody } from '../play/dyeing.ts';
 import type { Dialogue, Page, Part } from '../play/talk.ts';
 import { has, type Ability, type Having, type Play } from '../play/play.ts';
 import { Icon } from './icon.tsx';
 import { windowsOf } from './menu.tsx';
+import { FRONT } from './mirror.tsx';
 import { keyOf, letGo, Window } from './parts.tsx';
 import { byTouch } from './phone.ts';
 import { Rich, type RichContext } from './rich.tsx';
@@ -53,17 +56,25 @@ function Said({ part: { text, color, shown }, library, context }: { part: Part; 
   );
 }
 
+/** Whoever speaks: as in the world, over their old picture until that is there. */
+function Speaker({ view, who, children }: { view: NonNullable<Play['view']>; who: Somebody; children: ComponentChildren }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => view.pose?.(canvas.current!, who, FRONT), [view, who]);
+  return <div class="speaker">{children}<canvas ref={canvas} width={80} height={104} aria-hidden="true" /></div>;
+}
+
 function Conversation({ play, library, context, dialogue }: { play: Having<'talk'>; library: Library | undefined; context: RichContext; dialogue: Dialogue }) {
   const text = useRef<HTMLDivElement>(null);
   useEffect(() => { if (text.current) text.current.scrollTop = 0; }, [dialogue]);
-  const { title, icon, animation, parts, answers, input } = dialogue;
+  const { title, icon, animation, who, parts, answers, input } = dialogue;
   const face = icon !== undefined ? library?.number(icon) : animation ? library?.still(animation.number, animation.facing) : dialogue.face;
   const inside: RichContext = { ...context, object: (id) => dialogue.objects?.get(id)?.face || context.object?.(id) };
   const { waits, refused } = play.talk;
+  const picture = face !== undefined && <Icon library={library} face={face} size={48} />;
   return (
     <section class="window dialogue" aria-label={title || 'Conversation'}>
       <header>
-        {face !== undefined && <Icon library={library} face={face} size={48} />}
+        {who && play.view?.knows?.(who) ? <Speaker key={`${who.name} ${who.animation}`} view={play.view} who={who}>{picture}</Speaker> : picture}
         <h2>{title}</h2>
         <button class="close" aria-label="End the conversation" onClick={() => play.talk.close()}>×</button>
       </header>

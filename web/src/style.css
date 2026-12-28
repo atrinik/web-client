@@ -303,6 +303,9 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .spoken { display: contents; }
 .dialogue { position: absolute; bottom: 9.5rem; left: 50%; width: 29rem; max-width: calc(100vw - 2 * var(--gap)); max-height: 60dvh; transform: translateX(-50%); }
 .dialogue > header { justify-content: start; gap: 0.7rem; }
+/* As large as in the world: whoever is small there is small here. */
+.speaker { position: relative; flex: none; display: grid; place-items: center; width: 60px; height: 92px; border-radius: 6px; background: #545c61; overflow: hidden; }
+.speaker canvas { position: absolute; top: -7px; left: -10px; image-rendering: pixelated; }
 .dialogue .close { margin-left: auto; }
 .dialogue .body, .page { white-space: pre-line; overflow-wrap: anywhere; }
 .dialogue .icon, .page .icon { flex: none; }
