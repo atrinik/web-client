@@ -1,8 +1,8 @@
-import type { GroundPictureInput, TextureHandle, WorldObjectInput } from '@seraphinastudios/tilewright-render';
+import type { GroundPictureInput, TextureHandle } from '@seraphinastudios/tilewright-render';
 import type { Pixels } from './art.ts';
-import { paintsOf, waterName, WATERS, type Kind, type Shore } from './shore.ts';
+import { paintsOf, shore, waterName, WATERS, type Kind, type Shore } from './shore.ts';
 import type { Answer, Order } from './shore-worker.ts';
-import type { Source } from './soils.ts';
+import { AGAIN_MS, TRIES, type Source } from './soils.ts';
 import type { WaterList } from '../world/land.ts';
 
 export interface WaterSource extends Source {
@@ -11,13 +11,6 @@ export interface WaterSource extends Source {
   /** The picture of a soil; nothing until it is there. */
   soil(name: string, detail: Detail): Pixels | undefined;
 }
-
-/** How each kind moves. */
-export const MOVES: Readonly<Record<Kind, NonNullable<WorldObjectInput['water']>>> = {
-  calm: { size: 1.7, speed: 0.6, ripple: 0.34, glint: 0.12 },
-  lively: { size: 1.4, speed: 1.25, ripple: 0.3, glint: 0.14 },
-  dark: { size: 2.2, speed: 0.5, ripple: 0.3, glint: 0.05 },
-};
 
 const [WIDE, HIGH, REPEAT] = [48, 24, 8] as const;
 const DEPTHS = [1, 2, 3] as const;
@@ -35,14 +28,15 @@ type Detail = 1 | 2;
 interface Sheet { readonly detail: Detail; readonly pixels: Pixels; texture?: TextureHandle; used: number; readonly shown: Map<number, readonly [x: number, y: number]>; isNew: boolean }
 /** A painted tile that some of the world shows. Its numbers stay the same in all sizes. */
 export interface Painting { readonly tile: Shore; readonly water: number; readonly land?: number; /** Whether it is there in any size. */ readonly isReady: boolean }
-interface Entry extends Painting { isReady: boolean; readonly key: string; uses: number; readonly asked: Set<Detail>; readonly on: Map<Detail, readonly Sheet[]> }
+interface Entry extends Painting { isReady: boolean; readonly key: string; uses: number; /** Whether a picture that it needs is not there. */ lacks: boolean; readonly asked: Set<Detail>; readonly on: Map<Detail, readonly Sheet[]> }
 
-/** Gives the renderer the pictures of water. Tiles at a shore are painted in a worker. */
+/** Gives the renderer the pictures of water. Tiles at a shore are painted in a worker, or here between pictures of the world if there is none. */
 export class Waters {
   readonly #list: WaterList;
   readonly #source: WaterSource;
-  readonly #worker: Worker;
-  readonly #files = new Map<string, Pixels | 'loading' | 'missing'>();
+  #worker: Worker | undefined;
+  readonly #files = new Map<string, Pixels | 'loading' | { readonly missingSince: number }>();
+  readonly #tries = new Map<string, number>();
   readonly #open = new Map<number, { readonly kind: Kind; readonly depth: number; shows: string }>();
   readonly #numbers = new Map<string, number>();
   /** The textures of open water, with all depths of a kind one below the other. */
@@ -57,6 +51,8 @@ export class Waters {
   readonly #owners = new Map<number, Entry>();
   readonly #waiting = new Set<Entry>();
   readonly #jobs = new Map<number, { readonly entry: Entry; readonly detail: Detail }>();
+  /** What there is to paint here, as the worker does not work. */
+  readonly #own: number[] = [];
   readonly #painted: { readonly entry: Entry; readonly detail: Detail; readonly water: Pixels; readonly land?: Pixels }[] = [];
   readonly #arrived: { readonly at: number; readonly pixels: Pixels }[] = [];
   #paintedAt = -Infinity;
@@ -68,12 +64,22 @@ export class Waters {
   readonly #free: number[] = [];
   #next = NUMBERS;
   #textures = FIRST;
+  /** Numbers of textures that are gone. A walk along a shore needs a new one with every step. */
+  readonly #freeTextures: number[] = [];
   #job = 0;
   #detail: Detail = 2;
   #bytes = 0;
 
   constructor(list: WaterList, source: WaterSource, worker: () => Worker = () => new Worker(new URL('./shore-worker.ts', import.meta.url), { type: 'module' })) {
-    [this.#list, this.#source, this.#worker] = [list, source, worker()];
+    [this.#list, this.#source] = [list, source];
+    try {
+      this.#worker = worker();
+    } catch (error) {
+      console.warn('no worker for shores:', error);
+      return;
+    }
+    this.#worker.onerror = ({ message }) => { this.#manage(message); };
+    this.#worker.onmessageerror = () => { this.#manage('an answer was no answer'); };
     this.#worker.onmessage = ({ data }: MessageEvent<Answer>) => {
       if ('moment' in data) this.#arrived.push({ at: data.moment, pixels: data.pixels });
       else for (const { job, ...painted } of data.tiles) {
@@ -84,7 +90,15 @@ export class Waters {
     };
   }
 
-  get pending(): number { return [...this.#files.values()].filter((file) => file === 'loading').length + this.#waiting.size + this.#jobs.size + this.#painted.length; }
+  /** The worker's file may be gone after an update of the page. What it was asked for is painted here from now on. */
+  #manage(message: string): void {
+    console.warn('the worker for shores has failed:', message);
+    this.#worker?.terminate();
+    this.#worker = undefined;
+    this.#own.push(...this.#jobs.keys());
+  }
+
+  get pending(): number { return [...this.#files.values()].filter((file) => file === 'loading').length + [...this.#waiting].filter(({ lacks }) => !lacks).length + this.#jobs.size + this.#painted.length; }
 
   get fine(): boolean { return this.#detail === 2; }
   set fine(fine: boolean) {
@@ -113,7 +127,7 @@ export class Waters {
     if (this.#ring) return this.#ring.number;
     const pixels = this.#file(this.#list.rings);
     if (!pixels) return undefined;
-    this.#ring = { number: this.#number(), texture: this.#source.upload(this.#textures++, pixels), at: -1 };
+    this.#ring = { number: this.#number(), texture: this.#upload(pixels), at: -1 };
     this.#rain(0);
     return this.#ring.number;
   }
@@ -131,7 +145,7 @@ export class Waters {
     const key = JSON.stringify(tile);
     let entry = this.#entries.get(key);
     if (!entry) {
-      entry = { tile, key, water: this.#number(), ...(tile.around.some(({ is }) => is === 'ground') && { land: this.#number() }), isReady: false, uses: 0, asked: new Set(), on: new Map() };
+      entry = { tile, key, water: this.#number(), ...(tile.around.some(({ is }) => is === 'ground') && { land: this.#number() }), isReady: false, lacks: false, uses: 0, asked: new Set(), on: new Map() };
       this.#entries.set(key, entry);
       this.#owners.set(entry.water, entry);
       if (entry.land !== undefined) this.#owners.set(entry.land, entry);
@@ -163,11 +177,12 @@ export class Waters {
   frame(clock: number, limit = 0): boolean {
     const since = performance.now();
     for (let next = this.#arrived.shift(); next; next = performance.now() - since < limit ? this.#arrived.shift() : undefined) {
-      this.#moments[next.at] = this.#source.upload(this.#textures++, next.pixels);
+      this.#moments[next.at] = this.#upload(next.pixels);
     }
     for (const number of this.#open.keys()) this.#show(number, clock);
     this.#rain(clock);
     this.#order();
+    this.#work(limit);
     if (this.#painted.length === 0 || (this.#jobs.size > 0 && since - this.#paintedAt < TOGETHER_MS)) return false;
     this.#paintedAt = since;
     this.#put();
@@ -176,7 +191,10 @@ export class Waters {
 
   /** After a picture of the world: what it no longer shows can go. */
   drawn(): void {
-    for (const old of this.#old) this.#source.remove(old);
+    for (const old of this.#old) {
+      this.#source.remove(old);
+      this.#freeTextures.push(old.id);
+    }
     [this.#old, this.#dying] = [this.#dying, []];
     for (const number of this.#gone.splice(0)) {
       this.#source.unset(number);
@@ -184,7 +202,21 @@ export class Waters {
     }
   }
 
-  stop(): void { this.#worker.terminate(); }
+  stop(): void { this.#worker?.terminate(); }
+
+  #upload(pixels: Pixels): TextureHandle { return this.#source.upload(this.#freeTextures.pop() ?? this.#textures++, pixels); }
+
+  /** Paints what the worker does not: one tile for each picture of the world, and more as long as there is time. */
+  #work(limit: number): void {
+    const since = performance.now();
+    for (let job = this.#own.shift(); job !== undefined; job = performance.now() - since < limit ? this.#own.shift() : undefined) {
+      const { entry, detail } = this.#jobs.get(job)!;
+      this.#jobs.delete(job);
+      if (this.#entries.get(entry.key) !== entry) continue;
+      const paints = new Map([...paintsOf(entry.tile)].map((name) => [name, this.#picture(name, detail)]));
+      if ([...paints.values()].every((each) => each !== undefined)) this.#painted.push({ entry, detail, ...shore(entry.tile, detail, paints as ReadonlyMap<string, Pixels>) });
+    }
+  }
 
   #number(): number { return this.#free.pop() ?? this.#next++; }
 
@@ -214,7 +246,7 @@ export class Waters {
     const colors = WATERS.flatMap((kind) => this.#list.kinds[kind].map(({ color }) => color));
     const rgba = new Uint8ClampedArray(WIDE * HIGH * colors.length * 4);
     for (let at = 0; at < rgba.length; at += 4) rgba.set([...colors[Math.floor(at / (WIDE * HIGH * 4))]!, 255], at);
-    return (this.#plain = this.#source.upload(this.#textures++, { width: WIDE, height: HIGH * colors.length, rgba }));
+    return (this.#plain = this.#upload({ width: WIDE, height: HIGH * colors.length, rgba }));
   }
 
   #wholeOf(kind: Kind, detail: Detail): TextureHandle | undefined {
@@ -226,7 +258,7 @@ export class Waters {
       const { width, height } = all[0]!;
       const rgba = new Uint8ClampedArray(width * height * 4 * all.length);
       all.forEach((each, at) => rgba.set(each.rgba, at * each.rgba.length));
-      this.#whole.set(name, (texture = this.#source.upload(this.#textures++, { width, height: height * all.length, rgba })));
+      this.#whole.set(name, (texture = this.#upload({ width, height: height * all.length, rgba })));
     }
     if (kind === 'lively' && detail === 2 && !this.#isWaving) {
       const waves = this.#file(this.#list.waves);
@@ -242,10 +274,12 @@ export class Waters {
 
   #file(file: string): Pixels | undefined {
     const known = this.#files.get(file);
-    if (known !== undefined) return typeof known === 'object' ? known : undefined;
+    if (typeof known === 'object' && !('missingSince' in known)) return known;
+    if (known === 'loading' || (known && (performance.now() - known.missingSince <= AGAIN_MS || this.#tries.get(file)! >= TRIES))) return undefined;
     this.#files.set(file, 'loading');
+    this.#tries.set(file, (this.#tries.get(file) ?? 0) + 1);
     this.#source.file(file).then((png) => this.#source.decode(png)).then((pixels) => { this.#files.set(file, pixels); }, (error: unknown) => {
-      this.#files.set(file, 'missing');
+      this.#files.set(file, { missingSince: performance.now() });
       console.warn(`no picture of water ${file}:`, error);
     });
     return undefined;
@@ -256,11 +290,15 @@ export class Waters {
     else if (!entry.asked.has(this.#detail)) this.#waiting.add(entry);
   }
 
+  #picture(name: string, detail: Detail): Pixels | undefined {
+    const [, kind, depth] = /^water-(\w+)-(\d)$/.exec(name) ?? [];
+    return kind ? this.#water(kind as Kind, Number(depth), detail) : this.#source.soil(name, detail);
+  }
+
   /** What the worker still needs for a picture; nothing if that is not there yet. */
   #paint(name: string, detail: Detail): NonNullable<Order['paints']> | undefined {
     if (this.#sent.has(`${detail} ${name}`)) return [];
-    const [, kind, depth] = /^water-(\w+)-(\d)$/.exec(name) ?? [];
-    const pixels = kind ? this.#water(kind as Kind, Number(depth), detail) : this.#source.soil(name, detail);
+    const pixels = this.#picture(name, detail);
     if (!pixels) return undefined;
     this.#sent.add(`${detail} ${name}`);
     return [[detail, name, pixels]];
@@ -283,17 +321,19 @@ export class Waters {
           isThere = false;
         }
       }
+      entry.lacks = !isThere;
       if (!isThere) continue;
       this.#waiting.delete(entry);
       entry.asked.add(detail);
       const job = this.#job++;
       this.#jobs.set(job, { entry, detail });
+      if (!this.#worker) this.#own.push(job);
       tiles.push({ job, tile: entry.tile });
     }
     if (tiles.length > 0 || paints.length > 0) this.#send({ paints, tiles, detail });
   }
 
-  #send(order: Order): void { this.#worker.postMessage(order); }
+  #send(order: Order): void { this.#worker?.postMessage(order); }
 
   /** Puts what came into sheets. */
   #put(): void {
@@ -307,7 +347,7 @@ export class Waters {
     for (const sheet of this.#sheets) if (sheet.isNew) {
       if (sheet.texture) this.#old.push(sheet.texture);
       sheet.isNew = false;
-      sheet.texture = this.#source.upload(this.#textures++, sheet.pixels);
+      sheet.texture = this.#upload(sheet.pixels);
       for (const number of sheet.shown.keys()) changed.add(this.#owners.get(number)!);
     }
     for (const entry of changed) this.#turn(entry);

@@ -3,12 +3,12 @@ import { test } from 'node:test';
 import type { World } from '@seraphinastudios/tilewright-render';
 import type { Pixels } from '../src/assets/art.ts';
 import { AROUND, paintsOf, shore, waterName, WATERS, type Beside, type Kind, type Shore } from '../src/assets/shore.ts';
-import { MOVES, Waters } from '../src/assets/waters.ts';
+import { Waters } from '../src/assets/waters.ts';
 import { shadeOf } from '../src/assets/soils.ts';
 import type { Land } from '../src/world/land.ts';
 import { LayerKind, tileKey, type MapObject, type Tile } from '../src/world/map.ts';
 import { STEPS } from '../src/world/shades.ts';
-import { isOldShore, Tides, waterOf } from '../src/world/water.ts';
+import { isOldShore, MOVES, Tides, waterOf } from '../src/world/water.ts';
 import { FakeWorld } from './fake-world.ts';
 
 const colour = (width: number, height: number, [r, g, b, a]: readonly number[]): Pixels => ({ width, height, rgba: Uint8ClampedArray.from({ length: width * height * 4 }, (_, at) => [r, g, b, a][at % 4]!) });
@@ -64,51 +64,81 @@ test('two kinds of water mix by the corners of the tile', () => {
 });
 
 /** A map of water. The worker answers at once. */
-async function map(rows: readonly string[], fine = true) {
+async function map(rows: readonly string[], { fine = true, missing = (_: string): boolean => false, broken = false } = {}) {
   const names: Record<string, string> = { '~': 'water_lt.101', c: 'water_lt_calm.101', d: 'water_lt_dark.101', s: 'sand.1', g: 'grass.1', t: 'sand.1', b: 'bridge.1' };
   const NAMES = [...new Set(Object.values(names))];
   const tiles = new Map<number, Tile>();
-  rows.forEach((row, y) => [...row].forEach((each, x) => tiles.set(tileKey(x, y), {
+  const tileOf = (each: string): Tile => ({
     height: 0, fog: false, light: [], local: [0], occluder: { bits: each === 't' ? 1 : 0, sides: 0, down: 0 }, objects: new Map([[LayerKind.FLOOR, { layer: LayerKind.FLOOR, face: NAMES.indexOf(names[each]!) + 1, flags: 0 }]]),
-  })));
+  });
+  rows.forEach((row, y) => [...row].forEach((each, x) => tiles.set(tileKey(x, y), tileOf(each))));
   const [world, shown, gone, unset] = [new FakeWorld(), new Map<number, any>(), [] as number[], [] as number[]];
+  const textures = new Set<number>();
+  let most = 0;
   const kinds = Object.fromEntries(WATERS.map((kind) => [kind, [1, 2, 3].map((depth) => ({ files: [`${waterName(kind, depth)} 2`, `${waterName(kind, depth)} 1`], color: [1, 2, 3] }))]));
   const worker = {
-    onmessage: undefined as any, held: new Map<string, Pixels>(), asked: 0, tiles: [] as Shore[],
+    onmessage: undefined as any, onerror: undefined as any, isGone: false, held: new Map<string, Pixels>(), asked: 0, tiles: [] as Shore[],
     postMessage({ paints: got = [], tiles: all = [], detail = 1 }: any) {
+      if (broken) return queueMicrotask(() => { if (!this.isGone) this.onerror({ message: 'gone' }); });
       for (const [size, name, pixels] of got) this.held.set(`${size} ${name}`, pixels);
       this.asked += all.length;
       this.tiles.push(...all.map(({ tile }: any) => tile));
       const painted = all.map(({ job, tile }: any) => ({ job, ...shore(tile, detail, new Map([...paintsOf(tile)].map((name) => [name, this.held.get(`${detail} ${name}`)!]))) }));
       if (painted.length > 0) queueMicrotask(() => this.onmessage({ data: { tiles: painted } }));
     },
-    terminate() {},
+    terminate() { this.isGone = true; },
   };
   const waters = new Waters({ kinds, waves: 'waves', rings: 'rings' } as never, {
-    file: async (name: string) => name as never, decode: async (name: any) => (/^waves|^rings/.test(name) ? colour(8, 8, [0, 0, 0, 0]) : colour(name.endsWith('2') ? 768 : 384, name.endsWith('2') ? 384 : 192, [0, 0, 99, 255])),
-    upload: (id: number) => ({ id }) as never, set: (number: number, picture: any) => shown.set(number, picture), remove: (texture: any) => gone.push(texture.id), unset: (number: number) => { unset.push(number); shown.delete(number); },
+    file: async (name: string) => {
+      if (missing(name)) throw new Error('gone');
+      return name as never;
+    }, decode: async (name: any) => (/^waves|^rings/.test(name) ? colour(8, 8, [0, 0, 0, 0]) : colour(name.endsWith('2') ? 768 : 384, name.endsWith('2') ? 384 : 192, [0, 0, 99, 255])),
+    upload: (id: number) => {
+      assert.ok(!textures.has(id), 'the number of a texture that is there');
+      textures.add(id);
+      most = Math.max(most, id);
+      return { id } as never;
+    }, set: (number: number, picture: any) => shown.set(number, picture), remove: (texture: any) => {
+      textures.delete(texture.id);
+      gone.push(texture.id);
+    }, unset: (number: number) => { unset.push(number); shown.delete(number); },
     soil: (_: string, detail: 1 | 2) => colour(384 * detail, 192 * detail, [200, 180, 90, 255]),
   } as never, () => worker as never);
   waters.fine = fine;
   let id = 1000;
   const land = { floor: (name: string) => (/^sand|^grass/.test(name) ? { soil: name.slice(0, -2), turned: false } : undefined) } as Land;
   const it = new Tides(world as unknown as World, waters, land, { next: () => (id += 1), name: ({ face }: MapObject) => NAMES[face - 1]!, isEmpty: () => false, id: (_, key) => key + 1 });
-  const pass = async (shows: (level: number, key: number) => boolean = () => true, view = 'a') => {
+  /** Every picture that the world shows is there when it is drawn. */
+  const isWhole = () => { for (const each of world.objects.values()) assert.ok(shown.has(each['picture']), `no picture ${each['picture']}`); };
+  const pass = async (shows: (level: number, key: number) => boolean = () => true, view = 'a', levels: readonly number[] = [0]) => {
     for (let at = 0; at < 4; at += 1) {
-      it.frame(0, [0], view, shows);
+      it.frame(0, levels, view, shows);
+      isWhole();
       it.drawn();
+      isWhole();
       await settle();
     }
   };
+  /** Draws tiles as the scene does. */
+  const draw = (keys: Iterable<number>) => {
+    for (const key of keys) {
+      const floor = it.floor(0, key, tiles.get(key)!.objects.get(LayerKind.FLOOR)!);
+      if (floor) world.put({ id: key + 1, tile: [0, 0], anchor: 'ground', ...floor });
+      else world.remove(key + 1);
+    }
+  };
+  /** Puts other tiles on the map. */
+  const change = (x: number, y: number, each: string) => {
+    tiles.set(tileKey(x, y), tileOf(each));
+    draw([tileKey(x, y)]);
+    it.mark(0, tiles, [tileKey(x, y)]);
+  };
   it.mark(0, tiles, tiles.keys());
-  for (const [key, tile] of tiles) {
-    const floor = it.floor(0, key, tile.objects.get(LayerKind.FLOOR)!);
-    if (floor) world.put({ id: key + 1, tile: [0, 0], anchor: 'ground', ...floor });
-  }
+  draw(tiles.keys());
   await pass();
   const at = (x: number, y: number) => world.objects.get(tileKey(x, y) + 1)!;
   const extra = () => [...world.objects.values()].filter((each) => each['id'] > 1000 && each['level'] === 0);
-  return { it, world, waters, worker, shown, gone, unset, at, extra, pass };
+  return { it, world, waters, worker, shown, gone, unset, at, extra, pass, change, draw, tiles, most: () => most };
 }
 const SEA = ['~~~~~~~~~~~', '~~~~~~~~~~~', '~~~~~~~~~~~', '~~~~~~~~~~~', '~~~~~~~~~~~', '~~~~~~~~~~~'];
 
@@ -201,4 +231,69 @@ test('rain makes rings on open water near by, and none from far away or without 
   it.rains = undefined;
   await pass();
   assert.equal(extra().length, 0);
+});
+
+test('water on a level that was hidden never names pictures that are gone', async () => {
+  const { world, at, pass, draw, tiles, waters, extra } = await map(SEA.map((row) => `s${row}`));
+  const before = at(1, 2)['picture'];
+  assert.notEqual(before, waters.open('lively', 1));
+  // The scene takes away what it does not show, and draws it anew afterwards.
+  for (const key of tiles.keys()) world.remove(key + 1);
+  await pass(() => true, 'b', []);
+  assert.equal(extra().length, 0);
+  draw(tiles.keys());
+  await pass(() => true, 'c');
+  assert.equal(extra().length, 6);
+  assert.notEqual(at(1, 2)['picture'], waters.open('lively', 1));
+});
+
+test('only the lowest water of a tile has a shore', async () => {
+  const { it, tiles, waters } = await map(SEA.map((row) => `s${row}`));
+  const floor = tiles.get(tileKey(1, 2))!.objects.get(LayerKind.FLOOR)!;
+  assert.equal(it.floor(0, tileKey(1, 2), { ...floor, layer: LayerKind.FLOOR + 7 })?.picture, waters.open('lively', 3));
+});
+
+test('a shore that changes keeps its painting until the new one is there', async () => {
+  const { it, at, change, pass, waters, unset } = await map(SEA.map((row) => `s${row}`));
+  const before = at(1, 2)['picture'];
+  change(0, 3, 'g');
+  it.frame(0, [0], 'a', () => true);
+  assert.equal(at(1, 2)['picture'], before);
+  await pass();
+  assert.ok(at(1, 2)['picture'] !== before && at(1, 2)['picture'] !== waters.open('lively', 1));
+  assert.ok(unset.includes(before));
+});
+
+test('without its worker, shores are painted here, a few at a time', async () => {
+  const { extra, pass, waters } = await map(SEA.map((row) => `s${row}`), { broken: true });
+  for (let at = 0; at < 6; at += 1) await pass();
+  assert.deepEqual([extra().length, waters.pending], [6, 0]);
+});
+
+test('without a picture, the shores that need it stay plain, and nobody waits for them', async () => {
+  const { extra, waters, at } = await map(SEA.map((row) => `s${row}`), { missing: (name) => name.startsWith(waterName('lively', 1)) });
+  assert.deepEqual([extra().length, waters.pending], [0, 0]);
+  assert.equal(at(1, 2)['picture'], waters.open('lively', 1));
+});
+
+test('the numbers of textures do not grow with every step', async () => {
+  const { change, pass, most } = await map(SEA.map((row) => `s${row}`));
+  for (let at = 0; at < 4; at += 1) {
+    change(0, 3, at % 2 ? 's' : 'g');
+    await pass();
+  }
+  const before = most();
+  for (let at = 0; at < 20; at += 1) {
+    change(0, 3, at % 2 ? 's' : 'g');
+    await pass();
+  }
+  assert.ok(most() <= before + 2, `${before} ${most()}`);
+});
+
+test('water is deep where land was, and what is around it as well', async () => {
+  const { at, change, pass, waters } = await map(SEA.map((row, y) => (y === 3 ? '~~~~~s~~~~~' : row)));
+  assert.notEqual(at(7, 3)['picture'], waters.open('lively', 3));
+  change(5, 3, '~');
+  await pass();
+  for (const x of [5, 6, 7]) assert.equal(at(x, 3)['picture'], waters.open('lively', 3), `${x}`);
 });

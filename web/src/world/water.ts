@@ -1,9 +1,16 @@
 import type { World, WorldObjectInput } from '@seraphinastudios/tilewright-render';
 import { AROUND, WATERS, type Beside, type Kind, type Shore } from '../assets/shore.ts';
-import { MOVES, type Painting, type Waters } from '../assets/waters.ts';
+import type { Painting, Waters } from '../assets/waters.ts';
 import { tinted } from '../assets/soils.ts';
 import type { Land } from './land.ts';
 import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type Level, type MapObject, type Tile } from './map.ts';
+
+/** How each kind moves. */
+export const MOVES: Readonly<Record<Kind, NonNullable<WorldObjectInput['water']>>> = {
+  calm: { size: 1.7, speed: 0.6, ripple: 0.34, glint: 0.12 },
+  lively: { size: 1.4, speed: 1.25, ripple: 0.3, glint: 0.14 },
+  dark: { size: 2.2, speed: 0.5, ripple: 0.3, glint: 0.05 },
+};
 
 /** The last word of a picture's name says which water it is; without one it is the lively one. */
 const WORDS: Readonly<Record<string, Kind>> = { calm: 'calm', dark: 'dark' };
@@ -42,7 +49,7 @@ const STILLER = Object.fromEntries(WATERS.map((kind) => [kind, Array.from({ leng
 /** What a tile is to the water beside it. */
 type Cell = { readonly is: 'water'; readonly kind: Kind; /** As the map has it. */ readonly depth: number; readonly surface: number } | (Exclude<Beside, { is: 'water' }> & { readonly isLand: boolean });
 interface Shown { readonly picture: number; readonly kind: Kind; /** Tiles to another water, up to `STILL`. */ readonly apart: number }
-interface Held { readonly painting: Painting; isShown: boolean; ids: readonly number[] }
+interface Held { readonly shore: Shore; readonly painting: Painting; isShown: boolean; ids: readonly number[]; /** What shows until this one is there. */ before?: Held | undefined }
 interface Water { readonly cells: Map<number, Cell>; /** How far land is. */ readonly far: Map<number, number>; readonly shown: Map<number, Shown>; /** Tiles with something beside them. */ readonly shores: Map<number, Shore>; readonly held: Map<number, Held>; readonly kinds: Set<Kind>; /** The rings of rain on its tiles. */ readonly rings: Map<number, number> }
 
 export interface WaterSite {
@@ -76,7 +83,11 @@ export class Tides {
   floor(level: number, key: number, object: MapObject): Pick<WorldObjectInput, 'picture' | 'water'> | undefined {
     const kind = waterOf(this.#site.name(object));
     if (!kind) return undefined;
-    const known = this.#levels.get(level)?.shown.get(key);
+    const its = this.#levels.get(level);
+    const cell = its?.cells.get(key);
+    // Only the lowest water of a tile has a shore.
+    if (cell?.is === 'water' && cell.surface !== Math.floor(object.layer / SUB_LAYERS)) return { picture: this.#waters.open(kind, 3), water: MOVES[kind] };
+    const known = its?.shown.get(key);
     const { picture } = known ?? this.#show(level, key, { picture: this.#waters.open(kind, 3), kind, apart: STILL });
     return { picture, water: STILLER[known?.kind ?? kind][known?.apart ?? STILL]! };
   }
@@ -94,6 +105,8 @@ export class Tides {
       const [cell, before] = [tile && this.#cell(tile), its.cells.get(key)];
       if (!tile) this.#forget(its, key);
       if (same(cell, before)) continue;
+      // What it had belongs to that kind and that floor.
+      if (before?.is === 'water') this.#drop(level, key);
       if (cell) its.cells.set(key, cell);
       else its.cells.delete(key);
       if (cell?.is !== 'water') its.far.delete(key);
@@ -103,7 +116,16 @@ export class Tides {
         its.kinds.add(cell.kind);
         if (its.kinds.size > 1) around(key, RING);
         if (!its.far.has(key)) fresh.push(key);
-      } else if (cell?.isLand) land.push(key);
+      } else {
+        if (cell?.isLand) land.push(key);
+        if (cell && before?.is === 'water' && its.kinds.size > 1) around(key, RING);
+      }
+      // Land that is gone while the tile is not: the water around it may be deeper now.
+      if (cell && before && before.is !== 'water' && before.isLand && !(cell.is !== 'water' && cell.isLand)) for (const [dx, dy] of RING) {
+        const beside = tileKey(tileX(key) + dx, tileY(key) + dy);
+        if (its.far.has(beside)) fresh.push(beside);
+        around(beside, [[0, 0], ...AROUND]);
+      }
     }
     const isFresh = new Set(fresh);
     const near = (key: number, far: number) => {
@@ -135,7 +157,7 @@ export class Tides {
   }
 
   clear(): void {
-    for (const { held } of this.#levels.values()) for (const { painting } of held.values()) this.#waters.give(painting);
+    for (const { held } of this.#levels.values()) for (const { painting, before } of held.values()) for (const each of [painting, before?.painting]) if (each) this.#waters.give(each);
     this.#levels.clear();
     this.#dirty.clear();
     this.#view = '';
@@ -150,18 +172,22 @@ export class Tides {
     const isNew = view !== this.#view;
     this.#view = view;
     for (const [level, its] of this.#levels) if (!levels.includes(level)) {
-      for (const key of [...its.held.keys()]) this.#give(its, key);
+      for (const key of [...its.held.keys()]) this.#drop(level, key);
       this.#dry(its);
     }
     for (const [level, keys] of this.#dirty) for (const key of keys) this.#look(level, key);
     for (const level of levels) {
       const its = this.#levels.get(level);
       if (!its || (!isNew && !this.#dirty.has(level))) continue;
-      for (const key of [...its.held.keys()]) if (!its.shores.has(key) || !shows(level, key)) {
-        this.#give(its, key);
-        this.#plain(level, key);
+      for (const key of [...its.held.keys()]) if (!its.shores.has(key) || !shows(level, key)) this.#drop(level, key);
+      for (const [key, shore] of its.shores) {
+        const held = its.held.get(key);
+        if (held?.shore === shore || !shows(level, key)) continue;
+        // The old painting stays until the new one is there.
+        const before = held?.isShown ? held : held?.before;
+        its.held.set(key, { shore, painting: this.#waters.take(shore), isShown: false, ids: [], before });
+        if (held && !held.isShown) this.#waters.give(held.painting);
       }
-      for (const [key, shore] of its.shores) if (!its.held.has(key) && shows(level, key)) its.held.set(key, { painting: this.#waters.take(shore), isShown: false, ids: [] });
       this.#rain(level, its, rings, shows);
     }
     this.#dirty.clear();
@@ -214,9 +240,19 @@ export class Tides {
   #give(its: Water, key: number): void {
     const held = its.held.get(key);
     if (!held) return;
-    for (const id of held.ids) this.#world.remove(id);
-    this.#waters.give(held.painting);
+    for (const each of [held, held.before]) if (each) this.#clear(each);
     its.held.delete(key);
+  }
+
+  #clear({ ids, painting }: Held): void {
+    for (const id of ids) this.#world.remove(id);
+    this.#waters.give(painting);
+  }
+
+  /** Gives the painting of a tile back and shows it as open water, as the number of the painting is gone then. */
+  #drop(level: number, key: number): void {
+    this.#give(this.#at(level), key);
+    this.#plain(level, key);
   }
 
   #cell(tile: Tile): Cell | undefined {
@@ -278,8 +314,8 @@ export class Tides {
     if (shore && before && JSON.stringify(shore) === JSON.stringify(before)) return;
     if (shore) its.shores.set(key, shore);
     else its.shores.delete(key);
-    this.#give(its, key);
-    this.#plain(level, key);
+    // With a painting, its next one comes before the picture of the world.
+    if (!shore || !its.held.has(key)) this.#drop(level, key);
   }
 
   #apart(its: Water, x: number, y: number, own: Kind): number {
@@ -322,7 +358,7 @@ export class Tides {
     const cell = its.cells.get(key);
     if (before && cell?.is === 'water' && (before.picture !== shown.picture || before.kind !== shown.kind || before.apart !== shown.apart)) {
       const id = this.#site.id(level, key, cell.surface * SUB_LAYERS + LayerKind.FLOOR);
-      if (id !== undefined && this.#world.get(id)?.picture !== undefined) this.#world.update(id, { picture: shown.picture, water: STILLER[shown.kind][shown.apart]! });
+      if (id !== undefined && this.#world.get(id)?.picture === before.picture) this.#world.update(id, { picture: shown.picture, water: STILLER[shown.kind][shown.apart]! });
     }
     return shown;
   }
@@ -333,6 +369,8 @@ export class Tides {
     if (cell?.is !== 'water') return;
     held.isShown = true;
     this.#show(level, key, { picture: held.painting.water, kind: cell.kind });
+    if (held.before) this.#clear(held.before);
+    held.before = undefined;
     const { land } = held.painting;
     if (land === undefined) return;
     const id = this.#site.next();

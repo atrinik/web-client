@@ -453,7 +453,7 @@ export class Game implements WorldView {
     const { share, thinned } = this.weather;
     const { player } = scene.state ?? {};
     const isWet = player && share !== 'off' && (climes?.air(player.level, player.x, player.y)?.rain ?? 0) >= DROPS;
-    scene.rains = isWet ? (level, x, y) => !climes!.isDry(level, x, y) : undefined;
+    scene.rains = isWet ? (level, x, y) => !climes!.isDry(level, x, y) && (climes!.air(level, x, y)?.rain ?? 0) >= DROPS : undefined;
     if (scene.state) this.#skies?.frame(scene.state, (level) => scene.shows(level), climes, Math.floor(now), share, thinned, {
       center, width: this.canvas.width / this.#zoom, height: this.canvas.height / this.#zoom,
     });

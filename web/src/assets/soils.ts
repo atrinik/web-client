@@ -19,7 +19,7 @@ const PAINT_MS = 5;
 /** What was painted shows after so long at the latest. */
 const TOGETHER_MS = 250;
 /** A file that did not come is asked for again after so long, and so many times in all. */
-const [AGAIN_MS, TRIES] = [30_000, 4] as const;
+export const [AGAIN_MS, TRIES] = [30_000, 4] as const;
 /** The most bytes of a picture, a little less than what the renderer takes. */
 const LARGEST = 15 * 1024 * 1024;
 /** The numbers of the textures begin here. */
