@@ -344,7 +344,7 @@ export class People {
       if (person !== this.#own) this.#help(person, passed, strip !== undefined);
       const posture = seats?.get(id);
       const sits = this.#sit(person, posture, clock, passed);
-      if (sits) this.#play(id, person, sits.strip, clock, sits.at);
+      if (sits) this.#play(id, person, sits.strip, clock, sits.at, this.#figures.sinks(person.size, person.look, sits.strip.action, sits.at));
       else if (strip && !(posture && this.#isSeatComing(person, posture, passed))) this.#play(id, person, strip, clock);
       else if (!this.#wait(id, person, passed)) {
         this.pending += 1;
@@ -453,7 +453,8 @@ export class People {
     person.changing += passed;
     if (person.changing < PATIENCE_MS) return;
     person.changing = 0;
-    // In a full store there is only room for what takes the place of something else.
+    // In a full store there is only room for what takes the place of something else, and that of the same body and size. Whoever becomes another
+    // keeps the old picture until there is room: to let go of it at once would leave some with none, since others may be first in line.
     if (before.wardrobe === worn.wardrobe && this.#figures.isFull(worn)) Object.assign(person, { worn: this.#figures.wear(size, look, before), before: undefined, spare: undefined });
   }
 
@@ -545,7 +546,7 @@ export class People {
   }
 
   /** Shows a strip as it goes, or one picture of it. */
-  #play(id: number, person: Person, strip: FigureStrip, clock: number, only?: number): void {
+  #play(id: number, person: Person, strip: FigureStrip, clock: number, only?: number, sinks = 0): void {
     const { frames } = strip.animation;
     const count = frames.length;
     [person.waited, person.absent] = [0, 0];
@@ -568,7 +569,9 @@ export class People {
     }
     if (person.shows === strip && person.moment === moment && !person.again) return;
     const [wide, high] = [strip.scale[0] * person.zoom[0], strip.scale[1] * person.zoom[1]];
-    const stand = ({ pivot, ...frame }: (typeof frames)[number], millis: number) => ({ ...frame, millis, pivot: [pivot![0], pivot![1] + FEET / high] as const });
+    // The large files have two pixels where the small ones have one.
+    const lower = Math.round(sinks / 2 / strip.scale[1]);
+    const stand = ({ pivot, ...frame }: (typeof frames)[number], millis: number) => ({ ...frame, millis, pivot: [pivot![0], pivot![1] + FEET / high - lower] as const });
     let animation: AnimationInput;
     // Steps go with the way, so that they are as quick as whoever makes them.
     if (steps || only !== undefined) animation = { frames: [stand(frames[moment]!, 1)] };
