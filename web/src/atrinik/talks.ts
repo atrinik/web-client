@@ -34,7 +34,7 @@ export interface Hall {
   /** The player's own number. */
   readonly own: number;
   /** The picture of somebody in sight, or of the player. */
-  picture(id: number): Pick<Dialogue, 'face' | 'animation'>;
+  picture(id: number): Pick<Dialogue, 'face' | 'animation' | 'who'>;
   /** The picture of an item. */
   face(item: { readonly image: string; readonly animation: string }): number | undefined;
   /** Walks to somebody, or no more. */

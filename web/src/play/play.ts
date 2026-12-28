@@ -8,7 +8,7 @@ import type { Amount } from '../world/magic/stage.ts';
 import type { MapState } from '../world/map.ts';
 import type { WorldSource } from '../world/source.ts';
 import type { Condition } from './condition.ts';
-import type { Dyeing, Model } from './dyeing.ts';
+import type { Dyeing, Model, Somebody } from './dyeing.ts';
 import type { Effect } from './effects.ts';
 import type { Exploration } from './exploration.ts';
 import type { Inventory } from './inventory.ts';
@@ -32,7 +32,9 @@ export interface WorldView {
   /** How much of the weather shows, and the part of their particles that all effects have. */
   weather: { readonly share: Share; readonly thinned: number };
   /** Draws somebody on another canvas, once their pictures are there, facing 1 to 8, and tells what they really look like, which may lack a picture. Returns what gives it up. Missing if there are no such pictures. */
-  readonly pose?: ((canvas: HTMLCanvasElement, model: Model, facing: number, drawn?: (look: Look) => void) => () => void) | undefined;
+  readonly pose?: ((canvas: HTMLCanvasElement, model: Model | Somebody, facing: number, drawn?: (look: Look) => void) => () => void) | undefined;
+  /** Whether there is a figure of somebody. */
+  readonly knows?: ((who: Somebody) => boolean) | undefined;
   stop(): void;
 }
 
