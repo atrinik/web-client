@@ -6,6 +6,7 @@ import { plain } from '../play/markup.ts';
 import type { Cooldown } from '../play/play.ts';
 import { isSame, type Craft, type Crafts, type Filled, type Quick, type QuickSlots, type Shooting } from '../play/quick.ts';
 import { spellFacts } from './facts.ts';
+import type { Wanted } from './standstill.ts';
 import { shotRefusal } from './words.ts';
 
 type Sent = Extract<ClientMessage['message'], { case: 'shoot' | 'cast' | 'setQuickSlot' }>;
@@ -36,7 +37,7 @@ export interface Reach {
 
 /** What the player does once: a shot, or a spell by its number. */
 type Action = { readonly case: 'shoot' } | { readonly case: 'cast'; readonly spell: number };
-interface Asked { readonly action: Action; readonly at: Aim; readonly enemy: number | undefined }
+interface Asked { readonly action: Action; readonly at: Aim; readonly enemy: number | undefined; readonly since: number }
 
 /** Of the server, in a second. */
 const TICKS = 20;
@@ -132,9 +133,17 @@ export class Hands implements Shooting, QuickSlots, Crafts {
   /** The character sits down. What waits to be sent would make it stand up again. */
   rest(): void { this.#next = undefined; }
 
-  get #isBusy(): boolean {
+  /** When the character has recovered from what it did last. */
+  get #recovered(): number {
     const { since, seconds } = this.cooldown.value ?? { since: 0, seconds: 0 };
-    return this.#reach.now() < since + seconds * 1000;
+    return since + seconds * 1000;
+  }
+  get #isBusy(): boolean { return this.#reach.now() < this.#recovered; }
+
+  /** The last shot or spell that the server has not answered. */
+  get wanted(): Wanted | undefined {
+    const last = [...this.#asked.values()].at(-1);
+    return last && { since: last.since, recovered: this.#recovered, shoots: last.action.case === 'shoot' };
   }
 
   /** At the enemy that the player has chosen, or else ahead. Whom a spell helps is settled by the server: the target if it is a player, and else the caster. */
@@ -148,7 +157,7 @@ export class Hands implements Shooting, QuickSlots, Crafts {
 
   #act(action: Action): void {
     const at = this.#aim(action);
-    const asked: Asked = { action, at, enemy: this.#reach.enemy?.id };
+    const asked: Asked = { action, at, enemy: this.#reach.enemy?.id, since: this.#reach.now() };
     this.#next = undefined;
     // The same again would only take the place of what waits already.
     if (this.#waiting.value && isAlike(this.#waiting.value, asked)) return;

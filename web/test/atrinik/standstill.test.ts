@@ -1,13 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Standstill } from '../../src/atrinik/standstill.ts';
+import { Standstill, type Wanted } from '../../src/atrinik/standstill.ts';
+
+/** `asks` says what is wanted from then on. */
+function standstill() {
+  let wanted: Wanted | undefined;
+  const still = new Standstill();
+  still.wanted = () => wanted;
+  return { still, asks: (since: number, recovered: number, shoots: boolean) => { wanted = { since, recovered, shoots }; } };
+}
 
 test('the character stops earlier for a shot that waits, the more steps are under way', () => {
   const stops = (steps: number) => {
-    const still = new Standstill();
+    const { still, asks } = standstill();
     still.draws(8, 0);
     still.shoots(0);
-    still.asks(1000, 3000, true);
+    asks(1000, 3000, true);
     let now = 1000;
     while (!still.holds(now, steps)) now += 10;
     // The steps are answered while it stands, and it does not go on because of that.
@@ -18,8 +26,8 @@ test('the character stops earlier for a shot that waits, the more steps are unde
 });
 
 test('it waits only so long for an answer, and not in another place', () => {
-  const still = new Standstill();
-  still.asks(1000, 0, false);
+  const { still, asks } = standstill();
+  asks(1000, 0, false);
   assert.deepEqual([still.holds(1000, 0), still.holds(1490, 0), still.holds(1500, 0), still.holds(1510, 9)], [true, true, false, false]);
   still.casts(2000);
   assert.deepEqual([still.holds(2290, 0), still.holds(2300, 0)], [true, false]);
@@ -27,4 +35,15 @@ test('it waits only so long for an answer, and not in another place', () => {
   assert.equal(still.holds(2500, 0), true);
   still.ends();
   assert.equal(still.holds(2500, 0), false);
+});
+
+test('what is wanted just before the last arrow flies has its own turn', () => {
+  const { still, asks } = standstill();
+  still.draws(8, 400);
+  // It seems to have recovered long ago.
+  asks(390, 0, true);
+  assert.equal(still.holds(395, 0), true);
+  still.shoots(400);
+  asks(390, 2400, true);
+  assert.deepEqual([still.holds(690, 0), still.holds(700, 0), still.holds(1700, 0), still.holds(1900, 0)], [true, false, false, true]);
 });

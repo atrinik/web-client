@@ -70,6 +70,25 @@ test('one press is one shot, and a press that comes a little early waits for its
   assert.equal(asked.length, 3);
 });
 
+test('what is wanted counts until it is answered, with the newest word of when its turn is', () => {
+  const { hands, tell, around } = start();
+  const wanted = () => hands.wanted;
+  assert.equal(wanted(), undefined);
+  hands.shoot();
+  const { recovered, ...rest } = wanted()!;
+  assert.deepEqual([recovered <= 1000, rest], [true, { since: 1000, shoots: true }]);
+  // The arrow before it has just flown.
+  around.now = 1050;
+  tell({ busyTicks: 40 });
+  assert.deepEqual(wanted(), { since: 1000, recovered: 3050, shoots: true });
+  cast(hands, 'Minor healing');
+  assert.deepEqual(wanted(), { since: 1050, recovered: 3050, shoots: false }, 'it takes the place of the shot');
+  hands.denied(1, Reason.INTERRUPTED);
+  assert.deepEqual(wanted(), { since: 1050, recovered: 3050, shoots: false });
+  hands.answered(2);
+  assert.equal(wanted(), undefined);
+});
+
 test('late answers belong to their requests, whatever was answered meanwhile', () => {
   const { hands, take, refused, around } = start({ busyTicks: 40 });
   cast(hands, 'Magic bullet');

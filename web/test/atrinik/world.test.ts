@@ -1,3 +1,4 @@
+import type { Wanted } from '../../src/atrinik/standstill.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Act_Kind, Condition, decodeServer, FigurePart_Magic, Hit_Result, type Fight, encodeServer, Slot, Thing_Body, Thing_Kind, Tile_Door, type Arrived, type Pieces as List, type Positions, type Sight, WeatherLine_Kind, type Calendar, type Lightning, type Weather } from '@atrinik/play-protocol';
@@ -762,12 +763,16 @@ test('whoever draws, shoots or casts stands, and then walks on', () => {
   };
   walk(200);
   assert.equal(walks(150), true);
-  const asks = (pause = 0, shoots = true) => world.still.asks(around.now, around.now + pause, shoots);
+  let wanted: Wanted | undefined;
+  world.still.wanted = () => wanted;
+  const asks = (pause = 0, shoots = true) => { wanted = { since: around.now, recovered: around.now + pause, shoots }; };
+  const answered = () => { wanted = undefined; };
   asks();
   assert.equal(walks(200), false, 'from the moment the player wants it');
   act(Act_Kind.DRAW, 8);
   assert.equal(walks(400), false);
   act(Act_Kind.SHOOT);
+  answered();
   assert.deepEqual([walks(290), walks(200)], [false, true], 'the key is still held');
   act(Act_Kind.CAST);
   assert.deepEqual([walks(290), walks(200)], [false, true]);
@@ -778,17 +783,18 @@ test('whoever draws, shoots or casts stands, and then walks on', () => {
   asks(1000);
   // It draws 400 ms before it has recovered, and stops 100 ms and the steps under way before that.
   assert.deepEqual([walks(300), walks(150), walks(300)], [true, true, false], 'it walks while it recovers');
-  world.still.refused();
+  answered();
   assert.equal(walks(200), true);
   asks(1000, false);
   assert.deepEqual([walks(700), walks(200), walks(200)], [true, true, false], 'nothing is drawn for a spell');
   act(Act_Kind.CAST);
+  answered();
   walks(300);
   act(Act_Kind.SHOOT);
   walks(300);
   asks(1000);
   assert.deepEqual([walks(700), walks(200)], [true, true], 'nor for what was thrown last');
-  world.still.refused();
+  answered();
   asks();
   assert.deepEqual([walks(490), walks(200)], [false, true], 'no answer came');
 });
