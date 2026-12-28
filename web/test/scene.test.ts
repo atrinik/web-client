@@ -772,11 +772,26 @@ test('a wall that reaches above the road over it goes on from there, and drawn w
   const roads = [object(FLOOR + 7, 3, { height: 20 }), object(FLOOR + 14, 3, { height: 40 })];
   two(state(0, 0, { 0: { '3,7': tile([object(FLOOR, 1), ...roads, object(WALL, 2)]) } }));
   assert.deepEqual(under(2).map(({ z }) => z), [0, 20], 'from the lower of two roads on');
-  // Things below the road end there, and so would a scaled wall, of which the maps have none.
-  for (const other of [object(ITEM, 2), object(WALL, 2, { zoom: [100, 66] })]) {
+  // Things below the road end there, and so would a wall that a map scales so that the road cuts through a row. There are none.
+  for (const other of [object(ITEM, 2), object(WALL, 2, { zoom: [100, 66] }), object(WALL, 2, { zoom: [100, 90] })]) {
     const { show: lay, drawn: laid } = start();
     lay(state(0, 0, { 0: bridge({ '3,7': [other] }) }));
     assert.equal(laid(2).length, 1);
+  }
+});
+
+test('one of the new pictures of a wall goes on above the road over it too, in both sizes', () => {
+  const file = (id: number, detail: number) => ({ texture: { id } as never, frame: { x: 0, y: 0, width: 52 * detail, height: 85 * detail }, fine: { detail, foot: [26 * detail, 73 * detail] as const } });
+  const sprite: Sprite = { ...file(90, 2), half: file(91, 1) };
+  const old = { texture: { id: 1 } as never, frame: { x: 0, y: 0, width: 48, height: 23 } };
+  const art: Sprites = { get: (face) => (face === 5 ? sprite : old), loading: () => false, outline: () => undefined, pieces: () => undefined, name: () => 'x' };
+  for (const [fine, detail] of [[true, 2], [false, 1]] as const) {
+    const world = new FakeWorld();
+    const scene = new Scene(world as unknown as World, art, [], new Cover(), mason({ ...MATERIALS, fine } as never));
+    scene.apply({ state: state(0, 0, { 0: bridge({ '3,7': [object(WALL, 5)] }) }), reset: true, changed: new Map(), hits: [] }, new Set(), 0);
+    const parts = [...world.objects.values()].filter(({ texture }) => texture.id >= 90).map(({ frame, pivot, scale, z }) => [z, frame.height, pivot, scale]);
+    const size = [1 / detail, 1 / detail];
+    assert.deepEqual(parts, [[0, 85 * detail, [26 * detail, 85 * detail], size], [48, 37 * detail, [26 * detail, 37 * detail], size]]);
   }
 });
 

@@ -115,8 +115,8 @@ export class Buildings {
       const moved = isBare(object) ? pieceOf(this.kind(object)) : undefined;
       return moved && this.#mason.makes(moved.make) ? { ...moved, shift: object.align } : undefined;
     }
-    // The tops of towers are blocks that belong to a roof.
-    if (!(isBare(object) && isMasonry(object)) && !isRoof(object)) return undefined;
+    // The tops of towers are blocks that belong to a roof. Unlike a piece of roof, a block may be doubled.
+    if (!(isBare(object) && isMasonry(object)) && !isRoof({ ...object, double: false })) return undefined;
     const kind = this.kind(object);
     const what = (object.roof ? undefined : pieceOf(kind)) ?? solidOf(kind);
     return what && this.#mason.makes(what.make) ? what : undefined;

@@ -1621,14 +1621,16 @@ export class Scene implements Drawn {
   /**
    * The part of a wall above the road over its own tile, such as the parapet of a bridge, or undefined if there is none. Tilewright ends
    * the wall at the road, so this part is drawn once more from there. It keeps its surface: what is on the road stands before it.
-   * No map has such a wall that is animated, scaled, see-through or double; one would end at the road.
+   * No map has such a wall that is animated, scaled by the map, see-through or double; one would end at the road,
+   * but for a scaled one that is cut between two rows.
    */
   #parapet(input: WorldObjectInput, level: number, tile: Tile, key: number, id: number): WorldObjectInput | undefined {
     const { surface = 0, z = 0, frame, pivot } = input;
-    if (input.anchor !== 'standing' || !frame || !pivot || input.scale || input.rotation || input.alpha !== undefined || input.glow) return undefined;
+    if (input.anchor !== 'standing' || !frame || !pivot || input.rotation || input.alpha !== undefined || input.glow) return undefined;
     const up = this.#roadOver(level, tile, key, surface, z);
-    const height = pivot[1] - up;
-    if (!(height > 0)) return undefined;
+    // The new pictures have two rows for each art pixel. Tilewright takes whole rows only.
+    const height = pivot[1] - up / (input.scale?.[1] ?? 1);
+    if (!(height > 0 && Number.isInteger(height))) return undefined;
     return { ...input, id, z: z + up, frame: { ...frame, height: Math.min(frame.height, height) }, pivot: [pivot[0], height] };
   }
 
