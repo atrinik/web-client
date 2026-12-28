@@ -202,7 +202,11 @@ try {
   };
   // What was just put on may still be on its way.
   let front = await drawn('');
-  for (let before = ''; before !== front; await page.waitForTimeout(700)) [before, front] = [front, await figure()];
+  for (let before = ''; before !== front;) {
+    before = front;
+    await page.waitForTimeout(700);
+    front = await figure();
+  }
   await inventory.getByRole('button', { name: 'Turn left' }).click();
   await drawn(front);
   await inventory.getByRole('button', { name: 'Clothes and weapons' }).click();
