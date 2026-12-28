@@ -231,7 +231,9 @@ It asks only `Examine`, and it draws only the `look` in the answer. For a thing 
 of the item does, and the window says that it may look different. The figures themselves are in `ui/mirror.tsx`, for this window and the one for dyeing.
 
 **Pictures of items.** `assets/items.ts` has the new ones, which take the place of older ones with the same name. They have two pixels for each of the world's and a file of half
-the size. A plant has another picture in the bag (`inBag`) than where it grows.
+the size. A plant has another picture in the bag (`inBag`) than where it grows. The world still names old pictures, such as `axe.101`: `kinds` in the list says which new one stands
+for each, everywhere, and `bags` those of what stands on a map as something larger and has a new picture only for bags. In windows `fitItem` shows the smaller file where the larger does not fit.
+If a new picture does not come, the old one stays.
 
 **Resting.** With `FEATURE_RESTING` the character sits down with Z or the button, and stands up the same way or by walking. The page first ends whatever would make it stand up again at
 once, and names its last step. Whether somebody sits is only what `sitting` says, not the answer to the request, which comes before. A small sign above the head shows it, faint until

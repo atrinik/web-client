@@ -454,10 +454,10 @@ export class Scene implements Drawn {
     if (before === undefined) this.#world.update(id, { showThrough: FOUND });
     if (before || (before === 0 && !shown.outline)) return;
     const drawn = this.#world.get(id)!;
-    const { face = 0, zoom, animated } = this.#placed.get(id)?.object ?? {};
+    const shownBy = this.#placed.get(id)?.object;
     // The outline of a new picture of an item is always that of the smaller size, whose pixels are as large as the world's.
-    const half = animated ? undefined : this.#art.get(face)?.half;
-    const small = half && this.#fine(half, sizeOf(zoom));
+    const half = shownBy && this.#art.get(this.#framesOf(shownBy)[0]!)?.half;
+    const small = half && this.#fine(half, sizeOf(shownBy.zoom));
     const [line, pivot, scale] = [shown.outline ? this.#next++ : 0, small?.pivot ?? pictureOf(drawn)?.pivot, small ? small.scale : drawn.scale];
     this.#revealed.set(id, line);
     if (shown.outline) this.#world.put({
@@ -819,7 +819,7 @@ export class Scene implements Drawn {
     const { fine = false } = this.#mason.materials ?? {};
     if (this.#isFine === fine) return;
     this.#isFine = fine;
-    for (const { level, x, y, object } of this.#placed.values()) if (!object.animated && this.#art.get(object.face)?.fine) this.#wait(level, tileKey(x, y));
+    for (const { level, x, y, object } of this.#placed.values()) if (object.layer % LAYER_KINDS !== LayerKind.LIVING && this.#art.get(this.#framesOf(object)[0]!)?.fine) this.#wait(level, tileKey(x, y));
   }
 
   /** Draws what was waiting for art that has arrived. */
@@ -1699,10 +1699,13 @@ export class Scene implements Drawn {
     };
   }
 
-  /** How one of the new pictures of items stands on the middle of its tile. Other pictures have their pivot on the front corner of it as well. */
+  /**
+   * How one of the new pictures of items stands on the middle of its tile. Other pictures have their pivot on the front corner of it as well.
+   * Those that a map shrinks shrink towards that corner and the left edge of the tile, and the map puts them back where they belong.
+   */
   #fine(sprite: Sprite, [wide, high]: readonly [number, number] = [1, 1]): { readonly sprite: Sprite; readonly pivot: readonly [number, number]; readonly scale: readonly [number, number] } {
     const { foot, detail } = sprite.fine!;
-    return { sprite, pivot: [foot[0], foot[1] + ((TILE_HEIGHT / 2) * detail) / high], scale: [wide / detail, high / detail] };
+    return { sprite, pivot: [foot[0] + (TILE_WIDTH / 2) * detail * Math.max(0, 1 / wide - 1), foot[1] + (TILE_HEIGHT / 2) * detail * Math.min(1, 1 / high)], scale: [wide / detail, high / detail] };
   }
 
   #remove(id: number): void {

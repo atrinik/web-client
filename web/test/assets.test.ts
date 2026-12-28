@@ -147,5 +147,29 @@ test('the new pictures of items come in two sizes, for the world and for windows
   const library = new Library({} as never, faces, [], NO_ART, async (url) => `blob:${url}`);
   library.picture(0);
   await settle();
-  assert.deepEqual(library.picture(0), { url: 'blob:items/full.png', x: 0, y: 0, width: 40, height: 40 });
+  assert.deepEqual(library.picture(0), { url: 'blob:items/full.png', x: 0, y: 0, width: 40, height: 40, isNew: true });
+  library.picture(0, true);
+  await settle();
+  assert.equal(library.picture(0, true)?.url, 'blob:items/half.png');
+});
+
+test('the older picture of an item stays if the file of the new one does not come', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const file = (name: string) => ({ file: `${name}.png`, width: 64, height: 64, foot: [32, 32] as const });
+  const faces = [{ name: 'axe.101', size: 0, crc: 7, item: { full: file('full'), half: file('half') } }, { name: 'club.101', size: 0, crc: 8 }];
+  const index = { ...NO_ART, atlases: [{ file: 'a.png', width: 64, height: 64 }], faces: { 'axe.101': [7, 0, 1, 2, 20, 21], 'club.101': [8, 0, 30, 2, 20, 21] } } as const;
+  const find = new Art(faces, index, {
+    atlas: async () => ({ width: 64, height: 64, rgba: new Uint8Array() }), face: () => Promise.reject(), decode: () => Promise.reject(),
+    item: () => Promise.reject(new Error('gone')), upload: (id) => ({ id }) as never,
+  }, () => {});
+  find.get(1);
+  await settle();
+  assert.equal(find.get(0), undefined, 'the older one does not show while the new one may come');
+  await settle();
+  assert.deepEqual([find.get(0)?.frame, find.get(0)?.fine], [{ x: 1, y: 2, width: 20, height: 21 }, undefined]);
+  const library = new Library({} as never, faces, [], index, async (url) => { if (url.startsWith('items/')) throw new Error('gone'); return `blob:${url}`; });
+  for (const small of [false, true]) {
+    for (let k = 0; k < 2; k += 1) { library.picture(0, small); await settle(); }
+    assert.deepEqual(library.picture(0, small), { url: 'blob:art/a.png', x: 1, y: 2, width: 20, height: 21 });
+  }
 });

@@ -2869,6 +2869,29 @@ test('a new picture of an item stands on its foot, in the size for the zoom and 
   assert.deepEqual([looks(3), looks(4)], [[[91, [9, 32], [1, 1]]], [[91, [9, 26], [2, 2]]]], 'and without the old outlines');
 });
 
+test('a new picture of an item shrinks to where the map expects it, and an animated one follows the zoom with its outline', () => {
+  const file = (id: number, detail: number) => ({ texture: { id } as never, frame: { x: 0, y: 0, width: 20 * detail, height: 20 * detail }, fine: { detail, foot: [10 * detail, 10 * detail] as const } });
+  const sprite: Sprite = { ...file(90, 2), half: file(91, 1) };
+  const old = { texture: { id: 1 } as never, frame: { x: 0, y: 0, width: 48, height: 23 } };
+  const line: Outline = { sprite: { texture: { id: 92 } as never, frame: { x: 0, y: 0, width: 24, height: 24 } }, points: [] };
+  const art: Sprites = { get: (face) => (face === 5 ? sprite : old), loading: () => false, outline: () => line, pieces: () => undefined, name: () => 'x' };
+  const world = new FakeWorld();
+  const materials = { ...MATERIALS, fine: false } as { fine: boolean };
+  const lamp: AnimationEntry = { name: 'lamp', facings: 1, faces: [5, 5] };
+  const scene = new Scene(world as unknown as World, art, [lamp, lamp], new Cover(), mason(materials as never));
+  const lit = object(ITEM, 1, { animated: { speed: 1, direction: 0, flags: 0, state: 0 } });
+  scene.apply({ state: state(0, 0, { 0: { '3,4': tile([object(FLOOR, 1), lit]), '4,4': tile([object(FLOOR, 1), object(ITEM, 5, { zoom: [50, 50] })]) } }), reset: true, changed: new Map(), hits: [] }, new Set(), 0);
+  const looks = (x: number) => [...world.objects.values()].filter(({ texture, tile: at }) => texture?.id >= 90 && at[0] === x).map(({ texture, pivot, scale }) => [texture.id, pivot, scale]);
+  // At half the size its middle is a quarter of a tile to the left and an eighth further down, as with an old picture.
+  assert.deepEqual([looks(3), looks(4)], [[[91, [10, 22], [1, 1]]], [[91, [34, 22], [0.5, 0.5]]]]);
+  materials.fine = true;
+  scene.refresh(20);
+  world.submit();
+  assert.deepEqual([looks(3), looks(4)], [[[90, [20, 44], [0.5, 0.5]]], [[90, [68, 44], [0.25, 0.25]]]]);
+  for (const { id } of [...scene.lying()]) scene.reveal(id, { outline: line });
+  assert.deepEqual([looks(3)[1], looks(4)[1]], [[92, [12, 24], [1, 1]], [92, [36, 24], [0.5, 0.5]]]);
+});
+
 /** A scene with effects: a fire at tile 3,0 and whatever weather. */
 function outside(tiles: Tiles, roof: Structure) {
   const it = start();

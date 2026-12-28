@@ -3,7 +3,7 @@ import type { ArtIndex, FaceEntry } from '../assets/art.ts';
 import { assetCrc } from '../assets/crc.ts';
 import { figureFiles, type FigureFiles } from '../assets/figures.ts';
 import { Missing, type Files } from '../assets/files.ts';
-import { itemPictures, NO_ITEMS, type ItemPictures } from '../assets/items.ts';
+import { itemPictures, NO_ITEMS, type Items } from '../assets/items.ts';
 import { ART, artIndex, Library } from '../assets/library.ts';
 import { MATERIALS, wallKinds, type Kinds } from '../world/kinds.ts';
 import { land, type Land } from '../world/land.ts';
@@ -60,16 +60,18 @@ export class Pack {
   /** What was asked for and is not there. It is drawn as a plain block. */
   readonly missing = new Set<string>();
   readonly #animations = new Map<string, number>();
+  readonly #bags: Items['bags'];
   readonly #strikes = new Map<string, number>();
 
-  constructor(art: ArtIndex, { release, animations: moving }: Animations, load?: ConstructorParameters<typeof Library>[4], kinds?: Kinds, figures?: FigureFiles, items: ItemPictures = NO_ITEMS, floors?: Land) {
+  constructor(art: ArtIndex, { release, animations: moving }: Animations, load?: ConstructorParameters<typeof Library>[4], kinds?: Kinds, figures?: FigureFiles, items: Items = NO_ITEMS, floors?: Land) {
     this.release = release;
+    this.#bags = items.bags;
     const [index, animations] = placed(art, moving, floors);
     const faces: FaceEntry[] = [
       { name: '', size: 0, crc: 0 }, ...[BLOCK, SLAB].map((png) => ({ name: 'missing', size: png.length, crc: assetCrc(png) })),
       ...Object.entries(index.faces).map(([name, [crc]]) => ({ name, size: 0, crc })),
-      // These take the place of older ones with the same name.
-      ...Object.entries(items).map(([name, item]) => ({ name, size: 0, crc: 0, item })),
+      // These take the place of older ones with the same name, which are there if a file does not come.
+      ...Object.entries(items.pictures).map(([name, item]) => ({ name, size: 0, crc: (Object.hasOwn(index.faces, name) && index.faces[name]?.[0]) || 0, item })),
     ];
     const numbers = new Map(faces.map(({ name }, number) => [name, number]));
     const entries: AnimationEntry[] = [{ name: '', facings: 1, faces: [] }];
@@ -96,9 +98,13 @@ export class Pack {
 
   /** What stands for a picture in a bag, such as a bunch for a plant that grows. */
   inBag(face: number): number {
-    const other = this.library.faces[face]?.item?.inBag;
+    const { name = '', item } = this.library.faces[face] ?? {};
+    const other = item?.inBag ?? (Object.hasOwn(this.#bags, name) ? this.#bags[name] : undefined);
     return (other === undefined ? undefined : this.library.number(other)) ?? face;
   }
+
+  /** The number of what a window shows for a picture. */
+  icon(name: string): number { return this.inBag(this.face(name, false)); }
 
   /** The number of an animation; nothing if there is none, as for the name of a picture. */
   animation(name: string): number | undefined {
