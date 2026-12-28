@@ -125,9 +125,10 @@ export class Play implements AnyPlay {
     this.#link = link;
     this.#look = signal(world.ownLook);
     const [look, wearer] = [this.#look, this.#wearer];
+    const self = computed(() => ({ who: look.value, animation: this.#pack.value?.animation(look.value.animation) }));
     const { ask, target, talk: speak, trade: deal, act, sit } = link;
     if (ask) {
-      const inventory = this.inventory = new Belongings({ ask, face: (item) => this.#pack.value && bagFaceOf(this.#pack.value, item), note: (text) => this.note(text), dyes: link.dyes ? (chosen) => this.dyeing!.start(chosen) : undefined });
+      const inventory = this.inventory = new Belongings({ ask, face: (item) => this.#pack.value && bagFaceOf(this.#pack.value, item), note: (text) => this.note(text), dyes: link.dyes ? (chosen) => this.dyeing!.start(chosen) : undefined, get self() { return self.value; } });
       inventory.lying.value = world.within;
       this.takeAll = () => inventory.takeAll();
     }

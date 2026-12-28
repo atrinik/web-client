@@ -1,4 +1,5 @@
 import type { ReadonlySignal, Signal } from '@preact/signals';
+import type { Somebody } from './dyeing.ts';
 import type { Page } from './talk.ts';
 import type { Slot } from './worn.ts';
 
@@ -73,12 +74,16 @@ export interface Place {
   readonly name: string;
   /** For what others can see. */
   readonly slot?: Slot | undefined;
+  /** Where it is in a window with the figure: on a page, beside the figure or under it. */
+  readonly at?: { readonly page: string; readonly side: 'left' | 'right' | 'under' } | undefined;
 }
 
 /** What the player wears, and what they could. */
 export interface Outfit {
-  /** In three columns, roughly as on a body that faces the player. */
+  /** Without a figure in three columns, roughly as on a body that faces the player. */
   readonly places: readonly Place[];
+  /** The figure, and the pages of places around it; missing where there is none. */
+  readonly figure?: { readonly pages: readonly { readonly id: string; readonly name: string }[]; /** The same object while nothing changes. */ readonly who: Somebody; /** The old picture, for whoever has no figure. */ readonly animation?: number | undefined } | undefined;
   in(place: Place): Thing | undefined;
   /** What the player carries and could put there. */
   fitting(place: Place): readonly Thing[];

@@ -1,11 +1,12 @@
 import { useSignal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import type { Library } from '../assets/library.ts';
-import type { Pile, Place, Shelf, Thing } from '../play/inventory.ts';
+import type { Outfit, Pile, Place, Shelf, Thing } from '../play/inventory.ts';
 import { has, type Having } from '../play/play.ts';
 import { change, settings } from '../settings.ts';
 import { carry } from './drag.ts';
 import { Icon } from './icon.tsx';
+import { FRONT, Likeness, Turn } from './mirror.tsx';
 import { QuickChoice } from './quick.tsx';
 import { letGo, Window } from './parts.tsx';
 import { About, amount, Amount, Details, leaveField, look, Settled, Slots } from './thing.tsx';
@@ -21,6 +22,15 @@ const REFUSED_MS = 6000;
 /** Lets the player drag things to the quick slots, where there are any. */
 const carrying = (play: Around['play']) => (has(play, 'slots') ? (event: PointerEvent, id: number) => carry(event, play.slots, { kind: 'item', id }) : undefined);
 
+/** What the character looks like now, as in the world, or in the old picture if there is no other. */
+function Self({ play, library, figure: { who, animation }, facing }: Around & { figure: NonNullable<Outfit['figure']>; facing: number }) {
+  // Only then the figures are known.
+  void play.loading.value;
+  const { view } = play;
+  if (view?.knows?.(who)) return <Likeness view={view} who={who} facing={facing} />;
+  return <Icon library={library} face={animation === undefined ? undefined : library?.still(animation, facing)} size={160} />;
+}
+
 /** The places on the body, what is in them and what could be. */
 function Worn({ play, library }: Around) {
   const at = useSignal<Place | undefined>(undefined);
@@ -30,6 +40,9 @@ function Worn({ play, library }: Around) {
   /** Whether to show what is being changed, and not something chosen since. */
   const follows = useSignal(false);
   const places = useRef<HTMLDivElement>(null);
+  const facing = useSignal(FRONT);
+  const { figure } = play.inventory.outfit;
+  const page = useSignal(figure?.pages[0]?.id);
   const { outfit } = play.inventory;
   const [place, changing] = [at.value, outfit.change.value];
   const [fitting, others] = [place ? outfit.fitting(place) : [], outfit.others];
@@ -40,7 +53,10 @@ function Worn({ play, library }: Around) {
   useEffect(() => {
     if (changing !== undefined) return;
     if (follows.value) {
-      if (outfit.landed.value) at.value = outfit.landed.value;
+      if (outfit.landed.value) {
+        at.value = outfit.landed.value;
+        page.value = at.value.at?.page ?? page.value;
+      }
       chosen.value = undefined;
     }
     outfit.landed.value = undefined;
@@ -62,32 +78,48 @@ function Worn({ play, library }: Around) {
     const pressed = places.current?.querySelector('[aria-pressed=true]');
     if (!body || !pressed) return;
     const seen = body.getBoundingClientRect();
-    const below = about.current!.getBoundingClientRect().bottom + LIST_PX - seen.bottom;
-    body.scrollTop += Math.max(0, Math.min(below, pressed.getBoundingClientRect().top - seen.top));
-  }, [place?.id]);
+    const [told, top] = [about.current!.getBoundingClientRect(), pressed.getBoundingClientRect().top - seen.top];
+    const below = told.bottom - seen.bottom;
+    // The place stays in view, unless there is no room for both.
+    body.scrollTop += below > top ? Math.min(below, told.top - seen.top) : Math.max(0, Math.min(below + LIST_PX, top));
+  }, [place?.id, thing?.isComing]);
   useEffect(() => thing?.study?.());
   const told = (one: Place, its: Thing) => [`${one.name}: ${its.called}`, ...(its.curse ? [its.curse] : []), ...(outfit.hinders(one) ? ['gives nothing now'] : [])].join(', ');
   const [main, ...rest] = thing ? outfit.deeds(thing, place) : [];
+  const square = (one: Place) => {
+    const its = outfit.in(one);
+    return (
+      <button key={one.id} class={`${its ? look(its).replace(' worn', '') : 'slot'}${outfit.hinders(one) ? ' idle' : ''}`} aria-pressed={place?.id === one.id} title={its && told(one, its)}
+        aria-label={its ? told(one, its) : `${one.name}: empty`}
+        onClick={(event) => {
+          at.value = one;
+          follows.value = false;
+          chosen.value = undefined;
+          if (its) onSecond(event, () => { leaveField(); act(its); });
+        }}>
+        <Icon library={library} face={its?.face} size={32} />
+        <small>{one.name}</small>
+        {its && its.count > 1 && <b aria-hidden="true">{amount(its.count)}</b>}
+      </button>
+    );
+  };
+  const side = (which: NonNullable<Place['at']>['side']) => <div class={which}>{outfit.places.filter((one) => one.at?.page === page.value && one.at?.side === which).map(square)}</div>;
   return (
     <div class="worn-tab">
-      <div class="body-places" role="group" aria-label="What you wear" ref={places}>
-        {outfit.places.map((one) => {
-          const its = outfit.in(one);
-          return (
-            <button key={one.id} class={`${its ? look(its).replace(' worn', '') : 'slot'}${outfit.hinders(one) ? ' idle' : ''}`} aria-pressed={place?.id === one.id} title={its && told(one, its)}
-              aria-label={its ? told(one, its) : `${one.name}: empty`}
-              onClick={(event) => {
-                at.value = one;
-                follows.value = false;
-                chosen.value = undefined;
-                if (its) onSecond(event, () => { leaveField(); act(its); });
-              }}>
-              <Icon library={library} face={its?.face} size={32} />
-              <small>{one.name}</small>
-              {its && its.count > 1 && <b aria-hidden="true">{amount(its.count)}</b>}
-            </button>
-          );
-        })}
+      {figure && (
+        <div class="pages" role="group" aria-label="Which places">
+          {figure.pages.map(({ id, name }) => <button key={id} aria-pressed={page.value === id} onClick={() => { if (page.value !== id) [page.value, at.value, chosen.value, follows.value] = [id, undefined, undefined, false]; }}>{name}</button>)}
+        </div>
+      )}
+      <div class={figure ? 'body-places around' : 'body-places'} role="group" aria-label="What you wear" ref={places}>
+        {figure ? (
+          <>
+            {side('left')}
+            <div class="self"><div><Self play={play} library={library} figure={figure} facing={facing.value} /></div><Turn facing={facing} /></div>
+            {side('right')}
+            {side('under')}
+          </>
+        ) : outfit.places.map(square)}
       </div>
       {/* Above the lists, which grow and shrink, so that no button moves from under the pointer. */}
       <div class={thing || place ? 'about-worn' : ''} ref={about}>

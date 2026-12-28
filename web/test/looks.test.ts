@@ -52,8 +52,8 @@ test('what a server says of others goes the same way', () => {
     { shape: 'plate', dyes: [0] }, { shape: 'cloak', dyes: [null] }, { shape: 'helmet', dyes: [] },
   ], 'black is a colour, and 0 or none is as it is drawn');
   assert.deepEqual(shapes(gear({ name: '', magic: 2 }, { name: 'wings' }, { name: '__proto__' }, { name: 'constructor' }, { name: 'plate', magic: 1 })), ['plate'], 'nothing for what has no picture, and none that the page does not know');
-  const many = Array.from({ length: 20 }, () => ({ name: '' }));
-  assert.deepEqual([shapes(gear(...many.slice(1), { name: 'plate' })), shapes(gear(...many, { name: 'plate' }))], [['plate'], []], 'twenty parts at most');
+  const many = Array.from({ length: 32 }, () => ({ name: '' }));
+  assert.deepEqual([shapes(gear(...many.slice(1), { name: 'plate' })), shapes(gear(...many, { name: 'plate' }))], [['plate'], []], '32 parts at most');
 });
 
 test('a list that is not as known is refused as a whole', () => {
