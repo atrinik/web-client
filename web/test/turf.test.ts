@@ -305,7 +305,7 @@ test('a bunch shows the plants that the ground shows at its tile', () => {
 
 const object = (layer: number, face: number, more: Partial<MapObject> = {}): MapObject => ({ layer, face, flags: 0, ...more });
 const { FLOOR, FLOOR_MASK, ITEM, WALL } = LayerKind;
-const NAMES = ['', ...FLOORS, 'water.1', 'grassd_m1.101', 'grassd_m3.101', 'sand_dm1.101', 'sand_dm9.101', 'grassd_m8.101', 'grassd_m12.101', 'sand_dm13.101', 'sand_dm17.101', 'grass_leafm5.101', 'grass_thick_m1.101', 'grass_thick_m2.101', 'grass_thick_m8.101', 'bridge.1', 'rail.1'];
+const NAMES = ['', ...FLOORS, 'water.1', 'grassd_m1.101', 'grassd_m3.101', 'sand_dm1.101', 'sand_dm9.101', 'grassd_m8.101', 'grassd_m12.101', 'sand_dm13.101', 'sand_dm17.101', 'grass_leafm5.101', 'grass_thick_m1.101', 'grass_thick_m2.101', 'grass_thick_m8.101', 'bridge.1', 'rail.1', 'planks.1'];
 const face = (name: string) => NAMES.indexOf(name);
 const tile = (...objects: MapObject[]): Tile => ({
   height: 0, fog: false, light: [], local: [0], occluder: { bits: 0, sides: 0, down: 0 }, objects: new Map(objects.map((each) => [each.layer, each])),
@@ -320,7 +320,7 @@ async function turf(tiles: Record<string, Tile>, fine = true, up = 0) {
   let id = 0;
   let state: MapState;
   const site: Site = {
-    get state() { return state; }, screen: [480, 270], up, next: () => (id += 1), name: (each) => NAMES[each]!, shows: () => true, isEmpty: () => false, isReplaced: () => false,
+    get state() { return state; }, screen: [480, 270], up, next: () => (id += 1), name: (each) => NAMES[each]!, shows: () => true, isEmpty: () => false, isReplaced: () => false, isLaid: (each) => NAMES[each.face] === 'planks.1',
     whole: (each) => (filled.has(NAMES[each]!) ? colour(48, 24, [0, 0, 255, 255]) : undefined),
     floor: (level, surface, key) => state.levels.get(level)?.get(key)?.objects.get(surface * 7)?.height ?? (state.levels.get(level)?.get(key)?.objects.has(surface * 7) ? 0 : undefined),
   };
@@ -370,6 +370,15 @@ test('where somebody stands and beside other ground, plants are there once more:
   assert.ok(on(3, 3).length > 0, 'they walk to there');
   draw({ '2,2': tile(meadow) });
   assert.deepEqual([on(2, 2), on(3, 3)], [[], []]);
+});
+
+test('nothing grows on planks, whatever layer they are in', async () => {
+  const meadow = object(FLOOR, face('meadow.1'));
+  const person = object(LayerKind.LIVING, 98);
+  const plants = async (...more: MapObject[]) => (await turf({ '0,0': tile(meadow, person), '1,0': tile(meadow, ...more) })).on(1, 0).length;
+  assert.ok(await plants() > 0);
+  assert.ok(await plants(object(LayerKind.EFFECT, face('rail.1'))) > 0);
+  assert.equal(await plants(object(LayerKind.EFFECT, face('planks.1'))), 0);
 });
 
 test('no plant stands before what lies around or a way to go', async () => {

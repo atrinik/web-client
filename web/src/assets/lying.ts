@@ -23,12 +23,17 @@ export function groundOf({ width, rgba }: Pixels, [left, top, wide, high, footX,
   const all = { width: TILE_WIDTH * detail, height: TILE_HEIGHT * detail, rgba: new Uint8ClampedArray(TILE_WIDTH * TILE_HEIGHT * detail * detail * 4) };
   const [half, low] = [all.width / 2, all.height / 2];
   for (let y = 0; y < all.height; y += 1) for (let x = 0; x < all.width; x += 1) {
-    // From the middle of the nearest tile.
-    const [right, down] = ([[0, low], [all.width, low], [half, 0], [half, all.height]] as const).map(([across, below]) => [x - across, y - below] as const).find(([dx, dy]) => from(dx + 0.5, dy + 0.5, detail) < 1)!;
+    // From the middle of the tile that it is on. There is one at each side, and one above and below.
+    let [right, down] = [x < half ? x : x - all.width, y - low];
+    if (from(right + 0.5, down + 0.5, detail) > 1) {
+      right = x - half;
+      down = y < low ? y : y - all.height;
+    }
     const [column, row] = [footX + right, footY + down];
     if (column < 0 || row < 0 || column >= wide || row >= high) continue;
     const at = ((top + row) * width + left + column) * 4;
-    all.rgba.set(rgba.subarray(at, at + 4), (y * all.width + x) * 4);
+    const to = (y * all.width + x) * 4;
+    for (let part = 0; part < 4; part += 1) all.rgba[to + part] = rgba[at + part]!;
   }
   return all;
 }
@@ -39,10 +44,13 @@ export function aboveOf({ width, rgba }: Pixels, [left, top, wide, high, footX, 
   let isMore = false;
   for (let y = 0; y < high; y += 1) for (let x = 0; x < wide; x += 1) {
     const at = ((top + y) * width + left + x) * 4;
+    if (rgba[at + 3] === 0) continue;
     const [right, down] = [x - footX, y - footY];
-    if (rgba[at + 3] === 0 || [[0, 0], [1, 0], [0, 1], [1, 1]].every(([dx, dy]) => from(right + dx!, down + dy!, detail) <= 1)) continue;
+    // Its corner that is farthest from the middle.
+    if (from(right < 0 ? right : right + 1, down < 0 ? down : down + 1, detail) <= 1) continue;
     if (down >= -detail && from(right + 0.5, down + 0.5, detail) <= 1 + (2 * THICK) / TILE_HEIGHT) continue;
-    all.rgba.set(rgba.subarray(at, at + 4), (y * wide + x) * 4);
+    const to = (y * wide + x) * 4;
+    for (let part = 0; part < 4; part += 1) all.rgba[to + part] = rgba[at + part]!;
     isMore ||= from(right + 0.5, down + 0.5, detail) > 1;
   }
   return isMore ? all : undefined;

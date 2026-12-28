@@ -555,6 +555,7 @@ export class Scene implements Drawn {
       get up() { return scene.#state ? scene.#height(scene.#state.player.level, scene.#state.player.x, scene.#state.player.y) + scene.#state.player.level * STOREY : 0; },
       isEmpty: (object) => this.#isEmpty(object), floor: (level, surface, key) => this.#floor(level, surface, key),
       isReplaced: (face) => this.#sheets?.instead(this.#art.name(face)) !== undefined,
+      isLaid: (object) => this.#sheets?.instead(this.#name(object))?.kind.lies === true,
     });
   }
   /** Makes what the new ground needs for the first picture, before anybody sees one. */
@@ -1248,8 +1249,8 @@ export class Scene implements Drawn {
           const who = this.#identify(placed.object, placed.level, placed.x, placed.y);
           const actor = who === undefined ? undefined : this.#actors.get(who);
           if (actor?.id === id) loose.set(who!, { actor, object: placed.object });
-          // What is cut into pieces goes at once: they would show through each other.
-          else if (isItem(placed.object) && !this.#upper.has(id) && !this.#buildings.has(id)) lost.push({ id, spot: spotOf(level, key, placed.object), object: placed.object });
+          // What is cut into pieces goes at once: they would show through each other. So does ground, as its floor may be gone.
+          else if (isItem(placed.object) && this.#world.get(id)?.anchor !== 'ground' && !this.#upper.has(id) && !this.#buildings.has(id)) lost.push({ id, spot: spotOf(level, key, placed.object), object: placed.object });
           else this.#remove(id);
         }
         if (drawn?.get(key)?.size === 0) drawn.delete(key);
@@ -1533,7 +1534,7 @@ export class Scene implements Drawn {
     }
     const drawn = whole && !living && !object.double ? this.#cut(whole, level, x, y, renewed !== undefined) : whole;
     if (whole && !drawn) return;
-    if (drawn) this.#fades.put(who ?? '', drawn, this.#shows(level, key, tile!, object, who, known !== undefined || atOnce, lost), now);
+    if (drawn) this.#fades.put(who ?? '', drawn, lain ? 1 : this.#shows(level, key, tile!, object, who, known !== undefined || atOnce, lost), now);
     // Faces can have neither several pictures nor another size.
     if (drawn && (object.door ? isShut(this.#name(object)) : kind === LayerKind.EFFECT) && drawn.anchor === 'standing' && drawn.frame && !footprint && !object.double && !object.off && !renewed?.lies
       && !((drawn.scale && !renewed) || drawn.rotation || drawn.glow || drawn.showThrough || drawn.emissive || drawn.overhead)) this.#hung.set(id, { input: drawn, text: '' });
@@ -1568,10 +1569,10 @@ export class Scene implements Drawn {
    * What people walk on, such as planks or the edge of a hole: ground, and whatever of it reaches over its tile, such as a rail, as an object of its own.
    * Whole, it would cut off the feet of whoever is on the tiles behind it. What is higher or lower than its floor, or beside its place, stands all the same.
    */
-  #lain({ id, level = 0, surface = 0, tile, rank, subLayer = 0, alpha, emissive, ...rest }: WorldObjectInput, { kind, variant }: New): readonly [ground: WorldObjectInput, above?: WorldObjectInput] | undefined {
+  #lain({ id, level = 0, surface = 0, tile, rank, subLayer = 0, alpha, emissive, pickable, ...rest }: WorldObjectInput, { kind, variant }: New): readonly [ground: WorldObjectInput, above?: WorldObjectInput] | undefined {
     const parts = this.#sheets!.laid(kind, variant, this.#mason.materials?.fine ? 2 : 1);
     if (!parts || this.#floor(level, surface, tileKey(...tile as [number, number])) === undefined) return undefined;
-    const [both, { above }] = [{ level, surface, tile, ...(alpha !== undefined && { alpha }), ...(emissive && { emissive }) }, parts];
+    const [both, { above }] = [{ level, surface, tile, ...(alpha !== undefined && { alpha }), ...(emissive && { emissive }), ...(pickable === false && { pickable }) }, parts];
     const ground: WorldObjectInput = { ...both, id, anchor: 'ground', picture: parts.picture, rank: LayerKind.FLOOR_MASK, subLayer: subLayer + (rank === LayerKind.FLOOR ? 0 : 1) };
     return above ? [ground, { ...rest, ...both, id: this.#next++, rank: rank!, subLayer, texture: above.texture, frame: above.frame }] : [ground];
   }

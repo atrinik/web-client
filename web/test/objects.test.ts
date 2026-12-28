@@ -19,16 +19,16 @@ const kind = (x: number, more: object = {}) => ({ sheet: 0, lies: false, variant
 const LIST = {
   schema: OBJECTS, sheets: [[FILE(1), FILE(2)], [FILE(3), FILE(4)]],
   kinds: {
-    chair: kind(0), table: kind(40), candle: kind(80), 'candle-low': kind(120), planks: kind(160, { lies: true }), fern: { sheet: 0, lies: false, variants: [at(200), at(240), at(280)] },
+    chair: kind(0), table: kind(40), candle: kind(80), 'candle-low': kind(120), planks: kind(160, { lies: true }), hole: { sheet: 0, lies: true, variants: [[[440, 20, 40, 24, 20, 12], [220, 10, 20, 12, 10, 6]]] }, fern: { sheet: 0, lies: false, variants: [at(200), at(240), at(280)] },
     'torch-1': kind(320), 'torch-2': { sheet: 0, lies: false, variants: [[[360, 0, 40, 60, 24, 56], [180, 0, 20, 30, 12, 28]]] }, door: kind(400), bow: kind(0, { sheet: 1 }),
   },
   pictures: {
-    'chair.101': { kind: 'chair' }, 'table.101': { kind: 'table', lowers: 8 }, 'candle.101': { kind: 'candle', raised: 'candle-low' }, 'bridge.101': { kind: 'planks' }, 'fern.101': { kind: 'fern' },
+    'chair.101': { kind: 'chair' }, 'table.101': { kind: 'table', lowers: 8 }, 'candle.101': { kind: 'candle', raised: 'candle-low' }, 'bridge.101': { kind: 'planks' }, 'hole.101': { kind: 'hole' }, 'fern.101': { kind: 'fern' },
     'torch_wall.111': { kind: 'torch-1' }, 'torch_wall.112': { kind: 'torch-2' }, 'door_wood1.111': { kind: 'door' }, 'bow.101': { kind: 'bow' },
   },
   nothing: ['bow.102'],
 };
-const NAMES = ['', 'floor.101', 'chair.101', 'table.101', 'candle.101', 'bridge.101', 'fern.101', 'torch_wall.111', 'torch_wall.112', 'torch_wall.113', 'door_wood1.111', 'bow.101', 'bow.102', 'apple.101', 'picture1.151', 'wall_stone4.d.111'];
+const NAMES = ['', 'floor.101', 'hole.101', 'chair.101', 'table.101', 'candle.101', 'bridge.101', 'fern.101', 'torch_wall.111', 'torch_wall.112', 'torch_wall.113', 'door_wood1.111', 'bow.101', 'bow.102', 'apple.101', 'picture1.151', 'wall_stone4.d.111'];
 const face = (name: string): number => {
   assert.ok(NAMES.includes(name), name);
   return NAMES.indexOf(name);
@@ -69,9 +69,10 @@ function start({ missing = (_: string): boolean => false, animations = [] as Ani
     if (!made.has(put)) made.set(put, { layer, face: name === 'flame' ? 0 : face(name), flags: 0, ...rest });
     return made.get(put)!;
   };
-  const show = (things: Record<string, readonly Put[]>, more: Partial<MapState> = {}, heights: Record<string, number> = {}, reset = true) => {
+  const show = (things: Record<string, readonly Put[]>, more: Partial<MapState> = {}, heights: Record<string, number> = {}, reset = true, gone: Record<string, unknown> = {}) => {
     const tiles = new Map<number, any>();
     for (let x = 0; x < 5; x += 1) for (let y = 0; y < 5; y += 1) {
+      if (`${x},${y}` in gone) continue;
       const all: readonly Put[] = [[FLOOR, 'floor.101', { height: heights[`${x},${y}`] ?? 0 }], ...things[`${x},${y}`] ?? []];
       tiles.set(tileKey(x, y), {
         height: 0, fog: false, light: [0, 0, 0, 0, 0, 0, 0], local: [0], occluder: { bits: 0, sides: 0, down: 0 },
@@ -82,7 +83,7 @@ function start({ missing = (_: string): boolean => false, animations = [] as Ani
       generation: 1, info: { name: '', music: '', weather: '', region: '', regionId: '', path: '' }, width: 5, height: 5, player: { x: 2, y: 2, level: 0, subLayer: 0 }, position: [2, 2],
       levels: new Map([[0, tiles]]), ...more,
     } as MapState;
-    scene.apply({ state, reset, changed: new Map([[0, new Set(tiles.keys())]]), hits: [] }, new Set(), 0);
+    scene.apply({ state, reset, changed: new Map([[0, new Set([...tiles.keys(), ...Object.keys(gone).map((each) => tileKey(...each.split(',').map(Number) as [number, number]))])]]), hits: [] }, new Set(), 0);
     world.submit();
   };
   /** Shows things once their pictures are there. */
@@ -228,6 +229,28 @@ test('planks are ground of their own tile, and only their rail stands', async ()
     show({}, {}, { '1,3': 30, '2,3': 12 }, false);
     assert.ok(![...world.objects.keys()].some((id) => id === ground.id || id === rail.id), 'both go together');
   }
+});
+
+test('a hole goes at once with the floor that it lies in, and is there at once with its rail', async () => {
+  const { settled, show, scene, world } = start();
+  const hole = [ITEM, 'hole.101'] as const;
+  const [bare, holes] = [{ '4,4': 'gone' }, () => [...world.objects.values()].filter(({ id }) => scene.find(id as number)?.object.face === face('hole.101'))];
+  await settled({ '4,4': [hole] });
+  assert.deepEqual(holes().map((each) => [each['anchor'], each['alpha']]), [['ground', undefined]]);
+  const [{ id }] = holes() as any;
+  show({}, {}, {}, false, bare);
+  assert.ok(!world.objects.has(id), 'ground without a floor');
+  const planks = [ITEM, 'bridge.101'] as const;
+  show({ '1,1': [planks] }, {}, {}, false);
+  const parts = [...world.objects.values()].filter((each) => scene.find(each['id'] as number)?.object.face === face('bridge.101'));
+  assert.deepEqual(parts.map(({ alpha }) => alpha), [undefined, undefined]);
+});
+
+test('what cannot be clicked cannot be clicked in either part', async () => {
+  const { settled, world, scene } = start();
+  await settled({ '1,1': [[EFFECT, 'bridge.101']] });
+  const parts = [...world.objects.values()].filter((each) => scene.find(each['id'] as number)?.object.face === face('bridge.101'));
+  assert.deepEqual(parts.map(({ pickable }) => pickable), [false, false]);
 });
 
 test('planks above their floor or beside their place stand', async () => {
