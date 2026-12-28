@@ -31,6 +31,13 @@ test('the game has Tilewright bend the ground as the heights of things here expe
   assert.match(readFileSync(new URL('../src/game.ts', import.meta.url), 'utf8'), /\bstretch: STRETCH\b/);
 });
 
+test('the game has ground make room for others, stops its art when it is left, and catches up in portions where somebody sees it', () => {
+  const game = readFileSync(new URL('../src/game.ts', import.meta.url), 'utf8');
+  assert.match(game, /\bstore\.relief = \(bytes\) => this\.#soils\?\.relieve\(bytes\) \?\? 0;/);
+  assert.match(game.slice(game.indexOf('new Art('), game.indexOf('this.#art = art')), /\bsignal: this\.#abort\.signal\b/);
+  assert.match(game, /\bscene\.refresh\(performance\.now\(\), this\.#drawn && this\.#veil\.dark < 1\)/);
+});
+
 test('the game lets what stands end at the floor above it', () => {
   assert.match(readFileSync(new URL('../src/game.ts', import.meta.url), 'utf8'), /\bcutAtFloors: true\b/);
 });

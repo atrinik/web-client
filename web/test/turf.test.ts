@@ -598,19 +598,37 @@ test('ground never gives back a texture that it is about to show', async (t) => 
 });
 
 test('plants keep a texture that no ground shows any more', async (t) => {
-  const { soils, live, pass, floors } = crowded(t, 2 ** 26, file(90));
+  for (const plant of ['bunches', 'things']) {
+    const { soils, live, pass, floors } = crowded(t, 2 ** 26, file(90));
+    soils.fine = false;
+    floors(0, 2);
+    assert.equal(soils.detail, undefined);
+    await pass(1000);
+    assert.equal(soils.detail, 1);
+    const { shelf } = plant === 'things' ? soils.things(1) : soils.bunches('high', false, 1).place;
+    await pass(1000);
+    soils.fine = true;
+    await pass(4000);
+    assert.equal(soils.detail, 1, 'the sheet of the other size is missing');
+    soils.relieve(2 ** 26);
+    assert.ok(live.has(shelf.texture.id), plant);
+    t.mock.restoreAll();
+    t.mock.timers.reset();
+  }
+});
+
+test('ground of the other size goes also while other ground comes into sight', async (t) => {
+  const { soils, live, pass, floors } = crowded(t, 2 ** 26);
+  floors(0, 3);
+  await pass(1000);
+  const large = [...live].flatMap(([id, bytes]) => (bytes === LARGE ? [id] : []));
   soils.fine = false;
-  floors(0, 2);
-  assert.equal(soils.detail, undefined);
-  await pass(1000);
-  assert.equal(soils.detail, 1);
-  const { shelf } = soils.bunches('high', false, 1).place;
-  await pass(1000);
-  soils.fine = true;
-  await pass(4000);
-  assert.equal(soils.detail, 1, 'the sheet of the other size is missing');
-  soils.relieve(2 ** 26);
-  assert.ok(live.has(shelf.texture.id));
+  for (let at = 3; at < 8; at += 1) {
+    floors(at, at + 1);
+    await pass(600);
+  }
+  assert.equal(soils.relieve(LARGE), LARGE, 'no more than is needed');
+  assert.deepEqual([large.length, large.filter((id) => live.has(id)).length], [3, 2]);
 });
 
 test('a zoom that changes every second in a full store does not load the same again and again', async (t) => {
