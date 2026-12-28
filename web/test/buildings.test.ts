@@ -497,6 +497,15 @@ test('a block hides the sides of the one behind it', () => {
   assert.deepEqual([sides({}), sides({ '0,1': full() }), sides({ '1,0': full() }), sides({ '1,0': full({ height: 5 }) })], [['0,1', '1,0'], ['1,0'], ['0,1'], ['0,1', '1,0']]);
 });
 
+test('a block at the top of a tower is stone, also a doubled one, and a doubled roof stays a picture', () => {
+  const top = (more: Partial<MapObject> = {}, face = 'fwall_stone.d.101') => look(DOORS, {}, { '0,0': tileOf(piece(face, { roof: true, ...more })) }).on(0, 0, 1);
+  const high = (more: Partial<MapObject> = {}) => top(more).map((each) => each['faces'] && Math.max(...each['faces'].flatMap(({ corners }: { corners: number[][] }) => corners.map(([, , up]) => up))));
+  assert.deepEqual([high(), high({ double: true })], [[24], [50]]);
+  assert.equal(top({ double: true })[0]!['overhead'], true, 'it goes with the roof');
+  assert.deepEqual(top({ double: true }, 'roof_brick.111').map(({ faces }) => faces), [undefined, undefined]);
+  assert.deepEqual(high({ double: true, alpha: 100 }), [undefined, undefined], 'whatever else it is still shows');
+});
+
 test('walls, windows, roofs and rock are grey without room, and look as ever once there is some', () => {
   const faces = [...FACES, 'wall_cave1.111'];
   const place: Levels = new Map([[0, new Map([
