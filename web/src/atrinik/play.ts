@@ -183,10 +183,17 @@ export class Play implements AnyPlay {
     if (act && things && fight && state) {
       this.hands = this.shooting = this.slots = this.crafts = new Hands({
         now: link.now, ask: (asked) => {
-          if (asked.case !== 'setQuickSlot') this.resting?.acts();
+          if (asked.case !== 'setQuickSlot') {
+            this.resting?.acts();
+            const { since, seconds } = this.hands?.cooldown.value ?? { since: 0, seconds: 0 };
+            world.still.asks(Math.max(link.now(), since + seconds * 1000));
+          }
           return act(asked);
         }, get enemy() { return fight.enemy; }, get facing() { return world.facing; }, get mana() { return state.mana.now; }, get skills() { return state.skills; },
-        carried: (id) => things.get(id), worn: (slot) => things.worn(slot), face: (image) => this.#pack.value?.icon(image), refuse: (text) => things.refuse(text),
+        carried: (id) => things.get(id), worn: (slot) => things.worn(slot), face: (image) => this.#pack.value?.icon(image), refuse: (text) => {
+          world.still.refused();
+          things.refuse(text);
+        },
       });
       this.cooldown = this.hands.cooldown;
     }

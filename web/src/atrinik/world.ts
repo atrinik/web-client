@@ -20,6 +20,7 @@ import { isSameLook, Others, SPEED, type Being, type Look, type Shown } from './
 import { AtrinikMagic, type Company } from './magic.ts';
 import type { Pack } from './pack.ts';
 import type { Pieces } from './pieces.ts';
+import { Standstill } from './standstill.ts';
 import { poseOf, type Sitting } from './rest.ts';
 import { clear, remembered, SIGHT } from './sight.ts';
 import { eighth, tileOf, Walk, type Direction, type Floor, type Spot } from './walk.ts';
@@ -158,6 +159,8 @@ export class World implements WorldSource, Outside {
   shot = -Infinity;
   /** Whether it draws a bow, and what shows of that. */
   #draws = REST;
+  /** Whoever draws, shoots or casts does not walk meanwhile. */
+  readonly still = new Standstill();
   #aims: MapObject['aims'];
   /** Since when the player's character sits; missing while it stands. */
   #sitting: Sitting | undefined;
@@ -218,7 +221,7 @@ export class World implements WorldSource, Outside {
       open: (doors) => this.#atlas.open(doors.values()),
     };
     this.walk = new Walk({
-      floor, want: (at) => (this.#dark ? undefined : this.player?.want(at)), send: link.send,
+      floor, want: (at) => (this.#dark || this.still.holds(link.now()) ? undefined : this.player?.want(at)), send: link.send,
       locked: (level, { x, y }) => this.player?.locked(level, x, y),
       jumped: () => {
         this.#held ??= this.#drawn;
@@ -279,6 +282,7 @@ export class World implements WorldSource, Outside {
     this.#bodies.clear();
     this.#others.clear();
     this.#draws = REST;
+    this.still.ends();
     this.#sitting = undefined;
     this.#stood = this.#hurt = -1;
     this.#fallen = [];
@@ -531,10 +535,14 @@ export class World implements WorldSource, Outside {
     for (const { thing, kind, ticks } of acts) {
       if (kind === Act_Kind.DRAW) {
         // Whoever draws a bow has it in the hand.
-        if (thing === this.#id) [this.shot, this.#draws] = [now, drawing(ticks, now)];
+        if (thing === this.#id) {
+          [this.shot, this.#draws] = [now, drawing(ticks, now)];
+          this.still.draws(this.#draws.until);
+        }
         else this.#others.draws(thing, ticks, now);
         continue;
       }
+      if (thing === this.#id && (kind === Act_Kind.SHOOT || kind === Act_Kind.CAST)) this.still.letsGo(now);
       if (kind === Act_Kind.SHOOT) {
         if (thing === this.#id) [this.shot, this.#draws] = [now, looses(this.#draws, now)];
         else this.#others.shoots(thing, now);

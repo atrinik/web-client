@@ -809,7 +809,8 @@ test('nothing that was under way makes a character stand up again that sits down
   combat!.fight(true);
   hands!.shoot();
   moving.push(1, -1);
-  await pass(300);
+  // Without an answer to the shot it soon goes on.
+  await pass(900);
   const before = server.asked.length;
   wait();
   resting!.toggle();
