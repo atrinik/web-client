@@ -1,6 +1,7 @@
 import type { World, WorldObjectInput } from '@seraphinastudios/tilewright-render';
 import type { Pixels } from '../assets/art.ts';
 import type { Shelf } from '../assets/shelf.ts';
+import { tallOf } from '../assets/edges.ts';
 import { edgeAs, type Soils } from '../assets/soils.ts';
 import type { Size } from './changes.ts';
 import { STOREY, TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
@@ -50,6 +51,8 @@ interface Work {
   readonly isLived: boolean;
   /** Edges of the ground beside it, by their names. */
   readonly edges: readonly (readonly [surface: number, name: string])[];
+  /** Tall grass beside it that reaches in: what it is, and how much there is at the corners and in the middle. */
+  readonly tall?: { readonly grows: string; readonly corners: readonly number[] };
 }
 const NOTHING: Work = { surface: 0, turned: false, old: [], free: [], edges: [], isLived: false };
 /** The corners of a tile, rear, right, left and front, by the tile that has its own rear corner there. */
@@ -58,6 +61,12 @@ const CORNERS = [[0, 0], [1, 0], [0, 1], [1, 1]] as const;
 const MEETING = [[-1, -1, 3], [0, -1, 2], [-1, 0, 1], [0, 0, 0]] as const;
 /** A corner is covered if there is so much in the edges around it, or in a lone one in its middle. */
 const ENOUGH = 0.4;
+
+/** How much of an edge there is at a point of its tile: its four corners and its middle are known. */
+const coverAt = ([rear, right, left, front, middle]: readonly number[], x: number, y: number): number => {
+  const flat = rear! * (1 - x) * (1 - y) + right! * x * (1 - y) + left! * (1 - x) * y + front! * x * y;
+  return flat + (middle! - (rear! + right! + left! + front!) / 4) * (1 - 2 * Math.max(Math.abs(x - 0.5), Math.abs(y - 0.5)));
+};
 
 /** An object of the world without its number, and where the picture of what grows is. */
 type Thing = Omit<WorldObjectInput, 'id'> & { readonly shelf?: Shelf };
@@ -243,13 +252,26 @@ export class Turf {
       else if (kind === LayerKind.FLOOR_MASK || object.exit || object.door) isBare = true;
     }
     const grows = isBare ? undefined : floor?.grows;
-    const work = grows || old.length > 0 || edges.length > 0 || free.length > 0 || isLived ? { surface: top, turned: floor?.turned === true, old, free, edges, isLived, ...(grows && { grows }) } : NOTHING;
+    const tall = isBare ? undefined : this.#tall(floor, edges.filter(([surface]) => surface === top).map(([, name]) => name));
+    const work = grows || old.length > 0 || edges.length > 0 || free.length > 0 || isLived ? { surface: top, turned: floor?.turned === true, old, free, edges, isLived, ...(grows && { grows }), ...(tall && { tall }) } : NOTHING;
     this.#works.set(tile, work);
     return work;
   }
 
+  /** What tall grass reaches over a floor of short grass. On other ground its edge shows, and more would stand beside that. */
+  #tall(floor: Floor | undefined, edges: readonly string[]): Work['tall'] {
+    const { land } = this.#soils;
+    if (!floor || (floor.grows !== undefined && land.crops.get(floor.grows)!.way !== 'chance')) return undefined;
+    for (const name of edges) {
+      const [{ soils, corners }, like] = [edgeAs(name)!, tallOf(name)];
+      const grows = like && land.floor(like)?.grows;
+      if (grows && soils.includes(floor.soil) && land.crops.get(grows)!.way === 'spread') return { grows, corners };
+    }
+    return undefined;
+  }
+
   /** What there is on a tile now, told by a text: the same text makes the same things. */
-  #things(level: number, key: number, { surface, grows, turned, old, edges }: Work, detail: 1 | 2 | undefined, state: MapState): { readonly text: string; make(): Thing[] } {
+  #things(level: number, key: number, { surface, grows: own, turned, old, edges, tall }: Work, detail: 1 | 2 | undefined, state: MapState): { readonly text: string; make(): Thing[] } {
     const [x, y] = [tileX(key), tileY(key)];
     const tiles = state.levels.get(level)!;
     const ground: [on: number, picture: number, isUnder: boolean][] = [];
@@ -269,6 +291,7 @@ export class Turf {
       level, surface: on, tile: [x, y], anchor: 'ground', picture, ...(isUnder ? { rank: LayerKind.FLOOR, subLayer: on * 2 - 1, pickable: false } : { rank: LayerKind.FLOOR_MASK, subLayer: on * 2 }),
     }));
     const bare = { text: `${ground}`, make: lay };
+    const grows = tall?.grows ?? own;
     if (!grows || !detail) return bare;
     const { land } = this.#soils;
     const around = AROUND.map(([dx, dy]) => {
@@ -277,7 +300,7 @@ export class Turf {
     });
     const free = around.flatMap((beside, at) => beside?.free.map(([right, down]) => [AROUND[at]![0] + right, AROUND[at]![1] + down] as const) ?? []);
     const slope = this.#slope(level, surface, x, y);
-    if (land.crops.get(grows)!.way !== 'chance') {
+    if (!tall && land.crops.get(grows)!.way !== 'chance') {
       // The ground shows it already. It is there once more where somebody has their feet in it, and where it reaches over other ground.
       const isSeen = detail > 1 && !slope && free.length === 0 && around.some((beside) => beside && (beside.isLived || beside.grows !== grows || beside.edges.length > 0));
       if (!isSeen) return bare;
@@ -285,12 +308,12 @@ export class Turf {
       return { text: `${ground} ${grows} ${turned} ${way}`, make: () => [...lay(), ...this.#bunch(level, surface, x, y, grows, turned, way, detail)] };
     }
     const place = placeOf(state, x, y);
-    const plants = this.#grow(grows, place, turned).filter((plant) => land.things.get(plant.thing)!.lies || !free.some(([left, top]) => {
+    const plants = this.#grow(grows, place, turned).filter((plant) => (!tall || coverAt(tall.corners, plant.x, plant.y) >= ENOUGH) && (land.things.get(plant.thing)!.lies || !free.some(([left, top]) => {
       const front = plant.x + plant.y - left - top;
       return front >= 0 && front < BEFORE && Math.abs(plant.x - plant.y - left + top) < BESIDE;
-    }));
+    })));
     if (plants.length === 0) return bare;
-    return { text: `${ground} ${grows} ${turned} ${place} ${slope}`, make: () => [...lay(), ...plants.map((plant) => this.#plant(level, surface, x, y, plant, slope, detail))] };
+    return { text: `${ground} ${grows} ${tall?.corners} ${turned} ${place} ${slope}`, make: () => [...lay(), ...plants.map((plant) => this.#plant(level, surface, x, y, plant, slope, detail))] };
   }
 
   /** How much higher than the front corner of a tile the ground is at its rear, right and left one; nothing if it is level. */

@@ -20,7 +20,7 @@ const LIST = {
   schema: LAND, soils: { grass: soil(1), paving: soil(3), field: soil(5) }, sheet: [file(90), file(91)],
   floors: {
     'lawn.1': { kind: 'grass' }, 'meadow.1': { kind: 'grass', set: 'high' }, 'some.1': { kind: 'grass', set: 'some' }, 'dry.1': { kind: 'grass', tint: [1.2, 1, 1] },
-    'street.1': { kind: 'paving', turn: 'x' }, 'across.1': { kind: 'paving', turn: 'y' }, 'crop.1': { kind: 'field', set: 'crop' }, 'stony.1': { kind: 'grass', set: 'stony' },
+    'street.1': { kind: 'paving', turn: 'x' }, 'across.1': { kind: 'paving', turn: 'y' }, 'crop.1': { kind: 'field', set: 'crop' }, 'stony.1': { kind: 'grass', set: 'stony' }, 'grass_thick1.101': { kind: 'grass', set: 'high' },
   },
   crops: {
     high: { way: 'spread', count: 6, mix: { tuft: 1 } }, some: { way: 'chance', share: 0.25, mix: { tuft: 3, stone: 1 } },
@@ -280,7 +280,7 @@ test('a bunch shows the plants that the ground shows at its tile', () => {
 
 const object = (layer: number, face: number, more: Partial<MapObject> = {}): MapObject => ({ layer, face, flags: 0, ...more });
 const { FLOOR, FLOOR_MASK, ITEM, WALL } = LayerKind;
-const NAMES = ['', ...FLOORS, 'water.1', 'grassd_m1.101', 'bridge.1', 'rail.1'];
+const NAMES = ['', ...FLOORS, 'water.1', 'grassd_m1.101', 'grass_thick_m2.101', 'bridge.1', 'rail.1'];
 const face = (name: string) => NAMES.indexOf(name);
 const tile = (...objects: MapObject[]): Tile => ({
   height: 0, fog: false, light: [], local: [0], occluder: { bits: 0, sides: 0, down: 0 }, objects: new Map(objects.map((each) => [each.layer, each])),
@@ -370,6 +370,25 @@ test('no plant stands before what lies around or a way to go', async () => {
     const [right, down] = [each['offset'][0] / 24, each['offset'][1] / 12 + 2 - 1];
     assert.ok(down < 0 || down >= 1 || Math.abs(right) >= 0.55, `${right} ${down}`);
   }
+});
+
+test('tall grass reaches over short grass where its old edge did, and over nothing else', async () => {
+  const [tall, short] = [object(FLOOR_MASK, face('grass_thick_m2.101')), object(FLOOR_MASK, face('grassd_m1.101'))];
+  const tufts = async (floor: string, edge: MapObject) => {
+    const { on } = await turf(Object.fromEntries(Array.from({ length: 64 }, (_, at) => [`${at % 8 - 4},${Math.floor(at / 8) - 4}`, tile(object(FLOOR, face(floor)), edge)])));
+    return Array.from({ length: 64 }, (_, at) => on(at % 8 - 4, Math.floor(at / 8) - 4)).flat().filter((each) => each['anchor'] === 'standing');
+  };
+  const all = await tufts('lawn.1', tall);
+  assert.ok(all.length > 32, `${all.length} tufts`);
+  // This edge has least at the rear corner and most at the left and front one.
+  for (const { offset: [right, down] } of all) {
+    const [across, along] = [right / 24, down / 12 + 2];
+    assert.ok((across + along) / 2 + (along - across) / 2 > 0.3, `nothing stands in the rear corner, ${across} ${along}`);
+  }
+  assert.equal((await tufts('lawn.1', short)).length, 0);
+  assert.equal((await tufts('street.1', tall)).length, 0, 'the edge itself shows there');
+  const over = await tufts('meadow.1', tall);
+  assert.deepEqual(over.length, (await tufts('meadow.1', short)).length, 'it is tall already');
 });
 
 test('an edge goes round the ground beside it, and is not drawn by the scene', async () => {

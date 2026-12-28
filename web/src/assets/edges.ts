@@ -40,6 +40,10 @@ export const EDGES: readonly { readonly soils: readonly string[]; readonly piece
   },
 ];
 
+/** Which of them are of grass that stands upright, by a floor with the same. On short grass, that is what they show. */
+const TALL = [[/^grass_thick_m/, 'grass_thick1.101'], [/^grass\.1[1-9]\d$/, 'grass.101']] as const;
+export const tallOf = (piece: string): string | undefined => TALL.find(([names]) => names.test(piece))?.[1];
+
 /** Pixels of the world that a tile is wide and high as it is drawn. */
 const [WIDE, HIGH] = [48, 24] as const;
 /** The line of an edge is the same again after so many tiles along x and y. */
