@@ -9,6 +9,11 @@ const PLAIN = lookOf(OUTFITS, 'man', 'Mira');
 const look = (pairs: number[], { people = 1, has = () => true, plain = PLAIN }: { people?: number; has?: (shape: string) => boolean; plain?: typeof PLAIN } = {}) => chosenLook(CHOICES, plain, { people, pairs }, has);
 const hair = ({ parts }: ReturnType<typeof look>) => parts!.find(({ shape }) => shape.startsWith('hair'));
 
+test('a people can have a description, and without a proper one the list is as good', () => {
+  const told = (description: unknown) => readChoices({ ...CHOICES_FILE, peoples: CHOICES_FILE.peoples.map((people) => ({ ...people, description })) }, ['man', 'woman']).peoples.get(1)!.description;
+  assert.deepEqual([told('They live here.'), told(''), told(5), told(undefined), CHOICES.peoples.get(1)!.description], ['They live here.', undefined, undefined, undefined, undefined]);
+});
+
 test('who has chosen nothing looks exactly as before', () => {
   for (const pairs of [[], [90, 5], [2, 999], [3, 0], [4, 77]]) assert.equal(look(pairs), PLAIN, pairs.join());
 });

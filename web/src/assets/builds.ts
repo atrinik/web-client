@@ -10,6 +10,8 @@ export interface Sits {
   readonly next: Readonly<Record<number, readonly number[]>>;
   /** The way down to a pose, and backwards up again: actions with their first picture and the one after the last. */
   readonly ways: Readonly<Record<number, readonly (readonly [action: string, from: number, to: number])[]>>;
+  /** How much lower somebody without shoes is in each picture of an action, in pixels of the large files; higher if below 0. Others are not. */
+  readonly barefoot: ReadonlyMap<string, readonly number[]>;
 }
 /** What the pictures of a body do not say themselves. */
 export interface Build {
@@ -19,6 +21,8 @@ export interface Build {
   readonly step: number;
   /** None for creatures, which never sit. */
   readonly sits?: Sits;
+  /** The pieces that cover enough by themselves: with one of them on, nobody needs the plain clothes. */
+  readonly whole?: ReadonlySet<string>;
 }
 
 /** The same for people, of whom all sit. */
@@ -42,9 +46,9 @@ export function readBuilds(file: unknown): ReadonlyMap<Body, Person> {
   const { version, bodies } = record(file, 'the list of bodies');
   if (version !== 1) throw new Error(`bodies of version ${String(version)}`);
   return new Map(Object.entries(record(bodies, 'bodies')).map(([body, build]) => {
-    const { head, step = 1, sits } = record(build, body);
+    const { head, step = 1, sits, pieces = {} } = record(build, body);
     if (typeof step !== 'number' || !(step > 0 && step < 10)) throw new Error(`step of ${body} is no share`);
-    const { lower, first, next, ways } = record(sits, `how ${body} sits`);
+    const { lower, first, next, ways, barefoot = {} } = record(sits, `how ${body} sits`);
     const [allNext, allWays] = [record(next, `the changes of ${body}`), record(ways, `the ways of ${body}`)];
     const known: Sits = {
       lower: count(lower, `lower of ${body}`),
@@ -57,9 +61,18 @@ export function readBuilds(file: unknown): ReadonlyMap<Body, Person> {
         if (all[1] >= all[2]) throw new Error(`${action} of ${body} has no pictures`);
         return all;
       })])),
+      barefoot: new Map(Object.entries(record(barefoot, `barefoot of ${body}`)).map(([action, all]) => [action, list(all, `${action} of ${body} without shoes`).map((by) => {
+        if (!Number.isSafeInteger(by)) throw new Error(`${action} of ${body} without shoes is no whole number`);
+        return by as number;
+      })])),
     };
     // Whoever gets into a pose has to get there and on from it.
     for (const pose of [...known.first, ...Object.values(known.next).flat()]) if (!known.next[pose] || !known.ways[pose]) throw new Error(`${body} has no way to pose ${pose}, or from it`);
-    return [body, { head: count(head, `head of ${body}`), step, sits: known }];
+    const whole = new Set(Object.entries(record(pieces, `the pieces of ${body}`)).filter(([piece, says]) => {
+      const { whole = false } = record(says, `${piece} of ${body}`);
+      if (typeof whole !== 'boolean') throw new Error(`whole of ${piece} of ${body} is neither true nor false`);
+      return whole;
+    }).map(([piece]) => piece));
+    return [body, { head: count(head, `head of ${body}`), step, sits: known, whole }];
   }));
 }

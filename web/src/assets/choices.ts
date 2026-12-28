@@ -28,6 +28,8 @@ export interface OwnBody { readonly figure: string; readonly own: ReadonlyMap<nu
 export interface People {
   readonly number: number;
   readonly name: string;
+  /** A few sentences for whoever makes a character. */
+  readonly description?: string;
   readonly bodies: ReadonlyMap<number, OwnBody>;
   /** The body that belongs to an animation. */
   readonly animations: ReadonlyMap<string, number>;
@@ -92,6 +94,8 @@ export function readChoices(file: unknown, bodies: Iterable<Body>): Choices {
       }]));
       return {
         number: count(people['number'], name), name, bodies,
+        // Only words to read, so a mistake in them spoils nothing else.
+        ...(typeof people['description'] === 'string' && people['description'] !== '' && { description: people['description'] }),
         animations: new Map(list(people['animations'], `animations of ${name}`).map((each) => [text(each['animation'], `an animation of ${name}`), count(each['body'], `its body of ${name}`)])),
       };
     }), 'peoples'),
