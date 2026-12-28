@@ -36,6 +36,9 @@ export async function artIndex(): Promise<ArtIndex> {
   return index.schema === NO_ART.schema ? index : NO_ART;
 }
 
+/** Whether the grown people of Classic's world are dressed like players, as those of the new server are. The owner has not decided that yet. */
+const DRESSED = false;
+
 /** The art lists of one server, shared by the world and the windows. */
 export class Library {
   readonly client: Files;
@@ -71,7 +74,7 @@ export class Library {
 
   static async load(client: Files): Promise<Library> {
     const [faces, animations, index, figures, kinds] = await Promise.all([
-      client.text('bmaps').then(parseFaces), client.text('anims').then(parseAnimations), artIndex(), figureFiles(location.href), wallKinds(MATERIALS, true),
+      client.text('bmaps').then(parseFaces), client.text('anims').then(parseAnimations), artIndex(), figureFiles(location.href, { adults: DRESSED }), wallKinds(MATERIALS, true),
     ]);
     return new Library(client, faces, animations, index, own, kinds, figures);
   }

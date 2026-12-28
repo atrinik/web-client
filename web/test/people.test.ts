@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { TilewrightError, type World, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
-import { BODIES_FILE, bodiesOf, BODY_FILES, BUILDS, CHOICES_FILE, COLOURS, DWARVES, fakeFigures, FEET_AT, FILES, likeMen, LOOKS_FILE, NAMED_OUTFITS, OLD_AND_NEW, OLDER, OUTFITS, PEOPLE_FILE, RAT_ACTIONS, RATS, SITTING, SPLIT, splitBoth, WIDTH, WOMAN_SITS, YOUNG, YOUNG_BODIES_FILE } from './fake-figures.ts';
+import { ADULTS, ADULTS_FILE, BODIES_FILE, bodiesOf, BODY_FILES, BUILDS, CHOICES_FILE, COLOURS, DWARVES, fakeFigures, FALLS, FEET_AT, FILES, HURTS, likeMen, LOOKS_FILE, NAMED_OUTFITS, OLD_AND_NEW, OLDER, OUTFITS, PEOPLE_FILE, RAT_ACTIONS, RATS, SITTING, SPLIT, splitBoth, WIDTH, WOMAN_SITS, YOUNG, YOUNG_BODIES_FILE } from './fake-figures.ts';
 import { FakeWorld, type Any } from './fake-world.ts';
 import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
 import { readChoices } from '../src/assets/choices.ts';
@@ -756,7 +756,7 @@ test('files that never arrive do not keep the game from beginning', async (conte
   context.mock.method(globalThis, 'fetch', (_: string, { signal }: RequestInit = {}) => new Promise((_done, fail) => signal?.addEventListener('abort', () => fail(signal.reason))));
   // Such a clock alone does not keep the test running.
   const running = setTimeout(() => {}, 1000);
-  assert.ok(await figureFiles('https://play.test/', 20) === undefined, 'they take too long');
+  assert.ok(await figureFiles('https://play.test/', { limit: 20 }) === undefined, 'they take too long');
   clearTimeout(running);
 });
 
@@ -2321,4 +2321,59 @@ test('creatures never sit, and the files of people who are hit change nothing fo
   assert.equal(seen()[0], times('idle'));
   assert.equal(figures.seats('fine', figures.fixed('rat_b')!), false);
   assert.deepEqual([figures.isCreature('rat'), figures.isCreature('man')], [true, false]);
+});
+
+test('a grown person of the world is dressed as the list says, whatever they are called and whatever a server says they wear', async () => {
+  const scene = start(undefined, ADULTS);
+  const said: readonly Partial<MapObject>[] = [{}, { name: 'Borin' }, { name: 'Ingrid', gear: gearOf(['body', 'dress.1'], ['weapon', 'axe.1']) }];
+  scene.show(place());
+  await scene.settle(said.map((more, at) => other(at + 1, somebody('guard', more), 2 + at)));
+  const guard = coloursOf(scene, 2);
+  // The skin, the hair and the clothes of the list, over a plain shirt that is the same for all.
+  assert.deepEqual([...guard].sort((a, b) => a - b), [0xf8dfd0, 0xc4203a, COLOURS.steel, COLOURS.blue, COLOURS.bronze, lookOf(ADULTS.outfits, 'man', '').parts!.find(({ shape }) => shape === 'shirt')!.dyes![0]!].sort((a, b) => a - b));
+  assert.deepEqual([coloursOf(scene, 3), coloursOf(scene, 4)], [guard, guard]);
+  scene.frame([other(1, somebody('guard', { shoots: true }))]);
+  await scene.settle([other(1, somebody('guard', { shoots: true }))]);
+  assert.ok(coloursOf(scene, 2).includes(COLOURS.gold) && !coloursOf(scene, 2).includes(COLOURS.bronze), 'the bow instead of the spear');
+});
+
+test('such a person strikes, is hit, falls and stays down, and lies there for whoever comes later', async () => {
+  const { show, settle, frame, people } = start(undefined, ADULTS);
+  show(place());
+  const guard = (more: Partial<MapObject> & { flags?: number } = {}) => [other(1, somebody('guard', more))];
+  const count = () => people()[0]!['animation'].frames.length;
+  const until = async (pictures: number, others: readonly Figure[]) => {
+    for (let left = 50; left > 0 && count() !== pictures; left -= 1) { frame(others, { passed: 1 }); await pause(); }
+    assert.equal(count(), pictures);
+  };
+  await settle(guard());
+  await until(8, guard({ flags: STRIKES }));
+  await settle(guard(), { passed: 200 });
+  await until(HURTS, guard({ hurts: true }));
+  await settle(guard(), { passed: 200 });
+  await until(FALLS, guard({ falls: true }));
+  for (let i = 0; i < 10; i += 1) frame(guard({ falls: true, remains: 77 }), { passed: 100 });
+  assert.equal(count(), 1, 'the last picture');
+  await settle([other(2, somebody('guard', { falls: true, remains: 77 }))]);
+  assert.ok(isNew(people().at(-1)!) && people().at(-1)!['animation'].frames.length === 1);
+});
+
+test('the page dresses the grown people of the list, and keeps the old pictures where it is told to', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  const answers: Record<string, unknown> = { outfits: OUTFITS, bodies: BODIES_FILE, looks: LOOKS_FILE, choices: CHOICES_FILE, people: ADULTS_FILE };
+  context.mock.method(globalThis, 'fetch', async (url: string) => {
+    const found = answers[/figures\/(.*)\.json$/.exec(url)![1]!];
+    return found ? Response.json(found) : new Response('', { status: 404 });
+  });
+  const adults = async (options?: { adults: boolean }) => (await figureFiles('https://play.test/', options))!.adults;
+  assert.deepEqual((await adults())!.get('guard')!.shows!.body, 'man');
+  assert.equal(await adults({ adults: false }), undefined);
+  answers['people'] = { ...ADULTS_FILE, people: PEOPLE_FILE.people, adults: 3 };
+  answers['outfits'] = NAMED_OUTFITS;
+  answers['bodies'] = YOUNG_BODIES_FILE;
+  const files = (await figureFiles('https://play.test/'))!;
+  assert.deepEqual([files.adults!.size, files.fixed!.size], [0, 3], 'a mistake among them does not harm the children');
+  delete answers['choices'];
+  answers['people'] = ADULTS_FILE;
+  assert.deepEqual((await adults())!.get('guard'), { image: 'man.1' });
 });

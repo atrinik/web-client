@@ -172,10 +172,11 @@ export class People {
       this.#all.delete(input.id);
       return input;
     }
-    const name = (object.name ?? '').replace(MARKS, '');
     // Neither gear nor choices show on whoever always looks the same.
     const fixed = this.#figures.fixed(this.#kind(object)!);
-    const gear = fixed ? undefined : object.gear;
+    const adult = this.#figures.dressing(this.#kind(object)!);
+    const name = adult ? '' : (object.name ?? '').replace(MARKS, '');
+    const gear = fixed ? undefined : adult ? adult.gear : object.gear;
     const plain = fixed ?? this.#figures.look(body, name, gear?.chosen);
     const direction = object.animated!.direction;
     const now = { name, facing: direction > 1 ? Math.min(8, direction - 1) : VIEWER, strikes: (object.animated!.flags & Flag.ATTACKING) !== 0, hurts: object.hurts ?? false, falls: object.falls ?? false, isOwn, zoom: input.scale ?? [1, 1], old, gear, shoots: object.shoots ?? false };

@@ -3,7 +3,9 @@ import { PNG } from 'pngjs';
 import { TilewrightError, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
 import { Figures, type FigureFiles, type Outfits } from '../src/assets/figures.ts';
 import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
+import { readAdults } from '../src/assets/adults.ts';
 import { readBuilds, type Person } from '../src/assets/builds.ts';
+import { readChoices } from '../src/assets/choices.ts';
 import { readCreatures } from '../src/assets/creatures.ts';
 import { readFixed } from '../src/assets/fixed.ts';
 import { readLooks } from '../src/assets/looks.ts';
@@ -16,6 +18,8 @@ const WORN = {
 };
 /** The actions with the number of their pictures, and the sheet they are on. */
 const ACTIONS = { idle: [4, 'move'], walk: [8, 'move'], run: [12, 'run'], strike: [8, 'fight'] } as const;
+/** Those that only some files have here: how many pictures it takes to be hit, and to fall. */
+export const [HURTS, FALLS] = [3, 5];
 /** The same of those who sit: all on one sheet. */
 const SITTING_ACTIONS = {
   man: { sit_1: 8, sit_1_3: 3, sit_2: 8, turn_1_3: 4, turn_3_2: 6, rest_1: 4, rest_2: 4, rest_3: 4, sit: 8, rest: 4 },
@@ -27,8 +31,9 @@ export const WOMAN_SITS: Readonly<Record<string, number>> = SITTING_ACTIONS.woma
 export const [FEET_AT, WIDTH] = [40, 14];
 
 /** A figure file with a small box for each piece. Like the real ones, it has one sheet for what everybody needs, one for fights and, in the newer ones, one to run; and the same for each thing that is only worn. */
-function file(body: string, pixels: number, runs: boolean, sits?: Readonly<Record<string, number>>, fights = true) {
-  const actions: (readonly [string, readonly [count: number, sheet: string]])[] = sits ? Object.entries(sits).map(([action, count]) => [action, [count, 'sit']]) : Object.entries(ACTIONS).filter(([action]) => (runs || action !== 'run') && (fights || action !== 'strike'));
+function file(body: string, pixels: number, runs: boolean, sits?: Readonly<Record<string, number>>, fights = true, falls = false) {
+  const deeds: typeof ACTIONS | Readonly<Record<string, readonly [number, string]>> = falls ? { ...ACTIONS, hurt: [HURTS, 'fight'], fall: [FALLS, 'fight'] } : ACTIONS;
+  const actions: (readonly [string, readonly [count: number, sheet: string]])[] = sits ? Object.entries(sits).map(([action, count]) => [action, [count, 'sit']]) : Object.entries(deeds).filter(([action]) => (runs || action !== 'run') && (fights || action !== 'strike'));
   const sheets = sits ? ['sit'] : ['move', 'fight', ...(runs ? ['run'] : [])];
   const all = ['', ...Object.keys(WORN).map((name) => `${name}.`)].flatMap((owner) => sheets.map((name) => owner + name));
   /** Where the axe and the bow are, to the right of the feet and up, in half pixels of the world. Behind the body when somebody looks away; nowhere in the last picture of a blow. */
@@ -42,7 +47,7 @@ function file(body: string, pixels: number, runs: boolean, sits?: Readonly<Recor
   return {
     format: 'tilewright.figure/1', pixels, frame: [40, 50], feet: [20, FEET_AT],
     sheets: all.map((name) => ({ size: [10, 4], color: `${body}.${pixels}.${name}.png` })),
-    actions: Object.fromEntries(actions.map(([action, [count]]) => [action, { millis: Array.from({ length: count }, () => 100), mode: action === 'strike' ? 'once' : 'loop' }])),
+    actions: Object.fromEntries(actions.map(([action, [count]]) => [action, { millis: Array.from({ length: count }, () => 100), mode: ['strike', 'hurt', 'fall'].includes(action) ? 'once' : 'loop' }])),
     rest: sits ? 'rest' : 'idle', places: [...SHAPES.map((name) => ({ name, plain: name })), ...[...new Set(Object.values(WORN).map(({ place }) => place))].map((name) => ({ name }))],
     bodies: { [body]: { build: 'person', areas: ['leather'], art: art(0) } },
     shapes: Object.fromEntries([
@@ -230,6 +235,20 @@ export const RATS: FigureFiles = (() => {
     bodies: { rat: { build: 'rat', areas: ['cloth', 'leather'], art: { frames: Object.fromEntries(Object.entries(actions).map(([action, millis]) => [action, Array.from({ length: 8 }, () => millis.map(() => [0, 0, 0, 10, 4, 15, 4]))])) } } },
   });
   return { ...SITTING, builds: new Map([...builds, ...BUILDS]), fixed: looks, bodies: bodiesOf({ ...BODY_FILES, rat: { fine: rat(2, RAT_ACTIONS), half: rat(1, RAT_ACTIONS) } }) };
+})();
+
+/** A guard and a hermit, who are dressed like players. */
+export const ADULTS_FILE = {
+  version: 1, people: {},
+  adults: {
+    guard: { image: 'man.1', figure: 'man', chosen: { skin: 'ivory', hair_style: 'gloves', hair_colour: 'crimson' }, wears: ['plate_mail', ['trousers', 'blue']], weapon: 'spear', ranged: ['bow', 'gold'] },
+    constructor: { figure: 'woman', chosen: { skin: 'dark_brown', hair_style: 'none', hair_colour: 'raven', beard: 'none' }, wears: [['shirt', 'linen', 'brown']] },
+  },
+};
+export const ADULTS: FigureFiles = (() => {
+  const fighter = (body: string): BodyFile => ({ fine: file(body, 2, true, undefined, true, true), half: file(body, 1, true, undefined, true, true) });
+  const choices = readChoices(CHOICES_FILE, ['man', 'woman']);
+  return { ...SITTING, choices, adults: readAdults(ADULTS_FILE, ['man', 'woman'], BUILDS, FILES.looks, choices), bodies: bodiesOf({ man: fighter('man'), woman: fighter('woman') }) };
 })();
 
 const png = new PNG({ width: 10, height: 4 });
