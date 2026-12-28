@@ -172,10 +172,11 @@ export class People {
       this.#all.delete(input.id);
       return input;
     }
-    const name = (object.name ?? '').replace(MARKS, '');
     // Neither gear nor choices show on whoever always looks the same.
     const fixed = this.#figures.fixed(this.#kind(object)!);
-    const gear = fixed ? undefined : object.gear;
+    const adult = this.#figures.dressing(this.#kind(object)!);
+    const name = adult ? '' : (object.name ?? '').replace(MARKS, '');
+    const gear = fixed ? undefined : adult ? adult.gear : object.gear;
     const plain = fixed ?? this.#figures.look(body, name, gear?.chosen);
     const direction = object.animated!.direction;
     const now = { name, facing: direction > 1 ? Math.min(8, direction - 1) : VIEWER, strikes: (object.animated!.flags & Flag.ATTACKING) !== 0, hurts: object.hurts ?? false, falls: object.falls ?? false, isOwn, zoom: input.scale ?? [1, 1], old, gear, shoots: object.shoots ?? false };
@@ -368,8 +369,8 @@ export class People {
   /** The picture of somebody who sits, is on the way down or on the way up; nothing for whoever stands, or as long as there is none. */
   #sit(person: Person, posture: Posture | undefined, clock: number, passed: number): { readonly strip: FigureStrip; readonly at: number } | undefined {
     const { look, size, facing } = person;
-    // A step or a blow ends it at once: nobody slides over the ground half sitting.
-    if (person.strikes || clock < person.until || person.stood < STOP_MS || (!posture && !person.seat)) return (person.seat = undefined);
+    // A step or a blow ends it at once: nobody slides over the ground half sitting. Nor does anybody get up to die.
+    if (person.strikes || person.falls || clock < person.until || person.stood < STOP_MS || (!posture && !person.seat)) return (person.seat = undefined);
     // The other body has other ways.
     if (person.seat && person.seat.worn.look.body !== look.body) person.seat = undefined;
     let { seat } = person;

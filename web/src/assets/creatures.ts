@@ -26,7 +26,8 @@ export function readCreatures(file: unknown): Creatures {
   const looks = new Map(Object.entries(fields(creatures, 'creatures')).map(([animation, value]): [string, Fixed] => {
     const { figure, colours } = fields(value, animation);
     if (typeof figure !== 'string' || !builds.has(figure)) return wrong(`nothing about the figure of ${animation}`);
-    if (!Array.isArray(colours) || colours.length === 0) return wrong(`the colours of ${animation} are no list`);
+    // None, if there is nothing on it that can have another colour.
+    if (!Array.isArray(colours)) return wrong(`the colours of ${animation} are no list`);
     const dyes = (colours as readonly unknown[]).map((colour) => {
       if (!Array.isArray(colour) || colour.length !== 3 || !colour.every(isPart)) return wrong(`a colour of ${animation} is none`);
       const [red, green, blue] = colour as [number, number, number];

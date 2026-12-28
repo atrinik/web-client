@@ -70,6 +70,8 @@ A clothes list in `outfits.json` makes a body known. `bodies.json` says how high
 Whether somebody walks or runs follows from how fast they come on, not from what a server says.
 Some creatures are figures too, on both kinds of server: `creatures.json` names them by their animations, with their colours, the height of the head and how far a round of steps leads (`assets/creatures.ts`).
 Such a body has no pieces, never sits, and takes the times of its deeds from its file. It shows when it is hit (`hurts` of a `MapObject`) while it stands, and falls when it dies (`falls`). All others keep their old pictures.
+Grown people of the world are under `adults` in `people.json`, by their animations: their body, what a player would have chosen for them, and what they wear and hold (`assets/adults.ts`). From there on they are drawn like players, with the same
+choices and things, but their look does not follow from their name, nor from what a server says that they wear. They are hit, fall and lie there like creatures. That is so on both kinds of server, but on Classic nobody is seen to be hit or to fall: it only tells on which tile.
 
 **What people wear.** `play/worn.ts` reads it from the outfit: each place on the body that others can see has a `slot` there, and its item a picture. On the new server the outfit also has a `figure`, and its places say on which page of the window they are and on which side of it (`at`). Without one, as on Classic, the window is a plain grid.
 `assets/looks.ts` finds that picture in the content's list of items, which gives named parts with colours, and turns the parts of somebody into pieces to draw.
@@ -198,7 +200,7 @@ they stop nobody. They are slower, so the page learns the pace of each from its 
 together are pushed apart. The server does not say so, so the page tells it by the speed and by where they face, and they do not
 move their feet, unless they are pushed roughly ahead: that looks like a slow walk. How long each picture of an animation shows is not told either: it is half a second, as for nearly all creatures in the
 content. The page knows of a creature only while it is in sight. One that dies of a blow and has pictures of that falls and stays there: a corpse whose `animation` names such a creature is drawn as the creature itself (`falls` and `remains` of a `MapObject`), and a click on it opens it.
-Where the pictures do not come, it has the `image` of the corpse. A creature that leaves no such corpse lies there for two seconds, only as a picture.
+Where the pictures do not come, it has the `image` of the corpse. A creature that leaves no such corpse lies there for three and a half seconds, only as a picture.
 
 **Gear.** With `FEATURE_FIGURES` the server says what each player wears and in which state they are, also of the own character. `atrinik/gear.ts` makes `Gear` of it, which goes along
 with the `MapObject`, the same object for as long as nothing changes, and `world/people.ts` draws it. Of the own character that counts instead of the inventory, so everybody sees the same. Without the feature

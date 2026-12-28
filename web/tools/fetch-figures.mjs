@@ -8,8 +8,9 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readAdults } from '../src/assets/adults.ts';
 import { readBuilds } from '../src/assets/builds.ts';
-import { readChoices } from '../src/assets/choices.ts';
+import { readChoices, valueOf } from '../src/assets/choices.ts';
 import { readCreatures } from '../src/assets/creatures.ts';
 import { readFixed } from '../src/assets/fixed.ts';
 import { readLooks } from '../src/assets/looks.ts';
@@ -51,13 +52,23 @@ try {
   // The page would show nobody at all, nobody's gear, or nobody's chosen look, with a list that it cannot read.
   const builds = readBuilds(JSON.parse(readFileSync(join(out, 'bodies.json'), 'utf8')));
   for (const body of bodies) if (!builds.has(body)) throw new Error(`nothing about ${body} in bodies.json`);
-  readLooks(JSON.parse(readFileSync(join(out, 'looks.json'), 'utf8')));
-  readChoices(JSON.parse(readFileSync(join(out, 'choices.json'), 'utf8')), bodies);
-  const fixed = readFixed(JSON.parse(readFileSync(join(out, 'people.json'), 'utf8')), JSON.parse(readFileSync(join(out, 'outfits.json'), 'utf8')), builds);
+  const looks = readLooks(JSON.parse(readFileSync(join(out, 'looks.json'), 'utf8')));
+  const choices = readChoices(JSON.parse(readFileSync(join(out, 'choices.json'), 'utf8')), bodies);
+  const outfits = JSON.parse(readFileSync(join(out, 'outfits.json'), 'utf8'));
+  const fixed = readFixed(JSON.parse(readFileSync(join(out, 'people.json'), 'utf8')), outfits, builds);
   for (const [animation, { look }] of fixed) for (const size of ['', '.half', '.sit', '.sit.half']) {
     const file = JSON.parse(readFileSync(join(out, `${look.body}${size}.json`), 'utf8'));
     const has = { ...file.shapes, ...file.parts };
     if (!Object.hasOwn(file.bodies, look.variant) || look.parts.some(({ shape }) => !Object.hasOwn(has, shape))) throw new Error(`${look.body}${size} lacks something of ${animation}`);
+  }
+  for (const [animation, { shows: { body, gear } }] of readAdults(JSON.parse(readFileSync(join(out, 'people.json'), 'utf8')), Object.keys({ ...outfits.outfits, ...outfits.bodies }), builds, looks, choices)) for (const size of ['', '.half', '.sit', '.sit.half']) {
+    const file = JSON.parse(readFileSync(join(out, `${body}${size}.json`), 'utf8'));
+    const has = new Set([...Object.keys(file.shapes), ...Object.values(file.parts ?? {}).flatMap(({ shapes }) => Object.keys(shapes))]);
+    const worn = gear.parts.flatMap(({ name }) => looks.roles.get(body)?.get(name)?.map(({ shape }) => shape) ?? [name]);
+    const chosen = [...choices.options.values()].flatMap(({ number, values }) => values.get(valueOf(gear.chosen, number))?.shape ?? []);
+    const lacks = [...worn, ...chosen].filter((shape) => !has.has(shape));
+    const deeds = size.startsWith('.sit') ? [] : ['strike', 'hurt', 'fall'];
+    if (lacks.length > 0 || deeds.some((deed) => !file.actions[deed])) throw new Error(`${body}${size} lacks something of ${animation}: ${lacks.join(', ')}`);
   }
   for (const [animation, { look }] of readCreatures(JSON.parse(readFileSync(join(out, 'creatures.json'), 'utf8'))).looks) for (const size of ['', '.half']) {
     const { bodies: all, actions } = JSON.parse(readFileSync(join(out, `${look.body}${size}.json`), 'utf8'));

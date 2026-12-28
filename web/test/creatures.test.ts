@@ -16,9 +16,14 @@ test('a list that is not as known is refused', () => {
     [{ figures: { rat: { head: 19, walk: 0 } } }, /walk of rat/],
     [{ figures: { rat: { head: -1, walk: 1 } } }, /head of rat/],
     [{ creatures: { rat_b: { ...rat, figure: 'bat' } } }, /figure of rat_b/],
-    [{ creatures: { rat_b: { ...rat, colours: [] } } }, /colours of rat_b/],
+    [{ creatures: { rat_b: { ...rat, colours: 'brown' } } }, /colours of rat_b/],
     [{ creatures: { rat_b: { ...rat, colours: [[1, 2]] } } }, /a colour of rat_b/],
     [{ creatures: { rat_b: { ...rat, colours: [[1, 2, 256]] } } }, /a colour of rat_b/],
   ];
   for (const [part, message] of wrong) assert.throws(() => readCreatures({ ...CREATURES_FILE, ...part }), message);
+});
+
+test('a creature on which nothing can have another colour has none', () => {
+  const { looks } = readCreatures({ ...CREATURES_FILE, creatures: { rat_b: { figure: 'rat', colours: [] } } });
+  assert.deepEqual(looks.get('rat_b'), { look: { body: 'rat', dyes: [], parts: [] } });
 });
