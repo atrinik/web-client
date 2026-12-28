@@ -692,7 +692,8 @@ export class World implements WorldSource, Outside {
     const signs = new Map<number, Sign>();
     for (const id of this.#talkers) signs.set(id, TALKS);
     const tick = this.#others.tick(now);
-    for (const [id, sitting] of this.#others.sitting()) signs.set(id, poseOf(sitting, tick) < 1 ? SITS_DOWN : RESTS);
+    // Townspeople who sit do not rest, and can still be talked to.
+    for (const [id, sitting] of this.#others.sitting()) if (!this.#others.look(id)!.isCreature) signs.set(id, poseOf(sitting, tick) < 1 ? SITS_DOWN : RESTS);
     if (this.#sitting) signs.set(OWN_SIGN, poseOf(this.#sitting, tick) < 1 ? SITS_DOWN : RESTS);
     for (const [id, { words, until }] of this.#said) {
       if (now > until) this.#said.delete(id);
