@@ -5,6 +5,7 @@ import { TilewrightError, type World, type TilewrightRenderer } from '@seraphina
 import { ADULTS, ADULTS_FILE, BODIES_FILE, bodiesOf, BODY_FILES, BUILDS, CHOICES_FILE, COLOURS, DWARVES, fakeFigures, FALLS, FEET_AT, FILES, HURTS, likeMen, LOOKS_FILE, NAMED_OUTFITS, OLD_AND_NEW, OLDER, OUTFITS, PEOPLE_FILE, RAT_ACTIONS, RATS, SITTING, SPLIT, splitBoth, WIDTH, WOMAN_SITS, YOUNG, YOUNG_BODIES_FILE } from './fake-figures.ts';
 import { FakeWorld, type Any } from './fake-world.ts';
 import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
+import { readBuilds } from '../src/assets/builds.ts';
 import { readChoices } from '../src/assets/choices.ts';
 import { Figures, figureFiles, lookOf, type FigureFiles } from '../src/assets/figures.ts';
 import { partsOf, type Gear } from '../src/assets/looks.ts';
@@ -1260,6 +1261,35 @@ const sitting = (ticks: number, name = 'Anna'): Posture => ({ name, began: 1000,
 const libraryOf = ({ animation }: Any): number => Math.floor(animation.frames[0].texture.id / 1_000_000);
 /** The strip a picture is on, and where. */
 const frameOf = ({ animation }: Any): readonly [id: number, x: number] => [animation.frames[0].texture.id, animation.frames[0].frame.x];
+
+test('without shoes somebody who sits is lower, as the list says, near and far', async () => {
+  const { man, woman } = BODIES_FILE.bodies;
+  const builds = readBuilds({ version: 1, bodies: { woman, man: { ...man, sits: { ...man.sits, barefoot: { sit_1: Array(8).fill(4), sit_1_3: Array(3).fill(4), sit_2: Array(8).fill(4), rest_1: Array(4).fill(4), rest_2: Array(4).fill(4), rest_3: Array(4).fill(4) } } } } });
+  const { show, settle, own, wear, world } = start(undefined, { ...SITTING, builds });
+  const low = () => [...world.objects.values()].find(({ tile, rank }: Any) => rank === LIVING && tile[0] === 0)!.animation.frames[0].pivot[1];
+  show(place(INGO()));
+  const heights: number[] = [];
+  for (const zoom of [2, 1]) for (const seats of [undefined, new Map([[OWN_SIGN, sitting(100, 'Ingo')]])]) for (const shoes of [[], [['feet', 'high_boots.1']]] as const) {
+    wear(...shoes);
+    own.seats = seats;
+    await settle(undefined, { zoom, passed: 50 });
+    heights.push(low());
+  }
+  const [bare, shod, bareSits, shodSits, farBare, farShod, farBareSits, farShodSits] = heights as [number, number, number, number, number, number, number, number];
+  assert.deepEqual([bare - shod, shodSits - bareSits], [0, 4], 'only sitting');
+  assert.deepEqual([farBare - farShod, farShodSits - farBareSits], [0, 2], 'half as many small pixels');
+});
+
+test('nobody wears plain clothes with something that covers enough by itself', async () => {
+  const { man, woman } = BODIES_FILE.bodies;
+  const builds = readBuilds({ version: 1, bodies: { woman, man: { ...man, pieces: { plate: { whole: true } } } } });
+  const { seen, wear, go } = await dress(start(undefined, { ...FILES, builds }));
+  assert.equal(seen().plain, 2, 'a shirt and trousers');
+  wear(PLATE);
+  assert.deepEqual([await go(30), seen().plain], [['', 'steel'], 0]);
+  wear(['legs', 'chausses.101']);
+  assert.deepEqual([(await go(30)).at(-1), seen().plain], ['iron', 1], 'and the shirt is back without it');
+});
 
 test('whoever sits down goes there picture by picture, and stands up the same way', async () => {
   const stage = start(undefined, SITTING);

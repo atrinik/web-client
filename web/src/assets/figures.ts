@@ -28,6 +28,8 @@ export const bodyOf = (animation: string, chosen?: Chosen, choices?: Choices): B
 /** The feet are in the middle of the tile, so far above its near corner. */
 export const FEET = TILE_HEIGHT / 2;
 
+/** The place on the body for all that is worn on the feet but socks. */
+const SHOES = 'boots';
 /** The first texture of each library; it counts up from there. All else has lower numbers. */
 const FIRST = 1_000_000;
 /** What the pictures of one body may take in the size that shows, and in the other one. */
@@ -579,8 +581,8 @@ export class Figures {
   }
 
   /**
-   * The same with what somebody wears, always the same object for the same things. The plain clothes stay where nothing else is worn. A thing
-   * whose pictures cannot be loaded for now counts as not worn.
+   * The same with what somebody wears, always the same object for the same things. The plain clothes stay where nothing else is worn, unless a
+   * thing covers enough by itself. A thing whose pictures cannot be loaded for now counts as not worn.
    */
   dressed(size: Size, plain: Look, gear: Gear, shoots: boolean): Look {
     const places = this.#looks && this.#of(plain.body)?.[size].places;
@@ -588,7 +590,9 @@ export class Figures {
     const pieces = piecesOf(this.#looks, plain.body, gear, (shape) => (this.#isLost(size, plain.body, shape) ? undefined : places.get(shape)), shoots);
     if (pieces.length === 0) return plain;
     const taken = new Set(pieces.map(({ shape }) => places.get(shape)));
-    return this.#same({ ...plain, parts: [...plain.parts!.filter(({ shape }) => !taken.has(places.get(shape))), ...pieces] });
+    const { whole } = this.#builds.get(plain.body)!;
+    const clothes = pieces.some(({ shape }) => whole?.has(shape)) ? new Set(clothesFor(this.#outfits, plain.body).flatMap((outfit) => Object.keys(outfit))) : undefined;
+    return this.#same({ ...plain, parts: [...plain.parts!.filter(({ shape }) => !taken.has(places.get(shape)) && !clothes?.has(shape)), ...pieces] });
   }
 
   /** Loads a file for something worn, however often it takes. The library would leave the thing out meanwhile, and what was under it is gone. */
@@ -633,6 +637,13 @@ export class Figures {
 
   /** How a body sits that somebody has who does. */
   sits(body: Body): Sits { return this.#builds.get(body)!.sits!; }
+
+  /** How much lower than drawn a picture of somebody who sits belongs, in pixels of the large files: shoes make a difference, and socks do not. */
+  sinks(size: Size, { body, parts = [] }: Look, action: string, at: number): number {
+    const by = this.sits(body).barefoot.get(action)?.[at] ?? 0;
+    const places = by === 0 ? undefined : this.#of(body)?.[size].places;
+    return places && !parts.some(({ shape }) => places.get(shape) === SHOES) ? by : 0;
+  }
 
   /** A clear picture, as high as people of this body are above the near corner of their tile. */
   still(body: Body): Sprite {

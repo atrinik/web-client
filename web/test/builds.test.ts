@@ -21,6 +21,18 @@ test('a list of bodies that is not as known is refused', () => {
   assert.throws(() => readBuilds(null), /no object/);
 });
 
+test('the list says which pieces cover enough by themselves, and how much lower bare feet are', () => {
+  const read = (pieces?: unknown, barefoot?: unknown) => {
+    const { man } = BODIES_FILE.bodies;
+    return readBuilds({ version: 1, bodies: { man: { ...man, ...(pieces !== undefined && { pieces }), sits: { ...man.sits, ...(barefoot !== undefined && { barefoot }) } } } }).get('man')!;
+  };
+  assert.deepEqual([read().whole, read().sits.barefoot], [new Set(), new Map()], 'older lists do not');
+  const { whole, sits } = read({ gown: { whole: true }, axe: { hands: 'right' }, shoes: { whole: false, rise: 2 } }, { sit_1: [0, 1, 2], rest_1: [-1] });
+  assert.deepEqual([whole, sits.barefoot], [new Set(['gown']), new Map([['sit_1', [0, 1, 2]], ['rest_1', [-1]]])]);
+  for (const pieces of [[], { gown: true }, { gown: { whole: 'yes' } }]) assert.throws(() => read(pieces), /man/);
+  for (const barefoot of [[], { sit_1: 2 }, { sit_1: [] }, { sit_1: [0.5] }, { sit_1: ['1'] }]) assert.throws(() => read(undefined, barefoot), /man/);
+});
+
 test('a body can have one way to sit, and shorter steps than others', () => {
   const builds = readBuilds(YOUNG_BODIES_FILE);
   assert.deepEqual([builds.get('child')!.step, builds.get('teen')!.step, builds.get('man')!.step, builds.get('child')!.sits.next], [0.5, 0.88, 1, { 2: [] }]);

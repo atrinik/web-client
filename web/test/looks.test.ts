@@ -9,7 +9,7 @@ import { wornBy } from '../src/play/worn.ts';
 const LOOKS = readLooks(LOOKS_FILE);
 /** Where the pieces go, as in the real files. */
 const PLACES: Readonly<Record<string, string>> = {
-  shirt: 'shirt', sleeves: 'sleeves', boots: 'boots', plate: 'chest', greaves: 'legs', robe: 'robe', cloak: 'back', helmet: 'head', axe: 'weapon', spear: 'weapon', bow: 'bow', shield: 'shield',
+  shirt: 'shirt', sleeves: 'sleeves', boots: 'boots', plate: 'chest', greaves: 'legs', robe: 'robe', cloak: 'back', helmet: 'head', axe: 'weapon', spear: 'weapon', bow: 'bow', shield: 'shield', drawers: 'under_low', socks: 'legs_low',
 };
 const gear = (...parts: Partial<GearPart>[]): Gear => ({ parts: parts.map((part) => ({ slot: 'body', name: '', colours: [], magic: 0, ...part })), conditions: [] });
 const worn = (...items: (readonly [slot: string, picture: string])[]): Gear => ({ parts: items.flatMap(([slot, picture]) => partsOf(LOOKS, slot, picture)), conditions: [] });
@@ -45,6 +45,15 @@ test('of weapon and bow only one shows: the weapon, and the bow after a shot', (
   assert.deepEqual(shapes(worn(['weapon', 'axe.1'], ['ranged', 'crossbow.1']), true), ['axe'], 'a crossbow has no picture');
   assert.deepEqual(shapes(worn(['ranged', 'bow.1'], ['weapon', 'axe.1'])), ['axe'], 'in whatever order they come');
   assert.deepEqual(shapes(gear({ slot: 'ranged', name: 'blowpipe' }, { slot: 'weapon', name: 'axe' }), true), ['axe'], 'nor does one that the page does not know take its place');
+});
+
+test('underclothes show only while nothing is worn over them, even without a picture', () => {
+  const [drawers, socks] = [{ slot: 'underclothes', name: 'drawers' }, { slot: 'socks', name: 'socks' }];
+  assert.deepEqual(shapes(gear(drawers)), ['drawers']);
+  assert.deepEqual(shapes(gear({ slot: 'legs', name: 'greaves' }, drawers)), ['greaves'], 'trousers');
+  assert.deepEqual(shapes(gear({ slot: 'body', name: 'shirt' }, socks, drawers)), ['shirt', 'sleeves', 'socks'], 'a shirt, and socks have nothing to do with it');
+  assert.deepEqual(shapes(gear(drawers, { slot: 'body', name: 'whatever' })), [], 'something that the page does not know, in any order');
+  assert.deepEqual(shapes(gear({ slot: 'cloak', name: 'cloak' }, { slot: 'feet', name: 'boots' }, drawers)), ['cloak', 'boots', 'drawers']);
 });
 
 test('what a server says of others goes the same way', () => {
