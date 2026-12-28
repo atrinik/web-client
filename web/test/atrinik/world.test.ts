@@ -754,12 +754,16 @@ test('whoever draws, shoots or casts stands, and then walks on', () => {
     walk(60);
     agrees();
     const { steps } = world.walk;
-    walk(milliseconds - 60);
+    for (let passed = 60; passed < milliseconds; passed += 10) {
+      walk(10);
+      agrees();
+    }
     return world.walk.steps > steps;
   };
   walk(200);
   assert.equal(walks(150), true);
-  world.still.asks(around.now);
+  const asks = (pause = 0, shoots = true) => world.still.asks(around.now, around.now + pause, shoots);
+  asks();
   assert.equal(walks(200), false, 'from the moment the player wants it');
   act(Act_Kind.DRAW, 8);
   assert.equal(walks(400), false);
@@ -771,11 +775,21 @@ test('whoever draws, shoots or casts stands, and then walks on', () => {
   assert.equal(walks(200), true, 'blows do not stop anybody');
   act(Act_Kind.CAST, 0, 99);
   assert.equal(walks(200), true, 'nor what others do');
-  world.still.asks(around.now + 300);
-  assert.deepEqual([walks(290), walks(300)], [true, false], 'it has to recover first');
+  asks(1000);
+  // It draws 400 ms before it has recovered, and stops 100 ms and the steps under way before that.
+  assert.deepEqual([walks(300), walks(150), walks(300)], [true, true, false], 'it walks while it recovers');
   world.still.refused();
   assert.equal(walks(200), true);
-  world.still.asks(around.now);
+  asks(1000, false);
+  assert.deepEqual([walks(700), walks(200), walks(200)], [true, true, false], 'nothing is drawn for a spell');
+  act(Act_Kind.CAST);
+  walks(300);
+  act(Act_Kind.SHOOT);
+  walks(300);
+  asks(1000);
+  assert.deepEqual([walks(700), walks(200)], [true, true], 'nor for what was thrown last');
+  world.still.refused();
+  asks();
   assert.deepEqual([walks(490), walks(200)], [false, true], 'no answer came');
 });
 

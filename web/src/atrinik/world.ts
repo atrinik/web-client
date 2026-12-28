@@ -221,7 +221,7 @@ export class World implements WorldSource, Outside {
       open: (doors) => this.#atlas.open(doors.values()),
     };
     this.walk = new Walk({
-      floor, want: (at) => (this.#dark || this.still.holds(link.now()) ? undefined : this.player?.want(at)), send: link.send,
+      floor, want: (at) => (this.#dark || this.still.holds(link.now(), this.walk.behind) ? undefined : this.player?.want(at)), send: link.send,
       locked: (level, { x, y }) => this.player?.locked(level, x, y),
       jumped: () => {
         this.#held ??= this.#drawn;
@@ -537,12 +537,13 @@ export class World implements WorldSource, Outside {
         // Whoever draws a bow has it in the hand.
         if (thing === this.#id) {
           [this.shot, this.#draws] = [now, drawing(ticks, now)];
-          this.still.draws(this.#draws.until);
+          this.still.draws(ticks, this.#draws.until);
         }
         else this.#others.draws(thing, ticks, now);
         continue;
       }
-      if (thing === this.#id && (kind === Act_Kind.SHOOT || kind === Act_Kind.CAST)) this.still.letsGo(now);
+      if (thing === this.#id && kind === Act_Kind.SHOOT) this.still.shoots(now);
+      if (thing === this.#id && kind === Act_Kind.CAST) this.still.casts(now);
       if (kind === Act_Kind.SHOOT) {
         if (thing === this.#id) [this.shot, this.#draws] = [now, looses(this.#draws, now)];
         else this.#others.shoots(thing, now);

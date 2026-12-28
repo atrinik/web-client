@@ -186,7 +186,7 @@ export class Play implements AnyPlay {
           if (asked.case !== 'setQuickSlot') {
             this.resting?.acts();
             const { since, seconds } = this.hands?.cooldown.value ?? { since: 0, seconds: 0 };
-            world.still.asks(Math.max(link.now(), since + seconds * 1000));
+            world.still.asks(link.now(), since + seconds * 1000, asked.case === 'shoot');
           }
           return act(asked);
         }, get enemy() { return fight.enemy; }, get facing() { return world.facing; }, get mana() { return state.mana.now; }, get skills() { return state.skills; },
