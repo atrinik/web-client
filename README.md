@@ -88,18 +88,20 @@ When somebody calls rain, snow or a clear sky with a scroll, a message tells eve
 | T | talk to the target, or to whoever is near |
 | C | fight or stop fighting |
 | X, Y | target the nearest enemy or friend; again for the next |
-| R | shoot |
+| R | shoot at the enemy under the pointer, or in its direction |
 | Z | sit down to rest, or stand up, where the server knows resting |
 | F | use what you stand on |
 | G | take everything that lies here |
-| 1 to 8 | use what is in a quick slot; too early, it waits until you can act (Escape takes it back) |
+| 1 to 8 | use what is in a quick slot; a spell goes where the pointer is, too |
 | Shift and 1 to 4 | show another row of quick slots |
 | I, K, V, Q | inventory, skills and spells, character, quests |
 | H | help |
 | M | the map: this place as you have seen it, or the region |
 | Esc | close the window, or drop the target |
 
-On a phone, tap instead of clicking. A finger held on the world walks that way
+A right-click on somebody makes them the target, without a step or a fight. Nothing waits: a shot or spell that comes too early does nothing.
+
+On a phone, tap instead of clicking; the buttons shoot and cast at the target, or else ahead. A finger held on somebody makes them the target. Elsewhere, one held on the world walks that way
 until it is lifted, and sliding it turns; meanwhile another finger can press buttons.
 Two fingers on the world change its size.
 New messages show for a few seconds over the world, and a tap on them, or on
