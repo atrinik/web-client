@@ -195,12 +195,12 @@ export class Soils {
     return renewed;
   }
 
-  /** The picture of a soil for others who paint with it, and nothing until it is there. */
-  pixels(soil: string, detail: 1 | 2): Pixels | undefined {
+  /** The picture of a soil for others who paint with it, nothing until it is there, and null if it did not come. */
+  pixels(soil: string, detail: 1 | 2): Pixels | null | undefined {
     const file = this.land.soils.get(soil)?.files[DETAIL.indexOf(detail) as Size];
-    if (file === undefined) return undefined;
+    if (file === undefined) return null;
     this.#ask(file);
-    return this.#has(file) ? this.#files.get(file) as Pixels : undefined;
+    return this.#has(file) ? this.#files.get(file) as Pixels : this.#isMissing(file) ? null : undefined;
   }
 
   /** After a picture of the world: what it no longer shows can go. */

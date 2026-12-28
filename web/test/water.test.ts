@@ -64,7 +64,7 @@ test('two kinds of water mix by the corners of the tile', () => {
 });
 
 /** A map of water. The worker answers at once. */
-async function map(rows: readonly string[], { fine = true, missing = (_: string): boolean => false, broken = false } = {}) {
+async function map(rows: readonly string[], { fine = true, missing = (_: string): boolean => false, broken = false, late = false } = {}) {
   const names: Record<string, string> = { '~': 'water_lt.101', c: 'water_lt_calm.101', d: 'water_lt_dark.101', s: 'sand.1', g: 'grass.1', t: 'sand.1', b: 'bridge.1' };
   const NAMES = [...new Set(Object.values(names))];
   const tiles = new Map<number, Tile>();
@@ -74,12 +74,15 @@ async function map(rows: readonly string[], { fine = true, missing = (_: string)
   rows.forEach((row, y) => [...row].forEach((each, x) => tiles.set(tileKey(x, y), tileOf(each))));
   const [world, shown, gone, unset] = [new FakeWorld(), new Map<number, any>(), [] as number[], [] as number[]];
   const textures = new Set<number>();
+  let bring = () => {};
+  const wait = new Promise<void>((done) => { bring = done; });
   let most = 0;
   const kinds = Object.fromEntries(WATERS.map((kind) => [kind, [1, 2, 3].map((depth) => ({ files: [`${waterName(kind, depth)} 2`, `${waterName(kind, depth)} 1`], color: [1, 2, 3] }))]));
   const worker = {
     onmessage: undefined as any, onerror: undefined as any, isGone: false, held: new Map<string, Pixels>(), asked: 0, tiles: [] as Shore[],
     postMessage({ paints: got = [], tiles: all = [], detail = 1 }: any) {
-      if (broken) return queueMicrotask(() => { if (!this.isGone) this.onerror({ message: 'gone' }); });
+      // Two errors may be on their way at once.
+      if (broken) return [1, 2].forEach(() => queueMicrotask(() => this.onerror({ message: 'gone' })));
       for (const [size, name, pixels] of got) this.held.set(`${size} ${name}`, pixels);
       this.asked += all.length;
       this.tiles.push(...all.map(({ tile }: any) => tile));
@@ -91,6 +94,7 @@ async function map(rows: readonly string[], { fine = true, missing = (_: string)
   const waters = new Waters({ kinds, waves: 'waves', rings: 'rings' } as never, {
     file: async (name: string) => {
       if (missing(name)) throw new Error('gone');
+      if (late) await wait;
       return name as never;
     }, decode: async (name: any) => (/^waves|^rings/.test(name) ? colour(8, 8, [0, 0, 0, 0]) : colour(name.endsWith('2') ? 768 : 384, name.endsWith('2') ? 384 : 192, [0, 0, 99, 255])),
     upload: (id: number) => {
@@ -138,7 +142,7 @@ async function map(rows: readonly string[], { fine = true, missing = (_: string)
   await pass();
   const at = (x: number, y: number) => world.objects.get(tileKey(x, y) + 1)!;
   const extra = () => [...world.objects.values()].filter((each) => each['id'] > 1000 && each['level'] === 0);
-  return { it, world, waters, worker, shown, gone, unset, at, extra, pass, change, draw, tiles, most: () => most };
+  return { it, world, waters, worker, shown, gone, unset, at, extra, pass, change, draw, tiles, bring, faceOf: (each: string) => NAMES.indexOf(names[each]!) + 1, most: () => most };
 }
 const SEA = ['~~~~~~~~~~~', '~~~~~~~~~~~', '~~~~~~~~~~~', '~~~~~~~~~~~', '~~~~~~~~~~~', '~~~~~~~~~~~'];
 
@@ -296,4 +300,23 @@ test('water is deep where land was, and what is around it as well', async () => 
   change(5, 3, '~');
   await pass();
   for (const x of [5, 6, 7]) assert.equal(at(x, 3)['picture'], waters.open('lively', 3), `${x}`);
+});
+
+test('a new tile with two waters shows each as its own kind', async () => {
+  const { it, tiles, faceOf } = await map(SEA);
+  const floor = tiles.get(tileKey(1, 2))!.objects.get(LayerKind.FLOOR)!;
+  assert.equal(it.floor(0, tileKey(50, 2), floor)?.water, MOVES.lively);
+  assert.equal(it.floor(0, tileKey(50, 2), { ...floor, face: faceOf('c'), layer: LayerKind.FLOOR + 7 })?.water, MOVES.calm);
+});
+
+test('a shore whose picture is on its way counts as pending until it shows', async () => {
+  const { waters } = await map(SEA.map((row) => `s${row}`), { missing: (name) => name.startsWith(waterName('lively', 1)) });
+  assert.equal(waters.pending, 0);
+  const late = await map(SEA.map((row) => `s${row}`), { late: true });
+  assert.ok(late.waters.pending > 0);
+  late.bring();
+  await settle();
+  assert.ok(late.waters.pending > 0, 'its picture is there, but the shore does not show');
+  await late.pass();
+  assert.equal(late.waters.pending, 0);
 });

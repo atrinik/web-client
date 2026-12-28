@@ -48,7 +48,7 @@ const STILLER = Object.fromEntries(WATERS.map((kind) => [kind, Array.from({ leng
 
 /** What a tile is to the water beside it. */
 type Cell = { readonly is: 'water'; readonly kind: Kind; /** As the map has it. */ readonly depth: number; readonly surface: number } | (Exclude<Beside, { is: 'water' }> & { readonly isLand: boolean });
-interface Shown { readonly picture: number; readonly kind: Kind; /** Tiles to another water, up to `STILL`. */ readonly apart: number }
+interface Shown { readonly picture: number; readonly kind: Kind; /** Of which floor of the tile. */ readonly surface: number; /** Tiles to another water, up to `STILL`. */ readonly apart: number }
 interface Held { readonly shore: Shore; readonly painting: Painting; isShown: boolean; ids: readonly number[]; /** What shows until this one is there. */ before?: Held | undefined }
 interface Water { readonly cells: Map<number, Cell>; /** How far land is. */ readonly far: Map<number, number>; readonly shown: Map<number, Shown>; /** Tiles with something beside them. */ readonly shores: Map<number, Shore>; readonly held: Map<number, Held>; readonly kinds: Set<Kind>; /** The rings of rain on its tiles. */ readonly rings: Map<number, number> }
 
@@ -85,10 +85,11 @@ export class Tides {
     if (!kind) return undefined;
     const its = this.#levels.get(level);
     const cell = its?.cells.get(key);
-    // Only the lowest water of a tile has a shore.
-    if (cell?.is === 'water' && cell.surface !== Math.floor(object.layer / SUB_LAYERS)) return { picture: this.#waters.open(kind, 3), water: MOVES[kind] };
     const known = its?.shown.get(key);
-    const { picture } = known ?? this.#show(level, key, { picture: this.#waters.open(kind, 3), kind, apart: STILL });
+    const surface = Math.floor(object.layer / SUB_LAYERS);
+    // Only the lowest water of a tile has a shore. A new tile is drawn before it is looked at, with that one first.
+    if ((cell?.is === 'water' ? cell.surface : known?.surface ?? surface) !== surface) return { picture: this.#waters.open(kind, 3), water: MOVES[kind] };
+    const { picture } = known ?? this.#show(level, key, { picture: this.#waters.open(kind, 3), kind, surface, apart: STILL });
     return { picture, water: STILLER[known?.kind ?? kind][known?.apart ?? STILL]! };
   }
 
@@ -310,7 +311,7 @@ export class Tides {
     const shore: Shore | undefined = isPlain && !other ? undefined : { x: x & 15, y: y & 15, kind: cell.kind, depth, around, ...(other && { other }) };
     const shown = its.shown.get(key);
     const apart = its.kinds.size > 1 ? this.#apart(its, x, y, cell.kind) : STILL;
-    if (shown?.apart !== apart) this.#show(level, key, { ...(shown ?? { picture: this.#waters.open(cell.kind, depth), kind: cell.kind }), apart });
+    if (shown?.apart !== apart) this.#show(level, key, { ...(shown ?? { picture: this.#waters.open(cell.kind, depth), kind: cell.kind, surface: cell.surface }), apart });
     if (shore && before && JSON.stringify(shore) === JSON.stringify(before)) return;
     if (shore) its.shores.set(key, shore);
     else its.shores.delete(key);
@@ -347,7 +348,7 @@ export class Tides {
   #plain(level: number, key: number): void {
     const its = this.#at(level);
     const cell = its.cells.get(key);
-    if (cell?.is === 'water') this.#show(level, key, { picture: this.#waters.open(cell.kind, this.#depth(its, key, cell)), kind: cell.kind });
+    if (cell?.is === 'water') this.#show(level, key, { picture: this.#waters.open(cell.kind, this.#depth(its, key, cell)), kind: cell.kind, surface: cell.surface });
   }
 
   #show(level: number, key: number, next: Omit<Shown, 'apart'> & { readonly apart?: number }): Shown {
@@ -368,7 +369,7 @@ export class Tides {
     const cell = its.cells.get(key);
     if (cell?.is !== 'water') return;
     held.isShown = true;
-    this.#show(level, key, { picture: held.painting.water, kind: cell.kind });
+    this.#show(level, key, { picture: held.painting.water, kind: cell.kind, surface: cell.surface });
     if (held.before) this.#clear(held.before);
     held.before = undefined;
     const { land } = held.painting;
