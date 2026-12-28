@@ -221,8 +221,6 @@ export class Others {
     if (person) [person.shot, person.draws] = [now, drawing(ticks, now)];
   }
 
-  drawing(id: number): Drawing { return this.#people.get(id)?.draws ?? REST; }
-
   isHit(id: number, now: number): void {
     const person = this.#people.get(id);
     if (person) person.hit = now;

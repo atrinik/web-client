@@ -1266,8 +1266,9 @@ const libraryOf = ({ animation }: Any): number => Math.floor(animation.frames[0]
 const frameOf = ({ animation }: Any): readonly [id: number, x: number] => [animation.frames[0].texture.id, animation.frames[0].frame.x];
 
 /** One other person with a bow, whose pictures are there. `go` draws so many frames of 10 ms and tells what showed in them: how many pictures it has, and of which library. */
-async function archer(gear = gearOf(['ranged', 'bow.1']), files = SHOOTING) {
+async function archer(gear = gearOf(['ranged', 'bow.1']), files = SHOOTING, fails?: string) {
   const scene = start(undefined, files);
+  if (fails) scene.rules.fails = (name) => name === fails;
   scene.show(place(INGO()));
   let x = 2;
   const drawn = () => scene.people().find(({ tile, alpha }: Any) => tile[0] !== 0 && alpha !== 0)!;
@@ -1318,6 +1319,8 @@ test('whoever wears something without a picture for the bow shows all of it as b
   assert.ok((await robed.go(20, { aims: 'shoot' })).includes('walk 1'), 'a strike, which has as many pictures as a walk');
   const plain = await archer(undefined, FILES);
   assert.deepEqual(await plain.go(5), ['idle 1']);
+  const lacking = await archer(undefined, SHOOTING, 'man.2.sit.png');
+  assert.ok((await lacking.go(40, { aims: 'shoot' })).includes('walk 1'), 'the file is there, but not its pictures');
   const armed = await archer(gearOf(['ranged', 'bow.1'], ['weapon', 'axe.1'], ['shield', 'buckler.1']));
   assert.deepEqual(await armed.go(5), ['idle 1'], 'with an axe in the hand');
   assert.equal((await armed.go(40, { shoots: true })).at(-1), 'idle 9', 'the shield is put away as well');
@@ -2524,6 +2527,14 @@ test('each spell shows once, from its first picture on, and is no blow', async (
   assert.equal((await go(20, { casts: 5 }, STRIKES))[0], CASTS, 'and the next one follows');
   await go(80);
   assert.equal((await go(20, {}, STRIKES)).at(-1), 8, 'a blow');
+});
+
+test('somebody who gets a body without pictures to cast in the middle of a spell just stands', async () => {
+  const { go } = await caster(CASTING);
+  await go(30, { casts: 1 }, STRIKES);
+  await go(80);
+  assert.deepEqual(await go(10, { casts: 2 }, STRIKES), [CASTS]);
+  assert.equal((await go(80, { face: NAMES.indexOf('human_female') })).at(-1), 4);
 });
 
 test('whoever has no pictures to cast strikes instead', async () => {

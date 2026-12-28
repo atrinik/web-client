@@ -124,6 +124,8 @@ export class Walk {
   #walkerOf(step: number): Walker | undefined { return this.#speeds.findLast(({ from }) => from <= step)?.walker ?? this.#walker; }
   /** Nothing is to be sent. */
   get idle(): boolean { return this.#waiting.length === 0 && !this.#going; }
+  /** The last step led somewhere, or was to. */
+  get goes(): boolean { return this.#going; }
 
   /** The character is on a plane, perhaps another one. */
   arrived(tick: number, arrival: number, walking: Walking | undefined, self: Self): void {

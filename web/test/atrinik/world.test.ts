@@ -739,11 +739,25 @@ test('a bow is drawn until the arrow flies, or a little longer if none does', ()
   assert.equal(world.shot, around.now, 'it is in the hand at once');
   assert.deepEqual([after(0), after(400)], [both('draw'), both('draw')]);
   acts(Act_Kind.SHOOT);
-  assert.deepEqual([after(0), after(300)], [both('shoot'), both()], 'and nobody strikes with it');
+  assert.deepEqual([after(0), after(800)], [both('shoot', 2), both()], 'whoever has no pictures of that strikes');
   acts(Act_Kind.DRAW, 8);
   assert.deepEqual([after(600), after(100)], [both('draw'), both()], 'nothing came of it');
   acts(Act_Kind.SHOOT);
   assert.deepEqual(after(0), both(undefined, 2), 'something else was thrown');
+});
+
+test('the player looks where an arrow or a spell goes, also on the way', () => {
+  for (const kind of [Act_Kind.DRAW, Act_Kind.SHOOT, Act_Kind.CAST]) {
+    const { world, around, walk } = yard([1, 0]);
+    walk(200);
+    assert.equal(world.facing, 64);
+    // What the server says of the way there comes first, and does not count while the player walks.
+    world.see(sight({ moved: [{ id: world.id, position: position(0, 10.5, 10.5), facing: 0 }] }));
+    assert.equal(world.facing, 64);
+    world.fight(message<Fight>({ case: 'fight', value: { tick: 3, acts: [{ thing: world.id, kind, ticks: 8 }] } }));
+    for (let passed = 0; passed < 200; passed += 10) { walk(10); world.own(around.now); }
+    assert.equal(world.facing, 0, `act ${kind}`);
+  }
 });
 
 test('whoever draws, shoots or casts stands, and then walks on', () => {

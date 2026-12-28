@@ -198,7 +198,7 @@ export class People {
     const gear = fixed ? undefined : adult ? adult.gear : object.gear;
     const plain = fixed ?? this.#figures.look(body, name, gear?.chosen);
     const direction = object.animated!.direction;
-    const now = { name, facing: direction > 1 ? Math.min(8, direction - 1) : VIEWER, strikes: (object.animated!.flags & Flag.ATTACKING) !== 0, aims: object.aims, casts: object.casts, hurts: object.hurts ?? false, falls: object.falls ?? false, isOwn, zoom: input.scale ?? [1, 1], old, gear, shoots: object.shoots ?? false };
+    const now = { name, facing: direction > 1 ? Math.min(8, direction - 1) : VIEWER, strikes: (object.animated!.flags & Flag.ATTACKING) !== 0 && !object.aims, aims: object.aims, casts: object.casts, hurts: object.hurts ?? false, falls: object.falls ?? false, isOwn, zoom: input.scale ?? [1, 1], old, gear, shoots: object.shoots ?? false };
     const { texture: _, frame: __, pivot: ___, ...rest } = input;
     let person = this.#all.get(input.id);
     if (!person) {
@@ -390,7 +390,7 @@ export class People {
   #sit(person: Person, posture: Posture | undefined, clock: number, passed: number): { readonly strip: FigureStrip; readonly at: number } | undefined {
     const { look, size, facing } = person;
     // A step or a blow ends it at once: nobody slides over the ground half sitting. Nor does anybody get up to die.
-    if (person.strikes || person.falls || clock < person.until || person.stood < STOP_MS || (!posture && !person.seat)) return (person.seat = undefined);
+    if (person.strikes || person.aims || person.falls || clock < person.until || person.stood < STOP_MS || (!posture && !person.seat)) return (person.seat = undefined);
     // The other body has other ways.
     if (person.seat && person.seat.worn.look.body !== look.body) person.seat = undefined;
     let { seat } = person;
@@ -531,13 +531,15 @@ export class People {
     const goesOn = (deed: Person['deed']) => person.deed === deed && clock < person.until;
     const stands = person.stood >= STOP_MS;
     const aim = person.falls ? undefined : this.#aim(person, stands, goesOn);
+    // The files may be there, but not the pictures.
+    const hasBow = person.tries.length === 0 && person.archer?.worn.figure.strip('shoot', person.facing) !== undefined;
     // Whoever is hit on the way walks on, or they would slide.
     if (!stands && person.deed === 'hurt') person.deed = undefined;
     if (person === this.#own && stands && person.casts !== undefined && can('casts')) this.#learn(person);
     // Each spell shows once. Whoever has no pictures for it strikes.
     const isSpell = can('casts') && !!person.casts;
-    const casts = goesOn('cast') || (isSpell && person.strikes && person.casts !== person.cast);
-    const action = person.falls && can('falls') ? 'fall' : casts ? 'cast' : can('fights') && ((person.strikes && !isSpell) || goesOn('strike') || (aim === 'shoot' && !person.archer)) ? 'strike' : stands && can('hurts') && (person.hurts || goesOn('hurt')) ? 'hurt' : stands ? 'idle' : person.runs && (person.before ?? person.worn).wardrobe.ran ? 'run' : 'walk';
+    const casts = can('casts') && (goesOn('cast') || (isSpell && person.strikes && person.casts !== person.cast));
+    const action = person.falls && can('falls') ? 'fall' : casts ? 'cast' : can('fights') && ((person.strikes && !isSpell) || goesOn('strike') || (aim === 'shoot' && !hasBow)) ? 'strike' : stands && can('hurts') && (person.hurts || goesOn('hurt')) ? 'hurt' : stands ? 'idle' : person.runs && (person.before ?? person.worn).wardrobe.ran ? 'run' : 'walk';
     person.wants = action;
     // Nobody who is dead stands there.
     if (action !== 'fall' && person.falls && wardrobe.library) {

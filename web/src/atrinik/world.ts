@@ -167,6 +167,8 @@ export class World implements WorldSource, Outside {
   /** Whoever draws, shoots or casts does not walk meanwhile. */
   readonly still = new Standstill();
   #aims: MapObject['aims'];
+  /** Where the player's character looks, by the last word of the server. */
+  #told: number | undefined;
   /** Since when the player's character sits; missing while it stands. */
   #sitting: Sitting | undefined;
   /** The ticks in which it last stood up and was last hurt, until both are known. */
@@ -447,6 +449,7 @@ export class World implements WorldSource, Outside {
           this.ownLook = { name: thing.name, image: thing.image, animation: thing.animation, gear: gearOf(this.#ownLook.gear, thing) };
           this.#sits(tick, thing.sitting);
         }
+        this.#told = thing.facing;
         if (this.walk.idle && this.#toFoe === undefined) this.#turn(thing.facing, false);
         continue;
       }
@@ -538,6 +541,8 @@ export class World implements WorldSource, Outside {
       this.magic.flies(shot, this.#pack?.animation(shot.animation) === undefined ? shot.image || shot.animation : shot.animation, now);
     }
     for (const { thing, kind, ticks } of acts) {
+      // The server turns whoever shoots or casts to where it goes, also on the way and however far that is.
+      if (thing === this.#id && this.#told !== undefined && (kind === Act_Kind.DRAW || kind === Act_Kind.SHOOT || kind === Act_Kind.CAST)) this.#turn(this.#told, this.walk.moving);
       if (kind === Act_Kind.DRAW) {
         // Whoever draws a bow has it in the hand.
         if (thing === this.#id) {
@@ -552,8 +557,6 @@ export class World implements WorldSource, Outside {
       if (kind === Act_Kind.SHOOT) {
         if (thing === this.#id) [this.shot, this.#draws] = [now, looses(this.#draws, now)];
         else this.#others.shoots(thing, now);
-        // With the bow they do something else than to strike.
-        if (aimOf(thing === this.#id ? this.#draws : this.#others.drawing(thing), now)) continue;
       }
       if (kind === Act_Kind.CAST && this.look(thing)) this.magic.casts(this.#called(thing), now);
       // Nobody jumps forward to shoot or cast.
@@ -628,7 +631,7 @@ export class World implements WorldSource, Outside {
     if (this.#stopped) return;
     this.walk.advance(now);
     const [x, y] = this.walk.direction;
-    this.#turn(this.#toFoe ?? (this.walk.idle || (x === 0 && y === 0) ? this.#facing : facingOf(x, y)), this.walk.moving);
+    this.#turn(this.#toFoe ?? (this.walk.goes ? facingOf(x, y) : this.#facing), this.walk.moving);
   }
 
   /** What a search for a way needs to know. */
@@ -663,7 +666,7 @@ export class World implements WorldSource, Outside {
     this.#follow(now);
     this.#feel(now);
     const { striking, x: right, y: down } = this.#strike(this.#struck, now, this.#facing, this.#ownLook);
-    const aims = aimOf(this.#draws, now);
+    const aims = aimOf(this.#draws, now, striking ? this.#struck : undefined);
     if (striking !== this.#striking || aims !== this.#aims) {
       [this.#striking, this.#aims] = [striking, aims];
       this.#own = undefined;
@@ -701,7 +704,7 @@ export class World implements WorldSource, Outside {
     this.#met = new Map(shown.map(({ id, key, facing, moving, look, struck, casts: isSpell, shot, draws, hit }) => {
       const [direction, before, flags] = [eighth(facing), this.#met.get(key), strikes.get(key)!.striking ? ATTACKING : moving ? MOVING : 0];
       const shoots = now - shot < BOW_MS;
-      const aims = aimOf(draws, now);
+      const aims = aimOf(draws, now, flags === ATTACKING ? struck : undefined);
       const casts = isSpell && flags === ATTACKING ? spellAt(struck) : 0;
       const hurts = look.isCreature && now - hit < BRIEF_MS;
       const isSame = before?.look === look && before.direction === direction && before.flags === flags && before.shoots === shoots && before.aims === aims && before.casts === casts && before.hurts === hurts;
