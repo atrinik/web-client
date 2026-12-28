@@ -49,6 +49,8 @@ export class Finds {
   readonly #tiles = new Map<string, readonly Found[]>();
   readonly #drawn = new Map<string, { readonly under: Tile; readonly found: readonly Found[]; readonly tile: Tile }>();
   #ids = new WeakMap<MapObject, number>();
+  /** Those that do not show yet, though they can be reached. */
+  readonly #hidden = new Set<number>();
   #pack: Pack | undefined;
   /** Counts the changes. */
   version = 0;
@@ -82,6 +84,7 @@ export class Finds {
     const found = this.#all.get(id);
     if (!found) return false;
     this.#all.delete(id);
+    this.#hidden.delete(id);
     const key = keyOf(found.at.level, found.tile.x, found.tile.y);
     const left = this.#tiles.get(key)!.filter((one) => one !== found);
     if (left.length > 0) this.#tiles.set(key, left);
@@ -104,8 +107,28 @@ export class Finds {
   }
 
   clear(): void {
-    for (const map of [this.#all, this.#tiles, this.#drawn]) map.clear();
+    for (const map of [this.#all, this.#tiles, this.#drawn, this.#hidden]) map.clear();
     this.#ids = new WeakMap();
+    this.version += 1;
+  }
+
+  /** The corpses on a tile do not show, for as long as somebody still falls there. Returns which ones. */
+  hide(level: number, x: number, y: number): readonly number[] {
+    const key = keyOf(level, x, y);
+    const corpses = (this.#tiles.get(key) ?? []).filter(({ kind }) => kind === Thing_Kind.CORPSE).map(({ id }) => id);
+    for (const id of corpses) this.#hidden.add(id);
+    if (corpses.length > 0) this.#changed(key);
+    return corpses;
+  }
+  /** They show again. */
+  show(ids: readonly number[]): void {
+    for (const id of ids) if (this.#hidden.delete(id)) {
+      const { at, tile } = this.#all.get(id)!;
+      this.#changed(keyOf(at.level, tile.x, tile.y));
+    }
+  }
+  #changed(key: string): void {
+    this.#drawn.delete(key);
     this.version += 1;
   }
 
@@ -141,7 +164,7 @@ export class Finds {
     const objects = new Map(under.objects);
     // On the floor where people walk, and above the furniture that is there.
     let layer = 1 + Math.max(topOf(under).surface * SUB_LAYERS + LayerKind.ITEM - 1, ...[...objects.keys()].filter((one) => [LayerKind.ITEM, LayerKind.ITEM2].some((kind) => kind === one % SUB_LAYERS)));
-    for (const { id, object } of found) if (object) {
+    for (const { id, object } of found) if (object && !this.#hidden.has(id)) {
       if (![LayerKind.ITEM, LayerKind.ITEM2].some((kind) => kind === layer % SUB_LAYERS)) layer += SUB_LAYERS + LayerKind.ITEM - (layer % SUB_LAYERS);
       if (layer >= SUB_LAYERS * SUB_LAYERS) break;
       // It lies where people walk, whatever floor its sub-layer has.

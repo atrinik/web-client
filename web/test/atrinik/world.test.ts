@@ -13,7 +13,7 @@ import { Cover } from '../../src/world/cover.ts';
 import { Scene } from '../../src/world/scene.ts';
 import { OWN_SIGN } from '../../src/world/signs.ts';
 import { Mason } from '../../src/world/walls.ts';
-import { FILES } from '../fake-figures.ts';
+import { FILES, RATS } from '../fake-figures.ts';
 import { FakeWorld, type Any } from '../fake-world.ts';
 import { GRASS, pack, piece, ROOF, ROOFS, SIZE, STREET, WALL, type Spot } from './town.ts';
 
@@ -817,9 +817,11 @@ test('a fight gives its effects to whoever is in it, and a death only shows if i
 
 test('a creature that is hit says so for a moment, and one that dies stays where it was, as nobody', () => {
   const { world, around } = yard([0, 0]);
+  world.use(pack(undefined, RATS));
+  world.fill();
   around.now = 1000;
-  world.see(comesTo(9, 8.5, 9.5));
-  world.see(comesTo(10, 8.5, 11.5));
+  world.see(comesTo(9, 8.5, 9.5, 'rat_b'));
+  world.see(comesTo(10, 8.5, 11.5, 'rat_b'));
   const seen = () => world.others(around.now).map(({ key, who, x, y, health, object }) => ({ key, who, x, y, health, hurts: object.hurts, falls: object.falls }));
   const [first, second] = seen();
   assert.equal(first!.hurts, undefined);
@@ -829,14 +831,22 @@ test('a creature that is hit says so for a moment, and one that dies stays where
   around.now += 300;
   assert.deepEqual(seen(), [first, second]);
   hit(9);
-  see(world, { tick: 9, gone: [9, 10] });
+  see(world, { tick: 9, gone: [9, 10], things: [{ id: 30, kind: Thing_Kind.CORPSE, name: 'corpse', image: 'rat.2', position: position(0, 8.5, 9.5), opens: true }] });
   const dead = { ...first, who: undefined, health: undefined, falls: true };
   assert.deepEqual(seen(), [dead], 'the other one only went away');
+  const lies = () => { world.fill(); return [...tile(world, 0, 8, 9)!.objects.values()].some((object) => world.finds.of(object)?.id === 30); };
+  assert.deepEqual([lies(), world.finds.get(30)?.opens], [false, true], 'the corpse shows only after that, and can be opened before');
   around.now += 1900;
   assert.deepEqual(seen(), [dead]);
   around.now += 200;
-  assert.deepEqual(seen(), []);
+  assert.deepEqual([seen(), lies()], [[], true]);
+  // Without a figure they go at once, as the picture of standing would stay.
   world.see(comesTo(9, 8.5, 9.5));
+  seen();
+  hit(30);
+  see(world, { tick: 30, gone: [9] });
+  assert.deepEqual(seen(), []);
+  world.see(comesTo(9, 8.5, 9.5, 'rat_b'));
   seen();
   hit(60);
   see(world, { tick: 60, gone: [9] });

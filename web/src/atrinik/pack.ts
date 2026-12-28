@@ -31,6 +31,7 @@ export class Pack {
   readonly #animations = new Map<string, number>();
   readonly #bags: Items['bags'];
   readonly #strikes = new Map<string, number>();
+  readonly #creatures: ReadonlySet<string>;
 
   constructor(index: ArtIndex, { release, animations }: Animations, load?: ConstructorParameters<typeof Library>[4], kinds?: Kinds, figures?: FigureFiles, items: Items = NO_ITEMS) {
     this.release = release;
@@ -52,6 +53,9 @@ export class Pack {
       this.#animations.set(name, entries.length);
       entries.push({ name, facings: 1, faces: [numbers.get(image) ?? PLAIN] });
     }
+    this.#creatures = new Set([...figures?.fixed ?? []].flatMap(([name, { look }]) => (figures!.builds.get(look.body)?.sits === undefined ? [name] : [])));
+    // These have pictures of a strike, whatever the art has. The figure itself shows it to its end.
+    for (const name of this.#creatures) this.#strikes.set(name, 1);
     this.library = new Library(FILES, faces, entries, index, load, kinds, figures);
   }
 
@@ -89,6 +93,9 @@ export class Pack {
     }
     return count;
   }
+
+  /** Whether it is a creature that is drawn as a figure, which has pictures of its death. */
+  falls(name: string): boolean { return this.#creatures.has(name); }
 
   /** The first picture of an animation for a direction, 1 to 9 as `framesOf` counts them, or the last one. */
   still(name: string, direction: number, last = false): number | undefined {

@@ -144,7 +144,7 @@ export class World implements WorldSource, Outside {
   /** Those who were drawn last, and how. */
   #met: ReadonlyMap<number, { readonly look: Look; readonly direction: number; readonly flags: number; readonly shoots: boolean; readonly hurts: boolean; readonly object: MapObject }> = new Map();
   /** Those who have just died, as they were drawn last. */
-  #fallen: (Pick<Shown, 'key' | 'level' | 'x' | 'y'> & { readonly object: MapObject; readonly since: number })[] = [];
+  #fallen: (Pick<Shown, 'key' | 'level' | 'x' | 'y'> & { readonly object: MapObject; readonly since: number; readonly corpses: readonly number[] })[] = [];
   /** Whose picture it is. */
   readonly #ids = new WeakMap<MapObject, number>();
   /** Who of those that show can be talked to. */
@@ -450,7 +450,10 @@ export class World implements WorldSource, Outside {
       if (last) {
         this.magic.dies(last.at, now);
         const { key, level, x, y, facing, look } = this.#others.show(id, now)!;
-        if (look.isCreature && this.#met.has(key)) this.#fallen.push({ key, level, x, y, since: now, object: this.#person(facing, 0, look, { falls: true }) });
+        if (look.isCreature && this.#pack?.falls(look.animation) && this.#met.has(key)) {
+          const tile = tileOf(last.at);
+          this.#fallen.push({ key, level, x, y, since: now, object: this.#person(facing, 0, look, { falls: true }), corpses: this.finds.hide(last.at.level, tile.x, tile.y) });
+        }
       }
       this.#others.forget(id);
       this.finds.forget(id);
@@ -669,7 +672,12 @@ export class World implements WorldSource, Outside {
     }));
     const explored = this.#explored.get(this.#plane);
     this.#talkers = [];
-    this.#fallen = this.#fallen.filter(({ since }) => now - since < FALLEN_MS);
+    if (this.#fallen.some(({ since }) => now - since >= FALLEN_MS)) {
+      // What is left of them shows only now.
+      for (const { corpses } of this.#fallen.filter(({ since }) => now - since >= FALLEN_MS)) this.finds.show(corpses);
+      this.#fallen = this.#fallen.filter(({ since }) => now - since < FALLEN_MS);
+      this.#dirty = true;
+    }
     const fallen = this.#held || this.#waiting ? [] : this.#fallen.map(({ key, level, x, y, object }): Figure => ({ key, level, x: x / UNITS_PER_TILE - 0.5, y: y / UNITS_PER_TILE - 0.5, object }));
     return [...flying, ...fallen, ...shown.map(({ id, key, level, x, y, look }): Figure => {
       // Whoever sees somebody also sees what they stand on.
