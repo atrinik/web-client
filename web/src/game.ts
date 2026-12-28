@@ -5,7 +5,7 @@ import { Materials } from './assets/materials.ts';
 import { Soils } from './assets/soils.ts';
 import { Store } from './assets/store.ts';
 import { Waters } from './assets/waters.ts';
-import { decode } from './assets/pixels.ts';
+import { decode, unpack } from './assets/pixels.ts';
 import { ART, type Library } from './assets/library.ts';
 import { BOW_MS, partsOf, type Gear } from './assets/looks.ts';
 import { Controls, type Moving, type Target } from './controls.ts';
@@ -239,7 +239,7 @@ export class Game implements WorldView {
       return response.blob();
     };
     const art: Art = new Art(faces, index, {
-      atlas: async (file) => decode(await atlas(file)),
+      atlas: async (file) => unpack(await atlas(file)),
       // The browser has kept the file.
       cut: async (file, ...place) => decode(await atlas(file), place),
       face: (number) => client.face(number),
@@ -251,6 +251,7 @@ export class Game implements WorldView {
       decode: (png) => decode(new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' })),
       upload,
       colors,
+      signal: this.#abort.signal,
     }, arrived);
     this.#art = art;
     const materials = this.#materials = new Materials(kinds?.pictures ?? {}, async (file) => {
@@ -280,6 +281,7 @@ export class Game implements WorldView {
       soils.fine = this.#zoom > 1;
       if (this.#waters) this.#waters.fine = soils.fine;
     }
+    store.relief = (bytes) => this.#soils?.relieve(bytes) ?? 0;
     this.#finds = new Finds(this.#scene, ({ level, x, y, object }) => this.#source.fixed(level, x, y, object));
     this.#scene.time = this.time;
     if (this.#source.magic) this.#scene.stage = new Stage(this.#world, (file) => renderer.effect(file), this.#source.magic);
@@ -400,7 +402,7 @@ export class Game implements WorldView {
       for (const each of [this.#soils, this.#waters]) if (each) each.fine = this.#zoom > 1;
       if (this.#artReady || this.#materials!.version !== version) {
         this.#artReady = false;
-        scene.refresh(performance.now());
+        scene.refresh(performance.now(), this.#drawn && this.#veil.dark < 1);
       }
       const own = this.#source.own?.(now, this.#veil.dark === 1);
       // After the step that this may bring, which a new sky waits for.

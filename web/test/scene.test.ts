@@ -35,7 +35,7 @@ const state = (x: number, y: number, levels: Record<number, Tiles>, at = 0): Map
 function start(missing = new Set<number>(), names: Record<number, string> = {}, maps?: Structured, widths: Record<number, number> = {}, animations: AnimationEntry[] = []) {
   const world = new FakeWorld();
   const cover = new Cover(maps);
-  const art: Sprites = {
+  const art: Sprites & { pending?: number } = {
     get: (face) => missing.has(face) ? undefined : { texture: { id: face } as never, frame: { x: 0, y: 0, width: widths[face] ?? 48, height: face === 1 ? 23 : 60 } },
     loading: (face) => missing.has(face), outline: () => undefined,
     pieces: (face, _, pivot, parts): Pieces | 'loading' => missing.has(face + 1000) ? 'loading' : parts.map((_, at) => ({ texture: { id: face + 1000 } as never, frame: { x: at * 100, y: 0, width: 96, height: 60 }, pivot })),
@@ -57,7 +57,7 @@ function start(missing = new Set<number>(), names: Record<number, string> = {}, 
     world.submit();
   };
   const drawn = (face: number) => [...world.objects.values()].filter((each) => each['texture']?.id === face);
-  return { world, scene, show, drawn, missing, cover };
+  return { world, scene, show, drawn, missing, cover, art };
 }
 /** The sky over the 17 by 17 cells of the view, or a ceiling with holes in it. */
 const over = (stops: number, holes: readonly (readonly [number, number])[] = []): Structure => ({
@@ -1102,6 +1102,83 @@ test('art that arrives late is drawn then; an actor keeps its old picture until 
   missing.clear();
   scene.refresh(5100);
   assert.deepEqual([drawn(2).length, drawn(7).length, drawn(8).length], [1, 0, 1]);
+});
+
+test('where many tiles waited for art and somebody sees them, each frame draws some, the nearest first, and none is ever half drawn', () => {
+  const { show, drawn, scene, missing, world, art } = start(new Set([2, 3]));
+  const tiles = Object.fromEntries(Array.from({ length: 256 }, (_, key) => [`${key % 16},${key >> 4}`, tile([object(FLOOR, 1), object(WALL, 2), object(ITEM, 3)])]));
+  show(state(7, 7, { 0: tiles }));
+  scene.frame(0);
+  const count = (face: number) => { world.submit(); return drawn(face).length; };
+  assert.deepEqual([count(1), count(2), scene.pending], [256, 0, 0]);
+  missing.delete(2);
+  art.pending = 256;
+  scene.refresh(50, true);
+  scene.frame(50);
+  assert.deepEqual([count(2), scene.pending], [0, 0], 'a tile waits for all that is on it');
+  missing.clear();
+  art.pending = 0;
+  scene.refresh(100, true);
+  const counts: number[] = [];
+  while (scene.pending > 0) {
+    if (counts.length === 3) scene.refresh(100, true);
+    scene.frame(100);
+    counts.push(count(2));
+    assert.deepEqual([count(1), count(3)], [256, counts.at(-1)]);
+    const far = drawn(2).map(({ tile: [x, y] }) => Math.max(Math.abs(x - 7), Math.abs(y - 7)));
+    const [inner] = [Math.max(...far)];
+    assert.ok(far.length >= (2 * inner - 1) ** 2, 'from the player outwards');
+  }
+  assert.deepEqual([counts.slice(0, 3), counts.at(-1)], [[27, 54, 81], 256]);
+  assert.ok(counts.length <= 11);
+});
+
+test('a tile that changes while it is due is drawn at once, as it is now, and only once', () => {
+  const { show, drawn, scene, missing, world } = start(new Set([2]));
+  const near = Object.fromEntries(Array.from({ length: 200 }, (_, key) => [`${key % 20},${Math.floor(key / 20)}`, tile([object(FLOOR, 1), object(WALL, 2)])]));
+  const door = object(WALL, 2, { door: true });
+  show(state(0, 0, { 0: { ...near, '30,30': tile([object(FLOOR, 1), door]) } }));
+  scene.frame(0);
+  missing.clear();
+  scene.refresh(100, true);
+  const wolf = object(LIVING, 7, { target: { id: 42, friend: false } });
+  show(state(0, 0, { 0: { ...near, '30,30': tile([object(FLOOR, 1), { ...door, face: 4 }, wolf]) } }), 100);
+  const there = () => { world.submit(); return [4, 7, 2].map((face) => drawn(face).filter(({ tile: [x] }) => x === 30).length); };
+  assert.deepEqual(there(), [1, 1, 0]);
+  const before = drawn(4)[0]!['id'];
+  while (scene.pending > 0) scene.frame(100);
+  assert.deepEqual([there(), drawn(4)[0]!['id'], drawn(2).length], [[1, 1, 0], before, 200]);
+});
+
+test('people do not wait for the walls beside them', () => {
+  const { show, drawn, scene, missing, world, art } = start(new Set([2, 7]));
+  show(state(0, 0, { 0: { '3,3': tile([object(FLOOR, 1), object(WALL, 2), object(LIVING, 7, { target: { id: 42, friend: false } })]) } }));
+  missing.delete(7);
+  art.pending = 1;
+  scene.refresh(100, true);
+  scene.frame(100);
+  world.submit();
+  assert.deepEqual([drawn(7).length, drawn(2).length], [1, 0]);
+});
+
+test('what has no room keeps nobody else waiting, and nobody waits for a place that is left', () => {
+  const { show, drawn, scene, missing, world, art } = start(new Set([2, 3]));
+  const row = (face: number) => Object.fromEntries(Array.from({ length: 100 }, (_, key) => [`${key % 10},${Math.floor(key / 10)}`, tile([object(FLOOR, 1), object(WALL, 2), object(ITEM, face)])]));
+  show(state(0, 0, { 0: row(3) }));
+  scene.frame(0);
+  // Face 3 has no room: it is loading for ever, and each arrival is one more reason to look.
+  missing.delete(2);
+  art.pending = 0;
+  let frames = 0;
+  for (; frames < 20 && drawn(2).length < 100; frames += 1) { scene.refresh(100, true); scene.frame(100); world.submit(); }
+  assert.ok(frames <= 5, `${frames}`);
+  scene.refresh(200, true);
+  assert.ok(scene.pending > 0);
+  show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1)]) } }), 300, true);
+  assert.equal(scene.pending, 0);
+  scene.frame(300);
+  world.submit();
+  assert.deepEqual([drawn(1).length, drawn(2).length], [1, 0]);
 });
 
 test('nothing of a map is left on the next one, not even its top roof', () => {
