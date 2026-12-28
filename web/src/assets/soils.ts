@@ -3,6 +3,7 @@ import type { Floor, Land, Sizes } from '../world/land.ts';
 import type { Pixels } from './art.ts';
 import { edgeFrame, edges, EDGES } from './edges.ts';
 import { bunch, overgrown, type Bunches } from './grown.ts';
+import { repeated } from './pieces.ts';
 import { Shelf, type Place } from './shelf.ts';
 
 /** The sizes of all pictures by the pixels that they have for one of the world. */
@@ -110,7 +111,7 @@ export class Soils {
 
   /** The same for a floor that keeps its old picture, which is that of one tile. */
   old(face: number, pixels: Pixels): number {
-    return this.#number(`old ${face}`, () => ({ place: this.#place(`old ${face}`, 'old', 1, () => pixels), detail: 1 }));
+    return this.#number(`old ${face}`, () => ({ place: this.#place(`old ${face}`, 'old', 1, () => repeated(pixels, OLD)), detail: 1 }));
   }
 
   /** The same for an edge of ground on a tile; `way` says which corners of that it covers. */
@@ -306,6 +307,9 @@ export class Soils {
     });
   }
 }
+
+/** The picture of an old floor has so many tiles each way. The renderer draws a tile in parts where its picture begins anew, and with a single one that is everywhere. */
+const OLD = 4;
 
 /** One tile in a colour. */
 const plain = (color: readonly number[]): Pixels => ({ width: WIDE, height: HIGH, rgba: Uint8ClampedArray.from({ length: WIDE * HIGH * 4 }, (_, at) => color[at % 4]!) });

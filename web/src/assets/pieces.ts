@@ -50,6 +50,16 @@ export function cut({ width, height, rgba }: Pixels, tiles: Pair, [right, down]:
 /** Whether a picture shows the ground of one tile and nothing else. Such pictures have a row less than the tile. */
 export const isWhole = ({ width, height }: { readonly width: number; readonly height: number }): boolean => width === 2 * WIDE && height === 2 * HIGH - 1;
 
+/** Lays a picture beside and below itself, so many times each way. */
+export function repeated({ width, height, rgba }: Pixels, times: number): Pixels {
+  const out = new Uint8ClampedArray(rgba.length * times * times);
+  for (let y = 0; y < height * times; y += 1) for (let at = 0; at < times; at += 1) {
+    const from = (y % height) * width * 4;
+    out.set(rgba.subarray(from, from + width * 4), (y * times + at) * width * 4);
+  }
+  return { width: width * times, height: height * times, rgba: out };
+}
+
 /** Makes such a picture one that repeats: it ends in steps, between which single pixels show what is behind, and reaches over its neighbours. */
 export function whole({ width, rgba }: Pixels): Pixels {
   const height = 2 * HIGH;

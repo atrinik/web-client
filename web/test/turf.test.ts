@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { World } from '@seraphinastudios/tilewright-render';
 import type { Pixels } from '../src/assets/art.ts';
 import { EDGES, edgeFrame, edges } from '../src/assets/edges.ts';
-import { whole } from '../src/assets/pieces.ts';
+import { repeated, whole } from '../src/assets/pieces.ts';
 import { Shelf } from '../src/assets/shelf.ts';
 import { bunch, overgrown } from '../src/assets/grown.ts';
 import { edgeAs, Soils } from '../src/assets/soils.ts';
@@ -133,6 +133,20 @@ test('an old floor is made to fill its tile without gaps', () => {
   const made = whole(old);
   assert.deepEqual([made.width, made.height], [48, 24]);
   for (let at = 3; at < made.rgba.length; at += 4) assert.equal(made.rgba[at], 255, `${(at >> 2) % 48}, ${Math.floor((at >> 2) / 48)}`);
+});
+
+test('a picture laid beside itself is the same everywhere', () => {
+  const one = { width: 3, height: 2, rgba: Uint8ClampedArray.from({ length: 24 }, (_, at) => at) };
+  const { width, height, rgba } = repeated(one, 4);
+  assert.deepEqual([width, height, rgba.length], [12, 8, 384]);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) assert.equal(rgba[(y * width + x) * 4], ((y % 2) * 3 + (x % 3)) * 4, `${x}, ${y}`);
+});
+
+test('an old floor is drawn from a picture of several tiles', () => {
+  const { soils, shown } = store();
+  const number = soils.old(7, colour(48, 24, [0, 0, 255, 255]));
+  soils.frame();
+  assert.deepEqual([shown.get(number).tile, shown.get(number).frame.width, shown.get(number).frame.height], [[48, 24], 192, 96]);
 });
 
 test('a shelf puts pictures beside and below each other, and has another texture after that', () => {
