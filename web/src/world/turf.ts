@@ -2,18 +2,23 @@ import type { World, WorldObjectInput } from '@seraphinastudios/tilewright-rende
 import type { Pixels } from '../assets/art.ts';
 import type { Shelf } from '../assets/shelf.ts';
 import { isAlike, tallOf } from '../assets/edges.ts';
-import { edgeAs, type Soils } from '../assets/soils.ts';
+import { grassOf } from '../assets/grown.ts';
+import { edgeAs, shadeOf, type Soils } from '../assets/soils.ts';
 import type { Size } from './changes.ts';
 import { STOREY, TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
 import { floorsOf, frontOf, SLOPE } from './ground.ts';
 import type { Floor } from './land.ts';
+import { Shades } from './shades.ts';
 import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type Tile } from './map.ts';
+import { isOldShore, type Tides } from './water.ts';
 import { grow, isBefore, placeOf, wayOf, type Plant } from './plants.ts';
 
 /** Plants show on tiles up to so many beyond the edge of the screen. The others are there for their shadows and lights, of which plants have none. */
 const MARGIN = 3;
 /** No plant stands so far before something that lies around or that one can go through, in tiles down the screen and to each side. */
 const [BEFORE, BESIDE] = [1, 0.6] as const;
+/** The soil that has shades. */
+const GRASS = 'grass';
 const AROUND = [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] as const;
 /** The depths of people on a tile, see `depthOf` in `scene.ts`. */
 const DEPTHS = 2 * SUB_LAYERS;
@@ -33,6 +38,8 @@ export interface Site {
   readonly up: number;
   /** Whether the picture of a floor is empty. */
   isEmpty(object: MapObject): boolean;
+  /** The number that an object of a tile has in the world. */
+  id(level: number, key: number, layer: number): number | undefined;
   /** The height that the renderer knows of a floor. */
   floor(level: number, surface: number, key: number): number | undefined;
 }
@@ -91,6 +98,9 @@ export class Turf {
   readonly #world: World;
   readonly #soils: Soils;
   readonly #site: Site;
+  /** The new water, if there is any. */
+  readonly #tides: Tides | undefined;
+  readonly #shades: Shades;
   /** Tiles are replaced and never changed, so each needs a look only once. */
   #works = new WeakMap<Tile, Work>();
   readonly #held = new Map<number, Map<number, Held>>();
@@ -103,27 +113,52 @@ export class Turf {
   /** For which view everything was looked at last. */
   #view = '';
 
-  constructor(world: World, soils: Soils, site: Site) { [this.#world, this.#soils, this.#site] = [world, soils, site]; }
+  constructor(world: World, soils: Soils, site: Site, tides?: Tides) {
+    [this.#world, this.#soils, this.#site, this.#tides] = [world, soils, site, tides];
+    this.#shades = new Shades(({ animated, face }) => {
+      const name = animated ? '' : site.name(face);
+      return soils.land.floor(name)?.soil === GRASS ? name : undefined;
+    });
+    if (tides) tides.dullness = (level, key) => this.#shades.at(level, key);
+  }
+
+  /** How a floor looks as ground, with its water if it is of that. */
+  floor(object: MapObject, level: number, key: number): Pick<WorldObjectInput, 'picture' | 'water'> | undefined {
+    const water = object.layer % SUB_LAYERS === LayerKind.FLOOR ? this.#tides?.floor(level, key, object) : undefined;
+    if (water) return water;
+    const picture = this.picture(object, level, key);
+    return picture === undefined ? undefined : { picture };
+  }
 
   /** The ground picture of a floor; nothing if it is no floor, or one that shows more than the ground of its tile. */
-  picture({ layer, face, animated }: MapObject): number | undefined {
+  picture({ layer, face, animated }: MapObject, level: number, key: number): number | undefined {
     if (animated || layer % SUB_LAYERS !== LayerKind.FLOOR) return undefined;
     const floor = this.#soils.land.floor(this.#site.name(face));
-    if (floor) return this.#soils.floor(floor);
+    if (floor) return this.#ground(floor, level, key);
     const pixels = this.#site.whole(face);
     return pixels && this.#soils.old(face, pixels);
   }
 
+  #shade(floor: Floor, level: number, key: number): number { return floor.soil === GRASS ? this.#shades.at(level, key) : 0; }
+
+  #ground(floor: Floor, level: number, key: number): number { return this.#soils.floor(floor, this.#shade(floor, level, key)); }
+
   /** Whether something on a tile is an edge of ground, which is drawn here with what is around it. */
   takes(tile: Tile, { layer, face, animated, align, off, zoom, rotate, height }: MapObject): boolean {
     return layer % SUB_LAYERS === LayerKind.FLOOR_MASK && !animated && !align && !off && !zoom && !rotate && !height
-      && floorsOf(tile)[Math.floor(layer / SUB_LAYERS)] !== undefined && edgeAs(this.#site.name(face)) !== undefined;
+      && floorsOf(tile)[Math.floor(layer / SUB_LAYERS)] !== undefined && (edgeAs(this.#site.name(face)) !== undefined || (this.#tides !== undefined && isOldShore(this.#site.name(face))));
   }
 
   /** These tiles were drawn anew. What grows also goes by what is beside it. */
   mark(level: number, keys: Iterable<number>): void {
     const dirty = this.#dirty.get(level) ?? new Set<number>();
     this.#dirty.set(level, dirty);
+    this.#tides?.mark(level, this.#site.state?.levels.get(level), keys);
+    const tiles = this.#site.state?.levels.get(level);
+    for (const key of this.#shades.mark(level, tiles, keys)) {
+      this.#renew(level, key, tiles?.get(key));
+      this.#tides?.renew(level, key);
+    }
     // Its own picture may be there only now.
     const held = this.#held.get(level);
     for (const key of keys) {
@@ -143,8 +178,24 @@ export class Turf {
     for (const key of keys) for (const [dx, dy] of AROUND) dirty.add(tileKey(tileX(key) + dx, tileY(key) + dy));
   }
 
+  /** The grass of a tile has another shade now, and so has what grows on it. */
+  #renew(level: number, key: number, tile: Tile | undefined): void {
+    const before = this.#held.get(level)?.get(key);
+    if (before) before.around = [];
+    const dirty = this.#dirty.get(level) ?? new Set<number>();
+    this.#dirty.set(level, dirty.add(key));
+    for (let surface = 0; tile && surface < SUB_LAYERS; surface += 1) {
+      const object = tile.objects.get(surface * SUB_LAYERS + LayerKind.FLOOR);
+      const floor = object && this.#floorOf(object);
+      const id = floor?.soil === GRASS ? this.#site.id(level, key, object!.layer) : undefined;
+      if (id !== undefined && this.#world.get(id)?.picture !== undefined) this.#world.update(id, { picture: this.#ground(floor!, level, key) });
+    }
+  }
+
   /** The world was emptied. */
   clear(): void {
+    this.#tides?.clear();
+    this.#shades.clear();
     this.#held.clear();
     this.#guessed.clear();
     this.#plants.clear();
@@ -153,12 +204,15 @@ export class Turf {
   }
 
   /** The world shows all that is new. */
-  drawn(): void { this.#soils.drawn(); }
+  drawn(): void {
+    this.#soils.drawn();
+    this.#tides?.drawn();
+  }
 
   /** Brings what grows up to date before a picture of the world, and paints for so many milliseconds what is not there yet. */
-  frame(limit?: number): void {
+  frame(clock = 0, limit?: number): void {
     const put: [number, Thing][] = [];
-    this.#look(put);
+    this.#look(put, clock, limit);
     // Only now all pictures that the tiles need are in the textures.
     const renewed = this.#soils.frame(limit);
     if (renewed.size > 0) for (const [id, shelf] of this.#plants) if (renewed.has(shelf)) this.#world.update(id, { texture: shelf.texture });
@@ -169,7 +223,7 @@ export class Turf {
   }
 
   /** Looks at the tiles near the screen on which something may be new, and tells what is to be put there. */
-  #look(put: [number, Thing][]): void {
+  #look(put: [number, Thing][], clock: number, limit?: number): void {
     const { state, screen, up } = this.#site;
     if (!state) return;
     const { player } = state;
@@ -177,6 +231,12 @@ export class Turf {
     const [across, down] = [Math.ceil(screen[0] / TILE_WIDTH) + MARGIN, Math.ceil(screen[1] / TILE_HEIGHT) + MARGIN];
     const levels = [...state.levels.keys()].filter((level) => this.#site.shows(level));
     const view = `${player.x} ${player.y} ${player.level} ${across} ${down} ${levels} ${detail} ${up}`;
+    // What is higher than the player is further up the screen.
+    const isNear = (level: number, key: number, height = 0) => {
+      const [x, y] = [tileX(key) - player.x, tileY(key) - player.y];
+      return Math.abs(x - y) <= across && Math.abs(x + y - (level * STOREY + height - up) / (TILE_HEIGHT / 2)) <= down;
+    };
+    this.#tides?.frame(clock, levels, view, isNear, limit);
     if (view === this.#view && this.#dirty.size === 0) return;
     const isNew = view !== this.#view;
     this.#view = view;
@@ -188,11 +248,7 @@ export class Turf {
       const tiles = state.levels.get(level)!;
       const held = this.#held.get(level) ?? new Map<number, Held>();
       this.#held.set(level, held);
-      // What is higher than the player is further up the screen.
-      const shows = (key: number, height = 0) => {
-        const [x, y] = [tileX(key) - player.x, tileY(key) - player.y];
-        return Math.abs(x - y) <= across && Math.abs(x + y - (level * STOREY + height - up) / (TILE_HEIGHT / 2)) <= down;
-      };
+      const shows = (key: number, height = 0) => isNear(level, key, height);
       const dirty = this.#dirty.get(level);
       if (isNew) for (const [key, { ids, height }] of held) if (!shows(key, height) || !tiles.has(key)) {
         this.#take(ids);
@@ -265,7 +321,10 @@ export class Turf {
         const its = this.#floorOf(object);
         if (!its && !object.align && !object.off && !object.zoom && !object.rotate) old.push(surface);
         if (surface > top) [top, floor] = [surface, its];
-      } else if (this.takes(tile, object)) edges.push([surface, this.#site.name(object.face)]);
+      } else if (this.takes(tile, object)) {
+        // At water, the shore is drawn instead.
+        if (!isOldShore(this.#site.name(object.face)) && !this.#tides?.isWater(tile)) edges.push([surface, this.#site.name(object.face)]);
+      }
       else if (kind === LayerKind.FLOOR_MASK || object.exit || object.door) isBare = true;
     }
     const grows = isBare ? undefined : floor?.grows;
@@ -293,13 +352,19 @@ export class Turf {
     const tiles = state.levels.get(level)!;
     const ground: [on: number, picture: number, isUnder: boolean][] = [];
     // The picture of a bridge with its rail ends in steps, and all other ground exactly at its tile. Single pixels between them would show what is behind.
-    for (const under of old) if (this.picture(tiles.get(key)!.objects.get(under * SUB_LAYERS + LayerKind.FLOOR)!) === undefined) for (const [dx, dy] of AROUND) {
+    for (const under of old) if (!this.#tides?.isWater(tiles.get(key)!) && this.picture(tiles.get(key)!.objects.get(under * SUB_LAYERS + LayerKind.FLOOR)!, level, key) === undefined) for (const [dx, dy] of AROUND) {
       const beside = tiles.get(tileKey(x + dx, y + dy))?.objects.get(under * SUB_LAYERS + LayerKind.FLOOR);
       const floor = beside && this.#floorOf(beside);
       if (!floor || this.#site.floor(level, under, key) === undefined) continue;
-      ground.push([under, this.#soils.floor(floor), true]);
+      ground.push([under, this.#ground(floor, level, key), true]);
       break;
     }
+    const floor = tiles.get(key)!.objects.get(surface * SUB_LAYERS + LayerKind.FLOOR);
+    const its = floor && this.#floorOf(floor);
+    const shade = its ? this.#shade(its, level, key) : 0;
+    // Blossoms and stones keep their colours: they are there once more, without the shade.
+    const kept = its && shade > 0 ? this.#soils.kept(its) : undefined;
+    if (kept !== undefined) ground.push([surface, kept, false]);
     for (const [on, name] of edges) {
       const edge = this.#edge(level, tiles, x, y, on, name);
       if (edge !== undefined) ground.push([on, edge, false]);
@@ -322,7 +387,7 @@ export class Turf {
       const isSeen = detail > 1 && !slope && free.length === 0 && around.some((beside) => beside && (beside.isLived || beside.grows !== grows || beside.edges.length > 0));
       if (!isSeen) return bare;
       const way = wayOf(x, y);
-      return { text: `${ground} ${grows} ${turned} ${way}`, make: () => [...lay(), ...this.#bunch(level, surface, x, y, grows, turned, way, detail)] };
+      return { text: `${ground} ${grows} ${turned} ${way} ${shade}`, make: () => [...lay(), ...this.#bunch(level, surface, x, y, grows, turned, way, detail, shade)] };
     }
     const place = placeOf(state, x, y);
     const plants = this.#grow(grows, place, turned).filter((plant) => (!tall || coverAt(tall.corners, plant.x, plant.y) >= ENOUGH) && (land.things.get(plant.thing)!.lies || !free.some(([left, top]) => {
@@ -330,7 +395,7 @@ export class Turf {
       return front >= 0 && front < BEFORE && Math.abs(plant.x - plant.y - left + top) < BESIDE;
     })));
     if (plants.length === 0) return bare;
-    return { text: `${ground} ${grows} ${turned} ${place} ${slope} ${plants.map((plant) => [plant.x, plant.y])}`, make: () => [...lay(), ...plants.map((plant) => this.#plant(level, surface, x, y, plant, slope, detail))] };
+    return { text: `${ground} ${grows} ${turned} ${place} ${slope} ${shade} ${plants.map((plant) => [plant.x, plant.y])}`, make: () => [...lay(), ...plants.flatMap((plant) => this.#plant(level, surface, x, y, plant, slope, detail, shade))] };
   }
 
   /** How much higher than the front corner of a tile the ground is at its rear, right and left one; nothing if it is level. */
@@ -352,33 +417,40 @@ export class Turf {
     return plants;
   }
 
-  #bunch(level: number, surface: number, x: number, y: number, grows: string, turned: boolean, way: number, detail: 1 | 2): Thing[] {
-    const { place, bunches } = this.#soils.bunches(grows, turned, detail);
-    return bunches[way]!.flatMap((cutting, before): Thing[] => {
+  #bunch(level: number, surface: number, x: number, y: number, grows: string, turned: boolean, way: number, detail: 1 | 2, shade: number, isKept = false): Thing[] {
+    const { place, bunches } = this.#soils.bunches(grows, turned, detail, isKept);
+    const isMixed = !isKept && shade > 0 && this.#soils.land.crops.get(grows)!.mix.some(([thing]) => grassOf(thing) !== 'all');
+    return [...bunches[way]!.flatMap((cutting, before): Thing[] => {
       if (!cutting) return [];
       const [column, row, width, height, footX, footY] = cutting;
       return [{
         level, surface, tile: [x, y], anchor: 'standing', ...(before ? { rank: LayerKind.LIVING, subLayer: SUB_LAYERS } : { rank: LayerKind.FLOOR_MASK, subLayer: 1 }),
-        shelf: place.shelf, frame: { x: place.x + column, y: place.y + row, width, height }, pivot: [footX, footY], ...(detail > 1 && { scale: [1 / detail, 1 / detail] }), pickable: false, hides: false,
+        shelf: place.shelf, frame: { x: place.x + column, y: place.y + row, width, height }, pivot: [footX, footY], ...(detail > 1 && { scale: [1 / detail, 1 / detail] }), pickable: false, hides: false, ...(shade > 0 && !isKept && { tint: shadeOf(shade) }),
       }];
-    });
+    }), ...(isMixed ? this.#bunch(level, surface, x, y, grows, turned, way, detail, shade, true) : [])];
   }
 
-  #plant(level: number, surface: number, x: number, y: number, plant: Plant, [back, right, left]: readonly [number, number, number] = [0, 0, 0], detail: 1 | 2): Thing {
+  #plant(level: number, surface: number, x: number, y: number, plant: Plant, [back, right, left]: readonly [number, number, number] = [0, 0, 0], detail: 1 | 2, shade: number): Thing[] {
     const { lies, variants } = this.#soils.land.things.get(plant.thing)!;
     const [column, row, width, height, footX, footY] = variants[plant.variant]![detail === 2 ? 0 : 1];
+    const grass = grassOf(plant.thing);
     const place = this.#soils.things(detail);
     const [u, v] = [plant.x, plant.y];
     const rise = back * (1 - u) * (1 - v) + right * u * (1 - v) + left * (1 - u) * v;
     const depth = Math.min(DEPTHS - 1, Math.floor((u + v) * SUB_LAYERS));
     const whole = (value: number) => Math.round(value * detail) / detail || 0;
-    return {
+    const thing: Thing = {
       level, surface, tile: [x, y], anchor: 'standing',
       // What lies is under everybody's feet, and what stands is behind or before whoever is on the tile.
       ...(lies ? { rank: LayerKind.FLOOR_MASK, subLayer: 0 } : isBefore(this.#soils.land, plant) ? { rank: LayerKind.LIVING, subLayer: depth } : { rank: LayerKind.FLOOR_MASK, subLayer: 1 + depth }),
       shelf: place.shelf, frame: { x: place.x + column, y: place.y + row, width, height }, pivot: [footX, footY], ...(detail > 1 && { scale: [1 / detail, 1 / detail] }),
       offset: [whole((u - v) * TILE_WIDTH / 2), whole((u + v - 2) * TILE_HEIGHT / 2 - rise)], pickable: false, hides: false,
     };
+    if (shade === 0 || grass === 'none') return [thing];
+    const dull = { ...thing, tint: shadeOf(shade) };
+    if (grass === 'all') return [dull];
+    const other = this.#soils.things(detail, true);
+    return [dull, { ...thing, shelf: other.shelf, frame: { x: other.x + column, y: other.y + row, width, height } }];
   }
 
   /** The nearest floor of these soils that is not beside a tile, and not what the tile itself is of. */
@@ -431,6 +503,6 @@ export class Turf {
       this.#guessed.set(level, guessed.add(tileKey(x, y)));
       floor = this.#farther(tiles, x, y, surface, soils, on);
     }
-    return floor || this.#soils.land.soils.has(soil!) ? this.#soils.edge(floor ?? { soil: soil!, turned: false }, way, x, y) : undefined;
+    return floor || this.#soils.land.soils.has(soil!) ? this.#soils.edge(floor ?? { soil: soil!, turned: false }, way, x, y, soil === GRASS ? this.#shades.at(level, tileKey(x, y)) : 0) : undefined;
   }
 }

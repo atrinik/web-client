@@ -2926,7 +2926,7 @@ test('floors with new ground are drawn as that, and nothing where nobody can go'
   const { world, scene, show, drawn } = start(new Set(), { 1: 'lawn.1', 2: 'water.1', 3: 'blocked.111', 4: 'grassd_m1.101' });
   const file = (number: number) => `${String(number).padStart(16, '0')}.png`;
   const land = new Land({ schema: LAND, soils: { grass: { files: [file(1), file(2)], color: [1, 2, 3] } }, sheet: [file(3), file(4)], floors: { 'lawn.1': { kind: 'grass' } }, crops: {}, things: {} });
-  scene.soils = new Soils(land, { file: () => new Promise(() => {}), decode: () => new Promise(() => {}), upload: (id) => ({ id }) as never, set: () => {}, remove: () => {} });
+  scene.ground(new Soils(land, { file: () => new Promise(() => {}), decode: () => new Promise(() => {}), upload: (id) => ({ id }) as never, set: () => {}, remove: () => {} }));
   show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1)]), '1,0': tile([object(FLOOR, 2), object(1, 4)]), '0,1': tile([object(FLOOR, 3)]) } }));
   scene.frame(0);
   const at = (x: number, y: number) => [...world.objects.values()].filter((each) => each['tile'][0] === x && each['tile'][1] === y);

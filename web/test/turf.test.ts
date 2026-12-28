@@ -56,6 +56,7 @@ test('a list of ground is checked as a whole', () => {
   assert.deepEqual(land.floor('across.1'), { soil: 'paving', turned: true });
   assert.deepEqual(land.floor('dry.1'), { soil: 'grass', turned: false, tint: [1.2, 1, 1] });
   assert.equal(land.floor('water.1'), undefined);
+  assert.equal(land.water, undefined, 'without pictures of water the page shows the old ones');
   assert.equal(land.floor('constructor'), undefined);
   assert.equal(land.soils.get('grass')!.files[0], `materials/${file(1)}`);
   for (const wrong of [
@@ -320,7 +321,7 @@ async function turf(tiles: Record<string, Tile>, fine = true, up = 0) {
   let id = 0;
   let state: MapState;
   const site: Site = {
-    get state() { return state; }, screen: [480, 270], up, next: () => (id += 1), name: (each) => NAMES[each]!, shows: () => true, isEmpty: () => false,
+    get state() { return state; }, screen: [480, 270], up, next: () => (id += 1), id: () => undefined, name: (each) => NAMES[each]!, shows: () => true, isEmpty: () => false,
     whole: (each) => (filled.has(NAMES[each]!) ? colour(48, 24, [0, 0, 255, 255]) : undefined),
     floor: (level, surface, key) => state.levels.get(level)?.get(key)?.objects.get(surface * 7)?.height ?? (state.levels.get(level)?.get(key)?.objects.has(surface * 7) ? 0 : undefined),
   };
@@ -344,7 +345,7 @@ test('the ground itself shows what covers it, near and far', async () => {
   for (const fine of [true, false]) {
     const { on, it, shown } = await turf({ '0,0': tile(object(FLOOR, face('meadow.1'))) }, fine);
     assert.deepEqual(on(0, 0), []);
-    const [meadow, lawn] = ['meadow.1', 'lawn.1'].map((name) => it.picture(object(FLOOR, face(name)))!) as [number, number];
+    const [meadow, lawn] = ['meadow.1', 'lawn.1'].map((name) => it.picture(object(FLOOR, face(name)), 0, tileKey(0, 0))!) as [number, number];
     await settle();
     it.frame();
     assert.deepEqual([shown.get(meadow).frame.width, shown.get(lawn).frame.width], fine ? [768, 768] : [384, 384]);
@@ -599,10 +600,10 @@ test('the ground below an old floor goes once its picture fills the tile', async
 
 test('floors that keep their pictures fill their tiles, and those with more to see have ground below them', async () => {
   const { on, it } = await turf({ '0,0': tile(object(FLOOR, face('lawn.1'))), '1,0': tile(object(FLOOR, face('rail.1'))), '0,1': tile(object(FLOOR, face('water.1'))) });
-  assert.equal(typeof it.picture(object(FLOOR, face('water.1'))), 'number');
-  assert.equal(it.picture(object(FLOOR, face('rail.1'))), undefined);
+  assert.equal(typeof it.picture(object(FLOOR, face('water.1')), 0, tileKey(0, 0)), 'number');
+  assert.equal(it.picture(object(FLOOR, face('rail.1')), 0, tileKey(0, 0)), undefined);
   assert.deepEqual(on(0, 1), []);
-  assert.deepEqual(on(1, 0).map((each) => [each['picture'], each['subLayer']]), [[it.picture(object(FLOOR, face('lawn.1'))), -1]]);
+  assert.deepEqual(on(1, 0).map((each) => [each['picture'], each['subLayer']]), [[it.picture(object(FLOOR, face('lawn.1')), 0, tileKey(0, 0)), -1]]);
 });
 
 test('what grows far from the screen is not there, and comes when somebody walks to it', async () => {

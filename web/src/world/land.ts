@@ -1,5 +1,6 @@
 // What the floors of the maps are of and what grows on them, by the tables that come with the art (`docs/GROUND_MATERIALS.md` and
 // `docs/GROUND_THINGS.md` of `atrinik/content`). `npm run fetch-materials` makes one list of them.
+import { WATERS, type Kind } from '../assets/shore.ts';
 import { MATERIALS } from './kinds.ts';
 
 export const LAND = 'atrinik-web-ground-v1';
@@ -17,6 +18,9 @@ export type Cutting = readonly [x: number, y: number, width: number, height: num
 export interface Thing { readonly lies: boolean; readonly variants: readonly (readonly [full: Cutting, half: Cutting])[] }
 /** How things are spread over a tile: anywhere on it, in the rows of a field, or one on a `share` of all tiles. */
 export interface Crop { readonly way: 'spread' | 'rows' | 'chance'; readonly count: number; readonly share: number; readonly mix: readonly (readonly [thing: string, weight: number])[] }
+
+/** The pictures of water: of each kind for its three depths, and eight moments of waves in two columns, and eight of the rings of rain, one below the other. */
+export interface WaterList { readonly kinds: Readonly<Record<Kind, readonly Soil[]>>; readonly waves: string; readonly rings: string }
 
 type Fields = Readonly<Record<string, unknown>>;
 const wrong = (what: string): never => { throw new Error(`the list of ground is wrong: ${what}`); };
@@ -42,15 +46,26 @@ export class Land {
   readonly things = new Map<string, Thing>();
   /** The sheet with all the things. */
   readonly sheet: Sizes;
+  /** Without it, water is what it always was. */
+  readonly water: WaterList | undefined;
   readonly #floors = new Map<string, Floor>();
 
   constructor(list: unknown, folder = '') {
-    const { schema, soils, floors, crops, things, sheet } = fieldsOf(list, 'no list');
+    const { schema, soils, floors, crops, things, sheet, water } = fieldsOf(list, 'no list');
     if (schema !== LAND) wrong(`it is ${String(schema)}`);
     this.sheet = filesOf(sheet, folder, 'the sheet');
-    for (const [name, value] of Object.entries(fieldsOf(soils, 'soils'))) {
+    const soilOf = (value: unknown, name: string): Soil => {
       const { files, color } = fieldsOf(value, name);
-      this.soils.set(name, { files: filesOf(files, folder, name), color: numbersOf(color, 3, 0, 255, name) as Three });
+      return { files: filesOf(files, folder, name), color: numbersOf(color, 3, 0, 255, name) as Three };
+    };
+    for (const [name, value] of Object.entries(fieldsOf(soils, 'soils'))) this.soils.set(name, soilOf(value, name));
+    if (water !== undefined) {
+      const { kinds, waves, rings } = fieldsOf(water, 'water');
+      const depths = (kind: Kind) => {
+        const all = fieldsOf(kinds, 'water')[kind];
+        return Array.isArray(all) && all.length === 3 ? all.map((each) => soilOf(each, `water ${kind}`)) : wrong(`water ${kind}`);
+      };
+      this.water = { kinds: Object.fromEntries(WATERS.map((kind) => [kind, depths(kind)])) as unknown as WaterList['kinds'], waves: filesOf([waves, waves], folder, 'waves')[0], rings: filesOf([rings, rings], folder, 'rings')[0] };
     }
     for (const [name, value] of Object.entries(fieldsOf(things, 'things'))) {
       const { lies, variants } = fieldsOf(value, name);
@@ -77,8 +92,8 @@ export class Land {
     }
   }
 
-  /** What a floor is of by the name of its picture, or nothing if it keeps that. */
-  floor(name: string): Floor | undefined { return this.#floors.get(name); }
+  /** What a floor is of by the name of its picture, or nothing if it keeps that. A last word may tell its shade, which is not in the list. */
+  floor(name: string): Floor | undefined { return this.#floors.get(name) ?? this.#floors.get(name.replace(/_(?:mid|dull)(?=\.[^.]*$)/, '')); }
 }
 
 /** Loads the list; nothing if there is none that this can read, and then floors stay the pictures they always were. */

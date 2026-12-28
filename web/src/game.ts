@@ -1,8 +1,9 @@
-import type { TilewrightRenderer, World } from '@seraphinastudios/tilewright-render';
+import type { GroundPictureInput, TilewrightRenderer, World } from '@seraphinastudios/tilewright-render';
 import { Art, type Pixels } from './assets/art.ts';
 import { Figures, type FigureFiles } from './assets/figures.ts';
 import { Materials } from './assets/materials.ts';
 import { Soils } from './assets/soils.ts';
+import { Waters } from './assets/waters.ts';
 import { decode } from './assets/pixels.ts';
 import { ART, type Library } from './assets/library.ts';
 import { BOW_MS, partsOf, type Gear } from './assets/looks.ts';
@@ -83,6 +84,9 @@ export function describe({ object }: Placed): string {
 /** So long the picture stays as it is after lightning has lit it. Areas side by side can have a storm each. */
 const DARK_MS = 3000;
 
+/** So much rain, from 0 to 100, makes rings on water. */
+const DROPS = 5;
+
 /** Shows the world of one game session on a canvas and lets the player act in it. */
 export class Game implements WorldView {
   /** What to put on the page: the canvas and the marks over it. */
@@ -116,6 +120,7 @@ export class Game implements WorldView {
   #figures: Figures | undefined;
   #materials: Materials | undefined;
   #soils: Soils | undefined;
+  #waters: Waters | undefined;
   /** What worn things show, by the number of their picture. */
   #partsOf: ((worn: Worn) => Gear['parts']) | undefined;
   #worn: readonly Worn[] | undefined;
@@ -178,7 +183,7 @@ export class Game implements WorldView {
   get zoom(): number { return this.#zoom; }
   set zoom(zoom: number) { this.#zoom = zoom; }
   /** How many pictures are on their way. */
-  get pending(): number { return (this.#art?.pending ?? 0) + (this.#materials?.pending ?? 0) + (this.#soils?.pending ?? 0) + (this.#scene?.pending ?? 0); }
+  get pending(): number { return (this.#art?.pending ?? 0) + (this.#materials?.pending ?? 0) + (this.#soils?.pending ?? 0) + (this.#waters?.pending ?? 0) + (this.#scene?.pending ?? 0); }
   get running(): boolean { return this.#running; }
 
   get pose(): WorldView['pose'] {
@@ -250,15 +255,24 @@ export class Game implements WorldView {
     const mason = new Mason(upload, kinds, materials);
     if (figures?.looks) this.#partsOf = ({ slot, face }) => partsOf(figures.looks!, slot, faces[face]?.name ?? '');
     this.#scene = new Scene(this.#world, art, animations, this.#source.cover, mason, this.#dressing(renderer, upload, figures));
-    if (land) this.#scene.soils = this.#soils = new Soils(land, {
-      file: async (name) => {
-        const response = await fetch(name);
-        if (!response.ok) throw new Error(`no picture ${name}`);
-        return response.blob();
-      },
-      decode, upload, remove: (texture) => { renderer.removeTexture(texture); }, set: (number, picture) => this.#world?.setGroundPicture(number, picture),
-    });
-    if (this.#soils) this.#soils.fine = this.#zoom > 1;
+    if (land) {
+      const source = {
+        file: async (name: string) => {
+          const response = await fetch(name);
+          if (!response.ok) throw new Error(`no picture ${name}`);
+          return response.blob();
+        },
+        decode, upload, remove: (texture: Parameters<TilewrightRenderer['removeTexture']>[0]) => { renderer.removeTexture(texture); },
+        set: (number: number, picture: GroundPictureInput) => { this.#world?.setGroundPicture(number, picture); },
+      };
+      const soils = this.#soils = new Soils(land, source);
+      this.#waters = land.water && new Waters(land.water, {
+        ...source, unset: (number) => { this.#world?.setGroundPicture(number, null); }, soil: (name, detail) => soils.pixels(name, detail),
+      });
+      this.#scene.ground(soils, this.#waters);
+      soils.fine = this.#zoom > 1;
+      if (this.#waters) this.#waters.fine = soils.fine;
+    }
     this.#finds = new Finds(this.#scene, ({ level, x, y, object }) => this.#source.fixed(level, x, y, object));
     this.#scene.time = this.time;
     if (this.#source.magic) this.#scene.stage = new Stage(this.#world, (file) => renderer.effect(file), this.#source.magic);
@@ -278,7 +292,7 @@ export class Game implements WorldView {
       this.#scene.screen = [this.canvas.clientWidth * devicePixelRatio / this.#zoom, this.canvas.clientHeight * devicePixelRatio / this.#zoom];
       this.#scene.prepare(PICTURES_LOOK_MS);
       // Without a map nobody knows yet who is there.
-      if ((this.state || !this.#figures) && !this.#scene.dressing && (this.#source.ready ? this.pending : this.#scene.pending + (this.#soils?.pending ?? 0)) === 0) break;
+      if ((this.state || !this.#figures) && !this.#scene.dressing && (this.#source.ready ? this.pending : this.#scene.pending + (this.#soils?.pending ?? 0) + (this.#waters?.pending ?? 0)) === 0) break;
       await new Promise((done) => setTimeout(done, PICTURES_LOOK_MS));
     }
     if (!this.#running) return;
@@ -306,6 +320,7 @@ export class Game implements WorldView {
     this.#renderer?.destroy();
     this.#renderer = undefined;
     this.#figures?.destroy();
+    this.#waters?.stop();
   }
 
   /** Where sun and moon stand now. */
@@ -371,7 +386,7 @@ export class Game implements WorldView {
       rendering = false;
       const { version } = this.#materials!;
       this.#materials!.fine = this.#zoom > 1;
-      if (this.#soils) this.#soils.fine = this.#zoom > 1;
+      for (const each of [this.#soils, this.#waters]) if (each) each.fine = this.#zoom > 1;
       if (this.#artReady || this.#materials!.version !== version) {
         this.#artReady = false;
         scene.refresh(performance.now());
@@ -436,6 +451,9 @@ export class Game implements WorldView {
   #blow(scene: Scene, now: number, center: readonly [number, number]): void {
     const climes = this.#source.skies?.(now);
     const { share, thinned } = this.weather;
+    const { player } = scene.state ?? {};
+    const isWet = player && share !== 'off' && (climes?.air(player.level, player.x, player.y)?.rain ?? 0) >= DROPS;
+    scene.rains = isWet ? (level, x, y) => !climes!.isDry(level, x, y) : undefined;
     if (scene.state) this.#skies?.frame(scene.state, (level) => scene.shows(level), climes, Math.floor(now), share, thinned, {
       center, width: this.canvas.width / this.#zoom, height: this.canvas.height / this.#zoom,
     });
