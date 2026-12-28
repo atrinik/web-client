@@ -17,6 +17,8 @@ interface Sitter {
   version?: number;
   /** What could be shown when it was drawn. */
   drawn?: number;
+  /** What could be shown when drawing them failed. */
+  broken?: number;
   /** The picture on the canvas. */
   painted?: object;
   check?: Check | undefined;
@@ -61,6 +63,7 @@ export class Poses {
     let reading: Promise<void> | undefined;
     for (const sitter of this.#sitters) {
       const { canvas, model: { body, name, gear, shoots }, facing } = sitter;
+      if (sitter.broken === figures.version) continue;
       let texture: object | undefined;
       try {
         // Other things can be shown than before.
@@ -106,6 +109,7 @@ export class Poses {
         if (!from) throw error;
         // The game goes on without it.
         console.warn('no picture for a window:', error);
+        sitter.broken = figures.version;
       }
       sitter.drawn = figures.version;
       if (texture) sitter.painted = texture;
