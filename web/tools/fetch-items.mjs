@@ -45,6 +45,7 @@ try {
   };
   // What stands on a map as something else, such as a barrel or a pillar, has a new picture only for bags.
   const [kinds, bags, larger, { pictures: icons, only_in_bags: only }] = [{}, {}, table('object-kinds.json').pictures, table('item-kinds.json')];
+  if (!Array.isArray(only)) throw new Error('item-kinds.json has no list only_in_bags');
   for (const [old, name] of Object.entries(icons)) {
     if (!Object.hasOwn(pictures, name)) throw new Error(`${old} has no picture ${name}`);
     if (Object.hasOwn(larger, old) || only.includes(old)) bags[old] = pictures[name].inBag ?? name;
