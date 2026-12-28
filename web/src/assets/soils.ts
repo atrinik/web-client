@@ -57,6 +57,8 @@ export class Soils {
   readonly #source: Source;
   /** Files that came before anybody needed them. */
   readonly #kept = new Map<string, Promise<Blob>>();
+  readonly #near = new Set<string>();
+  #isResting = false;
   readonly #files = new Map<string, Pixels | 'loading' | { readonly missingSince: number }>();
   readonly #tries = new Map<string, number>();
   readonly #numbers = new Map<string, number>();
@@ -255,10 +257,18 @@ export class Soils {
   /** After a picture of the world: what it no longer shows can go. */
   drawn(): void { for (const old of this.#old.splice(0)) this.#source.remove(old); }
 
-  /** Has the files brought that nobody needed yet: a deployment may take them away. Their pictures are made when they are needed. */
+  /** Some of this soil is on the maps that are loaded, though perhaps not in sight. */
+  near(soil: string): void {
+    if (this.#near.has(soil)) return;
+    this.#near.add(soil);
+    if (this.#isResting) this.rest();
+  }
+
+  /** From now on, has the files brought of what is near, so that they are there when it comes into sight. Their pictures are made when they are needed. */
   rest(): void {
-    for (const { files } of this.land.soils.values()) {
-      const file = files[this.#size];
+    this.#isResting = true;
+    for (const soil of this.#near) {
+      const file = this.land.soils.get(soil)!.files[this.#size];
       if (this.#files.has(file) || this.#kept.has(file)) continue;
       const kept = this.#source.file(file);
       this.#kept.set(file, kept);
