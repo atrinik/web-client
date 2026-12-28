@@ -3,8 +3,8 @@ import type { Colors } from './colors.ts';
 import { assetCrc } from './crc.ts';
 import { outline, points } from './outline.ts';
 import { ITEMS, type ItemFile, type ItemPicture } from './items.ts';
+import { cut, isWhole, whole, type Part, type Piece } from './pieces.ts';
 import { NoRoom } from './store.ts';
-import { cut, type Part, type Piece } from './pieces.ts';
 
 /** A face of the server's own list. Numbers differ between servers. */
 export interface FaceEntry { readonly name: string; readonly size: number; readonly crc: number; /** One of the new pictures of items. */ readonly item?: ItemPicture }
@@ -106,6 +106,7 @@ export class Art {
   readonly #sprites = new Map<number, Entry>();
   readonly #outlines = new Map<number, Outline | undefined>();
   readonly #pieces = new Map<number, Pieces | 'loading' | 'missing'>();
+  readonly #wholes = new Map<number, Pixels | 'loading' | 'missing'>();
   /** The atlases in memory. Those that are missing stay here. */
   readonly #atlases = new Map<number, Atlas>();
   /** The atlases whose colours are known. */
@@ -164,7 +165,7 @@ export class Art {
 
   /** Whether a face may still arrive. */
   loading(face: number): boolean {
-    return this.#sprites.get(face) === 'loading';
+    return this.#sprites.get(face) === 'loading' || this.#wholes.get(face) === 'loading';
   }
 
   /** There may be room again for what had none. */
@@ -245,6 +246,26 @@ export class Art {
       if (error instanceof NoRoom) this.#late.add(() => this.#outlines.delete(face));
       else console.warn(`no outline for ${entry.name}:`, error);
     });
+    return undefined;
+  }
+
+  /** The picture of a floor of one tile made to fill that exactly; undefined until it is there, or if it has another size. */
+  whole(face: number): Pixels | undefined {
+    const known = this.#wholes.get(face);
+    const entry = this.#faces[face];
+    const sprite = this.#sprites.get(face);
+    if (known || !entry || typeof sprite !== 'object' || !isWhole(sprite.frame)) return typeof known === 'object' ? known : undefined;
+    this.#wholes.set(face, 'loading');
+    this.pending += 1;
+    this.#file(face, entry).then((pixels) => { this.#wholes.set(face, whole(pixels)); })
+      .catch((error: unknown) => {
+        this.#wholes.set(face, 'missing');
+        console.warn(`${entry.name} stays as it is:`, error);
+      })
+      .finally(() => {
+        this.pending -= 1;
+        this.#ready();
+      });
     return undefined;
   }
 

@@ -40,6 +40,8 @@ npm run dev -- --host 127.0.0.1
 Walls and roofs are drawn as shapes once `npm run fetch-materials` has put
 the pictures of stone, wood and roofs, and the table that says where they go, into
 `web/public/materials/`, which is not in Git. Without it they are the server's pictures.
+The same command brings the pictures of grass, paving, sand and other ground, and of what grows on it.
+They replace the old floors and their edges; a floor that the list does not know keeps its picture.
 
 For music, run `npm run fetch-music` once in `web/`. It downloads 410 MB and keeps
 the tracks whose licences are cleared, which are never committed.
