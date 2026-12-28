@@ -35,8 +35,8 @@ export interface Dialogue {
   readonly icon?: string;
   readonly face?: number;
   readonly animation?: { readonly number: number; readonly facing?: number };
-  /** Who speaks. Where there is a figure of them, it shows over that picture. */
-  readonly who?: Somebody;
+  /** Who speaks, by the server's number for them. Where there is a figure of them, it shows over that picture. */
+  readonly who?: Somebody & { readonly id: number };
   readonly input?: { readonly text: string; readonly prefix: string; readonly raw: boolean; readonly empty: boolean };
   /** Items that the text shows, by their numbers. */
   readonly objects?: ReadonlyMap<number, Item>;

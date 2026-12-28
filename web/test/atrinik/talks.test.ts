@@ -16,7 +16,7 @@ function start(...beings: Being[]) {
   const talks = new Talks({
     now: () => around.now, own: 1, get spot() { return around.spot; }, get: (id) => people.get(id), all: () => people.values(), sees: () => !around.isBlocked,
     talk: (thing) => asked.push(['talk', thing]), answer: (speech, answer) => asked.push(['answer', speech, answer]), end: () => asked.push(['end']),
-    picture: (id) => ({ face: id, who: { name: `${id}`, animation: 'human_male' } }), face: () => 9, follow: (goal) => goals.push(goal), note: (text) => notes.push(text),
+    picture: (id) => ({ face: id, who: { id, name: `${id}`, animation: 'human_male' } }), face: () => 9, follow: (goal) => goals.push(goal), note: (text) => notes.push(text),
   });
   const speech = (number: number, text: string, answers: string[] = [], more: Partial<Speech> = {}) => {
     talks.speech({ number, thing: 5, title: 'Melanye', showsPlayer: false, parts: [{ kind: Kind.UNSPECIFIED, text, color: '' }], answers: answers.map((one, index) => ({ number: index + 1, text: one })), asksForWords: false, ...more } as Speech);
@@ -183,7 +183,7 @@ test('an answer that takes the player away says more there, with their own pictu
   assert.deepEqual([text(), talks.dialogue.value!.face], ['Here we are', 1]);
   speech(3, 'I think', [], { showsPlayer: true });
   assert.equal(talks.dialogue.value!.face, 1);
-  assert.equal(talks.dialogue.value!.who?.name, '1');
+  assert.equal(talks.dialogue.value!.who?.id, 1);
 });
 
 test('items and what was learned show in their place, and unknown kinds as text and item', () => {

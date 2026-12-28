@@ -4,10 +4,12 @@ import type { TilewrightRenderer } from '@seraphinastudios/tilewright-render';
 import type { Model } from '../src/play/dyeing.ts';
 import { readChoices } from '../src/assets/choices.ts';
 import type { Figures } from '../src/assets/figures.ts';
-import { partsOf } from '../src/assets/looks.ts';
+import { partsOf, type Gear } from '../src/assets/looks.ts';
 import { Poses, Studio } from '../src/posing.ts';
-import { bodiesOf, BODY_FILES, CHOICES_FILE, FILES, PARTS, SHEET, YOUNG } from './fake-figures.ts';
+import { until } from './until.ts';
+import { bodiesOf, BODY_FILES, CHOICES_FILE, fakeFigures, FILES, SHEET, YOUNG } from './fake-figures.ts';
 
+const PLATES: Gear = { parts: partsOf(FILES.looks!, 'body', 'plate_mail.1'), conditions: [] };
 const INGO: Model = { body: 'man', name: 'Ingo', gear: { parts: [], conditions: [] }, shoots: false };
 
 /** A studio in a page that draws a frame every millisecond. */
@@ -35,10 +37,7 @@ function studio(t: TestContext) {
   };
   put('requestAnimationFrame', (draw: () => void) => { renderer.frames += 1; return setTimeout(draw, 1); });
   put('cancelAnimationFrame', (frame: ReturnType<typeof setTimeout>) => clearTimeout(frame));
-  put('fetch', async (address: string) => {
-    const part = PARTS.get(address.split('/').at(-1)!);
-    return new Response(part ? JSON.stringify(part) : SHEET);
-  });
+  put('fetch', async () => new Response(SHEET));
   put('ImageData', class { });
   let arrives = Promise.resolve();
   const one = new Studio({ ready: () => told.push('ready'), failed: () => told.push('failed') }, async () => { await arrives; if (renderer.fails) throw new Error('no WebGL'); return made as unknown as TilewrightRenderer; });
@@ -251,21 +250,31 @@ test('somebody who cannot be drawn is tried again once something has changed', a
   assert.equal(rules.drawn, 1);
 });
 
-test('somebody of the world is drawn as there: with what they wear and their own look, and not at all without a figure', async (t) => {
-  const { one, painted, canvas, until } = studio(t);
-  await one.open(YOUNG);
-  one.pose(canvas, INGO, 4);
-  await until('a model', () => painted.times === 1);
-  const { layers } = painted;
-  one.pose(canvas, { name: 'Ingo', animation: 'human_male' }, 4);
-  await until('the same man', () => painted.times === 2);
-  assert.equal(painted.layers, layers);
-  one.pose(canvas, { name: 'Ingo', animation: 'human_male', gear: { parts: partsOf(FILES.looks!, 'body', 'plate_mail.1'), conditions: [] } }, 4);
-  await until('with a coat of plates', () => painted.times === 3);
-  assert.ok(painted.layers > layers);
-  one.pose(canvas, { name: 'Ingo', animation: 'guard' }, 4);
-  one.pose(canvas, { name: 'Roy', animation: 'childm2' }, 4);
-  await until('a child', () => painted.times === 4);
-  await new Promise((done) => setTimeout(done, 50));
-  assert.equal(painted.times, 4, 'a guard has no figure');
+test('somebody of the world looks as there: by name, choices, gear or their own fixed look; without a figure they wait for nothing', async (t) => {
+  const { figures } = fakeFigures(undefined, { ...YOUNG, choices: readChoices(CHOICES_FILE, FILES.bodies.names) });
+  t.after(() => figures.destroy());
+  const wear = t.mock.method(figures, 'wear');
+  const renderer = { width: 80, height: 104 } as TilewrightRenderer;
+  const looks = (who: Parameters<Poses['add']>[1]) => {
+    const poses = new Poses();
+    poses.add({} as HTMLCanvasElement, who, 4);
+    const before = wear.mock.callCount();
+    poses.draw(renderer, figures, {} as HTMLCanvasElement);
+    assert.ok(wear.mock.callCount() > before || poses.isDone(figures), 'nobody waits for a figure that there is not');
+    return wear.mock.callCount() > before ? wear.mock.calls.at(-1)!.arguments[1] : undefined;
+  };
+  const ingo = { name: 'Ingo', animation: 'human_male' };
+  // Its places are known once the file of the body is there.
+  looks(ingo);
+  await until(() => figures.dressed('fine', figures.look('man', 'Ingo'), PLATES, false) !== figures.look('man', 'Ingo'), 'the places of the body');
+  assert.equal(looks(ingo), figures.look('man', 'Ingo'));
+  assert.notDeepEqual(looks(ingo), looks({ ...ingo, name: 'Ada' }));
+  const chosen = { people: 1, pairs: [1, 2, 2, 2] };
+  assert.equal(looks({ ...ingo, gear: { parts: [], conditions: [], chosen } }), figures.look('woman', 'Ingo', chosen));
+  assert.notEqual(figures.look('woman', 'Ingo', chosen), figures.look('woman', 'Ingo'));
+  assert.equal(looks({ ...ingo, gear: PLATES }), figures.dressed('fine', figures.look('man', 'Ingo'), PLATES, false));
+  const dressed = t.mock.method(figures, 'dressed');
+  assert.equal(looks({ name: 'Roy', animation: 'childm2', gear: PLATES }), figures.fixed('childm2'));
+  assert.equal(dressed.mock.callCount(), 0, 'gear never shows on a fixed look');
+  assert.equal(looks({ name: 'Ingo', animation: 'guard' }), undefined);
 });

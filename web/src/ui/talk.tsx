@@ -70,11 +70,13 @@ function Conversation({ play, library, context, dialogue }: { play: Having<'talk
   const face = icon !== undefined ? library?.number(icon) : animation ? library?.still(animation.number, animation.facing) : dialogue.face;
   const inside: RichContext = { ...context, object: (id) => dialogue.objects?.get(id)?.face || context.object?.(id) };
   const { waits, refused } = play.talk;
+  // Only then the figures are known, and somebody may have begun to speak before.
+  void play.loading.value;
   const picture = face !== undefined && <Icon library={library} face={face} size={48} />;
   return (
     <section class="window dialogue" aria-label={title || 'Conversation'}>
       <header>
-        {who && play.view?.knows?.(who) ? <Speaker key={`${who.name} ${who.animation}`} view={play.view} who={who}>{picture}</Speaker> : picture}
+        {who && play.view?.knows?.(who) ? <Speaker key={who.id} view={play.view} who={who}>{picture}</Speaker> : picture}
         <h2>{title}</h2>
         <button class="close" aria-label="End the conversation" onClick={() => play.talk.close()}>×</button>
       </header>
