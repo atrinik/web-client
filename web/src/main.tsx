@@ -70,6 +70,7 @@ const surroundings: Surroundings = {
       filled: () => (play.map.value = play.world.state),
       zoomed: (zoom) => change({ zoom: zoom as Settings['zoom'] }),
       failed,
+      renewing: (isDark) => (play.loading.value = isDark ? 'Loading the pictures again…' : ''),
       framed: (frame) => slow.frame(frame),
       struck: (flash) => sounds.thunder(flash),
       drawn: () => { if (game.smooth) jagged.value = !game.renderer!.smoothEdges; },
