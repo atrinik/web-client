@@ -13,21 +13,27 @@ const THICK = 3;
  * What people walk on, in two parts. The one on its tile is ground, so that it bends with that and nobody's feet end at it.
  * What reaches over the edges, such as a rail, stands.
  */
-export interface Laid { readonly ground: GroundPictureInput; readonly above?: Sprite }
+export interface Laid { /** For tiles whose x and y make an even number, and for the others. */ readonly grounds: readonly [even: GroundPictureInput, odd: GroundPictureInput]; readonly above?: Sprite }
 
 /** How far a point is from the middle of its tile: 1 on the edges. */
 const from = (right: number, down: number, detail: number) => (Math.abs(right) / TILE_WIDTH + Math.abs(down) / TILE_HEIGHT) * 2 / detail;
 
-/** The part on the tile, twice: in a picture that is as large as one tile and goes on at its edges, every tile begins at a corner or in the middle. */
-export function groundOf({ width, rgba }: Pixels, [left, top, wide, high, footX, footY]: Cutting, detail: 1 | 2): Pixels {
+/**
+ * The part on the tile. A picture that is as large as one tile and goes on at its edges holds two: those of the tiles whose x and y make an even number
+ * have their middle at its sides, all others at its top and bottom. Each kind of tile has a picture of its own. With both in one, dots of the back of
+ * planks would show at their front, as the renderer may take the pixel beside an edge. For that, the pixels at the edges are there once more beyond them.
+ */
+export function groundOf({ width, rgba }: Pixels, [left, top, wide, high, footX, footY]: Cutting, detail: 1 | 2, isOdd: boolean): Pixels {
   const all = { width: TILE_WIDTH * detail, height: TILE_HEIGHT * detail, rgba: new Uint8ClampedArray(TILE_WIDTH * TILE_HEIGHT * detail * detail * 4) };
   const [half, low] = [all.width / 2, all.height / 2];
   for (let y = 0; y < all.height; y += 1) for (let x = 0; x < all.width; x += 1) {
-    // From the middle of the tile that it is on. There is one at each side, and one above and below.
-    let [right, down] = [x < half ? x : x - all.width, y - low];
+    // From the middle.
+    let right = isOdd ? x - half : x < half ? x : x - all.width;
+    let down = isOdd ? (y < low ? y : y - all.height) : y - low;
     if (from(right + 0.5, down + 0.5, detail) > 1) {
-      right = x - half;
-      down = y < low ? y : y - all.height;
+      if (down !== 0 && down !== -1) down -= down < 0 ? -1 : 1;
+      else right -= right < 0 ? -1 : 1;
+      if (from(right + 0.5, down + 0.5, detail) > 1) continue;
     }
     const [column, row] = [footX + right, footY + down];
     if (column < 0 || row < 0 || column >= wide || row >= high) continue;
@@ -62,13 +68,14 @@ export function lay(sheet: Pixels, cuttings: readonly Cutting[], detail: 1 | 2, 
   const shelf = new Shelf(WIDTH, upload, Infinity);
   const places = cuttings.map((cutting) => {
     const above = aboveOf(sheet, cutting, detail);
-    return { ground: shelf.add(groundOf(sheet, cutting, detail)), above: above && shelf.add(above), foot: [cutting[4], cutting[5]] as const };
+    return { grounds: [false, true].map((isOdd) => shelf.add(groundOf(sheet, cutting, detail, isOdd))), above: above && shelf.add(above), foot: [cutting[4], cutting[5]] as const };
   });
   shelf.renew();
   const { texture } = shelf;
   const frame = ({ x, y, width, height }: { x: number; y: number; width: number; height: number }) => ({ x, y, width, height });
-  return places.map(({ ground, above, foot }) => ({
-    ground: { texture, frame: frame(ground), tile: [TILE_WIDTH * detail, TILE_HEIGHT * detail] },
+  const ground = (place: Parameters<typeof frame>[0]): GroundPictureInput => ({ texture, frame: frame(place), tile: [TILE_WIDTH * detail, TILE_HEIGHT * detail] });
+  return places.map(({ grounds: [even, odd], above, foot }) => ({
+    grounds: [ground(even!), ground(odd!)],
     ...(above && { above: { texture, frame: frame(above), fine: { detail, foot } } }),
   }));
 }

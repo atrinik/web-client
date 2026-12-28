@@ -8,6 +8,8 @@ import type { Instead, Kind, Objects } from '../world/objects.ts';
 const [FIRST, LINES, PARTS] = [750_000, 751_000, 752_000] as const;
 /** The pictures of ground of what lies begin here. The world has 65,536, and `Soils` counts from 1. */
 const GROUND = 60_000;
+/** About as long as one picture of the world shows. */
+const PAUSE_MS = 16;
 
 export interface SheetSource {
   load(file: string): Promise<Pixels>;
@@ -24,8 +26,8 @@ export class Sheets {
   readonly #sheets = new Map<number, Sheet | 'loading' | 'missing'>();
   readonly #sprites = new Map<string, Sprite>();
   readonly #outlines = new Map<string, Outline>();
-  /** What lies, by its kind, version and detail: the number of its picture of ground, and what of it stands. */
-  readonly #laid = new Map<string, { readonly picture: number; readonly above?: Sprite | undefined }>();
+  /** What lies, by its kind, version and detail: its pictures of ground for even tiles and for odd ones, as `Laid` has them, and what of it stands. */
+  readonly #laid = new Map<string, { readonly pictures: readonly [even: number, odd: number]; readonly above?: Sprite | undefined }>();
   /** How many sheets are on their way. */
   pending = 0;
 
@@ -55,7 +57,7 @@ export class Sheets {
   }
 
   /** How something shows that people walk on, once its sheet is there. */
-  laid(kind: Kind, variant: number, detail: number): { readonly picture: number; readonly above?: Sprite | undefined } | undefined { return this.#laid.get(`${kind.name} ${variant} ${detail}`); }
+  laid(kind: Kind, variant: number, detail: number): { readonly pictures: readonly [even: number, odd: number]; readonly above?: Sprite | undefined } | undefined { return this.#laid.get(`${kind.name} ${variant} ${detail}`); }
 
   /** The outline of the smaller size, whose pixels are as large as the world's. */
   outline(kind: Kind, variant: number): Outline | undefined {
@@ -82,16 +84,19 @@ export class Sheets {
     if (known) return known;
     this.#sheets.set(number, 'loading');
     this.pending += 1;
-    Promise.all(this.list.sheets[number]!.map((file) => this.#source.load(file))).then(([full, half]) => {
+    Promise.all(this.list.sheets[number]!.map((file) => this.#source.load(file))).then(async ([full, half]) => {
       const lying = this.list.lying(number);
-      ([[full!, 2], [half!, 1]] as const).forEach(([pixels, detail], size) => {
+      for (const [size, [pixels, detail]] of ([[full!, 2], [half!, 1]] as const).entries()) {
+        // One after the other, so that the world can be drawn in between.
+        if (size > 0 && lying.length > 0) await new Promise((done) => { setTimeout(done, PAUSE_MS); });
         const cuttings = lying.map(([kind, variant]) => kind.variants[variant]![size]!);
-        lay(pixels, cuttings, detail, (all) => this.#source.upload(PARTS + 2 * number + size, all)).forEach(({ ground, above }, at) => {
-          const [picture, [kind, variant]] = [GROUND + this.#laid.size, lying[at]!];
-          this.#source.set(picture, ground);
-          this.#laid.set(`${kind.name} ${variant} ${detail}`, { picture, above });
+        lay(pixels, cuttings, detail, (all) => this.#source.upload(PARTS + 2 * number + size, all)).forEach(({ grounds: [even, odd], above }, at) => {
+          const [first, [kind, variant]] = [GROUND + 2 * this.#laid.size, lying[at]!];
+          this.#source.set(first, even);
+          this.#source.set(first + 1, odd);
+          this.#laid.set(`${kind.name} ${variant} ${detail}`, { pictures: [first, first + 1], above });
         });
-      });
+      }
       this.#sheets.set(number, { full: this.#source.upload(FIRST + 2 * number, full!), half: this.#source.upload(FIRST + 2 * number + 1, half!), pixels: half! });
     }).catch((error: unknown) => {
       this.#sheets.set(number, 'missing');

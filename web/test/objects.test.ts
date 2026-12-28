@@ -34,7 +34,8 @@ const face = (name: string): number => {
   return NAMES.indexOf(name);
 };
 const [FLOOR, ITEM, WALL, LIVING, EFFECT] = [0, 2, 4, 5, 6];
-const settle = () => new Promise<void>((done) => { setTimeout(done); });
+/** Until all sheets that were asked for are there. */
+const settle = async (sheets: Sheets) => { do await new Promise((done) => { setTimeout(done); }); while (sheets.pending > 0); };
 
 type Put = readonly [layer: number, name: string, more?: Partial<MapObject>];
 /** A scene of 5 by 5 tiles with the things given, and the player at its middle. */
@@ -89,7 +90,7 @@ function start({ missing = (_: string): boolean => false, animations = [] as Ani
   /** Shows things once their pictures are there. */
   const settled = async (...given: Parameters<typeof show>) => {
     show(...given);
-    await settle();
+    await settle(sheets);
     scene.refresh(0);
     scene.frame(0);
     world.submit();
@@ -161,7 +162,7 @@ test('something keeps its old picture on the ground too if only that for a table
   const sheets = new Sheets(list, { load: async (file) => { if (file === FILE(3)) throw new Error('gone'); return { width: 480, height: 60, rgba: new Uint8ClampedArray(480 * 60 * 4) }; }, upload: (id) => ({ id }) as never, set: () => {} }, () => {});
   assert.ok(sheets.instead('candle.101'));
   sheets.rest();
-  await settle();
+  await settle(sheets);
   assert.equal(sheets.instead('candle.101'), undefined);
 });
 
@@ -200,14 +201,23 @@ test('what stands on a new table comes down with its top, and what hangs on the 
 /** A sheet with one picture of 60 by 50 pixels whose foot is at 30, 30: planks all over it, and so more than a tile. */
 const PLANKS = { width: 60, height: 50, rgba: new Uint8ClampedArray(60 * 50 * 4).map((_, at) => [Math.floor(at / 4) % 60, Math.floor(at / 240), 7, 255][at % 4]!) };
 
-test('what lies is cut into its tile, which every tile shows whole, and what reaches over it', () => {
+test('what lies is cut into its tile, for even and for odd tiles, and what reaches over it', () => {
   const cutting = [0, 0, 60, 50, 30, 30] as const;
-  const [ground, above] = [groundOf(PLANKS, cutting, 1), aboveOf(PLANKS, cutting, 1)!];
+  const [even, odd, above] = [groundOf(PLANKS, cutting, 1, false), groundOf(PLANKS, cutting, 1, true), aboveOf(PLANKS, cutting, 1)!];
   const pixel = ({ width, rgba }: Pixels, x: number, y: number) => [...rgba.slice((y * width + x) * 4, (y * width + x) * 4 + 2)];
-  assert.deepEqual([ground.width, ground.height], [48, 24]);
-  // The middle of a tile that begins at the corner of the picture, and that of one that begins in its middle.
-  assert.deepEqual([pixel(ground, 0, 12), pixel(ground, 47, 11), pixel(ground, 24, 0), pixel(ground, 23, 23)], [[30, 30], [29, 29], [30, 30], [29, 29]]);
-  assert.deepEqual([pixel(ground, 0, 0), pixel(ground, 22, 12)], [[30, 18], [52, 30]], 'the corners of the tile');
+  assert.deepEqual([even.width, even.height], [48, 24]);
+  // The middles: at the sides of the picture for tiles that begin at its corner, at its top and bottom for the others.
+  assert.deepEqual([pixel(even, 0, 12), pixel(even, 47, 11), pixel(odd, 24, 0), pixel(odd, 23, 23)], [[30, 30], [29, 29], [30, 30], [29, 29]]);
+  assert.deepEqual([pixel(even, 0, 0), pixel(odd, 22, 12)], [[30, 18], [28, 19]], 'the corners of the tile');
+  // A pixel of the tile beside it has what is at the edge, not what is at the other end of the tile. All others are empty.
+  assert.deepEqual([pixel(even, 1, 0), pixel(even, 2, 0), pixel(even, 24, 4)], [[31, 19], [32, 19], [0, 0]]);
+  for (const [picture, isOdd] of [[even, false], [odd, true]] as const) {
+    const own = (x: number, y: number) => { const [right, down] = isOdd ? [x % 48 - 23.5, (y + 12) % 24 - 11.5] : [(x + 24) % 48 - 23.5, y % 24 - 11.5]; return Math.abs(right) / 24 + Math.abs(down) / 12 < 1; };
+    for (let y = 0; y < 24; y += 1) for (let x = 0; x < 48; x += 1) {
+      const [is, near] = [picture.rgba[(y * 48 + x) * 4 + 3] === 255, own(x, y) || own(x + 47, y) || own(x + 1, y) || own(x, y + 23) || own(x, y + 1)];
+      assert.equal(is, near, `${isOdd} ${x} ${y}`);
+    }
+  }
   const opaque = (x: number, y: number) => above.rgba[(y * 60 + x) * 4 + 3] === 255;
   assert.deepEqual([opaque(30, 30), opaque(40, 33), opaque(30, 5), opaque(5, 27), opaque(30, 42), opaque(30, 47)], [false, false, true, true, false, true], 'without the front of the planks');
   // No pixel is lost between the two.
@@ -244,6 +254,25 @@ test('a hole goes at once with the floor that it lies in, and is there at once w
   show({ '1,1': [planks] }, {}, {}, false);
   const parts = [...world.objects.values()].filter((each) => scene.find(each['id'] as number)?.object.face === face('bridge.101'));
   assert.deepEqual(parts.map(({ alpha }) => alpha), [undefined, undefined]);
+});
+
+test('a tile takes the picture for its place', async () => {
+  const { settled, world, pictures } = start();
+  await settled(Object.fromEntries(['1,1', '2,0', '1,2', '2,1'].map((at) => [at, [[ITEM, 'hole.101']]])));
+  const at = (x: number, y: number) => ([...world.objects.values()] as any[]).find(({ rank, tile }) => rank === 1 && tile[0] === x && tile[1] === y).picture;
+  assert.deepEqual([at(2, 0), at(2, 1), at(1, 2)], [at(1, 1), at(1, 1) + 1, at(1, 1) + 1]);
+  assert.notDeepEqual(pictures.get(at(1, 1))!.frame, pictures.get(at(1, 2))!.frame);
+});
+
+test('planks that come down to their floor are not there twice', async () => {
+  const { settled, show, scene, world } = start();
+  const parts = () => [...world.objects.values()].filter((each) => scene.find(each['id'] as number)?.object.face === face('bridge.101'));
+  await settled({ '1,1': [[ITEM, 'bridge.101', { height: 20 }]] });
+  const whole = parts();
+  assert.deepEqual(whole.map((each) => each['anchor']), ['standing']);
+  show({ '1,1': [[ITEM, 'bridge.101']] }, {}, {}, false);
+  assert.equal(parts().length, 2);
+  assert.ok(!world.objects.has(whole[0]!['id'] as number));
 });
 
 test('what cannot be clicked cannot be clicked in either part', async () => {

@@ -555,7 +555,7 @@ export class Scene implements Drawn {
       get up() { return scene.#state ? scene.#height(scene.#state.player.level, scene.#state.player.x, scene.#state.player.y) + scene.#state.player.level * STOREY : 0; },
       isEmpty: (object) => this.#isEmpty(object), floor: (level, surface, key) => this.#floor(level, surface, key),
       isReplaced: (face) => this.#sheets?.instead(this.#art.name(face)) !== undefined,
-      isLaid: (object) => this.#sheets?.instead(this.#name(object))?.kind.lies === true,
+      isLaid: (object) => !object.align && !object.off && !object.zoom && this.#sheets?.instead(this.#name(object))?.kind.lies === true,
     });
   }
   /** Makes what the new ground needs for the first picture, before anybody sees one. */
@@ -1534,7 +1534,10 @@ export class Scene implements Drawn {
     }
     const drawn = whole && !living && !object.double ? this.#cut(whole, level, x, y, renewed !== undefined) : whole;
     if (whole && !drawn) return;
-    if (drawn) this.#fades.put(who ?? '', drawn, lain ? 1 : this.#shows(level, key, tile!, object, who, known !== undefined || atOnce, lost), now);
+    if (drawn) {
+      const part = this.#shows(level, key, tile!, object, who, known !== undefined || atOnce, lost);
+      this.#fades.put(who ?? '', drawn, lain ? 1 : part, now);
+    }
     // Faces can have neither several pictures nor another size.
     if (drawn && (object.door ? isShut(this.#name(object)) : kind === LayerKind.EFFECT) && drawn.anchor === 'standing' && drawn.frame && !footprint && !object.double && !object.off && !renewed?.lies
       && !((drawn.scale && !renewed) || drawn.rotation || drawn.glow || drawn.showThrough || drawn.emissive || drawn.overhead)) this.#hung.set(id, { input: drawn, text: '' });
@@ -1573,7 +1576,7 @@ export class Scene implements Drawn {
     const parts = this.#sheets!.laid(kind, variant, this.#mason.materials?.fine ? 2 : 1);
     if (!parts || this.#floor(level, surface, tileKey(...tile as [number, number])) === undefined) return undefined;
     const [both, { above }] = [{ level, surface, tile, ...(alpha !== undefined && { alpha }), ...(emissive && { emissive }), ...(pickable === false && { pickable }) }, parts];
-    const ground: WorldObjectInput = { ...both, id, anchor: 'ground', picture: parts.picture, rank: LayerKind.FLOOR_MASK, subLayer: subLayer + (rank === LayerKind.FLOOR ? 0 : 1) };
+    const ground: WorldObjectInput = { ...both, id, anchor: 'ground', picture: parts.pictures[Math.abs(tile[0]! + tile[1]!) % 2]!, rank: LayerKind.FLOOR_MASK, subLayer: subLayer + (rank === LayerKind.FLOOR ? 0 : 1) };
     return above ? [ground, { ...rest, ...both, id: this.#next++, rank: rank!, subLayer, texture: above.texture, frame: above.frame }] : [ground];
   }
 
