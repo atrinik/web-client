@@ -350,3 +350,17 @@ test('a tile that is no longer water keeps the floor that the scene has given it
   it.mark(0, tiles, [key]);
   assert.equal(world.objects.get(key + 1)!['picture'], 77);
 });
+
+test('water above a new floor is of its own kind, whatever was there before', async () => {
+  const { it, world, tiles, draw, pass, faceOf } = await map(SEA);
+  const key = tileKey(1, 2);
+  const put = async (floors: Record<number, string>) => {
+    tiles.set(key, { ...tiles.get(key)!, local: [0, 0], objects: new Map(Object.entries(floors).map(([layer, each]) => [Number(layer), { layer: Number(layer), face: faceOf(each), flags: 0 }])) });
+    draw([key]);
+    it.mark(0, tiles, [key]);
+    await pass();
+  };
+  await put({ 7: 'd' });
+  await put({ 0: 's', 7: '~' });
+  assert.equal(world.objects.get(key + 1 + 1e8)!['water'], MOVES.lively);
+});

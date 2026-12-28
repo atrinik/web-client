@@ -87,10 +87,10 @@ export class Tides {
     const cell = its?.cells.get(key);
     const known = its?.shown.get(key);
     const surface = Math.floor(object.layer / SUB_LAYERS);
-    // Only the lowest water of a tile has a shore. A new tile is drawn before it is looked at, with that one first.
-    if ((cell?.is === 'water' ? cell.surface : known?.surface ?? surface) !== surface) return { picture: this.#waters.open(kind, 3), water: MOVES[kind] };
+    // Only the lowest water of a tile has a shore. A new tile is drawn before it is looked at, with that one first, and one of another kind is new.
+    if ((cell?.is === 'water' ? cell.surface : known?.surface ?? surface) !== surface || (known && known.kind !== kind)) return { picture: this.#waters.open(kind, 3), water: MOVES[kind] };
     const { picture } = known ?? this.#show(level, key, { picture: this.#waters.open(kind, 3), kind, surface, apart: STILL });
-    return { picture, water: STILLER[known?.kind ?? kind][known?.apart ?? STILL]! };
+    return { picture, water: STILLER[kind][known?.apart ?? STILL]! };
   }
 
   /** Whether there is water at the ground of a tile. */
