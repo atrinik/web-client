@@ -178,7 +178,11 @@ export class Turf {
         const work = this.#work(tile);
         if (work === NOTHING && !before) return;
         const height = this.#site.floor(level, work.surface, key);
-        if (!shows(key, height)) return;
+        if (!shows(key, height)) {
+          if (before) this.#take(before.ids);
+          held.delete(key);
+          return;
+        }
         // Often a tile is only looked at again.
         const around = AROUND.map(([dx, dy]) => tiles.get(tileKey(tileX(key) + dx, tileY(key) + dy)));
         if (before && isSame(before) && before.height === height && AROUND.every((_, at) => before.around.length > 0 && before.around[at] === around[at])) return;

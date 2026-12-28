@@ -182,6 +182,26 @@ test('the other size shows until the wanted one is there, and where that is miss
   assert.deepEqual(shown.get(lawn).tile, [96, 48]);
 });
 
+test('after a change of the zoom, what is painted shows until the other size is', async () => {
+  const { soils, shown } = store();
+  const [meadow, edge] = [soils.floor(soils.land.floor('meadow.1')!), soils.edge(soils.land.floor('lawn.1')!, 3, 0, 0)];
+  const paint = async () => {
+    for (let at = 0; at < 4 || soils.pending > 0; at += 1) {
+      await settle();
+      soils.frame();
+    }
+  };
+  await paint();
+  const before = [shown.get(meadow), shown.get(edge)];
+  assert.deepEqual(before.map(({ tile, frame }) => [tile[0], frame.width]), [[96, 768], [96, 96]]);
+  soils.fine = false;
+  soils.frame(-1);
+  await settle();
+  assert.deepEqual([shown.get(meadow).frame, shown.get(edge).frame], before.map(({ frame }) => frame));
+  await paint();
+  assert.deepEqual([shown.get(meadow), shown.get(edge)].map(({ tile, frame }) => [tile[0], frame.width]), [[48, 384], [48, 48]]);
+});
+
 test('files that nobody needs yet are brought, and asked for again if that failed', async () => {
   const gone = [file(5)];
   const { soils, asked } = store(gone);
@@ -375,6 +395,14 @@ test('from a hill, what is on lower ground behind it is drawn too', async () => 
   };
   assert.deepEqual(await seen(0), [0, 1]);
   assert.deepEqual(await seen(120), [1, 0]);
+});
+
+test('a tile that is no longer on the screen after its floor has gone keeps nothing', async () => {
+  const lawn = tile(object(FLOOR, face('lawn.1'), { height: 120 }));
+  const { on, draw } = await turf({ '5,5': tile(object(FLOOR, face('street.1'), { height: 120 }), object(FLOOR_MASK, face('grassd_m1.101'))), '5,4': lawn }, true, 120);
+  assert.equal(on(5, 5).length, 1);
+  draw({ '5,5': tile() });
+  assert.deepEqual(on(5, 5), []);
 });
 
 test('the ground below an old floor goes once its picture fills the tile', async () => {
