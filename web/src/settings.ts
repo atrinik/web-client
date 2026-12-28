@@ -13,7 +13,7 @@ export interface Settings {
   readonly drawing: 'auto' | 'webgpu' | 'webgl2';
   /** Whether walls, roofs and other shapes are drawn without steps at their edges, where the browser can. */
   readonly smooth: boolean;
-  /** Moving effects for spells, hits and conditions: all, fewer sparks, without motion, or the old pictures. */
+  /** Moving effects for spells, hits and conditions: all, fewer sparks, or without motion. */
   readonly effects: Amount;
   /** Rain, snow, fog and flashes, where the server tells the weather: as the effects, all, less and without flashes, or none. */
   readonly weather: 'auto' | Share;
@@ -56,7 +56,8 @@ export function parseSettings(stored: string | null): Settings {
     textSize: one(data.textSize, ['small', 'medium', 'large'], DEFAULTS.textSize),
     drawing: one(data.drawing, ['auto', 'webgpu', 'webgl2'], DEFAULTS.drawing),
     smooth: one(data.smooth, [true, false], DEFAULTS.smooth),
-    effects: one(data.effects, ['all', 'few', 'still', 'off'], DEFAULTS.effects),
+    // There was an "off" once. Whoever chose it wants no motion.
+    effects: data.effects === 'off' ? 'still' : one(data.effects, ['all', 'few', 'still'], DEFAULTS.effects),
     weather: one(data.weather, ['auto', 'all', 'calm', 'off'], DEFAULTS.weather),
     reconnect: one(data.reconnect, [true, false], DEFAULTS.reconnect),
     music: one(data.music, [true, false], DEFAULTS.music),

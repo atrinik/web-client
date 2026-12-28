@@ -5,6 +5,8 @@ import { TILE_HEIGHT } from '../world/grid.ts';
 import { Bodies } from './bodies.ts';
 import { readBuilds, type Build, type Sits } from './builds.ts';
 import { bodyFor, chosenLook, ownPieces, readChoices, type Choices, type Chosen } from './choices.ts';
+import { readCreatures, type Creatures } from './creatures.ts';
+import { readAdults, type Adult } from './adults.ts';
 import { readFixed, type Fixed } from './fixed.ts';
 import { piecesOf, readLooks, type Gear, type Looks } from './looks.ts';
 
@@ -83,6 +85,8 @@ export interface FigureFiles {
   readonly choices?: Choices;
   /** Those who always look the same, by their animations. */
   readonly fixed?: ReadonlyMap<string, Fixed>;
+  /** Grown people of the world, who are dressed like players, by their animations. */
+  readonly adults?: ReadonlyMap<string, Adult>;
   /** Loads the file for a body that sits. Nobody asks before somebody does. */
   readonly sitting?: (size: Size, body: Body) => Promise<unknown>;
   /** Where the pictures are. */
@@ -101,13 +105,16 @@ export async function figureFiles(page: string, limit = FILES_MS): Promise<Figur
   // Without this list people only wear their plain clothes.
   const wearing = load('looks').then(readLooks).catch((error: unknown) => void console.warn('nobody shows what they wear:', error));
   const listed = load('choices').catch((error: unknown) => void console.warn('nobody shows a chosen look:', error));
+  const wild = load('creatures').catch((error: unknown) => void console.warn('no creatures in new pictures:', error));
   const told = load('people').catch((error: unknown) => void console.warn('no children in new pictures:', error));
   try {
-    const [outfits, builds] = await Promise.all([load('outfits') as Promise<Outfits>, load('bodies').then(readBuilds)]);
+    const [outfits, people] = await Promise.all([load('outfits') as Promise<Outfits>, load('bodies').then(readBuilds)]);
     if (outfits.version !== 1) throw new Error(`outfits of version ${outfits.version}`);
     // Nobody can have a body without clothes for it, or one of an unknown height.
-    const names = [...new Set([...Object.keys(outfits.outfits), ...Object.keys(outfits.bodies ?? {})])].filter((body) => NAME.test(body) && builds.has(body) && clothesFor(outfits, body).length > 0);
-    const fixed = fixedIn(await told, outfits, builds);
+    const names = [...new Set([...Object.keys(outfits.outfits), ...Object.keys(outfits.bodies ?? {})])].filter((body) => NAME.test(body) && people.has(body) && clothesFor(outfits, body).length > 0);
+    const creatures = creaturesIn(await wild);
+    const builds = new Map([...creatures.builds, ...people]);
+    const fixed = new Map([...creatures.looks, ...fixedIn(await told, outfits, people)]);
     const bodies = new Bodies([...new Set([...names, ...[...fixed.values()].map(({ look }) => look.body)])], async (body) => {
       const signal = AbortSignal.timeout(limit);
       const [fine, half] = await Promise.all([load(body, signal), load(`${body}.half`, signal)]);
@@ -115,7 +122,8 @@ export async function figureFiles(page: string, limit = FILES_MS): Promise<Figur
     });
     const [looks, list] = [await wearing, await listed];
     const choices = list === undefined ? undefined : choicesIn(list, names);
-    return { bodies, builds, outfits, fixed, base, ...(looks && { looks }), ...(choices && { choices }), sitting: (size, body) => load(`${body}.sit${size === 'half' ? '.half' : ''}`, AbortSignal.timeout(limit)) };
+    const adults = adultsIn(await told, names, people, looks, choices);
+    return { bodies, builds, outfits, fixed, adults, base, ...(looks && { looks }), ...(choices && { choices }), sitting: (size, body) => load(`${body}.sit${size === 'half' ? '.half' : ''}`, AbortSignal.timeout(limit)) };
   } catch (error) {
     console.warn('no new pictures of people:', error);
     return undefined;
@@ -140,6 +148,27 @@ function fixedIn(list: unknown, outfits: Outfits, builds: ReadonlyMap<Body, Buil
   }
 }
 
+function adultsIn(list: unknown, names: readonly Body[], builds: ReadonlyMap<Body, Build>, looks?: Looks, choices?: Choices): ReadonlyMap<string, Adult> {
+  try {
+    return list === undefined ? new Map() : readAdults(list, names, builds, looks, choices);
+  } catch (error) {
+    console.warn('no grown people of the world in new pictures:', error);
+    return new Map();
+  }
+}
+
+function creaturesIn(list: unknown): Creatures {
+  const none: Creatures = { builds: new Map(), looks: new Map() };
+  try {
+    if (list === undefined) return none;
+    const { builds, looks } = readCreatures(list);
+    return { builds, looks: new Map([...looks].filter(([, { look }]) => NAME.test(look.body))) };
+  } catch (error) {
+    console.warn('no creatures in new pictures:', error);
+    return none;
+  }
+}
+
 const color = (text: string): number => parseInt(text.slice(1), 16);
 
 /** The skin, hair and clothes that go with a name, and what the body has by itself, as the list of choices says. Everybody works out the same. */
@@ -157,7 +186,7 @@ export function lookOf(outfits: Outfits, body: Body, name: string, choices?: Cho
   const outfit = pick(clothesFor(outfits, body));
   return {
     body, dyes: [colours.skin],
-    parts: [...ownPieces(choices, body).map(({ shape, colour }) => ({ shape, dyes: [colours[colour]] })), ...Object.entries(outfit).map(([shape, names]) => ({ shape, dyes: names.map((each) => color(dyes[each]!)) }))],
+    parts: [...ownPieces(choices, body).map(({ shape, colours: its }) => ({ shape, dyes: its.map((each) => (typeof each === 'number' ? each : colours[each])) })), ...Object.entries(outfit).map(([shape, names]) => ({ shape, dyes: names.map((each) => color(dyes[each]!)) }))],
   };
 }
 
@@ -177,6 +206,9 @@ interface Wardrobe {
   readonly runs: boolean;
   /** There are pictures to strike. Children have none. */
   readonly fights: boolean;
+  /** There are pictures of somebody who is hit, and of somebody who dies. */
+  readonly hurts: boolean;
+  readonly falls: boolean;
   /** Nobody in the world: it asks for pictures so that their sheets are there before somebody needs them. */
   readonly first: Figure | undefined;
   /** The pictures to stand and walk are there. */
@@ -185,7 +217,9 @@ interface Wardrobe {
   ran: boolean;
   /** They cannot be loaded for now. */
   failed: boolean;
-  /** Those to run and to strike are there, too. */
+  /** What else there are pictures of that are not there yet, in the order in which they are asked for. */
+  readonly ahead: string[];
+  /** All of them are there. */
   complete: boolean;
 }
 /** A look of somebody who sits, and how many pictures each action has. */
@@ -309,6 +343,7 @@ export class Figures {
   readonly #names = new Map<string, Look>();
   readonly #choices: Choices | undefined;
   readonly #fixed: ReadonlyMap<string, Fixed>;
+  readonly #adults: ReadonlyMap<string, Adult>;
   /** The body of each animation, and what was found for each choice, so that nothing is looked up twice. */
   readonly #bodies = new Map<string, Body | undefined>();
   readonly #found = new WeakMap<Chosen, { readonly animation: string; readonly body: Body | undefined }>();
@@ -327,13 +362,14 @@ export class Figures {
   /** The pictures to stand and walk were there for the body of everybody in sight, or could not be loaded. The game waits for that before it begins, and sets this if that takes too long. */
   opened = false;
 
-  constructor(renderer: TilewrightRenderer, upload: (id: number, pixels: Pixels) => TextureHandle, { bodies, builds, outfits, base, looks, choices, fixed = new Map(), sitting }: FigureFiles, options: FigureOptions = {}) {
+  constructor(renderer: TilewrightRenderer, upload: (id: number, pixels: Pixels) => TextureHandle, { bodies, builds, outfits, base, looks, choices, fixed = new Map(), adults = new Map(), sitting }: FigureFiles, options: FigureOptions = {}) {
     [this.#files, this.#upload] = [bodies, upload];
     this.#builds = builds;
     this.#outfits = outfits;
     this.#looks = looks;
     this.#choices = choices;
     this.#fixed = fixed;
+    this.#adults = adults;
     this.#again = options.again ?? AGAIN_MS;
     this.#patience = options.patience ?? SHEET_MS;
     const fetchSheet = options.fetchSheet ?? fetchFile;
@@ -396,7 +432,7 @@ export class Figures {
   #wardrobe(size: Size, body: Body): Wardrobe {
     let wardrobe = this.#wardrobes[size].get(body);
     if (!wardrobe) {
-      wardrobe = { library: undefined, places: new Map(), runs: false, fights: false, first: undefined, stands: false, ran: false, failed: false, complete: false };
+      wardrobe = { library: undefined, places: new Map(), runs: false, fights: false, hurts: false, falls: false, first: undefined, stands: false, ran: false, failed: false, ahead: [], complete: false };
       this.#wardrobes[size].set(body, wardrobe);
       if (!this.opened) wardrobe = this.#fill(size, body, wardrobe);
     }
@@ -421,7 +457,14 @@ export class Figures {
       });
       const first = library.figure(inFile(this.#anyOf(body, this.#files.get(body)![size] as FileParts)));
       if (!first) throw new Error(`no body of a ${body}`);
-      const wardrobe: Wardrobe = { library, places: known[size].places, runs: library.actions.includes('run'), fights: library.actions.includes('strike'), first, stands: false, ran: false, failed: false, complete: false };
+      const { actions } = library;
+      const [hurts, falls] = ['hurt', 'fall'].map((action) => actions.includes(action)) as [boolean, boolean];
+      // People have the pictures of that with those of a strike, and few of them are ever seen to fall.
+      const ahead = this.isCreature(body) ? ['run', 'strike', 'hurt', 'fall'] : ['run', 'strike'];
+      const wardrobe: Wardrobe = {
+        library, places: known[size].places, runs: actions.includes('run'), fights: actions.includes('strike'), hurts, falls, first, stands: false, ran: false, failed: false,
+        ahead: ahead.filter((action) => actions.includes(action)), complete: false,
+      };
       this.#wardrobes[size].set(body, wardrobe);
       this.version += 1;
       return wardrobe;
@@ -450,12 +493,15 @@ export class Figures {
   get wears(): boolean { return this.#looks !== undefined; }
 
   #bodyOf(animation: string, chosen?: Chosen): Body | undefined {
-    const body = this.fixed(animation)?.body ?? bodyOf(animation, chosen, this.#choices);
+    const body = this.fixed(animation)?.body ?? this.dressing(animation)?.body ?? bodyOf(animation, chosen, this.#choices);
     return body !== undefined && this.#files.names.includes(body) ? body : undefined;
   }
 
   /** The look of whoever always has the same one. */
   fixed(animation: string): Look | undefined { return this.#fixed.get(animation)?.look; }
+
+  /** The body and the things of a grown person of the world, whose look follows from them as that of a player does, and not from their name. */
+  dressing(animation: string): Adult['shows'] { return this.#adults.get(animation)?.shows; }
 
   /** Somebody with this body; if the files have several, one of those that they have. */
   #anyOf(body: Body, { bodies }: FileParts): Look {
@@ -582,8 +628,11 @@ export class Figures {
   /** How far the steps of a body go, as a share of those of an adult. */
   step(body: Body): number { return this.#builds.get(body)!.step; }
 
-  /** How a body sits that somebody has. */
-  sits(body: Body): Sits { return this.#builds.get(body)!.sits; }
+  /** Whether it is the body of a creature. */
+  isCreature(body: Body): boolean { return this.#builds.get(body)?.sits === undefined; }
+
+  /** How a body sits that somebody has who does. */
+  sits(body: Body): Sits { return this.#builds.get(body)!.sits!; }
 
   /** A clear picture, as high as people of this body are above the near corner of their tile. */
   still(body: Body): Sprite {
@@ -612,6 +661,7 @@ export class Figures {
    * belong to another library, so `last` is what they sat in before, and not what they stood in.
    */
   seat(size: Size, look: Look, last?: Seated): Seated | undefined {
+    if (this.isCreature(look.body)) return undefined;
     const { stock } = this.#chair(size, look.body);
     if (!stock) {
       void this.#bring(size, look.body);
@@ -631,7 +681,7 @@ export class Figures {
   }
 
   /** Whether there may be pictures of somebody who sits, now or soon. */
-  seats(size: Size, { body }: Look): boolean { return this.#sitting !== undefined && this.#chair(size, body).missing === undefined; }
+  seats(size: Size, { body }: Look): boolean { return this.#sitting !== undefined && !this.isCreature(body) && this.#chair(size, body).missing === undefined; }
 
   async #bring(size: Size, body: Body): Promise<void> {
     const chair = this.#chair(size, body);
@@ -697,12 +747,12 @@ export class Figures {
     for (const wardrobe of all) {
       if (!wardrobe.first || wardrobe.complete || (dressing && this.opened && wardrobe.stands)) continue;
       // First what everybody needs, and then what the first run and the first strike would have to wait for.
-      const { stands, runs, ran, fights } = wardrobe;
-      const strip = wardrobe.first.strip(!this.opened || !stands ? 'idle' : runs && !ran ? 'run' : 'strike', 4);
+      const { ahead } = wardrobe;
+      const strip = wardrobe.first.strip((this.opened && wardrobe.stands && ahead[0]) || 'idle', 4);
       if (strip) [wardrobe.stands, wardrobe.failed] = [true, false];
       wardrobe.ran ||= strip?.action === 'run';
-      // The library refuses what the files do not have.
-      wardrobe.complete = fights ? strip?.action === 'strike' : wardrobe.stands && wardrobe.ran === runs;
+      if (strip?.action === ahead[0]) ahead.shift();
+      wardrobe.complete = wardrobe.stands && ahead.length === 0;
     }
     this.opened ||= all.length > 0 && all.every(({ stands, failed }) => stands || failed);
   }

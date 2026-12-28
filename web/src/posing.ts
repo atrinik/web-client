@@ -36,7 +36,8 @@ const AGAIN_MS = 5100;
 
 /** What they look like: a model as it says, and anybody else as in the world. Nothing for whoever is none of the new people. */
 function looksOf(figures: Figures, model: Model | Somebody): Look | undefined {
-  const { name, gear } = model;
+  const adult = 'body' in model ? undefined : figures.dressing(model.animation);
+  const { name, gear } = adult ? { name: '', gear: adult.gear } : model;
   const fixed = 'body' in model ? undefined : figures.fixed(model.animation);
   const body = 'body' in model ? model.body : figures.body(model.animation, gear?.chosen);
   if (fixed || !body) return fixed;

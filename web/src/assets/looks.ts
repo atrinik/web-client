@@ -26,6 +26,8 @@ export interface Gear {
 
 /** What `looks.json` says, as `docs/FIGURES.md` of `atrinik/content` tells. */
 export interface Looks {
+  /** Every colour that something can be dyed in, by its name, as `GearPart` has it. */
+  readonly colours: ReadonlyMap<string, number>;
   /** What the picture of an item shows, by its name without the number. */
   readonly items: ReadonlyMap<string, readonly Pick<GearPart, 'name' | 'colours'>[]>;
   /** The pieces that make up a role, such as a shirt with its sleeves, and which of its colours each area has. */
@@ -61,6 +63,7 @@ export function readLooks(file: unknown): Looks {
     return { shape, areas: areas.map((at) => (Number.isInteger(at) && (at as number) >= 0 ? at as number : wrong(`an area of ${role}`))) };
   })]));
   return {
+    colours: known,
     items: new Map(entries(items, 'items').map(([item, parts]) => [item, list(parts, item).map((part) => {
       const [name, colours] = line(part, item);
       return { name, colours: colours.map((each) => known.get(each as string) ?? wrong(`a colour of ${item}`)) };

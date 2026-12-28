@@ -48,5 +48,7 @@ test('the weather follows the effects until somebody chooses', () => {
 });
 
 test('effects show unless the player says otherwise', () => {
-  assert.deepEqual([DEFAULTS.effects, parseSettings('{"effects":"off"}').effects, parseSettings('{"effects":"loud"}').effects], ['all', 'off', 'all']);
+  const read = (effects: string) => parseSettings(JSON.stringify({ effects })).effects;
+  assert.deepEqual([DEFAULTS.effects, read('few'), read('loud')], ['all', 'few', 'all']);
+  assert.equal(read('off'), 'still', 'whoever once turned them off sees no motion');
 });

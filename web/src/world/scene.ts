@@ -336,7 +336,7 @@ export class Scene implements Drawn {
   }
 
   /** The faces that show one after the other. */
-  #framesOf({ animated, face }: MapObject): readonly number[] { return animated ? framesOf(this.#animations[face], animated.direction, animated.flags) : [face]; }
+  #framesOf({ animated, face, remains }: MapObject): readonly number[] { return remains !== undefined ? [remains] : animated ? framesOf(this.#animations[face], animated.direction, animated.flags) : [face]; }
 
   /** The pictures of a creature, as far as they are there; one that stands in for them if they are put together for each frame. */
   #picturesOf(object: MapObject): readonly (Sprite | undefined)[] {
@@ -415,8 +415,9 @@ export class Scene implements Drawn {
   }
 
   *living(): Generator<Placed> {
-    for (const { id, figure } of this.#figures.values()) {
-      const placed = figure.canBeAttacked && this.#placed.get(id);
+    // Whoever lies dead can be opened, but whoever still fights comes first.
+    for (const isAlive of [true, false]) for (const { id, figure } of this.#figures.values()) {
+      const placed = (isAlive ? figure.canBeAttacked : figure.object.remains !== undefined) && this.#placed.get(id);
       if (placed) yield placed;
     }
   }
@@ -528,21 +529,14 @@ export class Scene implements Drawn {
   /** The name of what an object shows: that of its animation, or of its picture without one. */
   #called({ animated, face }: MapObject): string { return animated ? this.#animations[face]?.name ?? '' : this.#art.name(face); }
 
-  /** Shows effects as the player wants them, and the pictures of spells again without any. */
-  enchant(amount: Amount, now: number): void {
-    if (!this.#stage?.show(amount) || !this.#state) return;
-    const spells = new Map<number, Set<number>>();
-    for (const [level, tiles] of this.#state.levels) for (const [key, { objects }] of tiles) for (const object of objects.values()) {
-      if (this.#spell(object)) spells.set(level, (spells.get(level) ?? new Set<number>()).add(key));
-    }
-    this.#draw(spells, now, true, true);
-  }
+  /** Shows effects as the player wants them. */
+  enchant(amount: Amount): void { this.#stage?.show(amount); }
 
   /** Puts the effects where they are in this frame, after `frame` has moved everybody. `clock` is that of the next submit. */
   cast(clock: number, now: number): void {
     // There may be hundreds of people, and many of them with effects.
     const figures = new Map<string, Drawing>();
-    if (this.#stage?.isOn) for (const drawn of this.#figures.values()) if (drawn.figure.who !== undefined) figures.set(`${drawn.figure.who}`, drawn);
+    if (this.#stage) for (const drawn of this.#figures.values()) if (drawn.figure.who !== undefined) figures.set(`${drawn.figure.who}`, drawn);
     this.#stage?.frame(clock, now, (at) => this.#place(at, now, clock, figures));
     const { x, y } = this.#state?.player ?? { x: 0, y: 0 };
     this.#shine.frame(now, this.#stage?.glows ?? [], this.#lighting.strength, [x, y]);
@@ -912,9 +906,11 @@ export class Scene implements Drawn {
     for (const figure of figures) {
       const { key, level, x, y, object, flies } = figure;
       // An effect shows it.
-      if (flies !== undefined && this.#stage?.isOn && this.#spell(object)?.kind === 'flies') continue;
+      if (flies !== undefined && this.#spell(object)?.kind === 'flies') continue;
       const tile: readonly [number, number] = [Math.round(x), Math.round(y)];
       const [at, known] = [tileKey(...tile), this.#figures.get(key)];
+      // Without pictures of that whoever dies is gone at once.
+      if (object.falls && object.remains === undefined && !(known && this.#people?.falls(known.id))) continue;
       const isKnown = this.#shown(level)?.has(at);
       // Where nothing is known, nobody can appear. Whoever walks there stays as high as they were.
       if (isKnown === undefined || (!known && !isKnown)) continue;
@@ -1420,7 +1416,7 @@ export class Scene implements Drawn {
     if (object.face === 0) return; // Another part carries the picture.
     // An empty picture that marks a floor nobody sees. What stands below would end at it.
     if (this.#isEmpty(object) || this.#turf?.takes(tile, object)) return;
-    if (this.#stage?.isOn && this.#spell(object)) return;
+    if (this.#spell(object)) return;
     if (this.#build(level, key, tile, object)) return;
     const frames = object.animated
       ? framesOf(this.#animations[object.face], object.animated.direction, object.animated.flags) : [object.face];

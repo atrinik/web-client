@@ -9,7 +9,7 @@ import { Window } from './parts.tsx';
 
 const SIZES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']] as const;
 const DRAWING = [['auto', 'Automatic'], ['webgpu', 'WebGPU'], ['webgl2', 'WebGL 2']] as const;
-const EFFECTS = [['all', 'All'], ['few', 'Fewer'], ['still', 'Without motion'], ['off', 'Off, with the old pictures']] as const;
+const EFFECTS = [['all', 'All'], ['few', 'Fewer'], ['still', 'Without motion']] as const;
 
 const WEATHER = [['auto', 'As the effects'], ['all', 'All'], ['calm', 'Calm, without flashes'], ['off', 'Off']] as const;
 
@@ -50,7 +50,7 @@ function EffectsChoice() {
 /** Only where the server tells the weather. */
 function WeatherChoice() {
   const { weather: wanted, sounds, loudness } = settings.value;
-  const isStill = calm.value || effects.value === 'still';
+  const isStill = effects.value === 'still';
   return (
     <>
       <Choice name="weather" label="Rain, snow and fog" options={WEATHER} />
