@@ -22,7 +22,9 @@ const wrap = (value: number, end: number) => ((value % end) + end) % end;
 /** Puts a part of a picture over another one. What reaches over a side of that comes in at the other one. */
 function lay({ width, height, rgba }: Pixels, from: Pixels, [left, top, wide, high]: Cutting, x: number, y: number, shows: (x: number, y: number) => number = () => 1): void {
   for (let row = 0; row < high; row += 1) for (let column = 0; column < wide; column += 1) {
-    const [a, b] = [((top + row) * from.width + left + column) * 4, (wrap(y + row, height) * width + wrap(x + column, width)) * 4];
+    const a = ((top + row) * from.width + left + column) * 4;
+    if (from.rgba[a + 3] === 0) continue;
+    const b = (wrap(y + row, height) * width + wrap(x + column, width)) * 4;
     const [over, under] = [from.rgba[a + 3]! / 255 * shows(x + column, y + row), rgba[b + 3]! / 255];
     const alpha = over + under * (1 - over);
     if (alpha === 0) continue;

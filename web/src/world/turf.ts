@@ -28,6 +28,8 @@ export interface Site {
   /** The picture of a floor that fills one tile exactly. */
   whole(face: number): Pixels | undefined;
   shows(level: number): boolean;
+  /** How high the player stands above the ground of level 0. */
+  readonly up: number;
   /** Whether the picture of a floor is empty. */
   isEmpty(object: MapObject): boolean;
   /** The height that the renderer knows of a floor. */
@@ -107,6 +109,12 @@ export class Turf {
   mark(level: number, keys: Iterable<number>): void {
     const dirty = this.#dirty.get(level) ?? new Set<number>();
     this.#dirty.set(level, dirty);
+    // Its own picture may be there only now.
+    const held = this.#held.get(level);
+    for (const key of keys) {
+      const before = held?.get(key);
+      if (before) before.around = [];
+    }
     for (const key of keys) for (const [dx, dy] of AROUND) dirty.add(tileKey(tileX(key) + dx, tileY(key) + dy));
   }
 
@@ -118,12 +126,15 @@ export class Turf {
     this.#view = '';
   }
 
-  /** Brings what grows up to date before a picture of the world. */
-  frame(): void {
+  /** The world shows all that is new. */
+  drawn(): void { this.#soils.drawn(); }
+
+  /** Brings what grows up to date before a picture of the world, and paints for so many milliseconds what is not there yet. */
+  frame(limit?: number): void {
     const put: [number, Thing][] = [];
     this.#look(put);
     // Only now all pictures that the tiles need are in the textures.
-    const renewed = this.#soils.frame();
+    const renewed = this.#soils.frame(limit);
     if (renewed.size > 0) for (const [id, shelf] of this.#plants) if (renewed.has(shelf)) this.#world.update(id, { texture: shelf.texture });
     for (const [id, { shelf, ...thing }] of put) {
       if (shelf) this.#plants.set(id, shelf);
@@ -133,13 +144,13 @@ export class Turf {
 
   /** Looks at the tiles near the screen on which something may be new, and tells what is to be put there. */
   #look(put: [number, Thing][]): void {
-    const { state, screen } = this.#site;
+    const { state, screen, up } = this.#site;
     if (!state) return;
     const { player } = state;
     const { detail } = this.#soils;
     const [across, down] = [Math.ceil(screen[0] / TILE_WIDTH) + MARGIN, Math.ceil(screen[1] / TILE_HEIGHT) + MARGIN];
     const levels = [...state.levels.keys()].filter((level) => this.#site.shows(level));
-    const view = `${player.x} ${player.y} ${player.level} ${across} ${down} ${levels} ${detail}`;
+    const view = `${player.x} ${player.y} ${player.level} ${across} ${down} ${levels} ${detail} ${up}`;
     if (view === this.#view && this.#dirty.size === 0) return;
     const isNew = view !== this.#view;
     this.#view = view;
@@ -151,14 +162,13 @@ export class Turf {
       const tiles = state.levels.get(level)!;
       const held = this.#held.get(level) ?? new Map<number, Held>();
       this.#held.set(level, held);
-      // Higher levels are further up the screen.
-      const lower = Math.round((level - player.level) * STOREY / (TILE_HEIGHT / 2));
-      const shows = (key: number) => {
+      // What is higher than the player is further up the screen.
+      const shows = (key: number, height = 0) => {
         const [x, y] = [tileX(key) - player.x, tileY(key) - player.y];
-        return Math.abs(x - y) <= across && Math.abs(x + y - lower) <= down;
+        return Math.abs(x - y) <= across && Math.abs(x + y - (level * STOREY + height - up) / (TILE_HEIGHT / 2)) <= down;
       };
       const dirty = this.#dirty.get(level);
-      if (isNew) for (const [key, { ids }] of held) if (!shows(key) || !tiles.has(key)) {
+      if (isNew) for (const [key, { ids, height }] of held) if (!shows(key, height) || !tiles.has(key)) {
         this.#take(ids);
         held.delete(key);
       }
@@ -166,11 +176,12 @@ export class Turf {
       const look = (key: number, tile: Tile) => {
         const before = held.get(key);
         const work = this.#work(tile);
-        if ((work === NOTHING && !before) || !shows(key)) return;
+        if (work === NOTHING && !before) return;
+        const height = this.#site.floor(level, work.surface, key);
+        if (!shows(key, height)) return;
         // Often a tile is only looked at again.
         const around = AROUND.map(([dx, dy]) => tiles.get(tileKey(tileX(key) + dx, tileY(key) + dy)));
-        const height = this.#site.floor(level, work.surface, key);
-        if (before && isSame(before) && before.height === height && before.around.every((each, at) => each === around[at])) return;
+        if (before && isSame(before) && before.height === height && AROUND.every((_, at) => before.around.length > 0 && before.around[at] === around[at])) return;
         const now = this.#things(level, key, work, detail, state);
         const text = `${detail} ${now.text}`;
         if (before?.text === text) {

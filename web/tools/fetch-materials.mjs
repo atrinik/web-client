@@ -91,7 +91,7 @@ try {
   new Land(ground);
   writeFileSync(join(out, 'ground.json'), JSON.stringify(ground));
   const read = (file) => readFileSync(join(from, file), 'utf8').trim();
-  credit(join(import.meta.dirname, '../public/art/credits.txt'), 'Materials of walls, roofs and ground',
+  credit(join(import.meta.dirname, '../public/art/credits.txt'), 'Materials of walls and roofs',
     `Credits and licences, from content release ${VERSION}\nhttps://github.com/atrinik/content\n\n==== COPYING ====\n\n${read('COPYING')}\n\n==== credits.md ====\n\n${read('credits.md')}\n\n==== ground/credits.md ====\n\n${read('ground/credits.md')}\n\n==== things/credits.md ====\n\n${read('things/credits.md')}`);
   console.log(`${Object.keys(materials).length} materials, ${Object.keys(soils).length} kinds of ground, ${(bytes / 1024 / 1024).toFixed(2)} MB`);
 } finally {

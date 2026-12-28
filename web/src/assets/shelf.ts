@@ -1,17 +1,19 @@
 import type { TextureHandle } from '@seraphinastudios/tilewright-render';
 import type { Pixels } from './art.ts';
 
-/** No texture is larger, on any side. */
-const LARGEST = 4096;
+/** The most bytes of a shelf with several pictures. For a new one all of it is uploaded again, which takes some 4 ms for each MiB. */
+const MOST = 8 * 1024 * 1024;
 
 /** Where a picture is in the texture of a shelf. */
 export interface Place { readonly shelf: Shelf; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 
-/** Pictures that share a texture, as changing that from tile to tile is slow. The texture is another one after a picture was added. */
+/** Pictures that share a texture, as changing that from tile to tile is slow. Those that came since the last `renew` are not in it yet. */
 export class Shelf {
   readonly #upload: (pixels: Pixels) => TextureHandle;
   readonly #width: number;
   readonly #held: { readonly pixels: Pixels; readonly place: Place }[] = [];
+  /** The pictures in the texture. */
+  readonly #shown = new Set<Place>();
   /** Where the next one goes: to the right of the last one, or below the row. */
   #x = 0;
   #y = 0;
@@ -20,30 +22,37 @@ export class Shelf {
 
   constructor(width: number, upload: (pixels: Pixels) => TextureHandle) { [this.#width, this.#upload] = [width, upload]; }
 
-  /** Whether a picture has room. */
+  /** Whether a picture has room. The first one always has. */
   fits({ width, height }: { readonly width: number; readonly height: number }): boolean {
-    return width <= this.#width && (this.#x + width > this.#width ? this.#below : this.#y) + height <= LARGEST;
+    const top = this.#x + width > this.#width ? this.#below : this.#y;
+    return this.#held.length === 0 || (width <= this.#width && Math.max(this.#below, top + height) * this.#width * 4 <= MOST);
   }
 
   add(pixels: Pixels): Place {
-    if (this.#x + pixels.width > this.#width) [this.#x, this.#y] = [0, this.#below];
+    if (this.#x > 0 && this.#x + pixels.width > this.#width) [this.#x, this.#y] = [0, this.#below];
     const place = { shelf: this, x: this.#x, y: this.#y, width: pixels.width, height: pixels.height };
     this.#held.push({ pixels, place });
     this.#x += pixels.width;
     this.#below = Math.max(this.#below, this.#y + pixels.height);
-    this.#texture = undefined;
     return place;
   }
 
-  get isNew(): boolean { return this.#texture === undefined && this.#held.length > 0; }
+  shows(place: Place): boolean { return this.#shown.has(place); }
 
-  get texture(): TextureHandle {
-    if (this.#texture) return this.#texture;
+  get texture(): TextureHandle { return this.#texture!; }
+
+  /** Makes a texture with all pictures. Gives the one before, which nothing needs any more once the new one shows. */
+  renew(): TextureHandle | undefined {
+    const old = this.#texture;
     const width = Math.max(...this.#held.map(({ place }) => place.x + place.width));
     const rgba = new Uint8ClampedArray(width * this.#below * 4);
-    for (const { pixels, place } of this.#held) for (let row = 0; row < place.height; row += 1) {
-      rgba.set(pixels.rgba.subarray(row * place.width * 4, (row + 1) * place.width * 4), ((place.y + row) * width + place.x) * 4);
+    for (const { pixels, place } of this.#held) {
+      this.#shown.add(place);
+      for (let row = 0; row < place.height; row += 1) {
+        rgba.set(pixels.rgba.subarray(row * place.width * 4, (row + 1) * place.width * 4), ((place.y + row) * width + place.x) * 4);
+      }
     }
-    return this.#texture = this.#upload({ width, height: this.#below, rgba });
+    this.#texture = this.#upload({ width, height: this.#below, rgba });
+    return old;
   }
 }

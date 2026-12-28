@@ -1,5 +1,4 @@
 import { chance } from '../assets/edges.ts';
-export { chance };
 import type { Crop, Land } from './land.ts';
 
 /** Something that grows or lies on a tile: which picture of which thing, and where, from 0 at the tile's far corner to 1. */

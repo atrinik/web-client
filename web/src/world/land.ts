@@ -27,6 +27,11 @@ const numbersOf = (value: unknown, count: number, least: number, most: number, w
 const filesOf = (value: unknown, folder: string, what: string): Sizes =>
   (Array.isArray(value) && value.length === 2 && value.every((file) => typeof file === 'string' && /^[0-9a-f]{16}\.png$/.test(file)) ? value.map((file: string) => folder + file) as unknown as Sizes : wrong(what));
 const WAYS = ['spread', 'rows', 'chance'] as const;
+/** A place in a sheet, in whole pixels. */
+const cuttingOf = (value: unknown, what: string): Cutting => {
+  const cutting = numbersOf(value, 6, 0, 4096, what);
+  return cutting.every(Number.isInteger) && cutting[2]! > 0 && cutting[3]! > 0 ? cutting as unknown as Cutting : wrong(what);
+};
 /** The most things on a tile. */
 const MOST = 12;
 
@@ -52,7 +57,7 @@ export class Land {
       if (!Array.isArray(variants) || variants.length === 0) wrong(name);
       this.things.set(name, {
         lies: lies === true,
-        variants: (variants as unknown[]).map((each) => (Array.isArray(each) && each.length === 2 ? each.map((cutting) => numbersOf(cutting, 6, 0, 4096, name)) as unknown as readonly [Cutting, Cutting] : wrong(name))),
+        variants: (variants as unknown[]).map((each) => (Array.isArray(each) && each.length === 2 ? each.map((cutting) => cuttingOf(cutting, name)) as unknown as readonly [Cutting, Cutting] : wrong(name))),
       });
     }
     for (const [name, value] of Object.entries(fieldsOf(crops, 'crops'))) {

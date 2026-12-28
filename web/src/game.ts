@@ -254,7 +254,7 @@ export class Game implements WorldView {
         if (!response.ok) throw new Error(`no picture ${name}`);
         return response.blob();
       },
-      decode, upload, set: (number, picture) => this.#world?.setGroundPicture(number, picture),
+      decode, upload, remove: (texture) => { renderer.removeTexture(texture); }, set: (number, picture) => this.#world?.setGroundPicture(number, picture),
     });
     if (this.#soils) this.#soils.fine = this.#zoom > 1;
     this.#finds = new Finds(this.#scene, ({ level, x, y, object }) => this.#source.fixed(level, x, y, object));
@@ -273,8 +273,10 @@ export class Game implements WorldView {
       // They come into the world with the first frame.
       this.#scene.expect(this.#source.others?.(performance.now()) ?? [], this.#zoom);
       this.#dress(performance.now());
+      this.#scene.screen = [this.canvas.clientWidth * devicePixelRatio / this.#zoom, this.canvas.clientHeight * devicePixelRatio / this.#zoom];
+      this.#scene.prepare(PICTURES_LOOK_MS);
       // Without a map nobody knows yet who is there.
-      if ((this.state || !this.#figures) && !this.#scene.dressing && (this.#source.ready ? this.pending : this.#scene.pending) === 0) break;
+      if ((this.state || !this.#figures) && !this.#scene.dressing && (this.#source.ready ? this.pending : this.#scene.pending + (this.#soils?.pending ?? 0)) === 0) break;
       await new Promise((done) => setTimeout(done, PICTURES_LOOK_MS));
     }
     if (!this.#running) return;
@@ -394,6 +396,7 @@ export class Game implements WorldView {
       renderer.submitWorld(world, { clockMillis: Math.floor(now) });
       renderer.render();
       rendering = false;
+      scene.drawn();
       this.#drawn = true;
       this.#center = center;
       if (now - this.#looked > LOOK_MS && this.#finds!.look(this.#screen(renderer, scene))) this.#looked = now;

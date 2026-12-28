@@ -12,6 +12,14 @@ type Size = 0 | 1;
 const [WIDE, HIGH] = [48, 24] as const;
 /** Tiles after which a picture repeats, across and down. */
 const REPEAT = 8;
+/** Pictures are painted for so long before each picture of the world, and at least one: some take a while. */
+const PAINT_MS = 5;
+/** What was painted shows after so long at the latest. */
+const TOGETHER_MS = 250;
+/** A file that did not come may be asked for again after so long. */
+const AGAIN_MS = 30_000;
+/** The most bytes of a picture, a little less than what the renderer takes. */
+const LARGEST = 15 * 1024 * 1024;
 /** The numbers of the textures begin here. */
 const FIRST = 800_000;
 /** How wide the textures are: the edges of a soil have to fit. */
@@ -25,6 +33,8 @@ export interface Source {
   file(name: string): Promise<Blob>;
   decode(png: Blob): Promise<Pixels>;
   upload(id: number, pixels: Pixels): TextureHandle;
+  /** Takes a texture away. */
+  remove(texture: TextureHandle): void;
   /** Gives a picture to the world. */
   set(number: number, picture: GroundPictureInput): void;
 }
@@ -39,7 +49,7 @@ export class Soils {
   readonly #source: Source;
   /** Files that came before anybody needed them. */
   readonly #kept = new Map<string, Promise<Blob>>();
-  readonly #files = new Map<string, Pixels | 'loading' | 'missing'>();
+  readonly #files = new Map<string, Pixels | 'loading' | { readonly missingSince: number }>();
   readonly #numbers = new Map<string, number>();
   /** By number less 1: how each is made, for a size of which the files are there, and what it shows. */
   readonly #makes: (() => Shown)[] = [];
@@ -48,14 +58,25 @@ export class Soils {
   readonly #changed = new Set<number>();
   readonly #places = new Map<string, Place>();
   readonly #bunches = new Map<string, Bunches>();
-  /** From far away all ground shares a texture, as very many tiles show. The large pictures are apart, for each soil and for what grows. */
+  /** From far away all ground shares textures, as very many tiles show. The large pictures are apart, for each soil and for what grows. */
   readonly #shelves = new Map<string, Shelf>();
   #textures = FIRST;
   #size: Size = 0;
-  /** How many are on their way. */
-  pending = 0;
+  #loading = 0;
+  /** What is to be painted, by the names of the places. */
+  readonly #queue = new Map<string, () => void>();
+  /** Whether something was painted that does not show yet, and when that was so last. */
+  #isPainted = false;
+  #paintedAt = -Infinity;
+  /** Shelves with pictures that are needed and not in their textures. */
+  readonly #needed = new Set<Shelf>();
+  /** Textures that others have replaced since the last picture of the world. */
+  readonly #old: TextureHandle[] = [];
 
   constructor(land: Land, source: Source) { [this.land, this.#source] = [land, source]; }
+
+  /** How many are on their way or to be painted. */
+  get pending(): number { return this.#loading + this.#queue.size; }
 
   /** Whether the full size is wanted; the other one shows until it is there. */
   get fine(): boolean { return this.#size === 0; }
@@ -72,14 +93,15 @@ export class Soils {
     const crop = grows === undefined ? undefined : this.land.crops.get(grows)!;
     const covers = crop !== undefined && crop.way !== 'chance';
     const look: Look = { ...(tint && { tint }), ...(turned && { mirrored: true }) };
+    // It comes along, as nothing stands there without it.
+    if (crop) this.#there(this.land.sheet);
     return this.#number(`${soil} ${tint} ${turned} ${covers ? grows : ''}`, () => {
       const size = this.#there(this.land.soils.get(soil)!.files);
       if (size === undefined) return this.#plain(soil, look);
       const pixels = this.#pixels(soil, size);
-      const sheet = covers ? this.#files.get(this.land.sheet[size]) : undefined;
-      if (typeof sheet === 'object') {
-        return { place: this.#place(`${soil} ${tint} ${turned} with ${grows}`, '', size, () => overgrown(this.land, crop!, floor, pixels, sheet, DETAIL[size])), detail: DETAIL[size] };
-      }
+      const from = covers ? this.#there(this.land.sheet) : undefined;
+      const place = from === size ? this.#painted(`${soil} ${tint} ${turned} with ${grows}`, soil, size, () => overgrown(this.land, crop!, floor, pixels, this.#sheet(size), DETAIL[size])) : undefined;
+      if (place) return { place, detail: DETAIL[size] };
       return { ...look, place: this.#place(soil, soil, size, () => pixels), detail: DETAIL[size] };
     });
   }
@@ -91,12 +113,11 @@ export class Soils {
 
   /** The same for an edge of ground on a tile; `way` says which corners of that it covers. */
   edge({ soil, tint }: Floor, way: number, x: number, y: number): number {
-    const { x: column, y: row } = edgeFrame(way, x, y, 1);
-    return this.#number(`${soil} ${tint} edge ${column} ${row}`, () => {
+    return this.#number(`${soil} ${tint} edge ${way} ${edgeFrame(x, y, 1).x}`, () => {
       const size = this.#there(this.land.soils.get(soil)!.files);
-      if (size === undefined) return { place: this.#place('nothing', 'old', 1, () => plain([0, 0, 0, 0])), detail: 1 };
-      const place = this.#place(`edges of ${soil}`, soil, size, () => edges(this.#pixels(soil, size), DETAIL[size], soil === 'grass'));
-      return { ...(tint && { tint }), place, part: edgeFrame(way, x, y, DETAIL[size]), detail: DETAIL[size] };
+      const place = size === undefined ? undefined : this.#painted(`edge ${way} of ${soil}`, soil, size, () => edges(this.#pixels(soil, size), DETAIL[size], soil === 'grass', way));
+      if (!place) return { place: this.#place('nothing', 'old', 1, () => plain([0, 0, 0, 0])), detail: 1 };
+      return { ...(tint && { tint }), place, part: edgeFrame(x, y, DETAIL[size!]), detail: DETAIL[size!] };
     });
   }
 
@@ -109,7 +130,7 @@ export class Soils {
   /** The sheet with the single things. */
   things(detail: 1 | 2): Place {
     const size = DETAIL.indexOf(detail) as Size;
-    return this.#place('things', 'things', size, () => this.#files.get(this.land.sheet[size]) as Pixels);
+    return this.#need(this.#place('things', 'things', size, () => this.#sheet(size)));
   }
 
   /** All that covers a tile, by its ways, and where its picture is. */
@@ -117,17 +138,33 @@ export class Soils {
     const key = `${grows} ${turned} ${detail}`;
     const size = DETAIL.indexOf(detail) as Size;
     const place = this.#place(`bunches ${key}`, 'things', size, () => {
-      const made = bunch(this.land, this.land.crops.get(grows)!, turned, this.#files.get(this.land.sheet[size]) as Pixels, detail);
+      const made = bunch(this.land, this.land.crops.get(grows)!, turned, this.#sheet(size), detail);
       this.#bunches.set(key, made.bunches);
       return made.pixels;
     });
-    return { place, bunches: this.#bunches.get(key)! };
+    return { place: this.#need(place), bunches: this.#bunches.get(key)! };
   }
 
-  /** Before a picture of the world: gives it what is new. Tells which shelves have another texture. */
-  frame(): ReadonlySet<Shelf> {
-    const renewed = new Set([...this.#shelves.values()].filter((shelf) => shelf.isNew));
-    for (const shelf of renewed) void shelf.texture;
+  /** Before a picture of the world: gives it what is new, and paints for a time. Tells which shelves have another texture. */
+  frame(limit = PAINT_MS): ReadonlySet<Shelf> {
+    const since = performance.now();
+    for (const [name, paint] of this.#queue) {
+      this.#queue.delete(name);
+      paint();
+      this.#isPainted = true;
+      if (performance.now() - since > limit) break;
+    }
+    // Several come together, as for each time a whole shelf is uploaded.
+    if (this.#isPainted && (this.#queue.size === 0 || since - this.#paintedAt > TOGETHER_MS)) {
+      [this.#isPainted, this.#paintedAt] = [false, since];
+      this.#renew();
+    }
+    const renewed = new Set(this.#needed);
+    this.#needed.clear();
+    for (const shelf of renewed) {
+      const old = shelf.renew();
+      if (old) this.#old.push(old);
+    }
     if (renewed.size > 0) this.#shown.forEach(({ place }, at) => { if (renewed.has(place.shelf)) this.#changed.add(at + 1); });
     for (const number of this.#changed) {
       const { place, part, detail, ...look } = this.#shown[number - 1]!;
@@ -137,6 +174,9 @@ export class Soils {
     this.#changed.clear();
     return renewed;
   }
+
+  /** After a picture of the world: what it no longer shows can go. */
+  drawn(): void { for (const old of this.#old.splice(0)) this.#source.remove(old); }
 
   /** Has the files brought that nobody needed yet: a deployment may take them away. Their pictures are made when they are needed. */
   rest(): void {
@@ -155,7 +195,9 @@ export class Soils {
     if (known !== undefined) return known;
     const number = this.#makes.push(make);
     this.#numbers.set(key, number);
-    this.#shown.push(make());
+    const shown = make();
+    this.#shown.push(shown);
+    this.#need(shown.place);
     this.#changed.add(number);
     return number;
   }
@@ -165,8 +207,22 @@ export class Soils {
       const [now, before] = [make(), this.#shown[at]!];
       if (now.place === before.place) return;
       this.#shown[at] = now;
+      this.#need(now.place);
       this.#changed.add(at + 1);
     });
+  }
+
+  #need(place: Place): Place {
+    if (!place.shelf.shows(place)) this.#needed.add(place.shelf);
+    return place;
+  }
+
+  /** The place of a picture that takes a while; nothing until it is painted. */
+  #painted(name: string, group: string, size: Size, make: () => Pixels): Place | undefined {
+    const key = `${size} ${name}`;
+    const known = this.#places.get(key);
+    if (!known) this.#queue.set(key, () => this.#place(name, group, size, make));
+    return known;
   }
 
   /** Puts a picture on a shelf when it is first needed. */
@@ -193,29 +249,41 @@ export class Soils {
 
   #pixels(soil: string, size: Size): Pixels { return this.#files.get(this.land.soils.get(soil)!.files[size]) as Pixels; }
 
+  #sheet(size: Size): Pixels { return this.#files.get(this.land.sheet[size]) as Pixels; }
+
   /** The best size of a picture that is there. The wanted one is asked for. */
   #there(files: Sizes): Size | undefined {
     const other = this.#size === 0 ? 1 : 0;
     this.#ask(files[this.#size]);
-    if (this.#files.get(files[this.#size]) === 'missing') this.#ask(files[other]);
-    return ([this.#size, other] as const).find((size) => typeof this.#files.get(files[size]) === 'object');
+    if (this.#isMissing(files[this.#size])) this.#ask(files[other]);
+    return ([this.#size, other] as const).find((size) => typeof this.#files.get(files[size]) === 'object' && !this.#isMissing(files[size]));
+  }
+
+  #isMissing(file: string): boolean {
+    const found = this.#files.get(file);
+    return typeof found === 'object' && 'missingSince' in found;
   }
 
   #ask(file: string): void {
-    if (this.#files.has(file)) return;
+    const found = this.#files.get(file);
+    if (found !== undefined && !(typeof found === 'object' && 'missingSince' in found && performance.now() - found.missingSince > AGAIN_MS)) return;
     this.#files.set(file, 'loading');
-    this.pending += 1;
-    (this.#kept.get(file) ?? this.#source.file(file)).then((png) => this.#source.decode(png)).then((pixels) => {
+    this.#loading += 1;
+    // What was brought before anybody needed it may have failed.
+    (this.#kept.get(file)?.catch(() => this.#source.file(file)) ?? this.#source.file(file)).then((png) => this.#source.decode(png)).then((pixels) => {
       const soil = [...this.land.soils.values()].find(({ files }) => files.includes(file));
       const detail = DETAIL[(soil?.files ?? this.land.sheet).indexOf(file) as Size]!;
       if (soil && (pixels.width !== WIDE * REPEAT * detail || pixels.height !== HIGH * REPEAT * detail)) throw new Error('it has another size');
+      if (pixels.width * pixels.height * 4 > LARGEST) throw new Error('it is too large');
+      const at = this.land.sheet.indexOf(file) as Size | -1;
+      if (at >= 0 && [...this.land.things.values()].some(({ variants }) => variants.some((sizes) => sizes[at as Size][0] + sizes[at as Size][2] > pixels.width || sizes[at as Size][1] + sizes[at as Size][3] > pixels.height))) throw new Error('things reach over its sides');
       this.#files.set(file, pixels);
     }).catch((error: unknown) => {
-      this.#files.set(file, 'missing');
+      this.#files.set(file, { missingSince: performance.now() });
       console.warn(`no picture of ground ${file}:`, error);
     }).finally(() => {
       this.#kept.delete(file);
-      this.pending -= 1;
+      this.#loading -= 1;
       this.#renew();
     });
   }

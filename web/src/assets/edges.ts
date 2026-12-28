@@ -44,8 +44,6 @@ export const EDGES: readonly { readonly soils: readonly string[]; readonly piece
 const [WIDE, HIGH] = [48, 24] as const;
 /** The line of an edge is the same again after so many tiles along x and y. */
 const AFTER = 4;
-/** The ways in which the corners of a tile can be covered. The first one has none and is a patch in the middle. */
-const WAYS = 16;
 /** What of a tile is covered: where that is above this, half way between a corner that is and one that is not. */
 const LEAST = 0.5;
 /** How uneven the line is: patches and single tufts, by their number along a tile, and blades of grass. */
@@ -72,20 +70,21 @@ function uneven(x: number, y: number, width: number, height: number, salt: numbe
   return (at(0, 0) * (1 - a) + at(1, 0) * a) * (1 - b) + (at(0, 1) * (1 - a) + at(1, 1) * a) * b - 0.5;
 }
 
-/** Where the picture of an edge is in the sheet for its soil, for a tile. `detail` is how many pixels there are for one of the world. */
-export function edgeFrame(way: number, x: number, y: number, detail: number): { readonly x: number; readonly y: number; readonly width: number; readonly height: number } {
+/** Where the edge for a tile is in the picture for its way. `detail` is how many pixels there are for one of the world. */
+export function edgeFrame(x: number, y: number, detail: number): { readonly x: number; readonly y: number; readonly width: number; readonly height: number } {
   const [width, height] = [WIDE * detail, HIGH * detail];
-  return { x: (wrap(y, AFTER) * AFTER + wrap(x, AFTER)) * width, y: way * height, width, height };
+  return { x: (wrap(y, AFTER) * AFTER + wrap(x, AFTER)) * width, y: 0, width, height };
 }
 
 /**
- * Draws the edges of a soil out of its picture: for each way, of which bit 0 is the rear corner, 1 the right, 2 the left and 3 the front one,
+ * Draws an edge of a soil out of its picture: for one way, of which bit 0 is the rear corner, 1 the right, 2 the left and 3 the front one,
  * and for each place at which the line runs differently. It goes on from tile to tile, as all of them go by the corners that they share.
  */
-export function edges(soil: Pixels, detail: number, blades: boolean): Pixels {
+export function edges(soil: Pixels, detail: number, blades: boolean, way: number): Pixels {
   const [wide, high] = [WIDE * detail, HIGH * detail];
-  const [width, height] = [wide * AFTER ** 2, high * WAYS];
+  const [width, height] = [wide * AFTER ** 2, high];
   const rgba = new Uint8ClampedArray(width * height * 4);
+  const at = (corner: number) => (way >> corner) & 1;
   for (let y = 0; y < AFTER; y += 1) for (let x = 0; x < AFTER; x += 1) {
     const [left, top] = [(x - y) * wide / 2, (x + y) * high / 2];
     for (let row = 0; row < high; row += 1) for (let column = 0; column < wide; column += 1) {
@@ -97,17 +96,14 @@ export function edges(soil: Pixels, detail: number, blades: boolean): Pixels {
       let rough = ROUGH.reduce((sum, [squares, much], salt) => sum + much * uneven((x + u) * squares, (y + v) * squares, AFTER * squares, AFTER * squares, salt), 0);
       if (blades) rough += BLADES * uneven(px / detail / 2, py / detail / 6, WIDE * AFTER / 2, HIGH * AFTER / 6, 7);
       const from = (wrap(py, soil.height) * soil.width + wrap(px, soil.width)) * 4;
-      for (let way = 0; way < WAYS; way += 1) {
-        const at = (corner: number) => (way >> corner) & 1;
-        const covered = way === 0 ? 1.15 - 2.2 * Math.hypot(u - 0.5, v - 0.5) : (at(0) * (1 - u) + at(1) * u) * (1 - v) + (at(2) * (1 - u) + at(3) * u) * v;
-        const line = covered - LEAST + rough * (way === 0 ? 0.6 : 1);
-        const [cover, shade] = [soft(line / 0.07 + 0.5), SHADE * soft((line + REACH) / REACH)];
-        const alpha = cover + shade * (1 - cover);
-        if (alpha < 0.01) continue;
-        const to = ((way * high + row) * width + (y * AFTER + x) * wide + column) * 4;
-        for (let c = 0; c < 3; c += 1) rgba[to + c] = (soil.rgba[from + c]! * cover + DARK[c]! * shade * (1 - cover)) / alpha;
-        rgba[to + 3] = alpha * 255;
-      }
+      const covered = way === 0 ? 1.15 - 2.2 * Math.hypot(u - 0.5, v - 0.5) : (at(0) * (1 - u) + at(1) * u) * (1 - v) + (at(2) * (1 - u) + at(3) * u) * v;
+      const line = covered - LEAST + rough * (way === 0 ? 0.6 : 1);
+      const [cover, shade] = [soft(line / 0.07 + 0.5), SHADE * soft((line + REACH) / REACH)];
+      const alpha = cover + shade * (1 - cover);
+      if (alpha < 0.01) continue;
+      const to = (row * width + (y * AFTER + x) * wide + column) * 4;
+      for (let c = 0; c < 3; c += 1) rgba[to + c] = (soil.rgba[from + c]! * cover + DARK[c]! * shade * (1 - cover)) / alpha;
+      rgba[to + 3] = alpha * 255;
     }
   }
   return { width, height, rgba };

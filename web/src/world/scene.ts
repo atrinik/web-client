@@ -97,6 +97,9 @@ export interface Sprites {
   whole?(face: number): Pixels | undefined;
 }
 
+/** The black floor where nobody can go. On the new ground there is nothing instead. */
+const BLOCKED = 'blocked.111';
+
 /** What a drawn object is, for clicking on it. */
 export interface Placed {
   readonly id: number;
@@ -502,9 +505,17 @@ export class Scene implements Drawn {
     this.#turf = new Turf(this.#world, soils, {
       get state() { return scene.#state; }, get screen() { return scene.screen; },
       next: () => this.#next++, name: (face) => this.#art.name(face), whole: (face) => this.#art.whole?.(face), shows: (level) => this.shows(level),
+      get up() { return scene.#state ? scene.#height(scene.#state.player.level, scene.#state.player.x, scene.#state.player.y) + scene.#state.player.level * STOREY : 0; },
       isEmpty: (object) => this.#isEmpty(object), floor: (level, surface, key) => this.#floor(level, surface, key),
     });
   }
+  /** Makes what the new ground needs for the first picture, before anybody sees one. */
+  prepare(limit: number): void {
+    this.#turf?.frame(limit);
+    this.#turf?.drawn();
+  }
+  /** The world shows as it is now. */
+  drawn(): void { this.#turf?.drawn(); }
   /** What shows the weather, if the source has any. */
   set weather(weather: Weather) { this.#weather = weather; }
 
@@ -1051,7 +1062,9 @@ export class Scene implements Drawn {
   }
 
   /** Whether an object is a floor with an empty picture. */
-  #isEmpty({ layer, face }: MapObject): boolean { return layer % LAYER_KINDS === LayerKind.FLOOR && /^(trans|blocked)\./.test(this.#art.name(face)); }
+  #isEmpty({ layer, face }: MapObject): boolean {
+    return layer % LAYER_KINDS === LayerKind.FLOOR && (/^trans\./.test(this.#art.name(face)) || (this.#turf !== undefined && this.#art.name(face) === BLOCKED));
+  }
 
   /** Whatever the height of a tile's objects depends on besides themselves. */
   #footing(level: number, key: number): string | undefined {
