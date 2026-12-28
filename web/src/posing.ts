@@ -27,15 +27,12 @@ interface Sitter {
 interface Check {
   /** What of their look cannot be loaded, once that is known, and when it was. */
   lacking?: { readonly shapes: ReadonlySet<string>; readonly at: number };
-  /** How often their picture was asked for since then. */
-  asks: number;
-  isTold: boolean;
+  /** What was said to be missing, once something was said. */
+  told?: string;
 }
 
 /** How long to wait before what is missing is asked for again. The library takes five seconds for that. */
 const AGAIN_MS = 5100;
-/** So many frames somebody waits for the last word about their picture while others wait for theirs, which may be for ever if there is no room. */
-const MOST_ASKS = 120;
 
 /** Whoever is to be drawn in a window, until that is done. */
 export class Poses {
@@ -43,7 +40,7 @@ export class Poses {
 
   get size(): number { return this.#sitters.size; }
   /** Everybody shows what there is for now, and has heard so. */
-  isDone({ version }: Figures): boolean { return [...this.#sitters].every(({ drawn, check }) => drawn === version && (!check?.lacking || check.isTold)); }
+  isDone({ version }: Figures): boolean { return [...this.#sitters].every(({ drawn, check }) => drawn === version && (!check?.lacking || check.told !== undefined)); }
 
   /** Draws somebody on a canvas, once their pictures are there. Returns what gives it up. */
   add(canvas: HTMLCanvasElement, model: Model, facing: number, seen?: (look: Look) => void): () => void {
@@ -82,7 +79,7 @@ export class Poses {
         texture = strip.texture;
         if (texture === sitter.painted) {
           sitter.drawn = figures.version;
-          this.#check(sitter, figures, sitter.dressed);
+          this.#check(sitter, figures, sitter.dressed, strip.missing);
           continue;
         }
         if (isTaken) continue;
@@ -119,12 +116,13 @@ export class Poses {
 
   /**
    * Tells somebody whose picture is on the canvas what they look like, once it is known whether they can always look so: the picture shows them
-   * standing, and says nothing of what they fight in. It may also be one from before something could be loaded, until the library has made another.
+   * standing, and says nothing of what they fight in. It may also be one from before something could be loaded, and says itself what is `missing`,
+   * until the library has made another.
    */
-  #check(sitter: Sitter, figures: Figures, { look }: Worn): void {
+  #check(sitter: Sitter, figures: Figures, { look }: Worn, missing: readonly string[]): void {
     if (!sitter.seen) return;
     if (!sitter.check) {
-      const check: Check = { asks: 0, isTold: false };
+      const check: Check = {};
       sitter.check = check;
       void figures.lacking('fine', look).then((shapes) => { if (shapes) check.lacking = { shapes, at: performance.now() }; });
       return;
@@ -132,15 +130,13 @@ export class Poses {
     const { check } = sitter;
     if (!check.lacking) return;
     const { shapes, at } = check.lacking;
-    check.asks += 1;
-    if (check.isTold) {
-      if (shapes.size > 0 && performance.now() - at > AGAIN_MS) sitter.check = undefined;
-      return;
+    const gone = (look.parts ?? []).filter(({ shape }) => shapes.has(shape) || missing.includes(shape));
+    const told = gone.map(({ shape }) => shape).join();
+    if (check.told !== told) {
+      check.told = told;
+      sitter.seen({ ...look, parts: (look.parts ?? []).filter((part) => !gone.includes(part)) });
     }
-    // The first time asks for another picture if this one lacks something, and `work` was called before the second.
-    if (shapes.size === 0 && (check.asks < 2 || (figures.isWaiting('fine', look) && check.asks < MOST_ASKS))) return;
-    check.isTold = true;
-    sitter.seen({ ...look, parts: (look.parts ?? []).filter(({ shape }) => !shapes.has(shape)) });
+    if (shapes.size > 0 && performance.now() - at > AGAIN_MS) sitter.check = undefined;
   }
 }
 
