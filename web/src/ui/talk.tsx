@@ -60,7 +60,7 @@ function Said({ part: { text, color, shown }, library, context }: { part: Part; 
 function Speaker({ view, who, children }: { view: NonNullable<Play['view']>; who: Somebody; children: ComponentChildren }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => view.pose?.(canvas.current!, who, FRONT), [view, who]);
-  return <div class="speaker">{children}<canvas ref={canvas} width={80} height={104} aria-hidden="true" /></div>;
+  return <div class="likeness">{children}<canvas ref={canvas} width={80} height={104} aria-hidden="true" /></div>;
 }
 
 function Conversation({ play, library, context, dialogue }: { play: Having<'talk'>; library: Library | undefined; context: RichContext; dialogue: Dialogue }) {

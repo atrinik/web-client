@@ -6,7 +6,7 @@ import { readChoices } from '../src/assets/choices.ts';
 import type { Figures } from '../src/assets/figures.ts';
 import { partsOf } from '../src/assets/looks.ts';
 import { Poses, Studio } from '../src/posing.ts';
-import { bodiesOf, BODY_FILES, CHOICES_FILE, FILES, SHEET, YOUNG } from './fake-figures.ts';
+import { bodiesOf, BODY_FILES, CHOICES_FILE, FILES, PARTS, SHEET, YOUNG } from './fake-figures.ts';
 
 const INGO: Model = { body: 'man', name: 'Ingo', gear: { parts: [], conditions: [] }, shoots: false };
 
@@ -35,7 +35,10 @@ function studio(t: TestContext) {
   };
   put('requestAnimationFrame', (draw: () => void) => { renderer.frames += 1; return setTimeout(draw, 1); });
   put('cancelAnimationFrame', (frame: ReturnType<typeof setTimeout>) => clearTimeout(frame));
-  put('fetch', async () => new Response(SHEET));
+  put('fetch', async (address: string) => {
+    const part = PARTS.get(address.split('/').at(-1)!);
+    return new Response(part ? JSON.stringify(part) : SHEET);
+  });
   put('ImageData', class { });
   let arrives = Promise.resolve();
   const one = new Studio({ ready: () => told.push('ready'), failed: () => told.push('failed') }, async () => { await arrives; if (renderer.fails) throw new Error('no WebGL'); return made as unknown as TilewrightRenderer; });

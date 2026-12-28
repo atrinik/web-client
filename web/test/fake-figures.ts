@@ -55,7 +55,7 @@ type Frame = [sheet: number, ...number[]];
 type Drawn = { readonly frames: Readonly<Record<string, readonly (readonly (Frame | null)[])[]>> };
 type Whole = Readonly<Record<string, unknown>> & { readonly bodies: Readonly<Record<string, { readonly art: Drawn }>>; readonly sheets: readonly object[]; readonly shapes: Readonly<Record<string, { readonly place: string; readonly art: { readonly person: Drawn } }>> };
 /** The files with some of the pieces, by their names. */
-const PARTS = new Map<string, object>();
+export const PARTS = new Map<string, object>();
 /** The same file with each thing that is only worn in a file of its own, as the content splits the real ones. */
 export function split(whole: object): object {
   // Pieces may share an object here, which a file cannot.
