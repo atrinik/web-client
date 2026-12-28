@@ -11,6 +11,7 @@ import type { SkyTime } from '../world/sky.ts';
 import type { Sight as Reach } from '../world/mist.ts';
 import type { Figure, Flash, Live, WorldSource } from '../world/source.ts';
 import { Atlas, showsFrom, type Cell } from './atlas.ts';
+import { aimOf, drawing, looses, REST } from './bow.ts';
 import { Climate } from './climate.ts';
 import { Flights } from './flights.ts';
 import { gearAfter, gearOf } from './gear.ts';
@@ -140,7 +141,7 @@ export class World implements WorldSource, Outside {
   /** Whom the player's fights have hurt in this tick of the server. */
   #wounded: { readonly tick: number; readonly who: Set<number> } = { tick: 0, who: new Set() };
   /** Those who were drawn last, and how. */
-  #met: ReadonlyMap<number, { readonly look: Look; readonly direction: number; readonly flags: number; readonly shoots: boolean; readonly hurts: boolean; readonly object: MapObject }> = new Map();
+  #met: ReadonlyMap<number, { readonly look: Look; readonly direction: number; readonly flags: number; readonly shoots: boolean; readonly aims: MapObject['aims']; readonly hurts: boolean; readonly object: MapObject }> = new Map();
   /** Where the dead lie that can be opened, and as whom the scene knows them. */
   readonly #laid = new Map<number, Pick<Shown, 'key' | 'x' | 'y'>>();
   /** Those who have just died and leave nothing to open, as they were drawn last. */
@@ -155,6 +156,9 @@ export class World implements WorldSource, Outside {
   #struck = -Infinity;
   /** And when it shot. */
   shot = -Infinity;
+  /** Whether it draws a bow, and what shows of that. */
+  #draws = REST;
+  #aims: MapObject['aims'];
   /** Since when the player's character sits; missing while it stands. */
   #sitting: Sitting | undefined;
   /** The ticks in which it last stood up and was last hurt, until both are known. */
@@ -274,6 +278,7 @@ export class World implements WorldSource, Outside {
     this.#own = undefined;
     this.#bodies.clear();
     this.#others.clear();
+    this.#draws = REST;
     this.#sitting = undefined;
     this.#stood = this.#hurt = -1;
     this.#fallen = [];
@@ -523,10 +528,18 @@ export class World implements WorldSource, Outside {
       this.#flights.add(shot, this.#missile(shot, facingOf(shot.to.x - shot.from.x, shot.to.y - shot.from.y)), now);
       this.magic.flies(shot, this.#pack?.animation(shot.animation) === undefined ? shot.image || shot.animation : shot.animation, now);
     }
-    for (const { thing, kind } of acts) {
+    for (const { thing, kind, ticks } of acts) {
+      if (kind === Act_Kind.DRAW) {
+        // Whoever draws a bow has it in the hand.
+        if (thing === this.#id) [this.shot, this.#draws] = [now, drawing(ticks, now)];
+        else this.#others.draws(thing, ticks, now);
+        continue;
+      }
       if (kind === Act_Kind.SHOOT) {
-        if (thing === this.#id) this.shot = now;
+        if (thing === this.#id) [this.shot, this.#draws] = [now, looses(this.#draws, now)];
         else this.#others.shoots(thing, now);
+        // With the bow they do something else than to strike.
+        if (aimOf(thing === this.#id ? this.#draws : this.#others.drawing(thing), now)) continue;
       }
       if (kind === Act_Kind.CAST && this.look(thing)) this.magic.casts(this.#called(thing), now);
       // Nobody jumps forward to shoot or cast.
@@ -635,8 +648,9 @@ export class World implements WorldSource, Outside {
     this.#follow(now);
     this.#feel(now);
     const { striking, x: right, y: down } = this.#strike(this.#struck, now, this.#facing, this.#ownLook);
-    if (striking !== this.#striking) {
-      this.#striking = striking;
+    const aims = aimOf(this.#draws, now);
+    if (striking !== this.#striking || aims !== this.#aims) {
+      [this.#striking, this.#aims] = [striking, aims];
       this.#own = undefined;
       this.#dirty = true;
     }
@@ -669,15 +683,16 @@ export class World implements WorldSource, Outside {
     // Until the new place shows, nobody who is there may be seen in the old one.
     const shown = this.#others.shown(now).filter(({ key }) => (!this.#held && !this.#waiting) || this.#met.has(key));
     const strikes = new Map(shown.map(({ key, struck, facing, look }) => [key, this.#strike(struck, now, facing, look)]));
-    this.#met = new Map(shown.map(({ id, key, facing, moving, look, shot, hit }) => {
+    this.#met = new Map(shown.map(({ id, key, facing, moving, look, shot, draws, hit }) => {
       const [direction, before, flags] = [eighth(facing), this.#met.get(key), strikes.get(key)!.striking ? ATTACKING : moving ? MOVING : 0];
       const shoots = now - shot < BOW_MS;
+      const aims = aimOf(draws, now);
       const hurts = look.isCreature && now - hit < BRIEF_MS;
-      const isSame = before?.look === look && before.direction === direction && before.flags === flags && before.shoots === shoots && before.hurts === hurts;
+      const isSame = before?.look === look && before.direction === direction && before.flags === flags && before.shoots === shoots && before.aims === aims && before.hurts === hurts;
       if (isSame) return [key, before];
-      const object = this.#person(facing, flags, look, { ...(shoots && { shoots }), ...(hurts && { hurts }) });
+      const object = this.#person(facing, flags, look, { ...(shoots && { shoots }), ...(aims && { aims }), ...(hurts && { hurts }) });
       this.#ids.set(object, id);
-      return [key, { look, direction, flags, shoots, hurts, object }];
+      return [key, { look, direction, flags, shoots, aims, hurts, object }];
     }));
     const explored = this.#explored.get(this.#plane);
     this.#talkers = [];
@@ -943,7 +958,7 @@ export class World implements WorldSource, Outside {
   }
 
   #withPlayer(under: Tile): Tile {
-    const own = this.#own ??= this.#person(this.#facing, this.#striking ? ATTACKING : this.#moving ? MOVING : 0, this.#ownLook);
+    const own = this.#own ??= this.#person(this.#facing, this.#striking ? ATTACKING : this.#moving ? MOVING : 0, this.#ownLook, this.#aims && { aims: this.#aims });
     if (this.#ownTile?.under !== under || this.#ownTile.own !== own) {
       this.#ownTile = { under, own, tile: { ...under, objects: new Map([...under.objects, [own.layer, own]]) } };
     }
@@ -959,7 +974,7 @@ export class World implements WorldSource, Outside {
     };
   }
 
-  #person(facing: number, flags: number, { name, isCreature, gear, ...look }: Look, does: Pick<MapObject, 'shoots' | 'hurts' | 'falls'> = {}): MapObject {
+  #person(facing: number, flags: number, { name, isCreature, gear, ...look }: Look, does: Pick<MapObject, 'shoots' | 'aims' | 'hurts' | 'falls'> = {}): MapObject {
     const { image, animation: wanted } = isCreature || look.image || look.animation ? look : { image: STAND_IN, animation: STAND_IN };
     const animation = this.#pack!.animation(wanted);
     return {

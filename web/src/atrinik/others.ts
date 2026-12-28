@@ -1,6 +1,7 @@
 import { UNITS_PER_TILE } from '@seraphinastudios/tilewright-pack/walk';
 import { Thing_Kind, type Health, type Moved, type Thing } from '@atrinik/play-protocol';
 import type { Gear } from '../assets/looks.ts';
+import { drawing, looses, REST, type Drawing } from './bow.ts';
 import { gearAfter, gearOf, type News } from './gear.ts';
 import type { Sitting } from './rest.ts';
 import { spotOf, STEP_MS, type Spot } from './walk.ts';
@@ -86,6 +87,8 @@ interface Person {
   /** When they last struck, and when they last shot. */
   struck: number;
   shot: number;
+  /** When they last began to draw a bow, and until when the arrow has to fly, or nothing comes of it. */
+  draws: Drawing;
   /** When they were last hit. */
   hit: number;
   /** Missing for whoever stands. */
@@ -104,6 +107,7 @@ export interface Shown extends Spot {
   /** When they last struck, and when they last shot. */
   readonly struck: number;
   readonly shot: number;
+  readonly draws: Drawing;
   /** When they were last hit. */
   readonly hit: number;
 }
@@ -149,7 +153,7 @@ export class Others {
     const look: Look = { name, image, animation, isCreature: kind === Thing_Kind.CREATURE, ...(gear && { gear }) };
     const being = { name, isCreature: look.isCreature, canBeAttacked, canTalk, danger, health: healthPercent };
     if (known) [known.look, known.being, known.sitting] = [isSameLook(known.look, look) ? known.look : look, being, sitting];
-    else this.#people.set(id, { look, being, paces: [0, 0], samples: [], glide: STILL, drawn: -Infinity, walked: -Infinity, struck: -Infinity, shot: -Infinity, hit: -Infinity, sitting });
+    else this.#people.set(id, { look, being, paces: [0, 0], samples: [], glide: STILL, drawn: -Infinity, walked: -Infinity, struck: -Infinity, shot: -Infinity, draws: REST, hit: -Infinity, sitting });
     this.move(tick, { id, position, facing }, now, true);
   }
 
@@ -207,8 +211,15 @@ export class Others {
 
   shoots(id: number, now: number): void {
     const person = this.#people.get(id);
-    if (person) person.shot = now;
+    if (person) [person.shot, person.draws] = [now, looses(person.draws, now)];
   }
+
+  draws(id: number, ticks: number, now: number): void {
+    const person = this.#people.get(id);
+    if (person) [person.shot, person.draws] = [now, drawing(ticks, now)];
+  }
+
+  drawing(id: number): Drawing { return this.#people.get(id)?.draws ?? REST; }
 
   isHit(id: number, now: number): void {
     const person = this.#people.get(id);
@@ -264,6 +275,6 @@ export class Others {
     const left = this.#left(person, now);
     person.drawn = now;
     if (moving) person.walked = at;
-    return { id, key, level, x: x + person.glide.x * left, y: y + person.glide.y * left, facing, look: person.look, struck: person.struck, shot: person.shot, hit: person.hit, moving: moving || (left > 0 && !person.look.isCreature) || at - person.walked < LINGER };
+    return { id, key, level, x: x + person.glide.x * left, y: y + person.glide.y * left, facing, look: person.look, struck: person.struck, shot: person.shot, draws: person.draws, hit: person.hit, moving: moving || (left > 0 && !person.look.isCreature) || at - person.walked < LINGER };
   }
 }

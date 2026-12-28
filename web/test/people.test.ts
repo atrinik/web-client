@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { TilewrightError, type World, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
-import { ADULTS, ADULTS_FILE, BODIES_FILE, bodiesOf, BODY_FILES, BUILDS, CHOICES_FILE, COLOURS, DWARVES, fakeFigures, FALLS, FEET_AT, FILES, HURTS, likeMen, LOOKS_FILE, NAMED_OUTFITS, OLD_AND_NEW, OLDER, OUTFITS, PEOPLE_FILE, RAT_ACTIONS, RATS, SITTING, SPLIT, splitBoth, WIDTH, WOMAN_SITS, YOUNG, YOUNG_BODIES_FILE } from './fake-figures.ts';
+import { ADULTS, ADULTS_FILE, BODIES_FILE, bodiesOf, BODY_FILES, BUILDS, CHOICES_FILE, COLOURS, DWARVES, fakeFigures, FALLS, FEET_AT, FILES, HURTS, likeMen, LOOKS_FILE, NAMED_OUTFITS, OLD_AND_NEW, OLDER, OUTFITS, PEOPLE_FILE, BOW_ACTIONS, RAT_ACTIONS, RATS, SHOOTING, SITTING, SPLIT, splitBoth, WIDTH, WOMAN_SITS, YOUNG, YOUNG_BODIES_FILE } from './fake-figures.ts';
 import { FakeWorld, type Any } from './fake-world.ts';
 import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
 import { readBuilds } from '../src/assets/builds.ts';
@@ -1264,6 +1264,64 @@ const sitting = (ticks: number, name = 'Anna'): Posture => ({ name, began: 1000,
 const libraryOf = ({ animation }: Any): number => Math.floor(animation.frames[0].texture.id / 1_000_000);
 /** The strip a picture is on, and where. */
 const frameOf = ({ animation }: Any): readonly [id: number, x: number] => [animation.frames[0].texture.id, animation.frames[0].frame.x];
+
+/** One other person with a bow, whose pictures are there. `go` draws so many frames of 10 ms and tells what showed in them: how many pictures it has, and of which library. */
+async function archer(gear = gearOf(['ranged', 'bow.1']), files = SHOOTING) {
+  const scene = start(undefined, files);
+  scene.show(place(INGO()));
+  let x = 2;
+  const drawn = () => scene.people().find(({ tile, alpha }: Any) => tile[0] !== 0 && alpha !== 0)!;
+  const go = async (count: number, more: Partial<MapObject> = {}, step = 0) => {
+    const all: string[] = [];
+    for (let i = 0; i < count; i += 1) {
+      x += step;
+      scene.frame([other(1, somebody('human_male', { name: 'Ingo', gear, ...more }), x)], { passed: 10 });
+      const each = drawn();
+      const { id } = each['animation'].frames[0].texture;
+      const shows = `${Object.entries(BOW_ACTIONS).find(([, many]) => many === scene.composed.find((one) => one.id === id)?.layers[0]!.parts.length)?.[0] ?? 'other'} ${libraryOf(each)}`;
+      if (all.at(-1) !== shows) all.push(shows);
+      await pause();
+    }
+    return all;
+  };
+  await go(60);
+  return { ...scene, go, drawn };
+}
+
+test('whoever has a bow in the hand has it ready, draws it, lets go, and has it ready again', async () => {
+  const { go, drawn, asked } = await archer();
+  assert.deepEqual(await go(5), ['idle 9']);
+  assert.deepEqual(await go(70, { aims: 'draw' }), ['draw 9'], 'and holds it');
+  assert.deepEqual(drawn().animation.frames.length, 1, 'in the last picture');
+  assert.equal(frameOf(drawn())[1] / WIDTH, 4);
+  assert.deepEqual([(await go(25, { aims: 'shoot' })).at(-1), await go(30)], ['shoot 9', ['shoot 9', 'idle 9']], 'three pictures of 100 ms, however long that is said');
+  assert.deepEqual(await go(5, { aims: 'draw' }), ['draw 9'], 'once more');
+  assert.equal(drawn().animation.frames.length, 5, 'from the beginning');
+  assert.deepEqual((await go(40)).slice(-2), ['lower 9', 'idle 9'], 'nothing came of it');
+  assert.ok(!asked.some((name) => name.includes('robe')));
+});
+
+test('an archer walks with the bow ready and runs as before, and goes on walking after a shot', async () => {
+  const { go } = await archer();
+  assert.equal((await go(40, {}, 0.02)).at(-1), 'walk 9');
+  assert.equal((await go(20, { aims: 'draw' }, 0.02)).at(-1), 'draw 9');
+  assert.deepEqual(await go(20, {}, 0.02), ['walk 9'], 'who walks does not lower it first');
+  const running = await go(120, {}, 0.05);
+  assert.equal(running.at(-1), 'other 1', 'the pictures to run are in the first file');
+  assert.equal((await go(60, { aims: 'shoot' }, 0)).at(-1), 'idle 9');
+});
+
+test('whoever wears something without a picture for the bow shows all of it as before, and so does a body without such files', async () => {
+  const robed = await archer(gearOf(['ranged', 'bow.1'], ['body', 'robe_midnight.1']));
+  assert.deepEqual(await robed.go(5), ['idle 1']);
+  assert.deepEqual(await robed.go(20, { aims: 'draw' }), ['idle 1']);
+  assert.ok((await robed.go(20, { aims: 'shoot' })).includes('walk 1'), 'a strike, which has as many pictures as a walk');
+  const plain = await archer(undefined, FILES);
+  assert.deepEqual(await plain.go(5), ['idle 1']);
+  const armed = await archer(gearOf(['ranged', 'bow.1'], ['weapon', 'axe.1'], ['shield', 'buckler.1']));
+  assert.deepEqual(await armed.go(5), ['idle 1'], 'with an axe in the hand');
+  assert.equal((await armed.go(40, { shoots: true })).at(-1), 'idle 9', 'the shield is put away as well');
+});
 
 test('without shoes somebody who sits is lower, as the list says, near and far', async () => {
   const { man, woman } = BODIES_FILE.bodies;

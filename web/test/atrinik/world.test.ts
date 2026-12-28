@@ -718,6 +718,33 @@ test('others hold the bow for three seconds after a shot', () => {
   assert.equal(shoots(), false, 'a blow is none');
 });
 
+test('a bow is drawn until the arrow flies, or a little longer if none does', () => {
+  const { world, around } = yard([0, 0]);
+  around.now = 1000;
+  world.see(sight({ things: [wearer(8, { animation: 'guard' }), { ...wearer(world.id, { animation: 'guard' }), position: position(0, 10.5, 10.5) }] }));
+  const acts = (kind: Act_Kind, ticks = 0) => world.fight(message<Fight>({ case: 'fight', value: { tick: 3, acts: [8, 99, world.id].map((thing) => ({ thing, kind, ticks })) } }));
+  /** What each of the two does after so many milliseconds: with the bow, and whether that is in the hand or they strike. */
+  const after = (passed: number) => {
+    around.now += passed;
+    world.own(around.now);
+    world.fill();
+    const own = [...world.state!.levels.get(0)!.values()].map(({ objects }) => objects.get(LayerKind.LIVING)).find(Boolean);
+    return [world.others(around.now)[0]!.object, own].map((object) => [object?.aims, object?.animated!.flags]);
+  };
+  const both = (aims?: string, flags = 0) => [[aims, flags], [aims, flags]];
+  assert.deepEqual(after(0), both());
+  acts(Act_Kind.DRAW, 8);
+  assert.equal(world.others(around.now)[0]!.object.shoots, true);
+  assert.equal(world.shot, around.now, 'it is in the hand at once');
+  assert.deepEqual([after(0), after(400)], [both('draw'), both('draw')]);
+  acts(Act_Kind.SHOOT);
+  assert.deepEqual([after(0), after(300)], [both('shoot'), both()], 'and nobody strikes with it');
+  acts(Act_Kind.DRAW, 8);
+  assert.deepEqual([after(600), after(100)], [both('draw'), both()], 'nothing came of it');
+  acts(Act_Kind.SHOOT);
+  assert.deepEqual(after(0), both(undefined, 2), 'something else was thrown');
+});
+
 test('a sign shows who sits, also for whoever came later, and the clock of the page goes on by itself', () => {
   const { world, around } = yard([0, 0]);
   const signs = () => { world.others(around.now); return [...world.signs(around.now)].map(([who, { rests }]) => [who, rests]); };

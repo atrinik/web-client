@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { PNG } from 'pngjs';
 import { TilewrightError, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
 import { Figures, type FigureFiles, type Outfits } from '../src/assets/figures.ts';
+import type { Any } from './fake-world.ts';
 import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
 import { readAdults } from '../src/assets/adults.ts';
 import { readBuilds, type Person } from '../src/assets/builds.ts';
@@ -187,6 +188,13 @@ const release = (runs: boolean): FigureFiles => ({
 export const [FILES, OLDER] = [release(true), release(false)];
 /** With files for those who sit. */
 export const SITTING: FigureFiles = { ...FILES, sitting: async (size, body) => file(body, size === 'fine' ? 2 : 1, true, sittingOf(body)) };
+/** What somebody with a bow does, with other numbers of pictures each. */
+export const BOW_ACTIONS = { idle: 4, walk: 8, draw: 5, shoot: 3, lower: 2 } as const;
+/** With files for those with a bow, which have no robe. */
+export const SHOOTING: FigureFiles = { ...FILES, shooting: async (size, body) => {
+  const { shapes: { robe: _, ...shapes }, actions, ...rest } = file(body, size === 'fine' ? 2 : 1, true, BOW_ACTIONS) as Any;
+  return { ...rest, rest: 'idle', shapes, actions: Object.fromEntries(Object.entries(actions).map(([name, action]) => [name, { ...action as object, mode: name === 'idle' || name === 'walk' ? 'loop' : 'once' }])) };
+} };
 /** With each worn thing in a file of its own. */
 export const SPLIT: FigureFiles = { ...FILES, bodies: bodiesOf({ man: splitBoth(BODY_FILES.man), woman: splitBoth(BODY_FILES.woman) }), sitting: async (size, body) => split(file(body, size === 'fine' ? 2 : 1, true, sittingOf(body))) };
 /** The same, but the small ones know only one pose. */
