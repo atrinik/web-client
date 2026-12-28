@@ -112,20 +112,24 @@ export function stops({ south, east }: Piece): readonly [number, number, number,
 
 /**
  * A picture that hangs on a wall. It looks as it would by itself, but in the light before the wall instead of the light behind it.
- * `front` is how far from its left edge the front corner of the tile is.
+ * The front corner of the tile is at the point of it that is given last, before how large its pixels are.
  */
-export function hang(pieces: readonly Piece[], texture: TextureHandle, frame: FaceInput['frame'] & {}, front: number): readonly FaceInput[] {
+export function hang(pieces: readonly Piece[], texture: TextureHandle, frame: FaceInput['frame'] & {}, [front, foot]: readonly [number, number], [wide, high]: readonly [number, number] = [1, 1]): readonly FaceInput[] {
   const [south, east] = [pieces.some((piece) => piece.south !== undefined), pieces.some((piece) => piece.east !== undefined)];
-  const { width, height } = frame;
+  const { width } = frame;
+  // A shadow may be in it before the wall, below the foot of that.
+  const height = Math.min(frame.height, Math.max(1, Math.floor(foot)));
+  const [top, bottom] = [foot * high, (foot - height) * high];
+  frame = { ...frame, height };
   const face = (from: number, to: number, side: 'south' | 'east'): FaceInput => {
     // Upright and square to the viewer, through the front corner of the tile. No point is below the foot of the wall:
     // Tilewright would take it for something lower, and draw the floor before the wall over what stands beside it.
     const corner = (share: number, up: number) => {
-      const right = (share * width - front) / TILE_WIDTH;
+      const right = ((share * width - front) * wide) / TILE_WIDTH;
       return [1 + right, 1 - right, up] as const;
     };
     return {
-      texture, frame, corners: [corner(from, height), corner(to, height), corner(to, 0), corner(from, 0)], uvs: [[from, 0], [to, 0], [to, 1], [from, 1]],
+      texture, frame, corners: [corner(from, top), corner(to, top), corner(to, bottom), corner(from, bottom)], uvs: [[from, 0], [to, 0], [to, 1], [from, 1]],
       lightTile: side === 'south' ? [0, 1] : [1, 0],
     };
   };

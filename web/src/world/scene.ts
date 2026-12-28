@@ -3,6 +3,7 @@ import { framesOf, type AnimationEntry } from '../assets/animations.ts';
 import type { Outline, Pieces, Pixels, Sprite } from '../assets/art.ts';
 import type { Figures } from '../assets/figures.ts';
 import type { Gear } from '../assets/looks.ts';
+import type { Sheets } from '../assets/sheets.ts';
 import type { Soils } from '../assets/soils.ts';
 import { cornerOf, type Part } from '../assets/pieces.ts';
 import { EDGE } from '../assets/outline.ts';
@@ -31,6 +32,7 @@ import { Grid, KEPT, Sent, STOREY, TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
 import { heightOfRoof, isRoof, Roofer, roofOf, type Fall, type Roof } from './roofs.ts';
 import { Quarry, rockOf, type Rock } from './rocks.ts';
 import { People } from './people.ts';
+import { isOnTable, pick, whereOf, type Kind } from './objects.ts';
 import { pivotOf } from './pivot.ts';
 import { Turf } from './turf.ts';
 import { hang, heightOf, isDoor, isPlain, isShut, type Mason, type Piece } from './walls.ts';
@@ -163,6 +165,8 @@ interface Roofed {
   /** The pieces around it when it was drawn. */
   around?: string;
 }
+/** Which new picture something has. */
+interface New { readonly kind: Kind; readonly variant: number }
 /** Pieces of roof or rock whose feet differ by no more art pixels than this belong together. */
 const UNEVEN = 8;
 /** A piece of rock that is drawn as a shape. */
@@ -437,7 +441,9 @@ export class Scene implements Drawn {
 
   outline(id: number): Outline | undefined {
     const object = this.#placed.get(id)?.object;
-    const face = object?.animated ? framesOf(this.#animations[object.face], object.animated.direction, object.animated.flags)[0] : object?.face;
+    const face = object && this.#framesOf(object)[0];
+    const instead = this.#news.get(id);
+    if (instead) return this.#sheets!.outline(instead.kind, instead.variant);
     return face === undefined ? undefined : this.#art.outline(face);
   }
 
@@ -454,8 +460,10 @@ export class Scene implements Drawn {
     const drawn = this.#world.get(id)!;
     const shownBy = this.#placed.get(id)?.object;
     // The outline of a new picture of an item is always that of the smaller size, whose pixels are as large as the world's.
-    const half = shownBy && this.#art.get(this.#framesOf(shownBy)[0]!)?.half;
-    const small = half && this.#fine(half, sizeOf(shownBy.zoom));
+    const instead = this.#news.get(id);
+    const sprite = instead ? this.#sheets!.get(instead.kind, instead.variant) : shownBy && this.#art.get(this.#framesOf(shownBy)[0]!);
+    const half = typeof sprite === 'object' ? sprite.half : undefined;
+    const small = half && this.#fine(half, sizeOf(shownBy?.zoom));
     const [line, pivot, scale] = [shown.outline ? this.#next++ : 0, small?.pivot ?? pictureOf(drawn)?.pivot, small ? small.scale : drawn.scale];
     this.#revealed.set(id, line);
     if (shown.outline) this.#world.put({
@@ -498,6 +506,45 @@ export class Scene implements Drawn {
   }
 
   set stage(stage: Stage) { this.#stage = stage; }
+  /** The new pictures of furniture, trees and other things. Without them, all keep the old ones. */
+  #sheets: Sheets | undefined;
+  set sheets(sheets: Sheets) { this.#sheets = sheets; }
+  /** What has one of them, or shows them one after the other from this one on. */
+  readonly #news = new Map<number, New>();
+
+  /** The new picture for an old one at a place, and which version of it; nothing if the old one stays. */
+  #instead(face: number, level: number, x: number, y: number, lift: number): New | undefined {
+    const found = this.#sheets?.instead(this.#art.name(face));
+    if (!found) return undefined;
+    const kind = lift > 0 && found.raised ? found.raised : found.kind;
+    const { length } = kind.variants;
+    return { kind, variant: length === 1 ? 0 : pick(0, kind.variants.map(() => 1), whereOf(this.#state!, level, x, y)) };
+  }
+
+  /** The new pictures for all that something shows one after the other, unless one of them has none. */
+  #renewed(frames: readonly number[], level: number, key: number, lift: number): { readonly sprites: readonly Sprite[]; readonly first: New; readonly lies: boolean } | 'loading' | undefined {
+    if (!this.#sheets || frames.length === 0) return undefined;
+    const sprites: Sprite[] = [];
+    let [lies, loads] = [true, false];
+    let first: New | undefined;
+    for (const face of frames) {
+      const found = this.#instead(face, level, tileX(key), tileY(key), lift);
+      const sprite = found && this.#sheets.get(found.kind, found.variant);
+      if (!sprite) return undefined;
+      if (sprite === 'loading') loads = true;
+      else sprites.push(sprite);
+      first ??= found;
+      lies &&= found.kind.lies;
+    }
+    return loads ? 'loading' : { sprites, first: first!, lies };
+  }
+
+  /** How much lower the new table of a tile is than the old one, for what stands on it. */
+  #lowered({ objects }: Tile): number {
+    let most = 0;
+    if (this.#sheets) for (const object of objects.values()) most = Math.max(most, this.#sheets.instead(this.#name(object))?.lowers ?? 0);
+    return most;
+  }
   /** The new ground and what grows on it. Without it, floors are pictures. */
   #turf: Turf | undefined;
   set soils(soils: Soils) {
@@ -507,6 +554,8 @@ export class Scene implements Drawn {
       next: () => this.#next++, name: (face) => this.#art.name(face), whole: (face) => this.#art.whole?.(face), shows: (level) => this.shows(level),
       get up() { return scene.#state ? scene.#height(scene.#state.player.level, scene.#state.player.x, scene.#state.player.y) + scene.#state.player.level * STOREY : 0; },
       isEmpty: (object) => this.#isEmpty(object), floor: (level, surface, key) => this.#floor(level, surface, key),
+      isReplaced: (face) => this.#sheets?.instead(this.#art.name(face)) !== undefined,
+      isLaid: (object) => !object.align && !object.off && !object.zoom && this.#sheets?.instead(this.#name(object))?.kind.lies === true,
     });
   }
   /** Makes what the new ground needs for the first picture, before anybody sees one. */
@@ -810,7 +859,7 @@ export class Scene implements Drawn {
     const { fine = false } = this.#mason.materials ?? {};
     if (this.#isFine === fine) return;
     this.#isFine = fine;
-    for (const { level, x, y, object } of this.#placed.values()) if (object.layer % LAYER_KINDS !== LayerKind.LIVING && this.#art.get(this.#framesOf(object)[0]!)?.fine) this.#wait(level, tileKey(x, y));
+    for (const { level, x, y, object } of this.#placed.values()) if (object.layer % LAYER_KINDS !== LayerKind.LIVING && (this.#sheets?.instead(this.#name(object)) || this.#art.get(this.#framesOf(object)[0]!)?.fine)) this.#wait(level, tileKey(x, y));
   }
 
   /** Draws what was waiting for art that has arrived. */
@@ -944,7 +993,7 @@ export class Scene implements Drawn {
         if (!waits) {
           // It stays the same while they walk, or the name above would nod.
           if (tall?.face !== object.face) tall = { face: object.face, height: Math.max(...sprites.map(({ frame }) => frame.height)) };
-          const input = this.#dressed(this.#input(level, surface, ...tile, z, object, frames, sprites, undefined, at, id, ONE, { first: [0, 0], size: ONE }), object, false);
+          const input = this.#dressed(this.#input(level, surface, ...tile, z, object, frames, sprites, undefined, at, id, ONE, { first: [0, 0], size: ONE }, false), object, false);
           // A pack of them does not march in step: neighbours are far apart in rounds of 1, 1.5 and 2 seconds.
           const { animation } = input;
           this.#fades.put(`figure ${key}`, { ...input, ...(animation && { animation: { ...animation, phaseMillis: (key * 618) % 6000 } }), ...place }, known || atOnce || flies !== undefined ? 1 : 0, now);
@@ -1015,7 +1064,7 @@ export class Scene implements Drawn {
       if (level !== 0) this.#world.setLevel(level, null);
     }
     for (const [level, surfaces] of this.#surfaces) for (const surface of surfaces) this.#world.setSurface(level, surface, null);
-    for (const map of [this.#surfaces, this.#shadows, this.#tiles, this.#placed, this.#upper, this.#roofed, this.#rocky, this.#hung, this.#actors, this.#figures, this.#waiting, this.#ground, this.#lying, this.#revealed, this.#before, this.#large]) map.clear();
+    for (const map of [this.#surfaces, this.#shadows, this.#tiles, this.#placed, this.#upper, this.#roofed, this.#rocky, this.#hung, this.#actors, this.#figures, this.#waiting, this.#ground, this.#lying, this.#revealed, this.#before, this.#large, this.#news]) map.clear();
     this.#buildings.clear();
     this.#mason.materials?.forget();
     this.#levels.clear();
@@ -1069,7 +1118,7 @@ export class Scene implements Drawn {
   /** Whatever the height of a tile's objects depends on besides themselves. */
   #footing(level: number, key: number): string | undefined {
     const tile = this.#shown(level)?.get(key);
-    return tile && `${this.#rest(level, key)} ${floorsOf(tile)}`;
+    return tile && `${this.#rest(level, key)} ${floorsOf(tile)} ${this.#lowered(tile)}`;
   }
 
   /** Storeys stand on the open ground below them, wherever the player is, so that a house keeps its shape on the stairs. */
@@ -1200,8 +1249,8 @@ export class Scene implements Drawn {
           const who = this.#identify(placed.object, placed.level, placed.x, placed.y);
           const actor = who === undefined ? undefined : this.#actors.get(who);
           if (actor?.id === id) loose.set(who!, { actor, object: placed.object });
-          // What is cut into pieces goes at once: they would show through each other.
-          else if (isItem(placed.object) && !this.#upper.has(id) && !this.#buildings.has(id)) lost.push({ id, spot: spotOf(level, key, placed.object), object: placed.object });
+          // What is cut into pieces goes at once: they would show through each other. So does ground, as its floor may be gone.
+          else if (isItem(placed.object) && this.#world.get(id)?.anchor !== 'ground' && !this.#upper.has(id) && !this.#buildings.has(id)) lost.push({ id, spot: spotOf(level, key, placed.object), object: placed.object });
           else this.#remove(id);
         }
         if (drawn?.get(key)?.size === 0) drawn.delete(key);
@@ -1408,8 +1457,8 @@ export class Scene implements Drawn {
 
   /** Shows what hangs on a wall in the light before it. */
   #hang(hung: { readonly input: WorldObjectInput; text: string }, pieces: readonly Piece[]): void {
-    const { texture, frame, pivot, ...rest } = hung.input;
-    const faces = hang(pieces, texture as Sprite['texture'], frame!, pivot![0]);
+    const { texture, frame, pivot, scale, ...rest } = hung.input;
+    const faces = hang(pieces, texture as Sprite['texture'], frame!, pivot!, scale);
     const text = faces.map(({ lightTile }) => lightTile!.join()).join(' ');
     if (text === hung.text) return;
     hung.text = text;
@@ -1420,15 +1469,30 @@ export class Scene implements Drawn {
     if (object.face === 0) return; // Another part carries the picture.
     // An empty picture that marks a floor nobody sees. What stands below would end at it.
     if (this.#isEmpty(object) || this.#turf?.takes(tile, object)) return;
+    if (!object.animated && this.#sheets?.list.isNothing(this.#art.name(object.face))) {
+      // Until all sheets are there, nobody knows whether the old one stays.
+      this.#sheets.rest();
+      if (this.#sheets.pending > 0) this.#wait(level, key);
+      if (!this.#sheets.isBroken) return;
+    }
     if (this.#stage?.isOn && this.#spell(object)) return;
     if (this.#build(level, key, tile, object)) return;
     const frames = object.animated
       ? framesOf(this.#animations[object.face], object.animated.direction, object.animated.flags) : [object.face];
-    const sprites = this.#picturesOf(object);
-    if (!this.#people?.still(object) && frames.some((face) => this.#art.loading(face))) this.#wait(level, key);
+    const kind = object.layer % LAYER_KINDS;
+    let footing = this.#footingOf(level, key, tile, object);
+    const below = kind === LayerKind.LIVING || !(footing.lift > 0) ? 0 : this.#lowered(tile);
+    if (below > 0 && isOnTable(this.#name(object)) && !this.#sheets!.instead(this.#name(object))?.lowers) footing = { ...footing, lift: Math.max(0, footing.lift - below) };
+    const renewed = kind === LayerKind.LIVING ? undefined : this.#renewed(frames, level, key, footing.lift);
+    if (renewed === 'loading') {
+      this.#wait(level, key);
+      return;
+    }
+    // The small map takes its colours from the old picture.
+    const sprites = renewed ? (this.#art.get(object.animated ? frames[0]! : object.face), renewed.sprites) : this.#picturesOf(object);
+    if (!renewed && !this.#people?.still(object) && frames.some((face) => this.#art.loading(face))) this.#wait(level, key);
     const shown = sprites.filter((sprite) => sprite !== undefined);
     const ready = shown.length > 0 && shown.length === sprites.length;
-    const kind = object.layer % LAYER_KINDS;
     const subLayer = Math.floor(object.layer / LAYER_KINDS);
     const shape = object.part === undefined ? undefined : SHAPES[object.part >> 4];
     if (object.part !== undefined || this.#isSunk(level, key, tile, object)) this.#large.set(level, (this.#large.get(level) ?? new Set<number>()).add(key));
@@ -1437,7 +1501,6 @@ export class Scene implements Drawn {
     const first = firstTile(key, object);
     const [x, y] = [first[0] + foot.first[0], first[1] + foot.first[1]];
     const footprint = foot.size[0] * foot.size[1] > 1 ? foot.size : undefined;
-    const footing = this.#footingOf(level, key, tile, object);
     const { surface } = footing;
     // Tilewright adds the height of the tile the art stands on, its front one.
     const z = shape ? footing.lift + (this.#floor(level, surface, key) ?? 0) - (this.#floor(level, surface, tileKey(...frontTile([x, y], footprint))) ?? 0) : footing.lift;
@@ -1448,8 +1511,10 @@ export class Scene implements Drawn {
     if (!ready && !known) return;
     if (known) loose.delete(who!);
     const id = known?.id ?? this.#next++;
-    const input = ready && this.#input(level, surface, x, y, z, object, frames, shown, footprint, key, id, box, foot);
-    if (input && input.anchor === 'ground' && this.#art.loading(object.face)) this.#wait(level, key);
+    const looks = ready && this.#input(level, surface, x, y, z, object, frames, shown, footprint, key, id, box, foot, renewed !== undefined);
+    const lain = looks && renewed?.lies && z === 0 && looks.texture && !footprint && !object.align && !object.off && !object.zoom && !looks.rotation && !looks.glow ? this.#lain(looks, renewed.first) : undefined;
+    const input = lain ? lain[0] : looks;
+    if (input && !lain && input.anchor === 'ground' && this.#art.loading(object.face)) this.#wait(level, key);
     const whole = input && living ? this.#dressed(input, object, who === 'self') : input;
     const pieces = whole && shape && this.#split(whole, object, first, shape);
     if (pieces === 'loading') {
@@ -1467,14 +1532,18 @@ export class Scene implements Drawn {
       this.#hold(level, key, object.layer, id);
       return;
     }
-    const drawn = whole && !living && !object.double ? this.#cut(whole, level, x, y) : whole;
+    const drawn = whole && !living && !object.double ? this.#cut(whole, level, x, y, renewed !== undefined) : whole;
     if (whole && !drawn) return;
-    if (drawn) this.#fades.put(who ?? '', drawn, this.#shows(level, key, tile!, object, who, known !== undefined || atOnce, lost), now);
+    if (drawn) {
+      const part = this.#shows(level, key, tile!, object, who, known !== undefined || atOnce, lost);
+      this.#fades.put(who ?? '', drawn, lain ? 1 : part, now);
+    }
     // Faces can have neither several pictures nor another size.
-    if (drawn && (object.door ? isShut(this.#name(object)) : kind === LayerKind.EFFECT) && drawn.anchor === 'standing' && drawn.frame && !footprint && !object.double && !object.off
-      && !(drawn.scale || drawn.rotation || drawn.glow || drawn.showThrough || drawn.emissive || drawn.overhead)) this.#hung.set(id, { input: drawn, text: '' });
+    if (drawn && (object.door ? isShut(this.#name(object)) : kind === LayerKind.EFFECT) && drawn.anchor === 'standing' && drawn.frame && !footprint && !object.double && !object.off && !renewed?.lies
+      && !((drawn.scale && !renewed) || drawn.rotation || drawn.glow || drawn.showThrough || drawn.emissive || drawn.overhead)) this.#hung.set(id, { input: drawn, text: '' });
     const placed = { id, level, x: tileX(key), y: tileY(key), object };
     this.#placed.set(id, placed);
+    if (renewed) this.#news.set(id, renewed.first);
     if (living) this.#hidden.add(id, who === 'self' ? 'own' : sideOf(object.target?.friend === false));
     if (drawn && drawn.anchor === 'standing' && isItem(object) && !object.exit) this.#lying.add(id);
     if (drawn && object.double && drawn.anchor === 'standing' && !living) {
@@ -1483,7 +1552,12 @@ export class Scene implements Drawn {
       this.#placed.set(upper, placed);
       this.#upper.set(id, [upper]);
     }
-    const parapet = drawn && kind === LayerKind.WALL && !shape && !object.double && this.#parapet(drawn, level, tile, key, this.#next);
+    if (lain?.[1]) {
+      this.#world.put(lain[1]);
+      this.#placed.set(lain[1].id, placed);
+      this.#upper.set(id, [lain[1].id]);
+    }
+    const parapet = drawn && !lain && kind === LayerKind.WALL && !shape && !object.double && this.#parapet(drawn, level, tile, key, this.#next);
     if (parapet) {
       this.#next += 1;
       this.#world.put(parapet);
@@ -1492,6 +1566,18 @@ export class Scene implements Drawn {
     }
     this.#hold(level, key, object.layer, id);
     if (who !== undefined) this.#walk(who, id, known, [x, y], object.off, this.#above(level, ...frontTile([x, y], footprint), { surface, lift: z }) + level * STOREY, object.align ?? 0, { surface, lift: z }, footprint, now);
+  }
+
+  /**
+   * What people walk on, such as planks or the edge of a hole: ground, and whatever of it reaches over its tile, such as a rail, as an object of its own.
+   * Whole, it would cut off the feet of whoever is on the tiles behind it. What is higher or lower than its floor, or beside its place, stands all the same.
+   */
+  #lain({ id, level = 0, surface = 0, tile, rank, subLayer = 0, alpha, emissive, pickable, ...rest }: WorldObjectInput, { kind, variant }: New): readonly [ground: WorldObjectInput, above?: WorldObjectInput] | undefined {
+    const parts = this.#sheets!.laid(kind, variant, this.#mason.materials?.fine ? 2 : 1);
+    if (!parts || this.#floor(level, surface, tileKey(...tile as [number, number])) === undefined) return undefined;
+    const [both, { above }] = [{ level, surface, tile, ...(alpha !== undefined && { alpha }), ...(emissive && { emissive }), ...(pickable === false && { pickable }) }, parts];
+    const ground: WorldObjectInput = { ...both, id, anchor: 'ground', picture: parts.pictures[Math.abs(tile[0]! + tile[1]!) % 2]!, rank: LayerKind.FLOOR_MASK, subLayer: subLayer + (rank === LayerKind.FLOOR ? 0 : 1) };
+    return above ? [ground, { ...rest, ...both, id: this.#next++, rank: rank!, subLayer, texture: above.texture, frame: above.frame }] : [ground];
   }
 
   /** Draws a tile again once its art has arrived. */
@@ -1553,16 +1639,16 @@ export class Scene implements Drawn {
    * some for their light alone. Tilewright covers no more than what the ground before it covers of anything that stands there.
    * Where that ground is lower or not known, as at the foot of a platform, the picture stays whole.
    */
-  #cut(input: WorldObjectInput, level: number, x: number, y: number): WorldObjectInput | undefined {
-    const { z = 0, surface = 0, animation, glow } = input;
+  #cut(input: WorldObjectInput, level: number, x: number, y: number, isNew: boolean): WorldObjectInput | undefined {
+    const { z = 0, surface = 0, animation, glow, scale: [, high] = [1, 1] } = input;
     const floor = this.#floor(level, surface, tileKey(x, y));
-    if (z >= 0 || floor === undefined || input.anchor !== 'standing' || input.footprint || input.scale || input.rotation) return input;
+    if (z >= 0 || floor === undefined || input.anchor !== 'standing' || input.footprint || (input.scale && !isNew) || input.rotation) return input;
     if ([[1, 0], [0, 1], [1, 1]].some(([dx, dy]) => (this.#floor(level, surface, tileKey(x + dx!, y + dy!)) ?? -Infinity) < floor)) return input;
     const cut = (picture: Pick<WorldObjectInput, 'frame' | 'pivot'>) => {
       const [{ height, ...rest }, [right, down]] = [picture.frame!, picture.pivot!];
-      return { frame: { ...rest, height: height + z }, pivot: [right, down + z] as const };
+      return { frame: { ...rest, height: Math.min(height, Math.floor(down + z / high)) }, pivot: [right, down + z / high] as const };
     };
-    const rows = Math.min(...(animation?.frames ?? [input]).map((each) => each.frame!.height + z));
+    const rows = Math.min(...(animation?.frames ?? [input]).map((each) => cut(each).frame.height));
     if (rows <= 0) return undefined;
     return {
       ...input, z: 0,
@@ -1628,15 +1714,16 @@ export class Scene implements Drawn {
   /** How an object looks. */
   #input(
     level: number, surface: number, x: number, y: number, z: number, object: MapObject, frames: readonly number[], shown: readonly Sprite[],
-    footprint: readonly [number, number] | undefined, key: number, id: number, box: readonly [number, number], foot: Part,
+    footprint: readonly [number, number] | undefined, key: number, id: number, box: readonly [number, number], foot: Part, isNew: boolean,
   ): WorldObjectInput {
     const kind = object.layer % LAYER_KINDS;
     const subLayer = Math.floor(object.layer / LAYER_KINDS);
     const living = kind === LayerKind.LIVING;
     const zoom = sizeOf(object.zoom);
-    const { half } = shown[0]!;
-    const fine = shown[0]!.fine && this.#fine(half && !(this.#mason.materials?.fine ?? false) ? half : shown[0]!, zoom);
-    if (fine) shown = [fine.sprite];
+    const fines = (isNew ? shown : shown[0]!.fine ? [shown[0]!] : [])
+      .map((sprite) => this.#fine(sprite.half && !(this.#mason.materials?.fine ?? false) ? sprite.half : sprite, zoom));
+    const [fine] = fines;
+    if (fine) shown = fines.map(({ sprite }) => sprite);
     const first = shown[0]!;
     const tile = this.#state!.levels.get(level)?.get(tileKey(x, y));
     const flat = (kind === LayerKind.FLOOR || kind === LayerKind.FLOOR_MASK) && z === 0 && tile !== undefined && floorsOf(tile)[surface] !== undefined && !footprint && !object.align && !object.off
@@ -1648,8 +1735,8 @@ export class Scene implements Drawn {
     const [right, down] = onScreen(...object.off ?? MIDDLE);
     const size = footprint ?? [1, 1];
     const [aside, below] = cornerOf(box, foot);
-    const pivot = ({ frame }: Sprite): readonly [number, number] => {
-      if (fine) return fine.pivot;
+    const pivot = ({ frame }: Sprite, at = 0): readonly [number, number] => {
+      if (fine) return fines[at]!.pivot;
       const [across, down] = pivotOf(frame, box, zoom, object.rotate);
       return [across + aside / (zoom?.[0] ?? 1), down + below / (zoom?.[1] ?? 1)];
     };
@@ -1661,7 +1748,7 @@ export class Scene implements Drawn {
       id, level, surface, tile: [x, y], anchor: flat ? 'ground' : 'standing', rank: kind, subLayer: subLayer * 2,
       ...(picture !== undefined ? { picture } : shown.length === 1 ? { texture: first.texture, frame: first.frame, pivot: pivot(first) } : {
         animation: {
-          frames: shown.map((sprite) => ({ texture: sprite.texture, frame: sprite.frame, pivot: pivot(sprite), millis: Math.max(1, object.animated!.speed) * TICK_MS })),
+          frames: shown.map((sprite, at) => ({ texture: sprite.texture, frame: sprite.frame, pivot: pivot(sprite, at), millis: Math.max(1, object.animated!.speed) * TICK_MS })),
           ...(!living && { phaseMillis: (key * 7919) % 10_000 }),
         },
       }),
@@ -1701,6 +1788,7 @@ export class Scene implements Drawn {
 
   #remove(id: number): void {
     this.#fades.forget(id);
+    this.#news.delete(id);
     this.#world.remove(id);
     this.#buildings.remove(id);
     this.#roofed.delete(id);

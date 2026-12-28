@@ -19,16 +19,16 @@ export interface Thing { readonly lies: boolean; readonly variants: readonly (re
 export interface Crop { readonly way: 'spread' | 'rows' | 'chance'; readonly count: number; readonly share: number; readonly mix: readonly (readonly [thing: string, weight: number])[] }
 
 type Fields = Readonly<Record<string, unknown>>;
-const wrong = (what: string): never => { throw new Error(`the list of ground is wrong: ${what}`); };
-const fieldsOf = (value: unknown, what: string): Fields => (typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Fields : wrong(what));
+const wrong = (what: string): never => { throw new Error(`the list is wrong: ${what}`); };
+export const fieldsOf = (value: unknown, what: string): Fields => (typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Fields : wrong(what));
 const textOf = (value: unknown, what: string): string => (typeof value === 'string' ? value : wrong(what));
-const numbersOf = (value: unknown, count: number, least: number, most: number, what: string): readonly number[] =>
+export const numbersOf = (value: unknown, count: number, least: number, most: number, what: string): readonly number[] =>
   (Array.isArray(value) && value.length === count && value.every((each) => typeof each === 'number' && each >= least && each <= most) ? value : wrong(what));
-const filesOf = (value: unknown, folder: string, what: string): Sizes =>
+export const filesOf = (value: unknown, folder: string, what: string): Sizes =>
   (Array.isArray(value) && value.length === 2 && value.every((file) => typeof file === 'string' && /^[0-9a-f]{16}\.png$/.test(file)) ? value.map((file: string) => folder + file) as unknown as Sizes : wrong(what));
 const WAYS = ['spread', 'rows', 'chance'] as const;
 /** A place in a sheet, in whole pixels. */
-const cuttingOf = (value: unknown, what: string): Cutting => {
+export const cuttingOf = (value: unknown, what: string): Cutting => {
   const cutting = numbersOf(value, 6, 0, 4096, what);
   return cutting.every(Number.isInteger) && cutting[2]! > 0 && cutting[3]! > 0 ? cutting as unknown as Cutting : wrong(what);
 };

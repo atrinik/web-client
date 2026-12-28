@@ -66,6 +66,9 @@ The same tool gets the pictures of the ground and of what grows on it, and write
 which old floor is which ground. `web/src/world/land.ts` checks that list as a whole: with a mistake in it, or without
 it, the page draws the old floors. Which old edges of grass, sand and earth are drawn anew is in `web/src/assets/edges.ts`.
 
+It also gets the new pictures of furniture, doors, trees and other things, and makes `objects.json` of the tables that come
+with them. `web/src/world/objects.ts` checks that. Without it, or without one of the sheets, those things keep the pictures of the server.
+
 It gets the music the same way with `web/tools/fetch-music.mjs`, from a pinned
 release of [`atrinik/sound`](https://github.com/atrinik/sound). Only tracks whose
 licence review there says `allowed` are put on the site, with the release's notice

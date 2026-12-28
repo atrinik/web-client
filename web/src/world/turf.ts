@@ -31,6 +31,10 @@ export interface Site {
   shows(level: number): boolean;
   /** How high the player stands above the ground of level 0. */
   readonly up: number;
+  /** Whether there is a new picture for a floor that is no ground, such as the planks of a bridge. */
+  isReplaced(face: number): boolean;
+  /** Whether something is a new picture that covers the ground of its tile, such as planks. Nothing grows on that. */
+  isLaid(object: MapObject): boolean;
   /** Whether the picture of a floor is empty. */
   isEmpty(object: MapObject): boolean;
   /** The height that the renderer knows of a floor. */
@@ -107,7 +111,7 @@ export class Turf {
 
   /** The ground picture of a floor; nothing if it is no floor, or one that shows more than the ground of its tile. */
   picture({ layer, face, animated }: MapObject): number | undefined {
-    if (animated || layer % SUB_LAYERS !== LayerKind.FLOOR) return undefined;
+    if (animated || layer % SUB_LAYERS !== LayerKind.FLOOR || this.#site.isReplaced(face)) return undefined;
     const floor = this.#soils.land.floor(this.#site.name(face));
     if (floor) return this.#soils.floor(floor);
     const pixels = this.#site.whole(face);
@@ -266,7 +270,7 @@ export class Turf {
         if (!its && !object.align && !object.off && !object.zoom && !object.rotate) old.push(surface);
         if (surface > top) [top, floor] = [surface, its];
       } else if (this.takes(tile, object)) edges.push([surface, this.#site.name(object.face)]);
-      else if (kind === LayerKind.FLOOR_MASK || object.exit || object.door) isBare = true;
+      else if (kind === LayerKind.FLOOR_MASK || object.exit || object.door || this.#site.isLaid(object)) isBare = true;
     }
     const grows = isBare ? undefined : floor?.grows;
     const tall = isBare ? undefined : this.#tall(floor, edges.filter(([surface]) => surface === top).map(([, name]) => name));

@@ -9,6 +9,7 @@ import { figureFiles, type FigureFiles } from './figures.ts';
 import { Missing, type Files } from './files.ts';
 import { MATERIALS, wallKinds, type Kinds } from '../world/kinds.ts';
 import { land, type Land } from '../world/land.ts';
+import { objects, type Objects } from '../world/objects.ts';
 
 export const ART = 'art/';
 /** The largest region's picture has 1.4 MB and 2232 pixels. */
@@ -50,6 +51,8 @@ export class Library {
   readonly kinds: Kinds | undefined;
   /** What the floors are of and what grows there, where the page has the list that tells it. */
   readonly land: Land | undefined;
+  /** Which things have new pictures, where the page has the list that tells it. */
+  readonly objects: Objects | undefined;
   readonly #regions = new Map<string, Promise<RegionMap>>();
   readonly #numbers = new Map<string, number>();
   readonly #pictures = new Map<number, Picture | undefined>();
@@ -60,9 +63,10 @@ export class Library {
   readonly #arrived = signal(0);
   #gone = false;
 
-  constructor(client: Files, faces: readonly FaceEntry[], animations: readonly AnimationEntry[], index: ArtIndex, load = own, kinds?: Kinds, figures?: FigureFiles, land?: Land) {
+  constructor(client: Files, faces: readonly FaceEntry[], animations: readonly AnimationEntry[], index: ArtIndex, load = own, kinds?: Kinds, figures?: FigureFiles, land?: Land, objects?: Objects) {
     this.kinds = kinds;
     this.land = land;
+    this.objects = objects;
     this.#own = load;
     this.figures = figures;
     this.client = client;
@@ -74,10 +78,10 @@ export class Library {
   }
 
   static async load(client: Files): Promise<Library> {
-    const [faces, animations, index, figures, kinds, floors] = await Promise.all([
-      client.text('bmaps').then(parseFaces), client.text('anims').then(parseAnimations), artIndex(), figureFiles(location.href), wallKinds(MATERIALS, true), land(),
+    const [faces, animations, index, figures, kinds, floors, things] = await Promise.all([
+      client.text('bmaps').then(parseFaces), client.text('anims').then(parseAnimations), artIndex(), figureFiles(location.href), wallKinds(MATERIALS, true), land(), objects(),
     ]);
-    return new Library(client, faces, animations, index, own, kinds, figures, floors);
+    return new Library(client, faces, animations, index, own, kinds, figures, floors, things);
   }
 
   /** The map of a region by its short name. What fails is asked for again the next time. */

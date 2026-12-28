@@ -49,6 +49,8 @@ client is not a source for this repository.
   Seraphina Studios under CC BY 4.0, with their sources and credits, and so does the list that says which old floor
   is which ground. They are not in this repository. How much of a tile the old pictures of edges cover
   (`web/src/assets/edges.ts`) was measured on those pictures; the new edges are drawn by this repository's own code.
+- The new pictures of furniture, doors, trees and other things, and the tables that say which old ones they stand for, come from
+  the same releases, on the same terms, documented there in `docs/OBJECT_PICTURES.md`. They are not in this repository either.
 - The new server's part (`web/src/atrinik/`) was written from the MIT-licensed
   `atrinik/protocol`, `atrinik/server` and `tilewright-world`, whose rule of sight it
   follows. Its two grey placeholders are drawn for this client. Its tests use a made-up place, and the examples

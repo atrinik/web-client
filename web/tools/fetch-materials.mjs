@@ -10,11 +10,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Kinds } from '../src/world/kinds.ts';
 import { LAND, Land } from '../src/world/land.ts';
+import { Objects, OBJECTS } from '../src/world/objects.ts';
 import { credit } from './credits.mjs';
 import { archiveOf } from './release.mjs';
 
-const VERSION = '1.92.0';
-const SHA256 = 'fad11a5072000b03de42e76c70e737d579170c80a56d2bce3e23b57f6219494c';
+const VERSION = '1.96.0';
+const SHA256 = '37eaf186aa6f77e7a530387f60d9299907c85805cdd7ba841b379ea6f012bd54';
 const name = `atrinik-content-${VERSION}-materials`;
 const out = join(import.meta.dirname, '../public/materials');
 /** What the page draws of it, besides the ground. Rock is not yet. */
@@ -89,11 +90,22 @@ try {
     things: Object.fromEntries(Object.entries(things).map(([thing, { lies, variants }]) => [thing, { lies, variants: variants.map(({ full, half }) => [full, half]) }])),
   };
   new Land(ground);
+  // Furniture, trees and other things. A sheet is one of the lists that the table names pictures of.
+  const { version, pictures, shows_nothing: nothing } = json('object-kinds.json');
+  if (version !== 1) throw new Error(`the table of objects has version ${version}`);
+  const lists = readdirSync(join(from, 'objects')).filter((each) => each.endsWith('.json')).sort().map((file) => json(`objects/${file}`)).filter((each) => each.kinds && each.sheets);
+  const objects = {
+    schema: OBJECTS, release: VERSION, pictures, nothing,
+    sheets: lists.map((list) => ['full', 'half'].map((size) => keep(`objects/${list.sheets[size].color}`, undefined, list.sheets[size].size))),
+    kinds: Object.fromEntries(lists.flatMap(({ kinds }, sheet) => Object.entries(kinds).map(([kind, { lies, variants }]) => [kind, { sheet, lies, variants: variants.map(({ full, half }) => [full, half]) }]))),
+  };
+  new Objects(objects);
+  writeFileSync(join(out, 'objects.json'), JSON.stringify(objects));
   writeFileSync(join(out, 'ground.json'), JSON.stringify(ground));
   const read = (file) => readFileSync(join(from, file), 'utf8').trim();
   credit(join(import.meta.dirname, '../public/art/credits.txt'), 'Materials of walls and roofs',
-    `Credits and licences, from content release ${VERSION}\nhttps://github.com/atrinik/content\n\n==== COPYING ====\n\n${read('COPYING')}\n\n==== credits.md ====\n\n${read('credits.md')}\n\n==== ground/credits.md ====\n\n${read('ground/credits.md')}\n\n==== things/credits.md ====\n\n${read('things/credits.md')}`);
-  console.log(`${Object.keys(materials).length} materials, ${Object.keys(soils).length} kinds of ground, ${(bytes / 1024 / 1024).toFixed(2)} MB`);
+    `Credits and licences, from content release ${VERSION}\nhttps://github.com/atrinik/content\n\n==== COPYING ====\n\n${read('COPYING')}\n\n==== credits.md ====\n\n${read('credits.md')}\n\n==== ground/credits.md ====\n\n${read('ground/credits.md')}\n\n==== things/credits.md ====\n\n${read('things/credits.md')}\n\n==== objects/credits.md ====\n\n${read('objects/credits.md')}`);
+  console.log(`${Object.keys(materials).length} materials, ${Object.keys(soils).length} kinds of ground, ${Object.keys(pictures).length} things, ${(bytes / 1024 / 1024).toFixed(2)} MB`);
 } finally {
   rmSync(directory, { recursive: true });
 }
