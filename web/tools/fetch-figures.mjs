@@ -1,4 +1,4 @@
-// Gets the pictures of people of a pinned content release, for a build that is
+// Gets the pictures of people and creatures of a pinned content release, for a build that is
 // deployed and for development, and adds their credits to those of the art.
 //
 //   npm run fetch-figures [-- path/to/the/release.tar.gz]
@@ -18,9 +18,9 @@ import { bodiesIn, copyFigures, creaturesIn } from './figure-files.mjs';
 import { archiveOf } from './release.mjs';
 
 /** The release to show. When you raise it, move the one that was here down to `BEFORE`. */
-const RELEASE = { version: '1.91.0', sha256: '67c7ec25fdc02ea0f251e2a1626703511949341dc345b736e6a9669bf6d2b695' };
+const RELEASE = { version: '1.96.0', sha256: 'b419f3b4e0d294670b620d95858f55f659c2a0e2f321ed9e5c1aaa0329650b6e' };
 /** The one that the site showed before. Pages that are still open ask for its files, and a deployment takes away what it does not have. */
-const BEFORE = { version: '1.85.0', sha256: 'c047fc95fac25649915677751e1ef9fa05e809eee935ad63f41c4117d64bc995' };
+const BEFORE = { version: '1.91.0', sha256: '67c7ec25fdc02ea0f251e2a1626703511949341dc345b736e6a9669bf6d2b695' };
 const art = join(import.meta.dirname, '../public/art');
 const out = join(import.meta.dirname, '../public/figures');
 
