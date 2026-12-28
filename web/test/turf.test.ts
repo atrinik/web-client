@@ -520,6 +520,29 @@ test('more ground without room does not put off the next try', async (t) => {
   assert.equal(shown.get(street).frame.width, 768);
 });
 
+test('as long as there is no room, ground is tried again every ten seconds and not in every frame', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  let [full, now, refused] = [true, 1000, 0];
+  t.mock.method(performance, 'now', () => now);
+  const { soils, shown } = store([], ({ width, height }) => {
+    if (!full || width * height <= 48 * 24) return false;
+    refused += 1;
+    return true;
+  });
+  const street = soils.floor(soils.land.floor('street.1')!);
+  await settle();
+  const tries: number[] = [];
+  for (const since = now; now < since + 45_000; now += 100) {
+    const before = refused;
+    soils.frame();
+    if (refused > before) tries.push(refused - before);
+  }
+  assert.deepEqual(tries, [1, 1, 1, 1, 1]);
+  full = false;
+  for (const since = now; now < since + 10_000; now += 100) soils.frame();
+  assert.equal(shown.get(street).frame.width, 768);
+});
+
 test('after a change of the zoom, only ground that comes near is brought in the new size', async () => {
   const { soils, asked } = store();
   soils.near('grass');
