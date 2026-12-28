@@ -13,8 +13,8 @@ import { LAND, Land } from '../src/world/land.ts';
 import { credit } from './credits.mjs';
 import { archiveOf } from './release.mjs';
 
-const VERSION = '1.92.0';
-const SHA256 = 'fad11a5072000b03de42e76c70e737d579170c80a56d2bce3e23b57f6219494c';
+const VERSION = '1.108.0';
+const SHA256 = '57e6042c0754be292e99f9b87947e5285011950e592109b2b15cb257f405d703';
 const name = `atrinik-content-${VERSION}-materials`;
 const out = join(import.meta.dirname, '../public/materials');
 /** What the page draws of it, besides the ground. Rock is not yet. */
