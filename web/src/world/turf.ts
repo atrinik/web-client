@@ -368,8 +368,9 @@ export class Turf {
   #edge(tiles: ReadonlyMap<number, Tile>, x: number, y: number, surface: number, name: string): number | undefined {
     const { soils, corners } = edgeAs(name)!;
     const own = tiles.get(tileKey(x, y))!.objects.get(surface * SUB_LAYERS + LayerKind.FLOOR);
+    const on = own && this.#floorOf(own)?.soil;
     // On its own soil there is no edge to see, and it would hide what grows there.
-    if (own && soils.includes(this.#floorOf(own)?.soil ?? '')) return undefined;
+    if (on === soils[0]) return undefined;
     let floor: Floor | undefined;
     let way = 0;
     CORNERS.forEach(([right, left], corner) => {
@@ -378,7 +379,7 @@ export class Turf {
         const objects = tiles.get(tileKey(x + right + dx, y + left + dy))?.objects;
         const beside = objects?.get(surface * SUB_LAYERS + LayerKind.FLOOR);
         const found = beside && this.#floorOf(beside);
-        if (found && soils.includes(found.soil)) [isFloor, floor] = [true, floor ?? found];
+        if (found && found.soil !== on && soils.includes(found.soil)) [isFloor, floor] = [true, floor ?? found];
         const edge = objects?.get(surface * SUB_LAYERS + LayerKind.FLOOR_MASK);
         const piece = edge && edgeAs(this.#site.name(edge.face));
         if (piece?.soils === soils) [much, edges] = [much + piece.corners[its]!, edges + 1];

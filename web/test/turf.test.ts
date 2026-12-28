@@ -17,9 +17,9 @@ const file = (number: number) => `${String(number).padStart(16, '0')}.png`;
 const soil = (number: number) => ({ files: [file(number), file(number + 1)], color: [10, 20, 30] });
 const thing = (lies: boolean) => ({ lies, variants: [[[0, 0, 8, 8, 4, 6], [0, 0, 4, 4, 2, 3]], [[8, 0, 8, 8, 4, 6], [4, 0, 4, 4, 2, 3]]] });
 const LIST = {
-  schema: LAND, soils: { grass: soil(1), paving: soil(3), field: soil(5) }, sheet: [file(90), file(91)],
+  schema: LAND, soils: { grass: soil(1), paving: soil(3), field: soil(5), sand: soil(7), sandstone: soil(9) }, sheet: [file(90), file(91)],
   floors: {
-    'lawn.1': { kind: 'grass' }, 'meadow.1': { kind: 'grass', set: 'high' }, 'some.1': { kind: 'grass', set: 'some' }, 'dry.1': { kind: 'grass', tint: [1.2, 1, 1] },
+    'lawn.1': { kind: 'grass' }, 'slab.1': { kind: 'sandstone' }, 'desert.1': { kind: 'sand' }, 'meadow.1': { kind: 'grass', set: 'high' }, 'some.1': { kind: 'grass', set: 'some' }, 'dry.1': { kind: 'grass', tint: [1.2, 1, 1] },
     'street.1': { kind: 'paving', turn: 'x' }, 'across.1': { kind: 'paving', turn: 'y' }, 'crop.1': { kind: 'field', set: 'crop' }, 'stony.1': { kind: 'grass', set: 'stony' }, 'grass_thick1.101': { kind: 'grass', set: 'high' },
   },
   crops: {
@@ -206,7 +206,7 @@ test('files that nobody needs yet are brought, and asked for again if that faile
   const gone = [file(5)];
   const { soils, asked } = store(gone);
   soils.rest();
-  assert.deepEqual([asked, soils.pending], [[file(1), file(3), file(5)], 0]);
+  assert.deepEqual([asked, soils.pending], [[file(1), file(3), file(5), file(7), file(9)], 0]);
   await settle();
   gone.length = 0;
   soils.floor(soils.land.floor('street.1')!);
@@ -280,7 +280,7 @@ test('a bunch shows the plants that the ground shows at its tile', () => {
 
 const object = (layer: number, face: number, more: Partial<MapObject> = {}): MapObject => ({ layer, face, flags: 0, ...more });
 const { FLOOR, FLOOR_MASK, ITEM, WALL } = LayerKind;
-const NAMES = ['', ...FLOORS, 'water.1', 'grassd_m1.101', 'grass_thick_m2.101', 'grass_thick_m8.101', 'bridge.1', 'rail.1'];
+const NAMES = ['', ...FLOORS, 'water.1', 'grassd_m1.101', 'sand_dm1.101', 'grass_thick_m2.101', 'grass_thick_m8.101', 'bridge.1', 'rail.1'];
 const face = (name: string) => NAMES.indexOf(name);
 const tile = (...objects: MapObject[]): Tile => ({
   height: 0, fog: false, light: [], local: [0], occluder: { bits: 0, sides: 0, down: 0 }, objects: new Map(objects.map((each) => [each.layer, each])),
@@ -380,14 +380,16 @@ test('tall grass reaches over short grass where its old edge did, and over nothi
   const lawn = object(FLOOR, face('lawn.1'));
   const all = await tufts(lawn, tall);
   assert.ok(all.length > 32, `${all.length} tufts`);
-  let right = 0;
+  let [right, rear] = [0, 0];
   for (const { offset } of all) {
     const [across, along] = [offset[0] / 24, offset[1] / 12 + 2];
     const [x, y] = [(along + across) / 2, (along - across) / 2];
     assert.ok(Math.min(x, 1 - y) < 0.75, `nothing stands in the right corner, ${x} ${y}`);
     if (x > y) right += 1;
+    if (x + y < 1) rear += 1;
   }
   assert.ok(right < all.length / 2, `${right} of ${all.length} are on the right`);
+  assert.ok(rear > all.length / 2, `${rear} of ${all.length} are at the rear`);
   assert.equal((await tufts(lawn, short)).length, 0);
   assert.equal((await tufts(object(FLOOR, face('street.1')), tall)).length, 0, 'the edge itself shows there');
   assert.equal((await tufts(lawn, tall, object(WALL, 99, { door: true }))).length, 0, 'nothing grows in a door');
@@ -412,6 +414,13 @@ test('tall grass makes room for what is dropped there, and comes back', async ()
     assert.deepEqual(places(on(x, 0)), before);
   }
   assert.ok(changes > 0);
+});
+
+test('sand lies on sandstone as far as there is sand beside it', async () => {
+  const [stone, sand, edge] = [object(FLOOR, face('slab.1')), object(FLOOR, face('desert.1')), object(FLOOR_MASK, face('sand_dm1.101'))];
+  const { on } = await turf({ '0,0': tile(stone, edge), '0,-1': tile(sand), '5,5': tile(stone, edge), '5,4': tile(stone) });
+  assert.equal(on(0, 0).filter((each) => each['rank'] === FLOOR_MASK).length, 1);
+  assert.equal(on(5, 5).filter((each) => each['rank'] === FLOOR_MASK).length, 0, 'no sand is near');
 });
 
 test('an edge over its own soil hides nothing', async () => {
