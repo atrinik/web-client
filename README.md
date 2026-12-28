@@ -115,7 +115,7 @@ yet; only the build for play.atrinik.com has it ([docs/DEPLOYMENT.md](docs/DEPLO
 
 Humans and half-elves are put together in the browser from pictures of a body,
 hair, clothes and gear. `npm run fetch-figures` gets those into `web/public/figures/`,
-which is not in Git either. Without them these people have the old pictures. So have rats, which are figures there as well.
+which is not in Git either. Without them these people have the old pictures. So have many creatures and townspeople, which are figures there as well.
 
 Many items, such as swords, books and pots of dye, have new pictures of their own. `npm run fetch-items` gets
 those into `web/public/items/`, which is not in Git either. Only the new server shows them so far, so the build for play.atrinik.com leaves them out.

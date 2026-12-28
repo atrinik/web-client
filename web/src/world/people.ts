@@ -453,8 +453,9 @@ export class People {
     person.changing += passed;
     if (person.changing < PATIENCE_MS) return;
     person.changing = 0;
-    // In a full store there is only room for what takes the place of something else.
-    if (before.wardrobe === worn.wardrobe && this.#figures.isFull(worn)) Object.assign(person, { worn: this.#figures.wear(size, look, before), before: undefined, spare: undefined });
+    // In a full store there is only room for what takes the place of something else. All bodies and sizes share it, so whoever becomes another
+    // lets go of the old picture at once.
+    if (this.#figures.isFull(worn)) Object.assign(person, { worn: this.#figures.wear(size, look, before), before: undefined, spare: undefined });
   }
 
   /** The own character is still putting something on. */
@@ -474,8 +475,8 @@ export class People {
     if (own.tries.length > 0) {
       if (this.#tried < PATIENCE_MS) return;
       this.#tried = 0;
-      // In a full store there is only room for what takes the place of something else.
-      if (own.before?.wardrobe === own.worn.wardrobe && this.#figures.isFull(own.worn)) Object.assign(own, { worn: this.#figures.wear(own.size, look, own.before), before: undefined, tries: [] });
+      // As above.
+      if (own.before && this.#figures.isFull(own.worn)) Object.assign(own, { worn: this.#figures.wear(own.size, look, own.before), before: undefined, tries: [] });
       return;
     }
     const other = (own.gear ?? this.#gear) && this.#known?.other;

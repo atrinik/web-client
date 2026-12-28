@@ -54,6 +54,7 @@ test('underclothes show only while nothing is worn over them, even without a pic
   assert.deepEqual(shapes(gear({ slot: 'body', name: 'shirt' }, socks, drawers)), ['shirt', 'sleeves', 'socks'], 'a shirt, and socks have nothing to do with it');
   assert.deepEqual(shapes(gear(drawers, { slot: 'body', name: 'whatever' })), [], 'something that the page does not know, in any order');
   assert.deepEqual(shapes(gear({ slot: 'cloak', name: 'cloak' }, { slot: 'feet', name: 'boots' }, drawers)), ['cloak', 'boots', 'drawers']);
+  assert.deepEqual(shapes(gear({ slot: 'worn', name: 'drawers' }, { slot: 'worn', name: 'greaves' })), ['greaves'], 'nor for the people of the world, who have no slots');
 });
 
 test('what a server says of others goes the same way', () => {

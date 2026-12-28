@@ -41,6 +41,8 @@ const MOST_PARTS = 32;
 const MOST_COLOURS = 4;
 /** The place on the body for underclothes. */
 const UNDERCLOTHES = 'under_low';
+/** The places of what is worn over them. The grown people of the world wear things without a slot. */
+const OVER: ReadonlySet<string> = new Set(['shirt', 'trousers', 'chest', 'legs', 'robe']);
 /** Marks a colour, so that black differs from none. */
 const COLOUR = 0x0100_0000;
 
@@ -91,7 +93,7 @@ export function piecesOf({ roles }: Looks, body: Body, { parts }: Gear, placeOf:
     return { slot, pieces: pieces.filter(({ shape }) => placeOf(shape) !== undefined) };
   });
   const held = (shoots ? ['ranged', 'weapon'] : ['weapon', 'ranged']).find((hand) => worn.some(({ slot, pieces }) => slot === hand && pieces.length > 0));
-  const covered = parts.some(({ slot }) => slot === 'body' || slot === 'legs');
+  const covered = parts.some(({ slot }) => slot === 'body' || slot === 'legs') || worn.some(({ pieces }) => pieces.some(({ shape }) => OVER.has(placeOf(shape)!)));
   const shown = new Map<string, Piece>();
   for (const { slot, pieces } of worn) {
     if ((slot === 'weapon' || slot === 'ranged') && slot !== held) continue;

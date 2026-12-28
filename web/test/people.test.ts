@@ -555,13 +555,17 @@ test('people keep their look when the server marks their name, and get another o
 });
 
 test('all pictures of people have one limit together, and their sheets another, in any size and also on seats', async () => {
-  const { show, settle, figures } = start();
+  const { show, settle, figures, own, people } = start(undefined, SITTING);
   show(place({ '1,1': somebody('human_male'), '2,1': somebody('human_female') }));
   await settle();
   const { library } = figures.wear('fine', figures.look('man', '')).wardrobe;
   const limits = () => [library!.maximumBytes, library!.maximumSheetBytes].map((bytes) => bytes / 1024 / 1024);
   assert.deepEqual(limits(), [32, 64]);
   await settle(undefined, { zoom: 1 });
+  assert.deepEqual(limits(), [32, 64]);
+  own.seats = new Map([[1, sitting(200)]]);
+  await settle([other(1, somebody('human_male', { name: 'Ingo' }))]);
+  assert.ok(people().some((one) => libraryOf(one) > 4), 'somebody sits');
   assert.deepEqual(limits(), [32, 64]);
 });
 
@@ -948,6 +952,23 @@ test('with a full store the own character still gets what it puts on, and shows 
   let at = 0;
   for (; at < 400 && seen(scene).worn === ''; at += 1) { scene.frame(crowd); await pause(); }
   assert.equal(seen(scene).worn, 'steel', `after ${at} frames`);
+});
+
+test('with a full store the own character still becomes somebody with another body, and changes its size', async () => {
+  const scene = start(40_000);
+  scene.show(place(INGO()));
+  await scene.settle();
+  const crowd = Array.from({ length: 12 }, (_, at) => other(at + 1, somebody('human_male', { name: `n${at}` }), (at % 6) - 3, 3));
+  for (let i = 0; i < 60; i += 1) { scene.frame(crowd); await pause(); }
+  const shown = () => libraryOf(scene.people().find(({ tile: [x, y] }: Any) => x === 0 && y === 0)!);
+  const until = async (there: () => boolean, zoom: number) => { let at = 0; for (; at < 600 && !there(); at += 1) { scene.frame(crowd, { zoom }); await pause(); } return at; };
+  const man = shown();
+  scene.show(place({ '0,0': somebody('human_female', { name: 'Ingo' }) }));
+  assert.ok(await until(() => shown() !== man && !scene.scene.dressing, 2) < 600, 'another body');
+  const woman = shown();
+  assert.ok(await until(() => shown() !== woman && !scene.scene.dressing, 1) < 600, 'small');
+  const small = shown();
+  assert.ok(await until(() => shown() !== small && !scene.scene.dressing, 2) < 600, 'and large');
 });
 
 test('the bow shows for as long as the character shoots, and its pictures are there before', async () => {
