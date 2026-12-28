@@ -64,6 +64,8 @@ const ENOUGH = 0.4;
 /** An edge without its soil beside it takes that from so many tiles away. */
 const REACH = 3;
 
+const mean = (values: readonly number[]): number => values.reduce((sum, each) => sum + each, 0) / values.length;
+
 /** How much of an edge there is at a point of its tile: its four corners and its middle are known. */
 const coverAt = ([rear, right, left, front, middle]: readonly number[], x: number, y: number): number => {
   const flat = rear! * (1 - x) * (1 - y) + right! * x * (1 - y) + left! * (1 - x) * y + front! * x * y;
@@ -128,12 +130,16 @@ export class Turf {
       const before = held?.get(key);
       if (before) before.around = [];
     }
-    for (const key of this.#guessed.get(level) ?? []) {
-      const before = held?.get(key);
-      if (before) before.around = [];
-      dirty.add(key);
+    const guessed = this.#guessed.get(level);
+    if (guessed?.size) {
+      const changed = [...keys];
+      for (const key of guessed) if (changed.some((each) => Math.max(Math.abs(tileX(each) - tileX(key)), Math.abs(tileY(each) - tileY(key))) <= REACH)) {
+        const before = held?.get(key);
+        if (before) before.around = [];
+        dirty.add(key);
+        guessed.delete(key);
+      }
     }
-    this.#guessed.delete(level);
     for (const key of keys) for (const [dx, dy] of AROUND) dirty.add(tileKey(tileX(key) + dx, tileY(key) + dy));
   }
 
@@ -375,13 +381,13 @@ export class Turf {
     };
   }
 
-  /** The nearest floor of these soils that is not beside a tile. */
-  #farther(tiles: ReadonlyMap<number, Tile>, x: number, y: number, surface: number, soils: readonly string[]): Floor | undefined {
+  /** The nearest floor of these soils that is not beside a tile, and not what the tile itself is of. */
+  #farther(tiles: ReadonlyMap<number, Tile>, x: number, y: number, surface: number, soils: readonly string[], on: string | undefined): Floor | undefined {
     for (let far = 2; far <= REACH; far += 1) for (let dy = -far; dy <= far; dy += 1) for (let dx = -far; dx <= far; dx += 1) {
       if (Math.max(Math.abs(dx), Math.abs(dy)) !== far) continue;
       const object = tiles.get(tileKey(x + dx, y + dy))?.objects.get(surface * SUB_LAYERS + LayerKind.FLOOR);
       const floor = object && this.#floorOf(object);
-      if (floor && soils.includes(floor.soil)) return floor;
+      if (floor && floor.soil !== on && soils.includes(floor.soil)) return floor;
     }
     return undefined;
   }
@@ -394,9 +400,11 @@ export class Turf {
     // On its own soil there is no edge to see, and it would hide what grows there.
     if (on === soils[0]) return undefined;
     let floor: Floor | undefined;
-    let way = 0;
+    let [way, isLost] = [0, false];
     CORNERS.forEach(([right, left], corner) => {
-      let [isFloor, much, edges, against, others] = [false, 0, 0, 0, 0];
+      let [isFloor, much, edges] = [false, 0, 0];
+      // The edges around it that lie on the ground of the tile, and on that of the edge.
+      const [mine, theirs]: [number[], number[]] = [[], []];
       for (const [dx, dy, its] of MEETING) {
         const objects = tiles.get(tileKey(x + right + dx, y + left + dy))?.objects;
         const beside = objects?.get(surface * SUB_LAYERS + LayerKind.FLOOR);
@@ -404,19 +412,24 @@ export class Turf {
         if (found && found.soil !== on && soils.includes(found.soil)) [isFloor, floor] = [true, floor ?? found];
         const edge = objects?.get(surface * SUB_LAYERS + LayerKind.FLOOR_MASK);
         const piece = edge && edgeAs(this.#site.name(edge.face));
-        if (piece?.soils === soils) [much, edges] = [much + piece.corners[its]!, edges + 1];
-        else if (piece && on && piece.soils.includes(on) && found && soils.includes(found.soil)) [against, others] = [against + piece.corners[its]!, others + 1];
+        if (!piece) continue;
+        if (piece.soils === soils) {
+          [much, edges] = [much + piece.corners[its]!, edges + 1];
+          if (found?.soil === on) mine.push(piece.corners[its]!);
+        } else if (on && piece.soils.includes(on) && found && soils.includes(found.soil)) theirs.push(piece.corners[its]!);
       }
       // Along a path of one tile the maps have edges of both on both sides. The old pictures tell which of them has the corner.
-      if (edges > 0 && others > 0) isFloor &&= much / edges > against / others;
-      if (isFloor || (others === 0 && edges > 1 && much / edges >= ENOUGH)) way |= 1 << corner;
+      if (mine.length > 0 && theirs.length > 0) {
+        if (isFloor && mean(mine) > mean(theirs)) way |= 1 << corner;
+        else isLost = true;
+      } else if (isFloor || (edges > 1 && much / edges >= ENOUGH)) way |= 1 << corner;
     });
-    if (way === 0 && corners[4]! < ENOUGH) return undefined;
+    if (way === 0 && (isLost || corners[4]! < ENOUGH)) return undefined;
     const [soil] = soils;
     if (!floor) {
       const guessed = this.#guessed.get(level) ?? new Set<number>();
       this.#guessed.set(level, guessed.add(tileKey(x, y)));
-      floor = this.#farther(tiles, x, y, surface, soils);
+      floor = this.#farther(tiles, x, y, surface, soils, on);
     }
     return floor || this.#soils.land.soils.has(soil!) ? this.#soils.edge(floor ?? { soil: soil!, turned: false }, way, x, y) : undefined;
   }
