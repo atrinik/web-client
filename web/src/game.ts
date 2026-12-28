@@ -267,6 +267,7 @@ export class Game implements WorldView {
       decode, upload, remove: (texture) => { renderer.removeTexture(texture); }, set: (number, picture) => this.#world?.setGroundPicture(number, picture),
     });
     if (this.#soils) this.#soils.fine = this.#zoom > 1;
+    store.relief = (bytes) => this.#soils?.relieve(bytes) ?? 0;
     this.#finds = new Finds(this.#scene, ({ level, x, y, object }) => this.#source.fixed(level, x, y, object));
     this.#scene.time = this.time;
     if (this.#source.magic) this.#scene.stage = new Stage(this.#world, (file) => renderer.effect(file), this.#source.magic);

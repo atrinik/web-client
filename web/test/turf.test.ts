@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import type { World } from '@seraphinastudios/tilewright-render';
 import type { Pixels } from '../src/assets/art.ts';
 import { EDGES, edgeFrame, edges } from '../src/assets/edges.ts';
@@ -7,7 +7,7 @@ import { repeated, whole } from '../src/assets/pieces.ts';
 import { Shelf } from '../src/assets/shelf.ts';
 import { bunch, overgrown } from '../src/assets/grown.ts';
 import { edgeAs, Soils } from '../src/assets/soils.ts';
-import { NoRoom } from '../src/assets/store.ts';
+import { NoRoom, Store } from '../src/assets/store.ts';
 import { LAND, Land } from '../src/world/land.ts';
 import { LayerKind, tileKey, type MapObject, type MapState, type Tile } from '../src/world/map.ts';
 import { grow, placeOf, WAYS, wayOf } from '../src/world/plants.ts';
@@ -495,11 +495,104 @@ test('whatever finds room or not, what shows is there, and the world keeps what 
     }
     const had = world.filter((number) => shown.has(number) && isOwn(number));
     soils.keep(world, now);
+    if (random() < 0.3) soils.relieve(random() * 2 ** 24);
     soils.frame();
     isThere();
     soils.drawn();
     isThere();
     assert.ok(had.every(isOwn), 'it keeps its picture');
+  }
+});
+
+/** Ten kinds of ground in a store with room for so many bytes; `uploads` counts what found some. */
+function crowded(t: TestContext, room: number, missing?: string) {
+  t.mock.method(console, 'warn', () => {});
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const clock = { now: 1000 };
+  t.mock.method(performance, 'now', () => clock.now);
+  const kinds = Array.from({ length: 10 }, (_, at) => `kind${at}`);
+  const list = { ...LIST, soils: Object.fromEntries(kinds.map((kind, at) => [kind, soil(at * 2 + 1)])), floors: Object.fromEntries(kinds.map((kind) => [`${kind}.1`, { kind }])) };
+  const [live, shown, count] = [new Map<number, number>(), new Map<number, any>(), { uploads: 0 }];
+  const used = () => [...live.values()].reduce((sum, each) => sum + each, 0);
+  const store = new Store({
+    upload: (id, { rgba }) => {
+      if (used() + rgba.length > room) throw Object.assign(new Error('full'), { code: 'limit-exceeded' });
+      live.set(id, rgba.length);
+      count.uploads += 1;
+      return { id } as never;
+    },
+  }, () => {});
+  const soils = new Soils(new Land(list), {
+    file: async (name) => (name === missing ? Promise.reject(new Error('gone')) : name as never), decode: async (png) => pixelsOf(png as never), upload: (id, pixels) => store.upload(id, pixels),
+    set: (number, picture) => shown.set(number, picture), remove: ({ id }) => assert.ok(live.delete(id), 'it was there'),
+  });
+  store.relief = (bytes) => soils.relieve(bytes);
+  /** Lets so much time pass. */
+  const pass = async (ms: number) => {
+    for (let left = ms; left > 0; left -= 100) {
+      clock.now += 100;
+      soils.frame();
+      for (const { texture } of shown.values()) assert.ok(live.has(texture.id), 'what shows is there');
+      soils.drawn();
+      if (soils.pending > 0) await Promise.resolve();
+    }
+  };
+  const floors = (from: number, to: number) => kinds.slice(from, to).map((kind) => soils.floor(soils.land.floor(`${kind}.1`)!));
+  return { soils, shown, live, used, count, pass, floors };
+}
+/** The bytes of one of them in the full size. In the other one all share textures, and take a quarter. */
+const LARGE = 768 * 384 * 4;
+
+test('ground of the size before a change of the zoom goes when something finds no room, and no other', async (t) => {
+  const { soils, shown, live, count, pass, floors } = crowded(t, 2 ** 20 + 7.4 * LARGE);
+  const first = floors(0, 4);
+  await pass(1000);
+  soils.fine = false;
+  await pass(1000);
+  const before = [...live.keys()];
+  assert.ok(first.every((number) => shown.get(number).tile[0] === 48));
+  assert.equal(soils.relieve(1), 0, 'who changes the zoom may change it back');
+  await pass(3000);
+  assert.deepEqual([...live.keys()], before, 'nothing goes while there is room');
+  soils.fine = true;
+  await pass(1000);
+  const uploads = count.uploads;
+  const second = floors(4, 7);
+  await pass(4000);
+  assert.ok([...first, ...second].every((number) => shown.get(number).tile[0] === 96), 'all have the size of the zoom');
+  assert.ok(count.uploads - uploads <= 6);
+});
+
+test('plants keep a texture that no ground shows any more', async (t) => {
+  const { soils, live, pass, floors } = crowded(t, 2 ** 26, file(90));
+  soils.fine = false;
+  floors(0, 2);
+  assert.equal(soils.detail, undefined);
+  await pass(1000);
+  assert.equal(soils.detail, 1);
+  const { shelf } = soils.bunches('high', false, 1).place;
+  await pass(1000);
+  soils.fine = true;
+  await pass(4000);
+  assert.equal(soils.detail, 1, 'the sheet of the other size is missing');
+  soils.relieve(2 ** 26);
+  assert.ok(live.has(shelf.texture.id));
+});
+
+test('a zoom that changes every second in a full store does not load the same again and again', async (t) => {
+  for (const room of [2, 3, 4.5, 6]) {
+    const { soils, count, pass, floors } = crowded(t, 2 ** 20 + room * LARGE);
+    floors(0, 4);
+    await pass(4000);
+    let after = 0;
+    for (let second = 0; second < 60; second += 1) {
+      soils.fine = !soils.fine;
+      await pass(1000);
+      if (second === 5) after = count.uploads;
+    }
+    assert.equal(count.uploads, after, `${room}`);
+    t.mock.restoreAll();
+    t.mock.timers.reset();
   }
 });
 
