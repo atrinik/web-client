@@ -150,3 +150,8 @@ test('rock looks the same in every browser, and repeats', () => {
   }
   assert.ok(Math.abs(sum / (art.rgba.length / 4) - 102) < 3);
 });
+
+test('rock shows the part of its picture that repeats, not the margin', () => {
+  const { shapes } = new Quarry((_, make) => { const { width, height } = make(); return { id: 1, width, height } as never; }).rock([0, 0, 1, 1] as never, 0, 0, () => undefined);
+  assert.deepEqual((shapes[0] as { readonly frame: object }).frame, { x: 0, y: 0, width: 192, height: 240 });
+});

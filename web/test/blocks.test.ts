@@ -8,6 +8,7 @@ import { LayerKind } from '../src/world/map.ts';
 import { heightOf, Mason, pieceOf, solidOf, type Ends, type Piece } from '../src/world/walls.ts';
 import { roofOf } from '../src/world/roofs.ts';
 import { KINDS, mason, MATERIALS } from './kinds-table.ts';
+import { NoRoom } from '../src/assets/store.ts';
 
 const SIDES = { south: { texture: 'south' }, east: { texture: 'east' }, tiles: 8, rise: 100, bright: { south: 1.3, east: 1.75 }, soften: 0.14 } as never;
 const TOP = { art: { texture: 'top' }, uv: (x: number, y: number) => [x, y] } as never;
@@ -112,6 +113,31 @@ test('caps stick out where a wall ends, and meet the next where it goes on', () 
     .flatMap(({ corners }) => corners.map(([x, y]) => (face.endsWith('111') ? x : y))));
   const TURNS = { ...GOES_ON, turns: true };
   assert.deepEqual(['wall_stone4.d.111', 'wall_stone4.d.131'].flatMap((face) => [ALONE, GOES_ON, TURNS].map((ends) => edge(face, ends))), Array(6).fill(1.04));
+});
+
+test('a wall without room for its texture is plain, and has it when the walls are made anew', () => {
+  let [isFull, tried, read] = [true, 0, 0];
+  const get = (name: string) => {
+    const found = MATERIALS.get(name)!;
+    return { size: found.size, get pixels() { read += 1; return found.pixels; } };
+  };
+  const materials = Object.create(MATERIALS, { version: { value: 0, writable: true }, get: { value: get } });
+  const grey = { id: 1 } as never;
+  const walls = new Mason((id) => {
+    tried += 1;
+    if (isFull) throw new NoRoom('full');
+    return { id } as never;
+  }, KINDS, materials, grey);
+  const wall = () => walls.wall(pieceOf(KINDS.of('wall_stone4.d.111'))! as Piece, 50, 0, { south: false, east: false }, 'nothing', ALONE, [0, 0]).faces[0]!;
+  const plain = wall();
+  assert.ok(plain.texture === grey && !plain.frame);
+  assert.ok(tried === 1 && read > 0);
+  const before = read;
+  wall();
+  assert.deepEqual([tried, read], [1, before], 'neither tried nor made for every face');
+  isFull = false;
+  materials.version = 1;
+  assert.ok(wall().frame && wall().texture !== plain.texture);
 });
 
 test('textures are made once, for each dye and size', () => {

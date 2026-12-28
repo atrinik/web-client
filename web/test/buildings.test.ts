@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import type { World } from '@seraphinastudios/tilewright-render';
 import type { AnimationEntry } from '../src/assets/animations.ts';
 import type { Pixels } from '../src/assets/art.ts';
 import { Materials } from '../src/assets/materials.ts';
+import { NoRoom } from '../src/assets/store.ts';
 import { Buildings } from '../src/world/buildings.ts';
 import { Cover } from '../src/world/cover.ts';
 import { tileKey, type MapObject, type MapState, type Tile } from '../src/world/map.ts';
 import { Scene, type Sprites } from '../src/world/scene.ts';
 import { Mason } from '../src/world/walls.ts';
 import { FakeWorld } from './fake-world.ts';
-import { asShape, KINDS, mason, PICTURES } from './kinds-table.ts';
+import { asShape, KINDS, mason, MATERIALS, PICTURES } from './kinds-table.ts';
 
 const FACES = ['', 'wall_stone4.d.111', 'wall_stone4.d.131', 'wall_stone4.d.141', 'wall_stone4.d.181', 'wall_stone4_w.111', 'wall_marble1.d.111-01', 'fwall_stone.d.101', 'fwall_stone2.d.101', 'wall_round.104', 'door_wood1.111', 'roof_brick.111', 'roof_brick.181', 'roof_thatch.111', 'floor.101', 'trans.101'];
 const WALL = 4;
@@ -493,4 +495,34 @@ test('a block hides the sides of the one behind it', () => {
   const full = (more: Partial<MapObject> = {}) => tileOf(piece('fwall_stone.d.101', { double: true, ...more }));
   const sides = (tiles: Record<string, Tile>) => look(DOORS, { '0,0': full(), ...tiles }).on(0, 0)[0]!['faces'].filter(({ wallTop }: { wallTop?: true }) => !wallTop).map(({ lightTile }: { lightTile: number[] }) => lightTile.join());
   assert.deepEqual([sides({}), sides({ '0,1': full() }), sides({ '1,0': full() }), sides({ '1,0': full({ height: 5 }) })], [['0,1', '1,0'], ['1,0'], ['0,1'], ['0,1', '1,0']]);
+});
+
+test('walls, windows, roofs and rock are grey without room, and look as ever once there is some', () => {
+  const faces = [...FACES, 'wall_cave1.111'];
+  const place: Levels = new Map([[0, new Map([
+    ...['wall_stone4.d.111', 'wall_stone4_w.111', 'fwall_stone.d.101'].map((face, at) => [tileKey(at, 3), tileOf(thing(face))] as const),
+    [tileKey(1, 6), tileOf(roof('roof_brick.111'))], [tileKey(6, 1), tileOf({ layer: WALL, face: FACES.length, flags: 0 })],
+  ])]]);
+  let [isFull, tried] = [true, 0];
+  const materials = Object.create(MATERIALS, { version: { value: 0, writable: true } });
+  const upload = (_: number, { width, height, rgba }: Pixels) => {
+    tried += 1;
+    if (isFull) throw new NoRoom('full');
+    return { width, height, digest: createHash('sha256').update(rgba).digest('hex') } as never;
+  };
+  const it = start(new Mason(upload, KINDS, materials, 'grey' as never), faces);
+  it.show(place, place, true);
+  const textures = () => new Set(it.drawn().flatMap((each) => [...each.matchAll(/"texture":("grey"|\{)/g)].map(([, what]) => what)));
+  assert.deepEqual([...textures()], ['"grey"']);
+  assert.equal(it.drawn().length, 5);
+  const before = tried;
+  it.show(place, place, true);
+  assert.equal(tried, before, 'none is tried twice before the next version');
+  isFull = false;
+  materials.version = 1;
+  it.scene.refresh(1e6);
+  assert.deepEqual([...textures()], ['{']);
+  const other = start(new Mason(upload, KINDS, materials), faces);
+  other.show(place, place, true);
+  assert.ok(it.drawn().join() === other.drawn().join());
 });

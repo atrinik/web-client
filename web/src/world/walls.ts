@@ -1,6 +1,7 @@
 import type { FaceInput, MaterialInput, OpeningInput, TextureHandle, WallShapeInput } from '@seraphinastudios/tilewright-render';
 import type { Pixels } from '../assets/art.ts';
 import { FITTINGS, masonry, REPEAT, type Fitting, type Masonry } from '../assets/masonry.ts';
+import { NoRoom } from '../assets/store.ts';
 import { dyed, framed, halved, shadeDown, stacked, type Found, type Materials, type Stuff } from '../assets/materials.ts';
 import { block, upright, type Art, type Form, type Hidden, type Sides } from './blocks.ts';
 import { STOREY, TILE_WIDTH } from './grid.ts';
@@ -158,6 +159,10 @@ const over = (value: number, whole: number) => ((value % whole) + whole) % whole
 export class Mason {
   readonly #upload: (id: number, pixels: Pixels) => TextureHandle;
   readonly #textures = new Map<string, TextureHandle>();
+  /** What shows where a texture found no room. */
+  readonly #plain: TextureHandle | undefined;
+  /** For which version of the materials that was. With the next one all is made anew. */
+  readonly #refused = new Map<string, number>();
   readonly #sheets = new Map<string, ReadonlyMap<string, Art>>();
   readonly #holes = new Map<string, OpeningInput>();
   readonly #drawn = new Map<string, Pixels>();
@@ -166,8 +171,9 @@ export class Mason {
   readonly kinds: Kinds | undefined;
   readonly materials: Materials | undefined;
 
-  constructor(upload: (id: number, pixels: Pixels) => TextureHandle, kinds?: Kinds, materials?: Materials) {
+  constructor(upload: (id: number, pixels: Pixels) => TextureHandle, kinds?: Kinds, materials?: Materials, plain?: TextureHandle) {
     this.#upload = upload;
+    this.#plain = plain;
     this.kinds = kinds;
     this.materials = materials;
   }
@@ -315,11 +321,23 @@ export class Mason {
     if (!south && !east) box(back, back, 1, 1, [0, 1]);
   }
 
+  get #version(): number { return this.materials?.version ?? 0; }
+
   /** What was made under a name, or makes it. */
   texture(name: string, make: () => Pixels): TextureHandle {
-    let texture = this.#textures.get(name);
-    if (texture === undefined) this.#textures.set(name, (texture = this.#upload(TEXTURES + this.#textures.size, make())));
-    return texture;
+    const known = this.#textures.get(name);
+    if (known !== undefined) return known;
+    if (this.#plain && this.#refused.get(name) === this.#version) return this.#plain;
+    try {
+      const texture = this.#upload(TEXTURES + this.#textures.size, make());
+      this.#textures.set(name, texture);
+      this.#refused.delete(name);
+      return texture;
+    } catch (error) {
+      if (!(error instanceof NoRoom && this.#plain)) throw error;
+      this.#refused.set(name, this.#version);
+      return this.#plain;
+    }
   }
 
   #found({ material, drawn }: Make): Found {
@@ -342,6 +360,8 @@ export class Mason {
     const key = this.#key(make);
     let sheet = this.#sheets.get(key);
     if (sheet === undefined) {
+      // Its pictures take long to make, and each face asks for them.
+      if (this.#plain && this.#refused.get(`wall ${key}`) === this.#version) return { texture: this.#plain };
       const { pixels } = this.#found(make);
       const own = make.cap === 'own';
       const cap = own ? undefined : this.materials?.get(make.cap);
@@ -355,6 +375,7 @@ export class Mason {
       });
       const { pixels: all, frames } = stacked(pictures.map(([, picture]) => picture));
       const texture = this.texture(`wall ${key}`, () => all);
+      if (texture === this.#plain) return { texture };
       this.#sheets.set(key, (sheet = new Map(pictures.map(([each], at) => [each, { texture, frame: frames[at]! }]))));
     }
     return sheet.get(name) ?? sheet.get(name === 'top' ? 'crown' : 'slab')!;
@@ -389,7 +410,8 @@ export class Mason {
         grille: () => ({ span: [0.2, 0.8], heights: [20, 45], arch: 12, depth: 0.12, panes: [{ material: this.#fitting('glass'), alpha: 0.01 }, { material: this.#fitting('iron') }] } as const), // What nobody sees between the bars is for clicks.
         open: () => ({ span: [0.2, 0.8], heights: [20, 45], arch: 12 } as const),
       }[what]();
-      this.#holes.set(key, hole);
+      // One with a plain texture is made anew with the walls.
+      if (this.#refused.size === 0) this.#holes.set(key, hole);
     }
     return hole;
   }

@@ -2,6 +2,7 @@ import type { TilewrightRenderer, World } from '@seraphinastudios/tilewright-ren
 import { Art, type Pixels } from './assets/art.ts';
 import { Figures, type FigureFiles } from './assets/figures.ts';
 import { Materials } from './assets/materials.ts';
+import { Store } from './assets/store.ts';
 import { decode } from './assets/pixels.ts';
 import { ART, type Library } from './assets/library.ts';
 import { BOW_MS, partsOf, type Gear } from './assets/looks.ts';
@@ -218,7 +219,13 @@ export class Game implements WorldView {
       clearColor: [0, 0, 0, 1], stretch: STRETCH, cutAtFloors: true,
     });
     const arrived = () => { this.#artReady = true; };
-    const upload = (id: number, pixels: Pixels) => renderer.uploadTexture({ id, ...pixels });
+    const store = this.#store = new Store({ upload: (id, pixels) => renderer.uploadTexture({ id, ...pixels }) }, () => {
+      this.#art?.retry();
+      // Walls, roofs and rock are made anew for it.
+      if (this.#materials) this.#materials.version += 1;
+      this.#artReady = true;
+    });
+    const upload = (id: number, pixels: Pixels) => store.upload(id, pixels);
     const atlas = async (file: string) => {
       const response = await fetch(ART + file);
       if (!response.ok) throw new Error(`no atlas ${file}`);
@@ -245,9 +252,9 @@ export class Game implements WorldView {
       return decode(await response.blob());
     }, arrived);
     materials.fine = this.#zoom > 1;
-    const mason = new Mason(upload, kinds, materials);
+    const mason = new Mason(upload, kinds, materials, store.grey);
     if (figures?.looks) this.#partsOf = ({ slot, face }) => partsOf(figures.looks!, slot, faces[face]?.name ?? '');
-    this.#scene = new Scene(this.#world, art, animations, this.#source.cover, mason, this.#dressing(renderer, upload, figures));
+    this.#scene = new Scene(this.#world, art, animations, this.#source.cover, mason, this.#dressing(renderer, (id, pixels) => store.clear(id, pixels), figures));
     this.#finds = new Finds(this.#scene, ({ level, x, y, object }) => this.#source.fixed(level, x, y, object));
     this.#scene.time = this.time;
     if (this.#source.magic) this.#scene.stage = new Stage(this.#world, (file) => renderer.effect(file), this.#source.magic);
@@ -285,10 +292,14 @@ export class Game implements WorldView {
     }
   }
 
+  /** Gives the renderer the pictures of the map. */
+  #store: Store | undefined;
+
   stop(): void {
     this.#running = false;
     this.#abort.abort();
     this.#names.stop();
+    this.#store?.stop();
     this.#renderer?.destroy();
     this.#renderer = undefined;
     this.#figures?.destroy();
