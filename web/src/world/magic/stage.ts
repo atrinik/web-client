@@ -4,8 +4,8 @@ import { LOOKS, type Look } from './looks.ts';
 import type { At, Magic } from './magic.ts';
 import type { Spell } from './names.ts';
 
-/** How much of the effects shows: all, fewer particles, no motion, or the old pictures instead. */
-export type Amount = 'all' | 'few' | 'still' | 'off';
+/** How much of the effects shows: all, fewer particles, or no motion. */
+export type Amount = 'all' | 'few' | 'still';
 export const FEW = 0.4;
 /** The renderer refuses what is higher, and a server can say any height. */
 const HIGHEST = 4096;
@@ -49,8 +49,8 @@ export class Stage {
   readonly #burning = new Map<string, Burning>();
   /** What ends by itself, and when the renderer has forgotten it. */
   #ending: { readonly id: number; readonly over: number }[] = [];
-  #amount: Amount = 'off';
-  #isStill = false;
+  /** Nothing until it is said, so that the renderer is told the first time in any case. */
+  #amount: Amount | undefined;
   #next = 1;
   /** What gives light in the frame that was put last. */
   glows: Glow[] = [];
@@ -66,22 +66,11 @@ export class Stage {
   /** Whether there is weather, and light from spells: with all of the effects only. */
   get isFull(): boolean { return this.#amount === 'all'; }
 
-  /** Whether effects show instead of the pictures of spells. */
-  get isOn(): boolean { return this.#amount !== 'off'; }
-
-  /** Sets how much shows. Returns whether pictures have to be drawn or taken away for it. */
-  show(amount: Amount): boolean {
-    if (amount === this.#amount) return false;
-    const wasOn = this.isOn;
+  /** Sets how much shows. */
+  show(amount: Amount): void {
+    if (amount === this.#amount) return;
     this.#amount = amount;
-    this.#isStill = amount === 'still';
-    if (this.isOn) this.#world.setEffectStyle({ amount: amount === 'few' ? FEW : 1, still: this.#isStill });
-    else {
-      this.clear();
-      // There may still be weather.
-      this.#world.setEffectStyle({ amount: 1, still: false });
-    }
-    return wasOn !== this.isOn;
+    this.#world.setEffectStyle({ amount: amount === 'few' ? FEW : 1, still: amount === 'still' });
   }
 
   /** The same spell, if there is an effect for it. */
@@ -90,13 +79,10 @@ export class Stage {
   /** Puts everything where it is in this frame. `clock` is that of the next submit, and `place` finds what is drawn, or nothing. */
   frame(clock: number, now: number, place: (at: At) => Ground | undefined): void {
     this.#ending = this.#ending.filter(({ over }) => over > clock);
-    // What happened while effects are off is forgotten.
-    const happened = this.magic.happened(now);
     this.glows = [];
     const shines = (look: Look, { level, x, y, inSight }: Ground, key?: string) => {
       if (this.isFull && inSight) this.glows.push({ look, level, x, y, ...(key !== undefined && { key }) });
     };
-    if (!this.isOn) return;
     const out = new Set(this.#burning.keys());
     for (const { key, look, at } of this.magic.lasting(now)) {
       const [ground, known] = [place(at), this.#burning.get(key)];
@@ -112,9 +98,9 @@ export class Stage {
       shines(look, ground, key);
     }
     for (const key of out) this.#end(key, clock);
-    for (const { look, at } of happened) {
+    for (const { look, at } of this.magic.happened(now)) {
       const [ground, effect] = [place(at), this.#effects.get(look)];
-      if (!ground || !effect || (this.#isStill && LOOKS[look].isFlash)) continue;
+      if (!ground || !effect || (this.#amount === 'still' && LOOKS[look].isFlash)) continue;
       const id = this.#start(look, ground, clock);
       if (id === undefined) continue;
       shines(look, ground);

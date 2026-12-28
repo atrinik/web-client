@@ -126,7 +126,7 @@ export class Game implements WorldView {
   smooth = false;
   #smoothed = false;
   /** How much of the effects of magic and fights shows. */
-  effects: Amount = 'off';
+  effects: Amount = 'still';
   weather: WorldView['weather'] = { share: 'off', thinned: 1 };
   #skies: Skies | undefined;
   /** Milliseconds that the page worked for the world since the last frame began. */
@@ -253,7 +253,7 @@ export class Game implements WorldView {
     if (this.#source.magic) this.#scene.stage = new Stage(this.#world, (file) => renderer.effect(file), this.#source.magic);
     if (this.#source.weather !== undefined) this.#scene.weather = new Weather(this.#world, (file) => renderer.effect(file));
     if (this.#source.skies) this.#skies = new Skies(this.#world, (file) => renderer.effect(file));
-    this.#scene.enchant(this.effects, performance.now());
+    this.#scene.enchant(this.effects);
     if (this.#source.ready) this.#source.view(this.canvas.clientWidth * devicePixelRatio / this.#zoom, this.canvas.clientHeight * devicePixelRatio / this.#zoom);
     while (this.#source.fill());
     const { state } = this;
@@ -368,7 +368,7 @@ export class Game implements WorldView {
       const jumped = own?.jump !== this.#jumps;
       if (jumped) this.overlay.clear();
       this.#jumps = own?.jump;
-      scene.enchant(this.effects, performance.now());
+      scene.enchant(this.effects);
       const center = scene.frame(performance.now(), own, this.#source.others?.(now), this.#zoom);
       world.setCamera({ center, zoom: this.#zoom, sampling: 'nearest' });
       rendering = true;

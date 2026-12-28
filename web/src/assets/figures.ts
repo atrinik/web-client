@@ -173,7 +173,7 @@ export function lookOf(outfits: Outfits, body: Body, name: string, choices?: Cho
   const outfit = pick(clothesFor(outfits, body));
   return {
     body, dyes: [colours.skin],
-    parts: [...ownPieces(choices, body).map(({ shape, colour }) => ({ shape, dyes: [colours[colour]] })), ...Object.entries(outfit).map(([shape, names]) => ({ shape, dyes: names.map((each) => color(dyes[each]!)) }))],
+    parts: [...ownPieces(choices, body).map(({ shape, colours: its }) => ({ shape, dyes: its.map((each) => (typeof each === 'number' ? each : colours[each])) })), ...Object.entries(outfit).map(([shape, names]) => ({ shape, dyes: names.map((each) => color(dyes[each]!)) }))],
   };
 }
 
