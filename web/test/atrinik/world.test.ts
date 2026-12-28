@@ -737,6 +737,15 @@ test('a sign shows who sits, also for whoever came later, and the clock of the p
   assert.deepEqual(signs().filter(([who]) => who !== 9), [], 'whoever is told anew without it stands');
 });
 
+test('townspeople who sit have no sign for resting, and keep the one that they can be talked to', () => {
+  const { world, around } = yard([0, 0]);
+  const town = { kind: Thing_Kind.CREATURE, sitting: { from: 1, seated: 1 } };
+  world.see(sight({ tick: 10, things: [wearer(8, { ...town, canTalk: true }), wearer(9, town)] }));
+  world.others(around.now);
+  assert.deepEqual([...world.signs(around.now)], [[8, {}]]);
+  assert.deepEqual([...world.seats(around.now).keys()], [8, 9], 'and both sit');
+});
+
 test('the player hears that a hit made them stand up, in whichever order that comes, and of nothing else', () => {
   const { world } = yard([0, 0]);
   let knocked = 0;
