@@ -117,7 +117,7 @@ test('being hit starts no fight, and the player\u2019s own goes on', () => {
   assert.deepEqual([take(), combat.fighting.value], [[[Send.COMBAT, 0, 0]], false]);
 });
 
-test('the player\u2019s fight goes on after the connection was lost', () => {
+test('the player’s fight goes on after the connection was lost', () => {
   const [before, after] = [fight(world([[1, 101, 50]])), fight(world([[1, 101, 50]]))];
   before.combat.fight(true);
   before.answer(1, 1, 1);
@@ -147,6 +147,26 @@ test('a target that is put aside for a shot comes back, and to the player it was
   assert.deepEqual([did, take()], [[1], []], 'nobody is chosen who is out of sight');
   answer(0, 9);
   assert.equal(combat.target.value, undefined);
+});
+
+test('a shot or spell ends the fight and the walk after the enemy, until the player attacks again', () => {
+  const { combat, now, take, answer } = fight(world([[1, 104, 50], [2, 99, 50, true]] as never));
+  const one = around(now.state).find(({ id }) => id === 1)!;
+  combat.rest();
+  assert.deepEqual(take(), [], 'nothing goes on');
+  combat.attack(one);
+  take();
+  combat.rest(); // The server has not even answered.
+  assert.deepEqual([take(), combat.chasing], [[[Send.MOVE, 0, 0, 0, 0, 0, 0], [Send.COMBAT, 0, 0]], false]);
+  answer(1, 1, 1);
+  answer(1, 1, 0);
+  assert.deepEqual([take(), combat.fighting.value], [[], false]);
+  answer(1, 1, 1);
+  assert.deepEqual([take(), combat.fighting.value], [[[Send.COMBAT, 0, 0]], false], 'being hit does not start it again');
+  answer(1, 1, 0);
+  combat.attack(one);
+  answer(1, 1, 1);
+  assert.equal(combat.fighting.value, true);
 });
 
 test('choosing somebody ends the walk after another, and starts no fight', () => {

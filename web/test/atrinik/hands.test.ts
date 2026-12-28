@@ -78,12 +78,14 @@ test('what the player points at comes before the target', () => {
 });
 
 test('nothing waits: a press that comes too early does nothing, now or later', () => {
-  const { hands, take, tell, around } = start({ busyTicks: 40 });
+  const { hands, take, tell, around, refused } = start({ busyTicks: 40 });
   assert.deepEqual(hands.cooldown.value, { since: 1000, seconds: 2 });
   hands.shoot();
   cast(hands, 'Magic bullet');
-  around.now = 2699;
+  around.now = 2299;
   hands.shoot();
+  around.now = 2699;
+  cast(hands, 'Magic bullet');
   tell({ busyTicks: 0 });
   assert.deepEqual(take(), []);
   tell({ busyTicks: 40 });
@@ -97,6 +99,14 @@ test('nothing waits: a press that comes too early does nothing, now or later', (
   assert.deepEqual(take(), []);
   cast(hands, 'Magic bullet');
   assert.deepEqual(take(), [spell(1, direction(64))]);
+  hands.answered(1);
+  // A bow is drawn already in the last 0.4 s.
+  tell({ busyTicks: 40 });
+  around.now += 1300;
+  cast(hands, 'Magic bullet');
+  hands.shoot();
+  assert.deepEqual(take(), [shot(direction(64))]);
+  assert.deepEqual([hands.denied(1, Reason.INTERRUPTED), refused], [true, []], 'the server decides, and is quiet about it');
 });
 
 test('a refusal says what is wrong, without a guess where the server does not tell', () => {

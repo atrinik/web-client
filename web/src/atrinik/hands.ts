@@ -45,6 +45,8 @@ type Action = { readonly case: 'shoot' } | { readonly case: 'cast'; readonly spe
 
 /** Of the server, in a second. */
 const TICKS = 20;
+/** A bow is drawn in the end of the time until the character can act again, if the player presses then. The server knows what is a bow, and refuses the rest. */
+const DRAWN_MS = 400;
 /** The places among the requests that wait for an answer: a shot or a spell, and a change of the quick slots. */
 export const HAND_REQUESTS = 2;
 
@@ -138,7 +140,7 @@ export class Hands implements Shooting, QuickSlots, Crafts {
 
   /** Nothing waits: what comes too early does nothing. All share the time until the character can act again, so there is one at a time. */
   #act(action: Action, pointed?: Pointed): void {
-    if (this.#asked || isEarly(this.cooldown.value, this.#reach.now())) return;
+    if (this.#asked || isEarly(this.cooldown.value, this.#reach.now(), action.case === 'shoot' ? DRAWN_MS : 0)) return;
     const at = this.#aim(action, pointed);
     this.#asked = { request: this.#reach.ask(action.case === 'cast' ? { case: 'cast', value: { spell: action.spell, at } } : { case: 'shoot', value: { at } }), action };
   }

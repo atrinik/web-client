@@ -113,7 +113,7 @@ export class Play implements AnyPlay {
         // The server does not say that something was shot, so one that it refuses, such as without arrows, counts as well.
         if (id === this.ranged) this.world.shot = performance.now();
       },
-      get: (id) => this.items.get(id), means: (at) => ({ someone: at.placed && someoneOf(at.placed), direction: pointedTo(at) }),
+      get: (id) => this.items.get(id), rest: () => this.combat.rest(), means: (at) => ({ someone: at.placed && someoneOf(at.placed), direction: pointedTo(at) }),
       select: (someone) => { if (someone.id !== this.combat.aim) this.combat.select(someone); }, aside: (run) => this.combat.aside(run),
       cooldown: () => this.cooldown.value, now: () => performance.now(),
     });

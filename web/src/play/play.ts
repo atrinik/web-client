@@ -83,8 +83,8 @@ export interface Resting {
 export interface Cooldown { readonly since: number; readonly seconds: number }
 /** A press so much too early goes to the server all the same, since it takes a while to get there. The server knows whether it still is too early. */
 const EARLY_MS = 300;
-/** Whether a press is too early to do anything. */
-export const isEarly = (cooldown: Cooldown | undefined, now: number): boolean => cooldown !== undefined && now < cooldown.since + cooldown.seconds * 1000 - EARLY_MS;
+/** Whether a press is too early to do anything, where the server takes some already a while before the end. */
+export const isEarly = (cooldown: Cooldown | undefined, now: number, ahead = 0): boolean => cooldown !== undefined && now < cooldown.since + cooldown.seconds * 1000 - ahead - EARLY_MS;
 
 /** What the line for typing accepts. */
 export interface Typing {

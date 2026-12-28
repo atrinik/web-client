@@ -99,7 +99,7 @@ When somebody calls rain, snow or a clear sky with a scroll, a message tells eve
 | M | the map: this place as you have seen it, or the region |
 | Esc | close the window, or drop the target |
 
-A right-click on somebody makes them the target, without a step or a fight. Nothing waits: a shot or spell that comes too early does nothing.
+A right-click on somebody makes them the target, without a step or a fight. Nothing waits: a shot or spell that comes too early does nothing. On Classic servers its key also ends the fight, since the next blow would always come before the spell; C or a click on the enemy goes on with it. On the new server you stop fighting first (C).
 
 On a phone, tap instead of clicking; the buttons shoot and cast at the target, or else ahead. A finger held on somebody makes them the target. Elsewhere, one held on the world walks that way
 until it is lifted, and sliding it turns; meanwhile another finger can press buttons.

@@ -16,9 +16,9 @@ const ANNA: Someone = { id: 80, friend: true, x: 1, y: 2, level: 0 };
 
 function range() {
   const did: unknown[] = [];
-  const state = { now: 10_000, cooldown: undefined as Cooldown | undefined, someone: undefined as Someone | undefined, direction: 3 };
+  const state = { now: 10_000, cooldown: undefined as Cooldown | undefined, someone: undefined as Someone | undefined, direction: 3, rests: 0 };
   const firing = new Firing({
-    fire: (id, direction) => did.push([id, direction]), get: (id) => THINGS.get(id), means: () => state, select: ({ id }) => did.push(id),
+    fire: (id, direction) => did.push([id, direction]), rest: () => { state.rests += 1; }, get: (id) => THINGS.get(id), means: () => state, select: ({ id }) => did.push(id),
     aside: (run) => { did.push('aside'); run(); }, cooldown: () => state.cooldown, now: () => state.now,
   });
   /** What a press does while somebody, or nobody, is under the pointer. */
@@ -54,7 +54,7 @@ test('what helps goes to a friend under the pointer, and no spell goes to whom i
 test('a press that comes too early does nothing at all, now or later', () => {
   const { on, state } = range();
   state.cooldown = { since: 10_000, seconds: 1 };
-  assert.deepEqual([on(RAT, BOLT), on(undefined, BOW)], [[], []]);
+  assert.deepEqual([on(RAT, BOLT), on(undefined, BOW), state.rests], [[], [], 2], 'but the striking ends, so that the next one can come in time');
   state.now = 10_699;
   assert.deepEqual(on(RAT, BOLT), []);
   // On the way to the server the rest of the time goes by.

@@ -159,6 +159,12 @@ export class Combat {
     this.#strike(on);
   }
 
+  /** Ends a fight until the player starts it again, and the walk after an enemy, but not the one to a friend. */
+  rest(): void {
+    if (this.#asked ?? this.fighting.value) this.fight(false);
+    else if (this.#chased && !this.#chased.arrive) this.stop();
+  }
+
   /** Targets the nearest friend or anyone else; asked again, the next. */
   next(friend: boolean, now = performance.now()): void {
     const state = this.#state();

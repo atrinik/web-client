@@ -92,7 +92,7 @@ function Actions({ play }: { play: Play }) {
   if (!combat && !play.use) return null;
   return (
     <div class="actions panel" role="toolbar" aria-label="Actions">
-      {combat && <button aria-pressed={combat.fighting.value} title="Strike enemies beside you (C)" onClick={() => combat.fight(!combat.fighting.value)}>{combat.fighting.value ? 'Fighting' : 'Peaceful'}</button>}
+      {combat && <button class="fight" aria-pressed={combat.fighting.value} title="Strike enemies beside you (C)" onClick={() => combat.fight(!combat.fighting.value)}>{combat.fighting.value ? 'Fighting' : 'Peaceful'}</button>}
       {combat && <button title="Target the nearest enemy (X)" onClick={() => combat.next(false)}>Next enemy</button>}
       {play.greet && target && target.kind !== 'enemy' && target.canTalk !== false && <button title="Walk there and talk (T)" onClick={() => play.greet?.()}>Talk</button>}
       {combat && target && target.kind !== 'friend' && <button onClick={() => combat.attackTarget()}>Attack</button>}

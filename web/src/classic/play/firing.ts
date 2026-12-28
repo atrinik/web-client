@@ -10,6 +10,8 @@ export interface Field {
   get(id: number): Item | undefined;
   /** Who and which direction the player points at. */
   means(at: Pointed): { readonly someone: Someone | undefined; readonly direction: number };
+  /** Ends the striking, whose next blow would always come first. */
+  rest(): void;
   /** Makes somebody the target. */
   select(someone: Someone): void;
   /** Does something while there is no target. */
@@ -18,7 +20,7 @@ export interface Field {
   readonly now: () => number;
 }
 
-/** Casting, shooting and using skills, at what the player points at. Nothing waits: a press that comes too early does nothing. */
+/** Casting, shooting and using skills, at what the player points at. Nothing waits: a press that comes too early only ends the striking. */
 export class Firing {
   readonly #field: Field;
   constructor(field: Field) { this.#field = field; }
@@ -26,6 +28,7 @@ export class Firing {
   /** Uses something; 0 is the readied weapon. */
   press(id: number, at?: Pointed): void {
     const field = this.#field;
+    field.rest();
     if (isEarly(field.cooldown(), field.now())) return;
     const { type, aims = 0 } = field.get(id) ?? {};
     const { someone, direction } = at ? field.means(at) : { someone: undefined, direction: 0 };
