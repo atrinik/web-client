@@ -54,6 +54,32 @@ test('what stands for walls and rock hides all that is behind it, and is as larg
   assert.ok(grey!.width >= ROCK.across && grey!.height >= ROCK.down);
 });
 
+test('what stands for somebody on the way shows nothing, and never cuts a larger picture', () => {
+  const seen = new Map<number, Pixels>();
+  const store = new Store({ upload: (id, pixels) => { seen.set(id, pixels); return { id } as never; } }, () => {});
+  const shared = store.clear(1, picture(8, 90));
+  assert.ok(seen.get(shared.id)!.rgba.every((value) => value === 0));
+  assert.equal(store.clear(2, picture(256)), shared);
+  assert.equal(store.clear(3, picture(8, 257)).id, 3);
+});
+
+test('after a while with room the first wait is short again', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1e12 });
+  t.mock.method(console, 'warn', () => {});
+  const renderer = small(BOTH);
+  let tries = 0;
+  const store = new Store(renderer, () => { tries += 1; try { store.upload(1, picture(100)); } catch { /* It is asked for again. */ } });
+  t.after(() => store.stop());
+  assert.throws(() => store.upload(1, picture(100)), NoRoom);
+  for (let second = 0; second < 80; second += 1) t.mock.timers.tick(1000);
+  renderer.room = BOTH + 40_000;
+  for (let second = 0; second < 200; second += 1) t.mock.timers.tick(1000);
+  const before = tries;
+  assert.throws(() => store.upload(2, picture(100)), NoRoom);
+  t.mock.timers.tick(10_000);
+  assert.equal(tries, before + 1);
+});
+
 test('other mistakes stay what they are', () => {
   const store = new Store({ ...small(1e9), upload: (id) => { if (id < 9) throw new Error('other'); return {} as never; } }, () => {});
   assert.throws(() => store.upload(1, picture(4)), (error: Error) => !(error instanceof NoRoom) && error.message === 'other');
