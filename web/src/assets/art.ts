@@ -4,6 +4,7 @@ import { assetCrc } from './crc.ts';
 import { outline, points } from './outline.ts';
 import { ITEMS, type ItemFile, type ItemPicture } from './items.ts';
 import { cut, isWhole, whole, type Part, type Piece } from './pieces.ts';
+import { NoRoom } from './store.ts';
 
 /** A face of the server's own list. Numbers differ between servers. */
 export interface FaceEntry { readonly name: string; readonly size: number; readonly crc: number; /** One of the new pictures of items. */ readonly item?: ItemPicture }
@@ -77,6 +78,13 @@ const PIECES = 300_000;
 /** Those of the new pictures of items, and of the same at half the size. */
 const [FINE, HALF] = [600_000, 700_000] as const;
 
+/** A part of a picture. */
+function part({ width, rgba }: Pixels, left: number, top: number, wide: number, high: number): Pixels {
+  const all = new Uint8ClampedArray(wide * high * 4);
+  for (let row = 0; row < high; row += 1) all.set(rgba.subarray(((top + row) * width + left) * 4, ((top + row) * width + left + wide) * 4), row * wide * 4);
+  return { width: wide, height: high, rgba: all };
+}
+
 /**
  * Finds the art of the server's faces: in the packed atlases if they hold the
  * same file, and from the server otherwise.
@@ -92,6 +100,10 @@ export class Art {
   readonly #wholes = new Map<number, Pixels | 'loading' | 'missing'>();
   readonly #atlases = new Map<number, Promise<TextureHandle>>();
   readonly #uploaded = new Map<number, TextureHandle>();
+  /** The pixels of atlases without room, for the faces that are needed of them. */
+  readonly #refused = new Map<number, Pixels>();
+  /** What to forget before faces without room are asked for again. */
+  readonly #late = new Set<() => void>();
   /** Faces that came from the server because the atlases lack them. */
   fetched = 0;
   /** How many faces are on their way. */
@@ -131,7 +143,9 @@ export class Art {
     this.#load(face, entry).then(
       (sprite) => this.#sprites.set(face, sprite),
       (error: unknown) => {
-        this.#sprites.set(face, 'missing');
+        // One without room may have some later, so it still is on its way.
+        if (error instanceof NoRoom) this.#late.add(() => this.#sprites.delete(face));
+        else this.#sprites.set(face, 'missing');
         console.warn(`no art for ${entry.name}:`, error);
       },
     ).finally(() => {
@@ -144,6 +158,14 @@ export class Art {
   /** Whether a face may still arrive. */
   loading(face: number): boolean {
     return this.#sprites.get(face) === 'loading' || this.#wholes.get(face) === 'loading';
+  }
+
+  /** There may be room again for what had none. */
+  retry(): void {
+    if (this.#late.size === 0) return;
+    for (const forget of this.#late) forget();
+    this.#late.clear();
+    this.#ready();
   }
 
   async #load(face: number, entry: FaceEntry): Promise<Sprite> {
@@ -166,9 +188,15 @@ export class Art {
       try {
         return { texture: await this.#atlas(atlas), frame: { x, y, width, height } };
       } catch (error) {
+        // The face alone is smaller.
+        if (error instanceof NoRoom) return this.#alone(face, entry).catch(() => { throw error; });
         console.warn('an atlas is missing; asking the server instead:', error);
       }
     }
+    return this.#alone(face, entry);
+  }
+
+  async #alone(face: number, entry: FaceEntry): Promise<Sprite> {
     const pixels = await this.#file(face, entry);
     this.fetched += 1;
     this.#source.colors?.face(face, pixels);
@@ -186,7 +214,10 @@ export class Art {
       const line = outline(pixels);
       const texture = this.#source.upload(OUTLINES + face, line);
       this.#outlines.set(face, { sprite: { texture, frame: { x: 0, y: 0, width: line.width, height: line.height } }, points: points(pixels) });
-    }).catch((error: unknown) => console.warn(`no outline for ${entry.name}:`, error));
+    }).catch((error: unknown) => {
+      if (error instanceof NoRoom) this.#late.add(() => this.#outlines.delete(face));
+      console.warn(`no outline for ${entry.name}:`, error);
+    });
     return undefined;
   }
 
@@ -224,6 +255,7 @@ export class Art {
       this.#pieces.set(face, pieces.map((piece) => piece && { texture, ...piece }));
     }).catch((error: unknown) => {
       this.#pieces.set(face, 'missing');
+      if (error instanceof NoRoom) this.#late.add(() => this.#pieces.delete(face));
       console.warn(`${entry.name} stays in one piece:`, error);
     }).finally(() => {
       this.pending -= 1;
@@ -233,7 +265,10 @@ export class Art {
   }
 
   async #file(face: number, entry: FaceEntry): Promise<Pixels> {
-    const packed = entry.size === 0 && packedPlace(this.#index, entry);
+    const place = packedPlace(this.#index, entry);
+    const refused = place && !entry.item && this.#refused.get(place[1]);
+    if (refused) return part(refused, place[2], place[3], place[4], place[5]);
+    const packed = entry.size === 0 && place;
     if (entry.item) try {
       return await this.#source.item!(ITEMS + entry.item.full.file);
     } catch (error) {
@@ -254,12 +289,15 @@ export class Art {
       const entry = this.#index.atlases[number];
       atlas = entry === undefined
         ? Promise.reject(new Error(`no atlas ${number}`))
-        : this.#source.atlas(entry.file).then((pixels) => {
+        : Promise.resolve(this.#refused.get(number) ?? this.#source.atlas(entry.file)).then((pixels) => {
+          this.#refused.set(number, pixels);
           const texture = this.#source.upload(1 + number, pixels);
+          this.#refused.delete(number);
           this.#uploaded.set(number, texture);
           this.#source.colors?.atlas(entry.file, pixels);
           return texture;
         });
+      atlas.catch((error: unknown) => { if (error instanceof NoRoom) this.#late.add(() => this.#atlases.delete(number)); });
       this.#atlases.set(number, atlas);
     }
     return atlas;

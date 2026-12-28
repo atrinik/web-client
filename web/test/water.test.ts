@@ -4,6 +4,7 @@ import type { World } from '@seraphinastudios/tilewright-render';
 import type { Pixels } from '../src/assets/art.ts';
 import { AROUND, paintsOf, shore, waterName, WATERS, type Beside, type Kind, type Shore } from '../src/assets/shore.ts';
 import { Waters } from '../src/assets/waters.ts';
+import { NoRoom } from '../src/assets/store.ts';
 import { shadeOf } from '../src/assets/soils.ts';
 import type { Land } from '../src/world/land.ts';
 import { LayerKind, tileKey, type MapObject, type Tile } from '../src/world/map.ts';
@@ -98,7 +99,7 @@ async function map(rows: readonly string[], { fine = true, missing = (_: string)
       return name as never;
     }, decode: async (name: any) => (/^waves|^rings/.test(name) ? colour(8, 8, [0, 0, 0, 0]) : colour(name.endsWith('2') ? 768 : 384, name.endsWith('2') ? 384 : 192, [0, 0, 99, 255])),
     upload: (id: number, pixels: Pixels) => {
-      if (isFull(pixels)) throw new Error('the texture store is full');
+      if (isFull(pixels)) throw new NoRoom('full');
       assert.ok(!textures.has(id), 'the number of a texture that is there');
       textures.add(id);
       most = Math.max(most, id);

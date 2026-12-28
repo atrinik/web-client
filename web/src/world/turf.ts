@@ -84,6 +84,8 @@ type Thing = Omit<WorldObjectInput, 'id'> & { readonly shelf?: Shelf };
 interface Held {
   readonly text: string;
   readonly ids: readonly number[];
+  /** The ground pictures among them. */
+  readonly pictures: readonly number[];
   /** By what it was made: the tiles around, and how high the ground was. */
   around: readonly (Tile | undefined)[];
   height: number | undefined;
@@ -216,6 +218,7 @@ export class Turf {
   frame(clock = 0, limit?: number): void {
     const put: [number, Thing][] = [];
     this.#look(put, clock, limit);
+    if (this.#soils.isCrowded()) this.#soils.keep(this.#pictures());
     // Only now all pictures that the tiles need are in the textures.
     const renewed = this.#soils.frame(limit);
     if (renewed.size > 0) for (const [id, shelf] of this.#plants) if (renewed.has(shelf)) this.#world.update(id, { texture: shelf.texture });
@@ -228,6 +231,22 @@ export class Turf {
       if (shelf?.isBehind) this.#late.set(id, { shelf, ...thing });
       else this.#put(id, thing, shelf);
     }
+  }
+
+  /** All ground pictures that the world has, but only one for all floors with the same face: they share a texture. */
+  #pictures(): Set<number> {
+    const all = new Set<number>();
+    const faces = new Set<number>();
+    for (const tiles of this.#site.state?.levels.values() ?? []) for (const tile of tiles.values()) for (const object of tile.objects.values()) {
+      if (object.layer % SUB_LAYERS !== LayerKind.FLOOR || faces.has(object.face)) continue;
+      if (object.animated) continue;
+      faces.add(object.face);
+      const floor = this.#floorOf(object);
+      const picture = floor ? this.#soils.floor(floor) : this.#soils.known(object.face);
+      if (picture !== undefined) all.add(picture);
+    }
+    for (const held of this.#held.values()) for (const { pictures } of held.values()) for (const picture of pictures) all.add(picture);
+    return all;
   }
 
   #put(id: number, thing: Thing, shelf?: Shelf): void {
@@ -290,7 +309,7 @@ export class Turf {
         const things = now.make();
         if (before) this.#take(before.ids);
         const ids = things.map(() => this.#site.next());
-        held.set(key, { text, ids, around, height });
+        held.set(key, { text, ids, pictures: things.flatMap(({ picture }) => picture ?? []), around, height });
         things.forEach((thing, at) => put.push([ids[at]!, thing]));
       };
       if (isNew) {

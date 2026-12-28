@@ -3,6 +3,7 @@ import type { Pixels } from './art.ts';
 import { paintsOf, shore, waterName, WATERS, type Kind, type Shore } from './shore.ts';
 import type { Answer, Order } from './shore-worker.ts';
 import { AGAIN_MS, ROOM_MS, TRIES, type Source } from './soils.ts';
+import { NoRoom } from './store.ts';
 import type { WaterList } from '../world/land.ts';
 
 export interface WaterSource extends Source {
@@ -22,7 +23,7 @@ const [ACROSS, ROWS] = [16, { 1: 12, 2: 4 }] as const;
 /** Painted tiles wait so long for others before they show. */
 const TOGETHER_MS = 80;
 /** The most bytes for all sheets. Shores beyond that stay plain water. */
-const MOST = 64 * 1024 * 1024;
+const MOST = 24 * 1024 * 1024;
 
 type Detail = 1 | 2;
 interface Sheet { readonly detail: Detail; readonly pixels: Pixels; texture?: TextureHandle; used: number; readonly shown: Map<number, readonly [x: number, y: number]>; isNew: boolean }
@@ -219,6 +220,7 @@ export class Waters {
     try {
       return this.#upload(pixels);
     } catch (error) {
+      if (!(error instanceof NoRoom)) throw error;
       this.#refused = performance.now() + ROOM_MS;
       console.warn('no room for a picture of water:', error);
       return undefined;

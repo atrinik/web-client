@@ -200,6 +200,10 @@ export class MapDecoder {
     const parts = reader.u16();
     if (subLayer >= SUB_LAYERS || (size && (px >= size[0] || py >= size[1]))) throw new ProtocolError('invalid player position');
     if (parts > MAXIMUM_CONTINUATIONS) throw new ProtocolError('invalid map continuation count');
+    // The world counts from the first tile of the map where it begins. So what repeats over many tiles, such as the ornament of a floor, lies the
+    // same there after every login. It goes on into the maps beside it, and never shifts while somebody walks. A map of which the way there is no
+    // multiple of 8 tiles has it elsewhere than when the world begins on that map.
+    if (update === Update.NEW) [draft.originX, draft.originY] = [px - (this.#width >> 1), py - (this.#height >> 1)];
     if (shift) {
       draft.base += shift[2];
       draft.scroll(shift[0], shift[1]);
