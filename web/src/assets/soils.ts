@@ -60,7 +60,7 @@ export class Soils {
   readonly #changed = new Set<number>();
   readonly #places = new Map<string, Place>();
   readonly #bunches = new Map<string, Bunches>();
-  /** From far away all ground shares textures, as very many tiles show. The large pictures are apart, for each soil and for what grows. */
+  /** From far away all ground but old floors shares textures, as very many tiles show. The large pictures are apart, for each soil and for what grows. */
   readonly #shelves = new Map<string, Shelf>();
   #textures = FIRST;
   #size: Size = 0;
