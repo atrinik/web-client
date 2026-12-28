@@ -122,6 +122,23 @@ export const DWARVES = {
     })),
   },
 };
+/** The lists with a people whose ears have fur, and who can have horns and a tail. They have the bodies of the others here. */
+export const THELRA_FILE = {
+  ...CHOICES_FILE,
+  options: [
+    ...CHOICES_FILE.options,
+    { number: 10, name: 'ears', kind: 'shape', coloured_by: 2, also_coloured_by: [3], values: [{ number: 1, name: 'upright', shape: 'ears_upright' }, { number: 2, name: 'broad', shape: 'ears_broad', areas: 1 }] },
+    { number: 11, name: 'horns', kind: 'shape', coloured_by: 12, values: [{ number: 1, name: 'small', shape: 'horn_small' }] },
+    { number: 12, name: 'horn_colour', kind: 'colour', free_colours: false, usual: 1, values: [{ number: 1, name: 'bone', colour: '#c9b590' }, { number: 2, name: 'dark', colour: '#4a4038' }] },
+    { number: 13, name: 'tail', kind: 'shape', coloured_by: 14, also_coloured_by: [15], values: [{ number: 1, name: 'long', shape: 'tail' }] },
+    { number: 14, name: 'tail_colour', kind: 'colour', free_colours: false, follows: 3, values: [{ number: 1, name: 'raven', colour: '#1c1f2b' }, { number: 2, name: 'crimson', colour: '#c4203a' }, { number: 3, name: 'white', colour: '#e4e1da' }] },
+    { number: 15, name: 'tail_tip', kind: 'colour', free_colours: false, usual: 3, values: [{ number: 1, name: 'raven', colour: '#1c1f2b' }, { number: 2, name: 'crimson', colour: '#c4203a' }, { number: 3, name: 'white', colour: '#e4e1da' }] },
+  ],
+  peoples: [{
+    number: 4, name: 'thelra', race: 'thelra', animations: [{ animation: 'thelra_male', body: 1 }, { animation: 'thelra_female', body: 2 }], offers: [],
+    bodies: ['man', 'woman'].map((figure, at) => ({ body: at + 1, figure, own: [{ option: 4, shape: 'hair' }, { option: 10, shape: 'ears_upright' }] })),
+  }],
+};
 /** The same with two styles, and the colours that lie over them. */
 export const LAYERS_FILE = {
   ...CHOICES_FILE,

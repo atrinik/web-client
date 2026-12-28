@@ -1,5 +1,5 @@
 import { batch, computed, signal, type ReadonlySignal } from '@preact/signals';
-import { bodyFor, chosenLook, deciding, FREE_COLOUR, isColour, layersOf, optionOf, ownPieces, shapesOf, valueOf, withValues, type Choices, type Chosen, type Option } from '../assets/choices.ts';
+import { bodyFor, chosenLook, coloursOf, deciding, FREE_COLOUR, hairOf, isColour, layersOf, optionOf, shapesOf, valueOf, withValues, type Choices, type Chosen, type Option } from '../assets/choices.ts';
 import { lookOf, picturesOf, placesOf, type FigureFiles, type Look } from '../assets/figures.ts';
 import type { Gear } from '../assets/looks.ts';
 import type { Model } from './dyeing.ts';
@@ -19,6 +19,8 @@ export interface Choice {
   readonly now: Choosable | undefined;
   /** The player has chosen it, now or before, or there is nothing that the name could say. */
   readonly isChosen: boolean;
+  /** The option with the only piece that has this colour, if that piece has several of its own, as a tail does. */
+  readonly piece?: number | undefined;
 }
 
 /** Whose look it is. */
@@ -77,16 +79,24 @@ function named({ bodies, choices }: FigureFiles, look: Look | undefined): Look |
 /** What has layers with the colour of this option: hair for streaks. */
 const stylesWith = ({ options }: Choices, number: number): readonly Option[] => [...options.values()].filter(({ layers }) => layers.some(({ colouredBy }) => colouredBy === number));
 
+/** The option with the only piece that has a colour, if all the colours of that piece are its own and there are several. */
+function pieceWith({ options }: Choices, number: number): number | undefined {
+  const usersOf = (colour: number) => [...options.values()].filter(({ colouredBy, alsoColouredBy, layers }) => [colouredBy, ...alsoColouredBy, ...layers.map((layer) => layer.colouredBy)].includes(colour));
+  const [piece] = usersOf(number);
+  if (!piece || piece.colouredBy === undefined || piece.alsoColouredBy.length === 0) return undefined;
+  return [piece.colouredBy, ...piece.alsoColouredBy].every((colour) => usersOf(colour).length === 1) ? piece.number : undefined;
+}
+
 /** How bright a colour is to the eye, 0 to 255. */
 const brightness = (colour: number): number => 0.299 * (colour >> 16) + 0.587 * ((colour >> 8) & 0xff) + 0.114 * (colour & 0xff);
 
 /** The colours to choose from, whether one can do without or not. */
 const palette = ({ kind, values }: Choice): string => (kind === 'colour' ? values.filter(({ number }) => number > 0).map(({ color }) => color).sort().join() : '');
-/** Puts together what has the same colours, where the first of it is. */
+/** Puts together what has the same colours, where the first of it is. The several colours of one piece stay together beside it. */
 export function grouped(choices: readonly Choice[]): readonly (readonly Choice[])[] {
   const groups = new Map<string, Choice[]>();
   for (const choice of choices) {
-    const key = palette(choice) || `${choice.option}`;
+    const key = `${palette(choice) || choice.option} ${choice.piece ?? ''}`;
     const group = groups.get(key);
     if (group) group.push(choice);
     else groups.set(key, [choice]);
@@ -255,7 +265,7 @@ export class Choosing {
     return offer.options.flatMap(({ option: number, values: offered }): Choice[] => {
       const option = choices.options.get(number);
       if (!option) return [];
-      const { name, kind, follows } = option;
+      const { name, kind, follows, usual } = option;
       const canShow = (value: number): boolean => {
         if (kind === 'body') return people!.bodies.has(value);
         const known = option.values.get(value);
@@ -272,7 +282,7 @@ export class Choosing {
       const values = this.#sorted(choices, option, offered.filter(canShow), chosen).map(of);
       // What colours nothing on this figure waits until there is something.
       if (values.length === 0 || now === 'nowhere') return [];
-      return [{ option: number, name: signed(name), kind, values, now: now === undefined ? undefined : of(now), isChosen: now === 0 || valueOf({ pairs: chosen }, number) !== undefined }];
+      return [{ option: number, name: signed(name), kind, values, now: now === undefined ? undefined : of(now), isChosen: now === 0 || usual !== undefined || valueOf({ pairs: chosen }, number) !== undefined, piece: kind === 'colour' ? pieceWith(choices, number) : undefined }];
     });
   }
 
@@ -292,9 +302,7 @@ export class Choosing {
     const colour = options.get(number)?.values.get(value ?? 0)?.colour;
     if (colour !== undefined) return colour;
     const look = this.#look([]);
-    const hair = look && ownPieces(this.#files()?.choices, look.body).filter((piece) => piece.colour === 'hair').map(({ shape }) => shape);
-    const its = look?.parts?.find(({ shape }) => hair!.includes(shape))?.dyes?.[0];
-    return typeof its === 'number' ? its : undefined;
+    return look && (hairOf(this.#files()?.choices, look) ?? undefined);
   }
 
   /** The value that the figure shows for an option, if the list has it. */
@@ -321,11 +329,13 @@ export class Choosing {
       const value = valueOf({ pairs }, number) ?? 0;
       return values.has(value) ? value : value >= FREE_COLOUR ? undefined : 0;
     }
-    const isSkin = optionOf(choices, 'body')?.colouredBy === number;
-    const part = isSkin ? look : [...choices.options.values()].filter(({ kind, colouredBy }) => kind === 'shape' && colouredBy !== undefined && (colouredBy === number || deciding(choices.options, colouredBy, { pairs })?.number === number)).map(partOf).find((each) => each);
-    if (!part) return 'nowhere';
+    /** The colours of all that has this one now, or would have it if it had none of its own. */
+    const shown = optionOf(choices, 'body')?.colouredBy === number ? [look.dyes?.[0]] : [...choices.options.values()].filter(({ kind }) => kind === 'shape').flatMap((option) => {
+      const part = partOf(option);
+      return part ? coloursOf(option, part.shape).flatMap((each, area) => (each === number || deciding(choices.options, each, { pairs })?.number === number ? [part.dyes?.[area]] : [])) : [];
+    });
+    if (shown.length === 0) return 'nowhere';
     if (follows !== undefined && deciding(choices.options, number, { pairs })?.number !== number) return 0;
-    const colour = part.dyes?.[0];
-    return [...values.values()].find((value) => value.colour === colour)?.number;
+    return [...values.values()].find((value) => value.colour === shown[0])?.number;
   }
 }

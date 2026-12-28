@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bodyFor, chosenLook, ownPieces, readChoices, valueOf, withValues } from '../src/assets/choices.ts';
 import { lookOf } from '../src/assets/figures.ts';
-import { CHOICES_FILE, DWARVES, LAYERS_FILE, OUTFITS } from './fake-figures.ts';
+import { CHOICES_FILE, DWARVES, LAYERS_FILE, OUTFITS, THELRA_FILE } from './fake-figures.ts';
 
 const CHOICES = readChoices(CHOICES_FILE, ['man', 'woman']);
 const PLAIN = lookOf(OUTFITS, 'man', 'Mira');
@@ -49,8 +49,34 @@ test('a body has its own ears, hair and beard, in the colours of the name', () =
   assert.deepEqual(dwarf(2, 1, 3, 2).parts!.slice(0, 3), [{ shape: 'hair_long', dyes: [0xc4203a] }, { shape: 'beard_full', dyes: [0xc4203a] }, { shape: 'ears_round', dyes: [0xf8dfd0] }]);
   assert.deepEqual(dwarf(4, 0, 8, 0, 10, 2).parts!.slice(0, 2), [{ shape: 'ears_leaf', dyes: skin }, PLAIN.parts![1]], 'ears keep the colour of the skin, whatever else is gone');
   assert.deepEqual(dwarf(4, 0, 8, 0).parts!.length, PLAIN.parts!.length);
-  assert.deepEqual([ownPieces(choices, 'man'), ownPieces(undefined, 'man'), ownPieces(choices, 'ogre_man')], [[{ shape: 'hair', colour: 'hair' }], [{ shape: 'hair', colour: 'hair' }], []]);
+  assert.deepEqual([ownPieces(choices, 'man'), ownPieces(undefined, 'man'), ownPieces(choices, 'ogre_man')], [[{ shape: 'hair', colours: ['hair'] }], [{ shape: 'hair', colours: ['hair'] }], []]);
   assert.equal(JSON.stringify(lookOf(DWARVES.outfits, 'man', 'Mira', choices)), JSON.stringify(PLAIN), 'a man looks as he did');
+});
+
+test('ears have fur in the colour of the hair, and horns and the tip of a tail have a colour of their own', () => {
+  const choices = readChoices(THELRA_FILE, ['man', 'woman']);
+  const plain = lookOf(OUTFITS, 'man', 'Mira', choices);
+  const [skin, byName] = [PLAIN.dyes![0]!, hair(PLAIN)!.dyes![0]!];
+  assert.deepEqual(plain.parts!.slice(0, 2), [{ shape: 'hair', dyes: [byName] }, { shape: 'ears_upright', dyes: [skin, byName] }], 'also for whoever has chosen nothing');
+  const thelra = (...pairs: number[]) => Object.fromEntries(chosenLook(choices, plain, { people: 4, pairs }, () => true).parts!.map(({ shape, dyes }) => [shape, dyes]));
+  assert.equal(chosenLook(choices, plain, { people: 4, pairs: [11, 0, 13, 0, 12, 2, 15, 2] }, () => true), plain, 'colours of what is not there');
+  assert.deepEqual(thelra(2, 1, 3, 2)['ears_upright'], [0xf8dfd0, 0xc4203a]);
+  assert.deepEqual(thelra(4, 0, 3, 2)['ears_upright'], [skin, 0xc4203a], 'also on a bald head');
+  assert.deepEqual(thelra(10, 2, 3, 2)['ears_broad'], [skin], 'these have no fur');
+  assert.deepEqual([thelra(11, 1)['horn_small'], thelra(11, 1, 3, 2, 12, 2)['horn_small'], thelra(11, 1, 12, 99)['horn_small']], [[0xc9b590], [0x4a4038], [0xc9b590]]);
+  assert.deepEqual([thelra(13, 1)['tail'], thelra(13, 1, 3, 2)['tail'], thelra(13, 1, 3, 2, 14, 1, 15, 1)['tail']], [[byName, 0xe4e1da], [0xc4203a, 0xe4e1da], [0x1c1f2b, 0x1c1f2b]]);
+  assert.deepEqual(thelra(13, 1, 14, 0, 15, 0x0100_0000)['tail'], [byName, 0]);
+});
+
+test('a second colour and a usual one are refused where they make no sense', () => {
+  const changed = (number: number, change: (option: any) => void) => { const file = structuredClone(THELRA_FILE) as any; change(file.options.find((option: any) => option.number === number)); return () => readChoices(file, []); };
+  assert.throws(changed(10, (ears) => (ears.also_coloured_by = 3)), /no list/);
+  assert.throws(changed(10, (ears) => (ears.also_coloured_by = ['hair'])), /no number/);
+  assert.throws(changed(10, (ears) => delete ears.coloured_by), /no first/);
+  assert.throws(changed(10, (ears) => (ears.values[1].areas = 0)), /the areas of broad/);
+  assert.throws(changed(12, (horns) => (horns.usual = 9)), /usual/);
+  assert.throws(changed(14, (tail) => (tail.usual = 1)), /usual/, 'it follows the hair');
+  assert.throws(changed(11, (horns) => (horns.usual = 1)), /usual/, 'no colour');
 });
 
 test('two peoples can have the same body with other ears', () => {
