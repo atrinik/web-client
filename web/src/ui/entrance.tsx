@@ -180,6 +180,8 @@ function Create({ app, pictures: { view, isOut }, done }: { app: App; pictures: 
   const race = races[chosen.value.race];
   const form = race?.forms[chosen.value.form] ?? race?.forms[0];
   const library = app.library.value;
+  // Classic tells it with the race, and the new server leaves it to the list of choices.
+  const description = race?.description || library?.figures?.choices?.peoples.get(race?.people ?? 0)?.description;
   const looks = useMemo(() => new Choosing(() => app.library.value?.figures, () => {
     const { races: all = [], offers: some } = app.making.value ?? {};
     const people = all[chosen.value.race]?.people;
@@ -213,9 +215,10 @@ function Create({ app, pictures: { view, isOut }, done }: { app: App; pictures: 
       {race && !isNew && (
         <div class="about">
           <Icon library={library} face={form && library?.number(form.face)} size={96} />
-          {race.description && <p class="quiet">{race.description}</p>}
+          {description && <p class="quiet">{description}</p>}
         </div>
       )}
+      {isNew && description && <p class="quiet">{description}</p>}
       <div class="row" role="group" aria-label="Gender">
         {race?.forms.map(({ gender }, at) => (
           <button type="button" key={gender} aria-pressed={at === chosen.value.form} onClick={() => (chosen.value = { ...chosen.value, form: at })}>
