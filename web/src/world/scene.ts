@@ -458,12 +458,12 @@ export class Scene implements Drawn {
     if (before === undefined) this.#world.update(id, { showThrough: FOUND });
     if (before || (before === 0 && !shown.outline)) return;
     const drawn = this.#world.get(id)!;
-    const { face = 0, zoom, animated } = this.#placed.get(id)?.object ?? {};
+    const shownBy = this.#placed.get(id)?.object;
     // The outline of a new picture of an item is always that of the smaller size, whose pixels are as large as the world's.
     const instead = this.#news.get(id);
-    const sprite = instead ? this.#sheets!.get(instead.kind, instead.variant) : animated ? undefined : this.#art.get(face);
+    const sprite = instead ? this.#sheets!.get(instead.kind, instead.variant) : shownBy && this.#art.get(this.#framesOf(shownBy)[0]!);
     const half = typeof sprite === 'object' ? sprite.half : undefined;
-    const small = half && this.#fine(half, sizeOf(zoom));
+    const small = half && this.#fine(half, sizeOf(shownBy?.zoom));
     const [line, pivot, scale] = [shown.outline ? this.#next++ : 0, small?.pivot ?? pictureOf(drawn)?.pivot, small ? small.scale : drawn.scale];
     this.#revealed.set(id, line);
     if (shown.outline) this.#world.put({
@@ -858,7 +858,7 @@ export class Scene implements Drawn {
     const { fine = false } = this.#mason.materials ?? {};
     if (this.#isFine === fine) return;
     this.#isFine = fine;
-    for (const { level, x, y, object } of this.#placed.values()) if (this.#sheets?.instead(this.#name(object)) || (!object.animated && this.#art.get(object.face)?.fine)) this.#wait(level, tileKey(x, y));
+    for (const { level, x, y, object } of this.#placed.values()) if (object.layer % LAYER_KINDS !== LayerKind.LIVING && (this.#sheets?.instead(this.#name(object)) || this.#art.get(this.#framesOf(object)[0]!)?.fine)) this.#wait(level, tileKey(x, y));
   }
 
   /** Draws what was waiting for art that has arrived. */
@@ -992,7 +992,7 @@ export class Scene implements Drawn {
         if (!waits) {
           // It stays the same while they walk, or the name above would nod.
           if (tall?.face !== object.face) tall = { face: object.face, height: Math.max(...sprites.map(({ frame }) => frame.height)) };
-          const input = this.#dressed(this.#input(level, surface, ...tile, z, object, frames, sprites, undefined, at, id, ONE, { first: [0, 0], size: ONE }), object, false);
+          const input = this.#dressed(this.#input(level, surface, ...tile, z, object, frames, sprites, undefined, at, id, ONE, { first: [0, 0], size: ONE }, false), object, false);
           // A pack of them does not march in step: neighbours are far apart in rounds of 1, 1.5 and 2 seconds.
           const { animation } = input;
           this.#fades.put(`figure ${key}`, { ...input, ...(animation && { animation: { ...animation, phaseMillis: (key * 618) % 6000 } }), ...place }, known || atOnce || flies !== undefined ? 1 : 0, now);
@@ -1510,7 +1510,7 @@ export class Scene implements Drawn {
     if (!ready && !known) return;
     if (known) loose.delete(who!);
     const id = known?.id ?? this.#next++;
-    const looks = ready && this.#input(level, surface, x, y, z, object, frames, shown, footprint, key, id, box, foot);
+    const looks = ready && this.#input(level, surface, x, y, z, object, frames, shown, footprint, key, id, box, foot, renewed !== undefined);
     const lain = looks && renewed?.lies && z === 0 && looks.texture && !footprint && !object.align && !object.off && !object.zoom && !looks.rotation && !looks.glow ? this.#lain(looks, renewed.first) : undefined;
     const input = lain ? lain[0] : looks;
     if (input && !lain && input.anchor === 'ground' && this.#art.loading(object.face)) this.#wait(level, key);
@@ -1710,13 +1710,13 @@ export class Scene implements Drawn {
   /** How an object looks. */
   #input(
     level: number, surface: number, x: number, y: number, z: number, object: MapObject, frames: readonly number[], shown: readonly Sprite[],
-    footprint: readonly [number, number] | undefined, key: number, id: number, box: readonly [number, number], foot: Part,
+    footprint: readonly [number, number] | undefined, key: number, id: number, box: readonly [number, number], foot: Part, isNew: boolean,
   ): WorldObjectInput {
     const kind = object.layer % LAYER_KINDS;
     const subLayer = Math.floor(object.layer / LAYER_KINDS);
     const living = kind === LayerKind.LIVING;
     const zoom = sizeOf(object.zoom);
-    const fines = (shown.every((sprite) => sprite.fine) ? shown : shown[0]!.fine ? [shown[0]!] : [])
+    const fines = (isNew ? shown : shown[0]!.fine ? [shown[0]!] : [])
       .map((sprite) => this.#fine(sprite.half && !(this.#mason.materials?.fine ?? false) ? sprite.half : sprite, zoom));
     const [fine] = fines;
     if (fine) shown = fines.map(({ sprite }) => sprite);
@@ -1773,10 +1773,13 @@ export class Scene implements Drawn {
     };
   }
 
-  /** How one of the new pictures of items stands on the middle of its tile. Other pictures have their pivot on the front corner of it as well. */
+  /**
+   * How one of the new pictures of items stands on the middle of its tile. Other pictures have their pivot on the front corner of it as well.
+   * Those that a map shrinks shrink towards that corner and the left edge of the tile, and the map puts them back where they belong.
+   */
   #fine(sprite: Sprite, [wide, high]: readonly [number, number] = [1, 1]): { readonly sprite: Sprite; readonly pivot: readonly [number, number]; readonly scale: readonly [number, number] } {
     const { foot, detail } = sprite.fine!;
-    return { sprite, pivot: [foot[0], foot[1] + ((TILE_HEIGHT / 2) * detail) / high], scale: [wide / detail, high / detail] };
+    return { sprite, pivot: [foot[0] + (TILE_WIDTH / 2) * detail * Math.max(0, 1 / wide - 1), foot[1] + (TILE_HEIGHT / 2) * detail * Math.min(1, 1 / high)], scale: [wide / detail, high / detail] };
   }
 
   #remove(id: number): void {
