@@ -904,7 +904,7 @@ export class Scene implements Drawn {
       const { z, offset } = this.#stands(this.#along(figure, moves), tile, { up: up + height - ground + (flies ?? 0), lean }, object.align ?? 0);
       const looks = known !== undefined && before!.object === object && !known.waits;
       const id = known?.id ?? this.#next++;
-      if (flies === undefined) this.#hidden.add(id, sideOf(figure.canBeAttacked === true));
+      if (flies === undefined) this.#hidden.add(id, sideOf(figure.canBeAttacked === true || object.falls === true));
       // The ground may also change under somebody who stands still.
       if (looks && !moves && !known.moves && known.height === height && known.z === z && known.surface === surface) {
         // Their health may be another.

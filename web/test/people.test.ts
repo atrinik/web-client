@@ -13,6 +13,7 @@ import type { AnimationEntry } from '../src/assets/animations.ts';
 import { Cover } from '../src/world/cover.ts';
 import { tileKey, type MapObject, type MapState, type Tile } from '../src/world/map.ts';
 import { MOST_LINES } from '../src/world/hidden.ts';
+import { LINES } from '../src/world/hidden.ts';
 import { Scene } from '../src/world/scene.ts';
 import { Poses } from '../src/posing.ts';
 import { restAt, type Posture } from '../src/world/poses.ts';
@@ -2225,6 +2226,7 @@ test('one that dies on its way falls where it was, and once it is out of the pic
     await pause();
   }
   assert.deepEqual([seen()[0], people()[0]!.id], [times('fall'), id], 'also right after a step');
+  assert.deepEqual(people()[0]!['hiddenLine'], LINES.enemy, 'behind a wall the line keeps its colour');
   // Its level is out of the picture, and comes back while the source still tells of it.
   show(place({}, [1]));
   for (let i = 0; i < 4; i += 1) frame([other(1, dead, 2.5)], { passed: 100 });
