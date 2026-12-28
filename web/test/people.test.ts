@@ -2270,6 +2270,24 @@ test('what is left of a creature lies there as it fell: at once for whoever come
   assert.equal(without.people()[0]!['animation'].frames[0].texture.id, 77);
 });
 
+test('many creatures in a small store do not stop the game, and one that dies there lies as its old picture', async () => {
+  const { show, frame, world } = start(5000, RATS);
+  show(place());
+  const many = (more: Partial<MapObject> = {}) => Array.from({ length: 9 }, (_, at) => other(at + 1, somebody('rat_b', { direction: 1 + at % 8, ...more }), at % 3, at >> 1));
+  const run = async (others: readonly Figure[], frames: number) => {
+    for (let i = 0; i < frames; i += 1) {
+      frame(others, { passed: 50 });
+      await pause();
+    }
+  };
+  await run(many(), 30);
+  await run(many({ falls: true, remains: 77 }), 140);
+  const shown = [...world.objects.values()].filter((each) => each['rank'] === LIVING).map(({ animation }) => animation.frames);
+  assert.equal(shown.length, 9);
+  for (const frames of shown) assert.ok(frames[0].texture.id === 77 || frames.length === 1 || frames.length === RAT_ACTIONS.fall.length, `${frames.length} pictures of ${frames[0].texture.id}`);
+  assert.ok(shown.some((frames) => frames[0].texture.id === 77), 'not all find room');
+});
+
 test('a blow that is over does not begin again while the next picture is on its way', async () => {
   const { show, settle, frame, people } = start(undefined, RATS);
   show(place());

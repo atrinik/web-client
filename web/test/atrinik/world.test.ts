@@ -866,6 +866,16 @@ test('a corpse that names a creature with a figure is that creature, for as long
   const lies = () => world.others(around.now).map(({ key, who, x, object }) => [key === alive!.key, who, x, object.falls, world.finds.of(object)?.id]);
   assert.deepEqual(lies(), [[true, undefined, 8, true, 30], [false, undefined, 9, true, 31]], 'whoever died just now goes on as before, and a click means the corpse');
   world.fill();
+  // One whose last step got lost lies a little further on, and an old corpse on its tile is not it.
+  world.see(comesTo(12, 12.5, 9.5, 'rat_b'));
+  see(world, { tick: 40, things: [corpse(33, 'rat_b', 12.5)] });
+  const third = world.others(around.now).find(({ who }) => who === 12)!.key;
+  world.fight(message<Fight>({ case: 'fight', value: { tick: 50, hits: [{ by: 7, on: 12, result: Hit_Result.HIT, amount: 3 }] } }));
+  see(world, { tick: 50, gone: [12], things: [corpse(34, 'rat_b', 12.75)] });
+  const lying = world.others(around.now).filter(({ object }) => object.falls);
+  assert.deepEqual(lying.filter(({ key }) => key === third).map(({ object }) => world.finds.of(object)?.id), [34]);
+  assert.equal(lying.length, 4, 'nobody falls twice');
+  see(world, { tick: 51, gone: [33, 34] });
   const drawn = (x: number) => [...tile(world, 0, x, 9)!.objects.values()].map((object) => world.finds.of(object)?.id).filter((id) => id !== undefined);
   assert.deepEqual([drawn(8), drawn(9), drawn(11)], [[], [], [32]], 'only the others have the old picture');
   const key = world.others(around.now)[1]!.key;

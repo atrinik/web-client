@@ -422,6 +422,7 @@ export class World implements WorldSource, Outside {
     for (const { level, x, y, door, blocked, takesAlong } of tiles) this.#atlas.tell(level, x, y, { door: door === Tile_Door.OPEN ? 'open' : door === Tile_Door.CLOSED ? 'closed' : 'none', blocked, takesAlong });
     let own: Sight['moved'][number]['position'];
     let bodies = false;
+    const fresh = new Set<number>();
     const now = this.#link.now();
     this.#others.heard(tick, now);
     for (const thing of [...things, ...moved]) {
@@ -435,7 +436,10 @@ export class World implements WorldSource, Outside {
         continue;
       }
       if ('kind' in thing && (thing.kind === Thing_Kind.PLAYER || thing.kind === Thing_Kind.CREATURE)) this.#others.see(tick, thing, now);
-      else if ('kind' in thing && Finds.has(thing.kind)) this.finds.see(thing);
+      else if ('kind' in thing && Finds.has(thing.kind)) {
+        if (!this.finds.get(thing.id)) fresh.add(thing.id);
+        this.finds.see(thing);
+      }
       else if (!this.finds.move(thing.id, thing.position!)) this.#others.move(tick, thing, now, true);
       const { level, x, y } = thing.position!;
       const body = 'body' in thing ? (thing.body === Thing_Body.SQUARE ? 'square' : thing.body === Thing_Body.ROUND ? 'round' : undefined) : this.#bodies.get(thing.id)?.body;
@@ -452,7 +456,9 @@ export class World implements WorldSource, Outside {
         const { key, level, x, y, facing, look } = this.#others.show(id, now)!;
         if (look.isCreature && this.#pack?.falls(look.animation) && this.#met.has(key)) {
           // What is left of it is the creature itself, and goes on where it was seen last.
-          const corpse = this.finds.bodies().find(({ id, at }) => !this.#laid.has(id) && at.level === last.at.level && at.x === last.at.x && at.y === last.at.y);
+          // Its last step may have got lost on the way here, so the corpse may be a little further on.
+          const far = ({ at }: Found) => Math.hypot(at.x - last.at.x, at.y - last.at.y);
+          const [corpse] = this.finds.bodies().filter((one) => fresh.has(one.id) && !this.#laid.has(one.id) && one.at.level === level && one.animation === look.animation && far(one) <= UNITS_PER_TILE).sort((one, two) => far(one) - far(two));
           if (corpse) this.#laid.set(corpse.id, { key, x, y });
           else this.#fallen.push({ key, level, x, y, since: now, object: this.#person(facing, 0, look, { falls: true }) });
         }

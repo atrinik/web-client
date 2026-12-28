@@ -102,6 +102,8 @@ interface Person {
   jumps: boolean;
   /** What they do that is shown to its end, such as a strike, and when it ends. */
   deed: 'strike' | 'hurt' | 'fall' | undefined;
+  /** How long there has been no picture of the fall of one who is dead. */
+  upright: number;
   /** What they are to show, which the last picture that there is may not be. */
   wants: string;
   until: number;
@@ -185,7 +187,7 @@ export class People {
       const look = isOwn || !now.gear ? plain : this.#figures.dressed(size, plain, now.gear, now.shoots);
       person = {
         ...now, plain, look, size, worn: this.#figures.wear(size, look), before: undefined, spare: undefined, late: 0, known: undefined, changing: 0, tries: [], x: NaN, y: NaN, way: 0, step: (input.id * 0.618) % 1, stood: Infinity,
-        pace: 0, moved: 0, come: 0, runs: false, jumps: false, deed: undefined, wants: 'idle', until: 0, seat: undefined, waited: 0, absent: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(plain),
+        pace: 0, moved: 0, come: 0, runs: false, jumps: false, deed: undefined, upright: 0, wants: 'idle', until: 0, seat: undefined, waited: 0, absent: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(plain),
       };
       // It goes on with what it had on, also if it was just changing.
       if (own) Object.assign(person, { look: own.look, size: own.size, tries: own.tries, worn: this.#again(own.worn), before: own.before && this.#again(own.before), seat: own.seat, waited: own.waited, absent: own.absent });
@@ -443,7 +445,7 @@ export class People {
     if (!before) {
       // Better in plain clothes, and with the hair of the body, than not at all. The old picture stays until the right one is there.
       if (isThere || person.shows === 'old' || person.waited < PLAIN_MS) return;
-      const bare = plain.variant === undefined ? this.#figures.bare(plain.body, person.name, person.gear?.chosen) : plain;
+      const bare = plain.variant === undefined && !this.#figures.isCreature(plain.body) ? this.#figures.bare(plain.body, person.name, person.gear?.chosen) : plain;
       if (look !== bare) Object.assign(person, { before: this.#figures.wear(size, bare), changing: 0 });
       return;
     }
@@ -508,10 +510,16 @@ export class People {
     const action = person.falls && can('falls') ? 'fall' : can('fights') && (person.strikes || goesOn('strike')) ? 'strike' : stands && can('hurts') && (person.hurts || goesOn('hurt')) ? 'hurt' : stands ? 'idle' : person.runs && (person.before ?? person.worn).wardrobe.ran ? 'run' : 'walk';
     person.wants = action;
     // Nobody who is dead stands there.
-    if (action !== 'fall' && person.falls && wardrobe.library) return undefined;
+    if (action !== 'fall' && person.falls && wardrobe.library) {
+      person.upright = PATIENCE_MS;
+      return undefined;
+    }
     const strip = person.tries.length === 0 ? person.worn.figure.strip(action, person.facing) : undefined;
     if (strip && person.before) Object.assign(person, { before: undefined, spare: undefined });
-    return this.#meanwhile(person, strip ?? person.before?.figure.strip(action, person.facing), action, passed);
+    const shown = this.#meanwhile(person, strip ?? person.before?.figure.strip(action, person.facing), action, passed);
+    // In a full store the pictures of the fall may never come.
+    person.upright = action !== 'fall' || shown?.action === 'fall' ? 0 : person.upright + passed;
+    return person.upright < PATIENCE_MS ? shown : undefined;
   }
 
   /**
@@ -574,7 +582,7 @@ export class People {
     const { stands, failed } = person.worn.wardrobe;
     if (this.#figures.opened) person[stands ? 'waited' : 'absent'] += passed;
     // The own character is not in a hurry if its body has only just come.
-    const isLate = person.shows === 'old' || failed || person.absent >= ABSENT_MS || person.waited >= (person.isOwn && person.absent === 0 ? OWN_PATIENCE_MS : PATIENCE_MS);
+    const isLate = person.shows === 'old' || failed || person.upright >= PATIENCE_MS || person.absent >= ABSENT_MS || person.waited >= (person.isOwn && person.absent === 0 ? OWN_PATIENCE_MS : PATIENCE_MS);
     if (person.shows === 'old' && !person.again) return true;
     const animation = isLate ? person.old() : undefined;
     if (animation) this.#show(id, person, 'old', { animation, scale: person.zoom });

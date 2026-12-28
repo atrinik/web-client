@@ -329,7 +329,7 @@ export class Scene implements Drawn {
   }
 
   /** The faces that show one after the other. */
-  #framesOf({ animated, face }: MapObject): readonly number[] { return animated ? framesOf(this.#animations[face], animated.direction, animated.flags) : [face]; }
+  #framesOf({ animated, face, remains }: MapObject): readonly number[] { return remains !== undefined ? [remains] : animated ? framesOf(this.#animations[face], animated.direction, animated.flags) : [face]; }
 
   /** The pictures of a creature, as far as they are there; one that stands in for them if they are put together for each frame. */
   #picturesOf(object: MapObject): readonly (Sprite | undefined)[] {
@@ -339,7 +339,7 @@ export class Scene implements Drawn {
 
   /** The old picture of somebody who has no new one, once it is there. */
   #old(object: MapObject): AnimationInput | undefined {
-    const sprites = (object.remains === undefined ? this.#framesOf(object) : [object.remains]).map((face) => this.#art.get(face));
+    const sprites = this.#framesOf(object).map((face) => this.#art.get(face));
     if (sprites.length === 0 || sprites.includes(undefined)) return undefined;
     return { frames: sprites.map((sprite) => ({ ...sprite!, pivot: pivotOf(sprite!.frame), millis: Math.max(1, object.animated!.speed) * TICK_MS })) };
   }
