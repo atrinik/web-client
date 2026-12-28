@@ -19,7 +19,7 @@ import { bodiesIn, copyFigures, creaturesIn } from './figure-files.mjs';
 import { archiveOf } from './release.mjs';
 
 /** The release to show. When you raise it, move the one that was here down to `BEFORE`. */
-const RELEASE = { version: '1.105.0', sha256: '68eb2f6b80e5f1f32198c041b0dd30fd87f415b50e8abdb4b329d911b86e971a' };
+const RELEASE = { version: '1.107.0', sha256: '91b1ce24bb4ca49d9a36763c9e2399bc4f0734adc0ccfadbe57093a85538f450' };
 /** The one that the site showed before. Pages that are still open ask for its files, and a deployment takes away what it does not have. */
 const BEFORE = { version: '1.96.0', sha256: 'b419f3b4e0d294670b620d95858f55f659c2a0e2f321ed9e5c1aaa0329650b6e' };
 const art = join(import.meta.dirname, '../public/art');
