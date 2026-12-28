@@ -45,6 +45,10 @@ client is not a source for this repository.
 - Which shape a picture of a wall, a roof or a cave slope stands for comes from a table in
   releases of `atrinik/content`, documented there in `docs/WALL_KINDS.md`. It is not in this
   repository; the tests use a short one of their own.
+- The pictures of the ground and of what grows on it come from releases of `atrinik/content` too, by
+  Seraphina Studios under CC BY 4.0, with their sources and credits, and so does the list that says which old floor
+  is which ground. They are not in this repository. How much of a tile the old pictures of edges cover
+  (`web/src/assets/edges.ts`) was measured on those pictures; the new edges are drawn by this repository's own code.
 - The new server's part (`web/src/atrinik/`) was written from the MIT-licensed
   `atrinik/protocol`, `atrinik/server` and `tilewright-world`, whose rule of sight it
   follows. Its two grey placeholders are drawn for this client. Its tests use a made-up place, and the examples

@@ -1,0 +1,324 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { World } from '@seraphinastudios/tilewright-render';
+import type { Pixels } from '../src/assets/art.ts';
+import { EDGES, edgeFrame, edges } from '../src/assets/edges.ts';
+import { whole } from '../src/assets/pieces.ts';
+import { Shelf } from '../src/assets/shelf.ts';
+import { edgeAs, Soils } from '../src/assets/soils.ts';
+import { LAND, Land } from '../src/world/land.ts';
+import { LayerKind, tileKey, type MapObject, type MapState, type Tile } from '../src/world/map.ts';
+import { grow, placeOf, WAYS, wayOf } from '../src/world/plants.ts';
+import { Turf, type Site } from '../src/world/turf.ts';
+import { FakeWorld } from './fake-world.ts';
+
+const file = (number: number) => `${String(number).padStart(16, '0')}.png`;
+const soil = (number: number) => ({ files: [file(number), file(number + 1)], color: [10, 20, 30] });
+const thing = (lies: boolean) => ({ lies, variants: [[[0, 0, 8, 8, 4, 6], [0, 0, 4, 4, 2, 3]], [[8, 0, 8, 8, 4, 6], [4, 0, 4, 4, 2, 3]]] });
+const LIST = {
+  schema: LAND, soils: { grass: soil(1), paving: soil(3), field: soil(5) }, sheet: [file(90), file(91)],
+  floors: {
+    'lawn.1': { kind: 'grass' }, 'meadow.1': { kind: 'grass', set: 'high' }, 'some.1': { kind: 'grass', set: 'some' }, 'dry.1': { kind: 'grass', tint: [1.2, 1, 1] },
+    'street.1': { kind: 'paving', turn: 'x' }, 'across.1': { kind: 'paving', turn: 'y' }, 'crop.1': { kind: 'field', set: 'crop' }, 'stony.1': { kind: 'grass', set: 'stony' },
+  },
+  crops: {
+    high: { way: 'spread', count: 6, mix: { tuft: 1 } }, some: { way: 'chance', share: 0.25, mix: { tuft: 3, stone: 1 } },
+    crop: { way: 'rows', count: 6, mix: { tuft: 1 } }, stony: { way: 'spread', count: 2, mix: { stone: 1 } },
+  },
+  things: { tuft: thing(false), stone: thing(true) },
+};
+const FLOORS = Object.keys(LIST.floors);
+const colour = (width: number, height: number, [r, g, b, a]: readonly number[]): Pixels => ({ width, height, rgba: Uint8ClampedArray.from({ length: width * height * 4 }, (_, at) => [r, g, b, a][at % 4]!) });
+const pixelsOf = (name: string): Pixels => {
+  const number = Number(name.slice(0, 16));
+  return number >= 90 ? colour(16, 8, [0, 255, 0, 255]) : colour(number % 2 ? 768 : 384, number % 2 ? 384 : 192, [100, 100, 100, 255]);
+};
+const settle = () => new Promise((done) => setTimeout(done));
+
+/** A store of ground whose files arrive when the test says so. */
+function store(missing: readonly string[] = []) {
+  const shown = new Map<number, any>();
+  const uploads: Pixels[] = [];
+  const asked: string[] = [];
+  const soils = new Soils(new Land(LIST), {
+    file: async (name) => { asked.push(name); return missing.includes(name) ? Promise.reject(new Error('gone')) : name as never; },
+    decode: async (png) => pixelsOf(png as never),
+    upload: (id, pixels) => { uploads.push(pixels); return { id } as never; },
+    set: (number, picture) => shown.set(number, picture),
+  });
+  return { soils, shown, uploads, asked };
+}
+
+test('a list of ground is checked as a whole', () => {
+  const land = new Land(LIST, 'materials/');
+  assert.deepEqual(land.floor('across.1'), { soil: 'paving', turned: true });
+  assert.deepEqual(land.floor('dry.1'), { soil: 'grass', turned: false, tint: [1.2, 1, 1] });
+  assert.equal(land.floor('water.1'), undefined);
+  assert.equal(land.floor('constructor'), undefined);
+  assert.equal(land.soils.get('grass')!.files[0], `materials/${file(1)}`);
+  for (const wrong of [
+    undefined, [], { ...LIST, schema: 'other' }, { ...LIST, sheet: ['a.png', 'b.png'] }, { ...LIST, soils: { ...LIST.soils, grass: { files: ['../x.png', file(1)], color: [1, 2, 3] } } },
+    { ...LIST, soils: { ...LIST.soils, grass: { ...soil(1), color: [1, 2, 300] } } }, { ...LIST, floors: { x: { kind: 'moss' } } }, { ...LIST, floors: { x: { kind: 'grass', set: 'moss' } } },
+    { ...LIST, floors: { x: { kind: 'grass', tint: [1, 2, 3] } } }, { ...LIST, crops: { ...LIST.crops, high: { way: 'spread', count: 1000, mix: { tuft: 1 } } } },
+    { ...LIST, crops: { ...LIST.crops, high: { way: 'up', count: 1, mix: { tuft: 1 } } } }, { ...LIST, crops: { ...LIST.crops, high: { way: 'spread', count: 1, mix: { oak: 1 } } } },
+    { ...LIST, things: { ...LIST.things, tuft: { lies: false, variants: [] } } }, { ...LIST, things: { ...LIST.things, tuft: { lies: false, variants: [[[0, 0], [0, 0]]] } } },
+  ]) assert.throws(() => new Land(wrong), /the list of ground is wrong/, JSON.stringify(wrong)?.slice(0, 80));
+});
+
+test('the same grows at a place for everybody, wherever they stand and whatever number the tile has', () => {
+  const at = (x: number, y: number, left: number, top: number) => ({ player: { x, y }, position: [left, top] as const });
+  assert.deepEqual(placeOf(at(5, 5, 3, 4), 6, 7), [4, 6]);
+  assert.deepEqual(placeOf(at(105, 205, 3, 4), 106, 207), [4, 6]);
+  assert.deepEqual(placeOf(at(5, 5, 0, 0), 4, 4), [23, 23], 'the next map begins there');
+});
+
+test('a tile has as many plants as its kind says, all of them on it', () => {
+  const land = new Land(LIST);
+  for (const [name, count] of [['high', 6], ['crop', 6], ['stony', 2]] as const) for (let way = 0; way < WAYS; way += 1) for (const turned of [false, true]) {
+    const plants = grow(land, land.crops.get(name)!, [way, 0], turned);
+    assert.equal(plants.length, count);
+    for (const { x, y } of plants) assert.ok(x >= 0 && x <= 1 && y >= 0 && y <= 1, `${name} ${x} ${y}`);
+  }
+  const some = land.crops.get('some')!;
+  const found = Array.from({ length: 24 * 24 }, (_, at) => grow(land, some, [at % 24, Math.floor(at / 24)], false).length);
+  assert.ok(Math.max(...found) === 1);
+  const share = found.filter((each) => each > 0).length / found.length;
+  assert.ok(share > 0.19 && share < 0.31, `${share}`);
+});
+
+test('plants in a field stand in its rows', () => {
+  const land = new Land(LIST);
+  const rows = (turned: boolean) => new Set(grow(land, land.crops.get('crop')!, [0, 0], turned).map(({ x, y }) => Math.round((turned ? x : y) * 3)));
+  assert.deepEqual([...rows(false)].sort(), [0, 1, 2]);
+  assert.deepEqual([...rows(true)].sort(), [0, 1, 2]);
+});
+
+test('edges of ground meet at the sides of their tiles', () => {
+  const drawn = edges(colour(384, 192, [90, 120, 60, 255]), 1, true);
+  const alpha = (way: number, x: number, y: number, column: number, row: number) => {
+    const frame = edgeFrame(way, x, y, 1);
+    // The picture begins with the middle of tile 0, 0 at its left side.
+    const [left, top] = [(((column + (x - y) * 24) % 48) + 48) % 48, (((row + (x + y) * 12) % 24) + 24) % 24];
+    return drawn.rgba[((frame.y + top) * drawn.width + frame.x + left) * 4 + 3]!;
+  };
+  for (let x = 0; x < 4; x += 1) for (let y = 0; y < 4; y += 1) {
+    for (let row = 2; row < 22; row += 1) assert.equal(alpha(15, x, y, 0, row), 255, 'covered from corner to corner');
+    assert.equal(alpha(1, x, y, 0, 22), 0, 'nothing at the front corner if only the rear one is covered');
+    // The right corner of a tile and the front one are the rear and the left one of the next along x.
+    let differ = 0;
+    for (let step = 2; step < 22; step += 1) {
+      const [column, row] = [24 - step, 12 + step / 2];
+      const [own, next] = [alpha(2, x, y, column - 1, Math.floor(row) - 1), alpha(1, x + 1, y, column - 24, Math.floor(row) - 12)];
+      if (Math.abs(own - next) > 128) differ += 1;
+    }
+    assert.ok(differ <= 3, `${differ} of 20 pixels end at the side`);
+  }
+});
+
+test('every old edge is told by its corners', () => {
+  for (const { soils, pieces } of EDGES) for (const [name, corners] of Object.entries(pieces)) {
+    assert.match(corners, /^\d{5}$/, name);
+    assert.equal(edgeAs(name)!.soils, soils);
+  }
+  assert.equal(edgeAs('reed_small_m.101'), undefined);
+});
+
+test('an old floor is made to fill its tile without gaps', () => {
+  // The tile as such pictures have it: 23 rows of 4 to 48 pixels in steps.
+  const old = { width: 48, height: 23, rgba: new Uint8ClampedArray(48 * 23 * 4) };
+  for (let y = 0; y < 23; y += 1) for (let x = 0; x < 48; x += 1) if (Math.abs(x - 23.5) < 2 * (12 - Math.abs(y - 11))) old.rgba.set([x, y, 0, 255], (y * 48 + x) * 4);
+  const made = whole(old);
+  assert.deepEqual([made.width, made.height], [48, 24]);
+  for (let at = 3; at < made.rgba.length; at += 4) assert.equal(made.rgba[at], 255, `${(at >> 2) % 48}, ${Math.floor((at >> 2) / 48)}`);
+});
+
+test('a shelf puts pictures beside and below each other, and has another texture after that', () => {
+  const uploads: Pixels[] = [];
+  const shelf = new Shelf(100, (pixels) => { uploads.push(pixels); return { id: uploads.length } as never; });
+  assert.equal(shelf.isNew, false);
+  const places = [colour(60, 10, [1, 0, 0, 255]), colour(40, 20, [2, 0, 0, 255]), colour(50, 5, [3, 0, 0, 255])].map((each) => shelf.add(each));
+  assert.deepEqual(places.map(({ x, y }) => [x, y]), [[0, 0], [60, 0], [0, 20]]);
+  assert.equal(shelf.isNew, true);
+  assert.deepEqual([shelf.texture.id, shelf.texture.id, shelf.isNew], [1, 1, false]);
+  assert.deepEqual([uploads[0]!.width, uploads[0]!.height], [100, 25]);
+  assert.deepEqual(places.map(({ x, y }) => uploads[0]!.rgba[(y * 100 + x) * 4]), [1, 2, 3]);
+  shelf.add(colour(10, 5, [4, 0, 0, 255]));
+  assert.equal(shelf.texture.id, 2);
+  assert.deepEqual([shelf.fits({ width: 101, height: 1 }), shelf.fits({ width: 100, height: 4096 }), shelf.fits({ width: 40, height: 4076 })], [false, false, true]);
+});
+
+test('a floor has its plain colour until its picture is there, under the same number', async () => {
+  const { soils, shown, asked } = store();
+  const number = soils.floor(soils.land.floor('street.1')!);
+  assert.equal(soils.floor(soils.land.floor('street.1')!), number);
+  assert.notEqual(soils.floor(soils.land.floor('across.1')!), number, 'its lines run the other way');
+  soils.frame();
+  assert.deepEqual([shown.get(number).tile, shown.get(number).frame.width, soils.pending], [[48, 24], 48, 1]);
+  assert.deepEqual(asked, [file(3)]);
+  await settle();
+  soils.frame();
+  assert.deepEqual([shown.get(number).tile, shown.get(number).frame.width, shown.get(number).mirrored, soils.pending], [[96, 48], 768, undefined, 0]);
+  assert.equal(shown.get(number + 1).mirrored, true);
+});
+
+test('the other size shows until the wanted one is there, and where that is missing', async () => {
+  const { soils, shown } = store([file(4)]);
+  soils.fine = false;
+  const [lawn, street] = ['lawn.1', 'street.1'].map((name) => soils.floor(soils.land.floor(name)!)) as [number, number];
+  await settle();
+  await settle();
+  soils.frame();
+  assert.deepEqual([shown.get(lawn).tile, shown.get(street).tile], [[48, 24], [96, 48]]);
+  soils.fine = true;
+  soils.frame();
+  assert.deepEqual(shown.get(lawn).tile, [48, 24]);
+  await settle();
+  soils.frame();
+  assert.deepEqual(shown.get(lawn).tile, [96, 48]);
+});
+
+test('files that nobody needs yet are brought, and asked for again if that failed', async () => {
+  const gone = [file(5)];
+  const { soils, asked } = store(gone);
+  soils.rest();
+  assert.deepEqual([asked, soils.pending], [[file(1), file(3), file(5)], 0]);
+  await settle();
+  gone.length = 0;
+  soils.floor(soils.land.floor('street.1')!);
+  soils.floor(soils.land.floor('crop.1')!);
+  assert.deepEqual(asked.slice(3), [file(5)], 'the picture of the street is there');
+});
+
+const object = (layer: number, face: number, more: Partial<MapObject> = {}): MapObject => ({ layer, face, flags: 0, ...more });
+const { FLOOR, FLOOR_MASK, ITEM, WALL } = LayerKind;
+const NAMES = ['', ...FLOORS, 'water.1', 'grassd_m1.101', 'bridge.1', 'rail.1'];
+const face = (name: string) => NAMES.indexOf(name);
+const tile = (...objects: MapObject[]): Tile => ({
+  height: 0, fog: false, light: [], local: [0], occluder: { bits: 0, sides: 0, down: 0 }, objects: new Map(objects.map((each) => [each.layer, each])),
+});
+
+/** The new ground over a map; `draw` shows other tiles in the place of some. */
+async function turf(tiles: Record<string, Tile>, fine = true) {
+  const { soils, shown, uploads } = store();
+  soils.fine = fine;
+  const world = new FakeWorld();
+  let id = 0;
+  let state: MapState;
+  const site: Site = {
+    get state() { return state; }, screen: [480, 270], next: () => (id += 1), name: (each) => NAMES[each]!, shows: () => true, isEmpty: () => false,
+    whole: (each) => (['water.1', 'bridge.1'].includes(NAMES[each]!) ? colour(48, 24, [0, 0, 255, 255]) : undefined),
+    floor: (level, surface, key) => state.levels.get(level)?.get(key)?.objects.get(surface * 7)?.height ?? (state.levels.get(level)?.get(key)?.objects.has(surface * 7) ? 0 : undefined),
+  };
+  const it = new Turf(world as unknown as World, soils, site);
+  const all: Record<string, Tile> = {};
+  const draw = (changed: Record<string, Tile>, player: readonly [number, number] = [0, 0]) => {
+    Object.assign(all, changed);
+    const level = new Map(Object.entries(all).map(([at, each]) => [tileKey(...at.split(',').map(Number) as [number, number]), each]));
+    state = { generation: 1, player: { x: player[0], y: player[1], level: 0, subLayer: 0 }, position: player, levels: new Map([[0, level]]) } as unknown as MapState;
+    it.mark(0, Object.keys(changed).map((at) => tileKey(...at.split(',').map(Number) as [number, number])));
+    it.frame();
+  };
+  draw(tiles);
+  await settle();
+  it.frame();
+  const on = (x: number, y: number) => [...world.objects.values()].filter((each) => each['tile'][0] === x && each['tile'][1] === y);
+  return { it, world, draw, on, shown, uploads, soils };
+}
+
+test('the ground itself shows what covers it, near and far', async () => {
+  for (const fine of [true, false]) {
+    const { on, it, shown } = await turf({ '0,0': tile(object(FLOOR, face('meadow.1'))) }, fine);
+    assert.deepEqual(on(0, 0), []);
+    const [meadow, lawn] = ['meadow.1', 'lawn.1'].map((name) => it.picture(object(FLOOR, face(name)))!) as [number, number];
+    await settle();
+    it.frame();
+    assert.deepEqual([shown.get(meadow).frame.width, shown.get(lawn).frame.width], fine ? [768, 768] : [384, 384]);
+    assert.notDeepEqual([shown.get(meadow).texture, shown.get(meadow).frame], [shown.get(lawn).texture, shown.get(lawn).frame]);
+  }
+});
+
+test('the ways of tiles come again where the picture of the ground does', () => {
+  for (const [x, y] of [[0, 0], [3, 5], [-7, 2]] as const) for (const [dx, dy] of [[8, 8], [8, -8], [16, 0]] as const) assert.equal(wayOf(x + dx, y + dy), wayOf(x, y));
+  assert.equal(new Set(Array.from({ length: 64 }, (_, at) => wayOf(at % 8, Math.floor(at / 8)))).size, WAYS);
+});
+
+test('where somebody stands and beside other ground, plants are there once more: behind people and before them', async () => {
+  const meadow = object(FLOOR, face('meadow.1'));
+  const all: Record<string, Tile> = {};
+  for (let x = 0; x < 7; x += 1) for (let y = 0; y < 5; y += 1) all[`${x},${y}`] = tile(meadow);
+  const { on, draw } = await turf({ ...all, '6,2': tile(object(FLOOR, face('lawn.1'))) });
+  assert.deepEqual(on(2, 2), []);
+  assert.ok(on(5, 2).length >= 1 && on(5, 2).length <= 2);
+  for (const each of on(5, 2)) assert.deepEqual([each['anchor'], each['pickable'], each['hides'], each['scale']], ['standing', false, false, [0.5, 0.5]]);
+  draw({ '2,2': tile(meadow, object(LayerKind.LIVING, 99)) });
+  assert.ok(on(2, 2).length > 0);
+  assert.ok(on(3, 3).length > 0, 'they walk to there');
+  draw({ '2,2': tile(meadow) });
+  assert.deepEqual([on(2, 2), on(3, 3)], [[], []]);
+});
+
+test('no plant stands before what lies around or a way to go', async () => {
+  const meadow = object(FLOOR, face('meadow.1'));
+  const some = object(FLOOR, face('some.1'));
+  const person = object(LayerKind.LIVING, 98);
+  const { on, draw } = await turf({ '0,0': tile(meadow, person), '1,0': tile(meadow), '1,1': tile(meadow) });
+  const before = on(1, 0).length;
+  assert.ok(on(0, 0).length > 0 && before > 0);
+  draw({ '0,0': tile(meadow, person, object(ITEM, 99)) });
+  assert.deepEqual([on(0, 0), on(1, 0)], [[], []]);
+  draw({ '0,0': tile(meadow, person) });
+  assert.equal(on(1, 0).length, before);
+  draw({ '0,0': tile(meadow, person, object(WALL, 99, { door: true })) });
+  assert.deepEqual(on(0, 0), [], 'nothing grows in a door');
+  const field: Record<string, Tile> = {};
+  for (let x = 0; x < 9; x += 1) for (let y = 0; y < 9; y += 1) field[`${x},${y}`] = tile(some);
+  const other = await turf(field);
+  const ids = [...other.world.objects.values()].filter((each) => each['rank'] !== FLOOR_MASK || each['subLayer'] !== 0);
+  assert.ok(ids.length > 0, 'tufts stand here and there');
+  other.draw(Object.fromEntries(Object.keys(field).map((at) => [at, tile(some, object(ITEM, 99))])));
+  for (const each of other.world.objects.values()) if (each['subLayer'] !== 0 || each['rank'] !== FLOOR_MASK) {
+    const [right, down] = [each['offset'][0] / 24, each['offset'][1] / 12 + 2 - 1];
+    assert.ok(down < 0 || down >= 1 || Math.abs(right) >= 0.55, `${right} ${down}`);
+  }
+});
+
+test('an edge goes round the ground beside it, and is not drawn by the scene', async () => {
+  const edge = object(FLOOR_MASK, face('grassd_m1.101'));
+  const beside = tile(object(FLOOR, face('street.1')), edge);
+  const { on, it, draw } = await turf({ '0,0': tile(object(FLOOR, face('lawn.1'))), '1,0': beside, '5,5': beside });
+  assert.equal(it.takes(beside, edge), true);
+  assert.equal(it.takes(beside, { ...edge, rotate: 90 }), false);
+  assert.equal(it.takes(tile(edge), edge), false, 'there is no floor for it');
+  const first = on(1, 0)[0]!;
+  assert.deepEqual([first['anchor'], first['rank'], typeof first['picture']], ['ground', FLOOR_MASK, 'number']);
+  draw({ '1,-1': tile(object(FLOOR, face('lawn.1'))) });
+  assert.equal(on(1, 0).length, 1);
+  assert.notEqual(on(1, 0)[0]!['picture'], first['picture'], 'there is more of it around');
+});
+
+test('floors that keep their pictures fill their tiles, and those with more to see have ground below them', async () => {
+  const { on, it } = await turf({ '0,0': tile(object(FLOOR, face('lawn.1'))), '1,0': tile(object(FLOOR, face('rail.1'))), '0,1': tile(object(FLOOR, face('water.1'))) });
+  assert.equal(typeof it.picture(object(FLOOR, face('water.1'))), 'number');
+  assert.equal(it.picture(object(FLOOR, face('rail.1'))), undefined);
+  assert.deepEqual(on(0, 1), []);
+  assert.deepEqual(on(1, 0).map((each) => [each['picture'], each['subLayer']]), [[it.picture(object(FLOOR, face('lawn.1'))), -1]]);
+});
+
+test('what grows far from the screen is not there, and comes when somebody walks to it', async () => {
+  const { on, draw } = await turf({ '0,0': tile(object(FLOOR, face('meadow.1')), object(LayerKind.LIVING, 98)), '40,40': tile(object(FLOOR, face('meadow.1')), object(LayerKind.LIVING, 98)) });
+  assert.deepEqual([on(0, 0).length > 0, on(40, 40).length > 0], [true, false]);
+  draw({}, [40, 40]);
+  assert.deepEqual([on(0, 0).length > 0, on(40, 40).length > 0], [false, true]);
+});
+
+test('plants on a slope stand on it', async () => {
+  const field = (height: number) => {
+    const all: Record<string, Tile> = {};
+    for (let x = 0; x < 9; x += 1) for (let y = 0; y < 9; y += 1) all[`${x},${y}`] = tile(object(FLOOR, face('some.1'), { height: x * height }));
+    return all;
+  };
+  const offsets = async (height: number) => [...(await turf(field(height))).world.objects.values()].map((each) => each['offset'][1]);
+  const [level, slope] = [await offsets(0), await offsets(8)];
+  assert.equal(level.length, slope.length);
+  assert.notDeepEqual(level, slope);
+});

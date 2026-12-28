@@ -62,6 +62,10 @@ raise the version and the hash there for new ones. That adds their credits to
 `/art/credits.txt`. The page draws those as shapes, and the server's pictures without the
 table or where a picture fails to load, so the build fails when it cannot get or read them.
 
+The same tool gets the pictures of the ground and of what grows on it, and writes `ground.json`, which says
+which old floor is which ground. `web/src/world/land.ts` checks that list as a whole: with a mistake in it, or without
+it, the page draws the old floors. Which old edges of grass, sand and earth are drawn anew is in `web/src/assets/edges.ts`.
+
 It gets the music the same way with `web/tools/fetch-music.mjs`, from a pinned
 release of [`atrinik/sound`](https://github.com/atrinik/sound). Only tracks whose
 licence review there says `allowed` are put on the site, with the release's notice

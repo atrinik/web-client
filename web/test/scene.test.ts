@@ -17,6 +17,8 @@ import { fixed } from '../src/world/sky.ts';
 import { Stage } from '../src/world/magic/stage.ts';
 import type { At, Lasting, Magic } from '../src/world/magic/magic.ts';
 import { Weather } from '../src/world/magic/weather.ts';
+import { Soils } from '../src/assets/soils.ts';
+import { LAND, Land } from '../src/world/land.ts';
 
 const object = (layer: number, face: number, more: Partial<MapObject> = {}): MapObject => ({ layer, face, flags: 0, ...more });
 const tile = (objects: MapObject[], more: Partial<Tile> = {}): Tile => ({
@@ -2918,4 +2920,20 @@ test('snow falls under the open sky, fog lies where the server says, and both go
   assert.equal(hall.snow(), 0);
   hall.frame(20, 'fog');
   assert.ok(hall.snow() > 0);
+});
+
+test('floors with new ground are drawn as that, and nothing where nobody can go', () => {
+  const { world, scene, show, drawn } = start(new Set(), { 1: 'lawn.1', 2: 'water.1', 3: 'blocked.111', 4: 'grassd_m1.101' });
+  const file = (number: number) => `${String(number).padStart(16, '0')}.png`;
+  const land = new Land({ schema: LAND, soils: { grass: { files: [file(1), file(2)], color: [1, 2, 3] } }, sheet: [file(3), file(4)], floors: { 'lawn.1': { kind: 'grass' } }, crops: {}, things: {} });
+  scene.soils = new Soils(land, { file: () => new Promise(() => {}), decode: () => new Promise(() => {}), upload: (id) => ({ id }) as never, set: () => {} });
+  show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1)]), '1,0': tile([object(FLOOR, 2), object(1, 4)]), '0,1': tile([object(FLOOR, 3)]) } }));
+  scene.frame(0);
+  const at = (x: number, y: number) => [...world.objects.values()].filter((each) => each['tile'][0] === x && each['tile'][1] === y);
+  assert.deepEqual(at(0, 0).map((each) => [each['anchor'], typeof each['picture'], each['texture'], each['pivot']]), [['ground', 'number', undefined, undefined]]);
+  assert.equal(drawn(2).length, 1, 'the source has no picture of it that fills the tile');
+  assert.equal(drawn(4).length, 0);
+  assert.deepEqual(at(1, 0).map((each) => each['rank']).sort(), [0, 0, 1], 'an old floor on new ground, and an edge over both');
+  assert.deepEqual(at(0, 1), []);
+  world.clear();
 });

@@ -46,3 +46,25 @@ export function cut({ width, height, rgba }: Pixels, tiles: Pair, [right, down]:
     }),
   };
 }
+
+/** Whether a picture shows the ground of one tile and nothing else. Such pictures have a row less than the tile. */
+export const isWhole = ({ width, height }: { readonly width: number; readonly height: number }): boolean => width === 2 * WIDE && height === 2 * HIGH - 1;
+
+/** Makes such a picture one that repeats: it ends in steps, between which single pixels show what is behind, and reaches over its neighbours. */
+export function whole({ width, rgba }: Pixels): Pixels {
+  const height = 2 * HIGH;
+  const out = new Uint8ClampedArray(width * height * 4);
+  // The tiles of a floor lie half a tile across and down from each other. What a picture lacks at one side it has at the other.
+  const places = [[0, 0], [WIDE, HIGH], [0, 1], [WIDE, HIGH + 1], [1, 0]] as const;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    for (const [across, down] of places) {
+      const [column, row] = [(x + across) % width, (y + down) % height - 1];
+      const from = (row * width + column) * 4;
+      if (row < 0 || rgba[from + 3]! < SEEN) continue;
+      // The first tile begins at the left side of a repeating picture, with its middle.
+      out.set(rgba.subarray(from, from + 4), (y * width + (x + WIDE) % width) * 4);
+      break;
+    }
+  }
+  return { width, height, rgba: out };
+}
