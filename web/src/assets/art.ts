@@ -119,7 +119,7 @@ export class Art {
       this.#sprites.set(face, 'missing');
       return undefined;
     }
-    const packed = packedPlace(this.#index, entry);
+    const packed = entry.item ? undefined : packedPlace(this.#index, entry);
     const texture = packed && this.#uploaded.get(packed[1]);
     if (packed && texture) {
       const sprite = { texture, frame: { x: packed[2], y: packed[3], width: packed[4], height: packed[5] } };
@@ -153,8 +153,12 @@ export class Art {
         const pixels = await this.#source.item!(ITEMS + file);
         return { texture: this.#source.upload(id + face, pixels), frame: { x: 0, y: 0, width: pixels.width, height: pixels.height }, fine: { detail, foot } };
       };
-      const [fine, small] = await Promise.all([load(FINE, full, 2), load(HALF, half, 1)]);
-      return { ...fine, half: small };
+      try {
+        const [fine, small] = await Promise.all([load(FINE, full, 2), load(HALF, half, 1)]);
+        return { ...fine, half: small };
+      } catch (error) {
+        console.warn(`the older picture of ${entry.name} stays:`, error);
+      }
     }
     const packed = packedPlace(this.#index, entry);
     if (packed !== undefined) {
@@ -178,7 +182,7 @@ export class Art {
     if (this.#outlines.has(face) || !entry) return this.#outlines.get(face);
     this.#outlines.set(face, undefined);
     // Around the smaller one of the new pictures the line is as wide as around all others.
-    (entry.item ? this.#source.item!(ITEMS + entry.item.half.file) : this.#file(face, entry)).then((pixels) => {
+    (entry.item ? this.#source.item!(ITEMS + entry.item.half.file).catch(() => this.#file(face, entry)) : this.#file(face, entry)).then((pixels) => {
       const line = outline(pixels);
       const texture = this.#source.upload(OUTLINES + face, line);
       this.#outlines.set(face, { sprite: { texture, frame: { x: 0, y: 0, width: line.width, height: line.height } }, points: points(pixels) });
@@ -229,8 +233,12 @@ export class Art {
   }
 
   async #file(face: number, entry: FaceEntry): Promise<Pixels> {
-    if (entry.item) return this.#source.item!(ITEMS + entry.item.full.file);
     const packed = entry.size === 0 && packedPlace(this.#index, entry);
+    if (entry.item) try {
+      return await this.#source.item!(ITEMS + entry.item.full.file);
+    } catch (error) {
+      if (!packed) throw error;
+    }
     if (packed && this.#source.cut) {
       const [, atlas, ...place] = packed;
       return this.#source.cut(this.#index.atlases[atlas]!.file, ...place);
