@@ -69,7 +69,7 @@ another body goes on in the old one until the new one is there. The game waits f
 A clothes list in `outfits.json` makes a body known. `bodies.json` says how high the head is and how it sits (`assets/builds.ts`), and a body that is missing there keeps the old pictures.
 Whether somebody walks or runs follows from how fast they come on, not from what a server says.
 
-**What people wear.** `play/worn.ts` reads it from the outfit: each place on the body that others can see has a `slot` there, and its item a picture.
+**What people wear.** `play/worn.ts` reads it from the outfit: each place on the body that others can see has a `slot` there, and its item a picture. On the new server the outfit also has a `figure`, and its places say on which page of the window they are and on which side of it (`at`). Without one, as on Classic, the window is a plain grid.
 `assets/looks.ts` finds that picture in the content's list of items, which gives named parts with colours, and turns the parts of somebody into pieces to draw.
 That does not care who tells of the parts, so a server that tells what others wear can hand on a `Gear` too. Its magic and conditions are no pictures: they show as effects, see below. An item that the list does not know draws nothing. `shot` of the world is when the player last shot: the bow then shows instead of the weapon for a while.
 Classic does not tell of shots, so there each one that is sent counts, also if the server refuses it.

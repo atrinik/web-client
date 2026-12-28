@@ -51,6 +51,8 @@ try {
   await page.getByRole('button', { name: 'New account' }).click();
   for (const [field, value] of Object.entries({ account: `items ${letters}`, password, again: password, invite: readFileSync(inviteFile, 'utf8').trim() })) await secret(page, field, value);
   await page.getByRole('button', { name: 'Create account' }).click();
+  // Of the peoples that have figures.
+  await page.getByRole('button', { name: 'Human', exact: true }).click();
   await page.getByLabel('Character name').fill(`Items ${letters}`);
   await page.getByRole('button', { name: 'Create character' }).click();
   const inWorld = () => page.waitForFunction(() => window.atrinik?.game?.scene?.state !== undefined && window.atrinik.app.stage.value === 'game' && !window.atrinik.app.lost.value && window.atrinik.app.play.value!.loading.value === '');
@@ -170,8 +172,46 @@ try {
   await carried('Clothing', 'sandals').waitFor({ state: 'detached' });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page is not too wide');
   await shot('narrow');
+  await tab('Worn');
+  const fits = async (when: string) => assert.deepEqual(await inventory.locator('.body').evaluate((body) => [body.scrollWidth - body.clientWidth, [...body.querySelectorAll('.around small')].filter((name) => name.getBoundingClientRect().width > name.parentElement!.clientWidth).map((name) => name.textContent)]), [0, []], when);
+  for (const text of ['normal', 'large']) {
+    await page.evaluate((size) => { document.documentElement.dataset['text'] = size; }, text);
+    for (const [name, count] of [['Clothes and weapons', 17], ['Jewellery', 12]] as const) {
+      await inventory.getByRole('button', { name, exact: true }).click();
+      assert.equal(await inventory.getByRole('group', { name: 'What you wear' }).locator('.slot').count(), count);
+      await fits(`${name} in ${text} text`);
+    }
+  }
+  await page.evaluate(() => { delete document.documentElement.dataset['text']; });
   await page.setViewportSize({ width: 1280, height: 720 });
-  ok('the inventory works on a narrow page');
+  ok('the inventory works on a narrow page, and all places fit in it');
+
+  // The figure is drawn, and another picture after each turn.
+  const figure = () => inventory.locator('.self canvas').evaluate((canvas) => {
+    const { width, height } = canvas as HTMLCanvasElement;
+    const { data } = (canvas as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, width, height);
+    return new Set(new Uint32Array(data.buffer)).size > 20 ? (canvas as HTMLCanvasElement).toDataURL() : '';
+  });
+  const drawn = async (not: string) => {
+    for (let tries = 0; tries < 50; tries += 1) {
+      const now = await figure();
+      if (now !== '' && now !== not) return now;
+      await page.waitForTimeout(200);
+    }
+    throw new Error('no new picture of the character');
+  };
+  // What was just put on may still be on its way.
+  let front = await drawn('');
+  for (let before = ''; before !== front;) {
+    before = front;
+    await page.waitForTimeout(700);
+    front = await figure();
+  }
+  await inventory.getByRole('button', { name: 'Turn left' }).click();
+  await drawn(front);
+  await inventory.getByRole('button', { name: 'Clothes and weapons' }).click();
+  await tab('Carried');
+  ok('the character shows in the inventory and turns');
 
   if (restart) {
     /** The server starts anew, and the player comes back to it. */

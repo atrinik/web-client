@@ -5,6 +5,7 @@ import {
 } from '@atrinik/play-protocol';
 import { kilograms } from '../play/items.ts';
 import type { Deed, Inventory, Outfit, Pile, Place, Shelf, Thing } from '../play/inventory.ts';
+import type { Somebody } from '../play/dyeing.ts';
 import type { Page } from '../play/talk.ts';
 import { takesDye } from './dyes.ts';
 import { calledOf, coins, factsOf, groupName, groupOf, GROUPS, nameOf, onePiece, spotsOf, USES } from './facts.ts';
@@ -23,6 +24,8 @@ export interface Holder {
   /** The number of a picture. */
   face(item: Pick<Item, 'image' | 'animation'>): number | undefined;
   note(text: string): void;
+  /** What the character looks like, the same object while nothing changes, and the number of its old picture. */
+  readonly self?: { readonly who: Somebody; readonly animation?: number | undefined };
   /** Opens the window for dyeing with a pot, or for something to dye; missing if the server knows no dyeing. */
   dyes?: ((chosen: { readonly pot: number } | { readonly item: number }) => void) | undefined;
 }
@@ -66,14 +69,21 @@ const SEEN: { readonly [One in Slot]?: NonNullable<Place['slot']> } = {
   [Slot.CLOAK]: 'cloak', [Slot.BODY]: 'body', [Slot.LEGS]: 'legs', [Slot.FEET]: 'feet', [Slot.NECK]: 'neck',
   [Slot.HEAD]: 'head', [Slot.HANDS]: 'hands', [Slot.SHIELD]: 'shield', [Slot.WEAPON]: 'weapon', [Slot.RANGED]: 'ranged',
 };
-const PLACES: readonly Place[] = ([
-  [Slot.NECK, 'Amulet'], [Slot.HEAD, 'Helm'], [Slot.CLOAK, 'Cloak'],
-  [Slot.WEAPON, 'Weapon'], [Slot.BODY, 'Armour'], [Slot.SHIELD, 'Shield'],
-  [Slot.BRACERS, 'Bracers'], [Slot.BELT, 'Belt'], [Slot.HANDS, 'Gauntlets'],
-  [Slot.RIGHT_RING, 'Right ring'], [Slot.LEGS, 'Trousers'], [Slot.LEFT_RING, 'Left ring'],
-  [Slot.RANGED, 'Ranged'], [Slot.FEET, 'Boots'], [Slot.AMMUNITION, 'Ammunition'],
-  [Slot.LIGHT, 'Light'], [Slot.TOOL, 'Tool'], [Slot.TALISMAN, 'Talisman'],
-] as const).map(([id, name]) => ({ id, name, slot: SEEN[id] }));
+const PAGES = [{ id: 'clothes', name: 'Clothes and weapons' }, { id: 'jewellery', name: 'Jewellery' }] as const;
+/** Where each place is in the window, from above to below. */
+const placed = (page: (typeof PAGES)[number]['id'], side: NonNullable<Place['at']>['side'], places: readonly (readonly [Slot, string])[]): readonly Place[] =>
+  places.map(([id, name]) => ({ id, name, slot: SEEN[id], at: { page, side } }));
+const PLACES: readonly Place[] = [
+  ...placed('clothes', 'left', [[Slot.HEAD, 'Helm'], [Slot.CLOAK, 'Cloak'], [Slot.BODY, 'Armour'], [Slot.LEGS, 'Trousers']]),
+  ...placed('clothes', 'right', [[Slot.BRACERS, 'Bracers'], [Slot.HANDS, 'Gauntlets'], [Slot.BELT, 'Belt'], [Slot.FEET, 'Boots']]),
+  ...placed('clothes', 'under', [
+    [Slot.WEAPON, 'Weapon'], [Slot.SHIELD, 'Shield'], [Slot.RANGED, 'Ranged'], [Slot.AMMUNITION, 'Ammo'], [Slot.LIGHT, 'Light'],
+    [Slot.TOOL, 'Tool'], [Slot.TALISMAN, 'Talisman'], [Slot.UNDERCLOTHES, 'Underwear'], [Slot.SOCKS, 'Socks'],
+  ]),
+  ...placed('jewellery', 'left', [[Slot.HAIR, 'Hair'], [Slot.EARS, 'Ears'], [Slot.BROW, 'Brow'], [Slot.NOSE, 'Nose']]),
+  ...placed('jewellery', 'right', [[Slot.HAT_ORNAMENT, 'Hat pin'], [Slot.LIP, 'Lip'], [Slot.NECK, 'Amulet'], [Slot.BELLY, 'Belly']]),
+  ...placed('jewellery', 'under', [[Slot.RIGHT_RING, 'Right ring'], [Slot.LEFT_RING, 'Left ring'], [Slot.WRISTS, 'Wrists'], [Slot.ANKLES, 'Ankles']]),
+];
 /** Places for what is held rather than worn. */
 const HELD: readonly Slot[] = [Slot.WEAPON, Slot.RANGED, Slot.AMMUNITION, Slot.TOOL];
 const fits = ({ fits }: Item, slot: number): boolean => fits === slot || (fits === Slot.RIGHT_RING && slot === Slot.LEFT_RING);
@@ -128,6 +138,7 @@ export class Belongings implements Inventory {
     const others = () => list().filter(({ worn }) => worn !== Slot.UNSPECIFIED && !PLACES.some(({ id }) => id === worn)).map((item) => this.#carried(item));
     this.outfit = {
       places: PLACES,
+      get figure() { return holder.self && { pages: PAGES, ...holder.self }; },
       in: ({ id }) => this.#carried(list().find(({ worn }) => worn === id)),
       fitting: ({ id }) => list().filter((item) => item.worn === Slot.UNSPECIFIED && !item.isUnusable && fits(item, id)).map((item) => this.#carried(item)),
       /** Places that this page does not know. */

@@ -7,7 +7,7 @@ import type { Model } from '../play/dyeing.ts';
 import { PLACES } from './gear.ts';
 
 /** What hides what is worn below it. */
-const COVERS: { readonly [One in string]?: readonly string[] } = { cloak: [], body: ['cloak'], neck: ['cloak', 'body'], legs: ['cloak', 'body'], feet: ['cloak', 'body'], hands: ['cloak'], bracers: ['cloak'], belt: ['cloak'], shield: ['cloak'], weapon: ['cloak'], ranged: ['cloak'], head: ['cloak'] };
+const COVERS: { readonly [One in string]?: readonly string[] } = { cloak: [], body: ['cloak'], neck: ['cloak', 'body'], legs: ['cloak', 'body'], feet: ['cloak', 'body'], hands: ['cloak'], bracers: ['cloak'], belt: ['cloak'], shield: ['cloak'], weapon: ['cloak'], ranged: ['cloak'], head: ['cloak'], underclothes: ['cloak', 'body', 'legs'], socks: ['cloak', 'body', 'legs', 'feet'] };
 
 /** What the character looks like and wears. */
 export interface Wearer { readonly name: string; readonly animation: string; readonly gear?: Gear | undefined; /** The list of what can be chosen, once it is there. */ readonly choices?: Choices | undefined }
