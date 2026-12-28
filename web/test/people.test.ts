@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { TilewrightError, type World, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
-import { BODIES_FILE, bodiesOf, BODY_FILES, BUILDS, CHOICES_FILE, COLOURS, DWARVES, fakeFigures, FEET_AT, FILES, likeMen, LOOKS_FILE, OLD_AND_NEW, OLDER, OUTFITS, SITTING, SPLIT, splitBoth, WIDTH, WOMAN_SITS } from './fake-figures.ts';
+import { BODIES_FILE, bodiesOf, BODY_FILES, BUILDS, CHOICES_FILE, COLOURS, DWARVES, fakeFigures, FEET_AT, FILES, likeMen, LOOKS_FILE, NAMED_OUTFITS, OLD_AND_NEW, OLDER, OUTFITS, PEOPLE_FILE, SITTING, SPLIT, splitBoth, WIDTH, WOMAN_SITS, YOUNG, YOUNG_BODIES_FILE } from './fake-figures.ts';
 import { FakeWorld, type Any } from './fake-world.ts';
 import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
 import { readChoices } from '../src/assets/choices.ts';
@@ -22,7 +22,7 @@ import { Mason } from '../src/world/walls.ts';
 import type { At, Magic } from '../src/world/magic/magic.ts';
 import { Stage } from '../src/world/magic/stage.ts';
 
-const NAMES = ['', 'human_male', 'human_female', 'half_elf_male', 'half_elf_female', 'dwarf_male', 'dwarf_female', 'thelra_male', 'thelra_female', 'guard', 'constructor'];
+const NAMES = ['', 'human_male', 'human_female', 'half_elf_male', 'half_elf_female', 'dwarf_male', 'dwarf_female', 'thelra_male', 'thelra_female', 'guard', 'constructor', 'childm2', 'childf1', 'teen_helena'];
 /** Every animation has one face for all: a hundred more than its number. */
 const ANIMATIONS: AnimationEntry[] = NAMES.map((name, at) => ({ name, facings: 25, faces: Array.from({ length: 25 }, () => 100 + at) }));
 const [LIVING, EFFECT] = [5, 6];
@@ -715,12 +715,12 @@ test('the lists come first, and the files of a body once somebody has it', async
   });
   const { sitting, bodies, base, outfits, looks, choices } = (await figureFiles('https://play.test/x?y'))!;
   assert.deepEqual([bodies.names, base, outfits, looks, choices], [['man', 'woman'], 'https://play.test/figures/', OUTFITS, FILES.looks, undefined]);
-  assert.deepEqual(asked.map((url) => url.split('/').at(-1)).sort(), ['bodies.json', 'choices.json', 'looks.json', 'outfits.json'], 'those of bodies come when somebody has them');
+  assert.deepEqual(asked.map((url) => url.split('/').at(-1)).sort(), ['bodies.json', 'choices.json', 'looks.json', 'outfits.json', 'people.json'], 'those of bodies come when somebody has them');
   assert.deepEqual([bodies.get('man'), bodies.get('man'), bodies.get('__proto__')], [undefined, undefined, undefined]);
   await pause();
   // Never `deepEqual` for whole files: to tell how two of them differ takes all memory.
   assert.ok(isDeepStrictEqual(bodies.get('man'), BODY_FILES.man), 'the files as they are');
-  assert.deepEqual(asked.slice(4).map((url) => url.split('/').at(-1)), ['man.json', 'man.half.json'], 'each once, and nothing of the other body');
+  assert.deepEqual(asked.slice(5).map((url) => url.split('/').at(-1)), ['man.json', 'man.half.json'], 'each once, and nothing of the other body');
   await assert.rejects(sitting!('fine', 'man'), /no man\.sit/);
   answers['woman.sit.half'] = { small: true };
   assert.deepEqual(await sitting!('half', 'woman'), { small: true });
@@ -742,6 +742,12 @@ test('the lists come first, and the files of a body once somebody has it', async
     answers['looks'] = looks;
     const files = (await figureFiles('https://play.test/'))!;
     assert.deepEqual([files.looks, files.outfits.version], [undefined, 1], 'without the list of items there are people all the same');
+  }
+  [answers['outfits'], answers['bodies']] = [NAMED_OUTFITS, YOUNG_BODIES_FILE];
+  for (const [people, names, count] of [[PEOPLE_FILE, ['man', 'woman', 'child', 'teen'], 3], [{ ...PEOPLE_FILE, version: 2 }, ['man', 'woman'], 0], [undefined, ['man', 'woman'], 0]] as const) {
+    answers['people'] = people;
+    const files = (await figureFiles('https://play.test/'))!;
+    assert.deepEqual([files.bodies.names, files.fixed!.size], [names, count], 'a bad list of children takes the pictures of nobody else');
   }
 });
 

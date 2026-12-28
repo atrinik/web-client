@@ -175,6 +175,8 @@ interface Wardrobe {
   readonly places: Stock['places'];
   /** There are pictures to run. Older releases have none. */
   readonly runs: boolean;
+  /** There are pictures to strike. Children have none. */
+  readonly fights: boolean;
   /** Nobody in the world: it asks for pictures so that their sheets are there before somebody needs them. */
   readonly first: Figure | undefined;
   /** The pictures to stand and walk are there. */
@@ -394,7 +396,7 @@ export class Figures {
   #wardrobe(size: Size, body: Body): Wardrobe {
     let wardrobe = this.#wardrobes[size].get(body);
     if (!wardrobe) {
-      wardrobe = { library: undefined, places: new Map(), runs: false, first: undefined, stands: false, ran: false, failed: false, complete: false };
+      wardrobe = { library: undefined, places: new Map(), runs: false, fights: false, first: undefined, stands: false, ran: false, failed: false, complete: false };
       this.#wardrobes[size].set(body, wardrobe);
       if (!this.opened) wardrobe = this.#fill(size, body, wardrobe);
     }
@@ -419,7 +421,7 @@ export class Figures {
       });
       const first = library.figure(inFile(this.#anyOf(body)));
       if (!first) throw new Error(`no body of a ${body}`);
-      const wardrobe: Wardrobe = { library, places: known[size].places, runs: library.actions.includes('run'), first, stands: false, ran: false, failed: false, complete: false };
+      const wardrobe: Wardrobe = { library, places: known[size].places, runs: library.actions.includes('run'), fights: library.actions.includes('strike'), first, stands: false, ran: false, failed: false, complete: false };
       this.#wardrobes[size].set(body, wardrobe);
       this.version += 1;
       return wardrobe;
@@ -689,10 +691,11 @@ export class Figures {
     for (const wardrobe of all) {
       if (!wardrobe.first || wardrobe.complete || (dressing && this.opened && wardrobe.stands)) continue;
       // First what everybody needs, and then what the first run and the first strike would have to wait for.
-      const strip = wardrobe.first.strip(!this.opened || !wardrobe.stands ? 'idle' : wardrobe.runs && !wardrobe.ran ? 'run' : 'strike', 4);
+      const { stands, runs, ran, fights } = wardrobe;
+      const strip = wardrobe.first.strip(!this.opened || !stands ? 'idle' : runs && !ran ? 'run' : fights ? 'strike' : 'idle', 4);
       if (strip) [wardrobe.stands, wardrobe.failed] = [true, false];
       wardrobe.ran ||= strip?.action === 'run';
-      wardrobe.complete = strip?.action === 'strike';
+      wardrobe.complete = fights ? strip?.action === 'strike' : wardrobe.stands && wardrobe.ran === runs && this.opened;
     }
     this.opened ||= all.length > 0 && all.every(({ stands, failed }) => stands || failed);
   }
