@@ -11,10 +11,8 @@ import { join } from 'node:path';
 import { credit } from './credits.mjs';
 import { archiveOf } from './release.mjs';
 
-const VERSION = '1.94.0';
-const SHA256 = '31fdeffdcd6fa3c075acbbf438a56c836b07b220cb7a841211451980493057be';
-/** Names that maps use for scenery as well. Later releases list them themselves. */
-const SCENERY = ['pillar_blue10.101', 'tree_branch1.101'];
+const VERSION = '1.97.0';
+const SHA256 = 'df1dbd5421d0a9f552894f84f44cdb5ef4addbe8d26b6efbdcc0ce5e687b0c5b';
 const out = join(import.meta.dirname, '../public/items');
 
 const directory = mkdtempSync(join(tmpdir(), 'atrinik-items-'));
@@ -45,8 +43,8 @@ try {
     if (read.version !== 1) throw new Error(`${file} has another version`);
     return read;
   };
-  // What stands on a map as something else, such as a barrel, has a new picture only for bags.
-  const [kinds, bags, larger, { pictures: icons, only_in_bags: only = SCENERY }] = [{}, {}, table('object-kinds.json').pictures, table('item-kinds.json')];
+  // What stands on a map as something else, such as a barrel or a pillar, has a new picture only for bags.
+  const [kinds, bags, larger, { pictures: icons, only_in_bags: only }] = [{}, {}, table('object-kinds.json').pictures, table('item-kinds.json')];
   for (const [old, name] of Object.entries(icons)) {
     if (!Object.hasOwn(pictures, name)) throw new Error(`${old} has no picture ${name}`);
     if (Object.hasOwn(larger, old) || only.includes(old)) bags[old] = pictures[name].inBag ?? name;
