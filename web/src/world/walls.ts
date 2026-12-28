@@ -158,6 +158,8 @@ const over = (value: number, whole: number) => ((value % whole) + whole) % whole
 export class Mason {
   readonly #upload: (id: number, pixels: Pixels) => TextureHandle;
   readonly #textures = new Map<string, TextureHandle>();
+  /** What shows where there was no room for a texture. */
+  #spare: TextureHandle | undefined;
   readonly #sheets = new Map<string, ReadonlyMap<string, Art>>();
   readonly #holes = new Map<string, OpeningInput>();
   readonly #drawn = new Map<string, Pixels>();
@@ -317,9 +319,17 @@ export class Mason {
 
   /** What was made under a name, or makes it. */
   texture(name: string, make: () => Pixels): TextureHandle {
-    let texture = this.#textures.get(name);
-    if (texture === undefined) this.#textures.set(name, (texture = this.#upload(TEXTURES + this.#textures.size, make())));
-    return texture;
+    const known = this.#textures.get(name);
+    if (known !== undefined) return known;
+    try {
+      const texture = this.#upload(TEXTURES + this.#textures.size, make());
+      this.#textures.set(name, texture);
+      return texture;
+    } catch (error) {
+      // Such as a full store. Then it is plain, and the next one made of it tries again.
+      console.warn(`no room for ${name}:`, error);
+      return (this.#spare ??= this.#upload(TEXTURES - 1, { width: 4, height: 4, rgba: new Uint8ClampedArray(64).map((_, at) => (at % 4 === 3 ? 255 : 110)) }));
+    }
   }
 
   #found({ material, drawn }: Make): Found {
@@ -355,6 +365,7 @@ export class Mason {
       });
       const { pixels: all, frames } = stacked(pictures.map(([, picture]) => picture));
       const texture = this.texture(`wall ${key}`, () => all);
+      if (texture === this.#spare) return { texture };
       this.#sheets.set(key, (sheet = new Map(pictures.map(([each], at) => [each, { texture, frame: frames[at]! }]))));
     }
     return sheet.get(name) ?? sheet.get(name === 'top' ? 'crown' : 'slab')!;

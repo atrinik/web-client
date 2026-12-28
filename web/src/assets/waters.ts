@@ -2,7 +2,7 @@ import type { GroundPictureInput, TextureHandle } from '@seraphinastudios/tilewr
 import type { Pixels } from './art.ts';
 import { paintsOf, shore, waterName, WATERS, type Kind, type Shore } from './shore.ts';
 import type { Answer, Order } from './shore-worker.ts';
-import { AGAIN_MS, TRIES, type Source } from './soils.ts';
+import { AGAIN_MS, ROOM_MS, TRIES, type Source } from './soils.ts';
 import type { WaterList } from '../world/land.ts';
 
 export interface WaterSource extends Source {
@@ -67,6 +67,8 @@ export class Waters {
   /** Numbers of textures that are gone. A walk along a shore needs a new one with every step. */
   readonly #freeTextures: number[] = [];
   #job = 0;
+  /** Until when nothing large is uploaded, as there was no room. */
+  #refused = -Infinity;
   #detail: Detail = 2;
   #bytes = 0;
 
@@ -128,8 +130,9 @@ export class Waters {
   get rings(): number | undefined {
     if (this.#ring) return this.#ring.number;
     const pixels = this.#file(this.#list.rings);
-    if (!pixels) return undefined;
-    this.#ring = { number: this.#number(), texture: this.#upload(pixels), at: -1 };
+    const texture = pixels && this.#large(pixels);
+    if (!texture) return undefined;
+    this.#ring = { number: this.#number(), texture, at: -1 };
     this.#rain(0);
     return this.#ring.number;
   }
@@ -179,13 +182,15 @@ export class Waters {
   frame(clock: number, limit = 0): boolean {
     const since = performance.now();
     for (let next = this.#arrived.shift(); next; next = performance.now() - since < limit ? this.#arrived.shift() : undefined) {
-      this.#moments[next.at] = this.#upload(next.pixels);
+      const texture = this.#large(next.pixels);
+      if (texture) this.#moments[next.at] = texture;
     }
     for (const number of this.#open.keys()) this.#show(number, clock);
     this.#rain(clock);
     this.#order();
     this.#work(limit);
-    if (this.#painted.length === 0 || (this.#jobs.size > 0 && since - this.#paintedAt < TOGETHER_MS)) return false;
+    const isLate = since >= this.#refused && [...this.#sheets].some(({ isNew }) => isNew);
+    if ((this.#painted.length === 0 && !isLate) || (this.#jobs.size > 0 && since - this.#paintedAt < TOGETHER_MS)) return false;
     this.#paintedAt = since;
     this.#put();
     return true;
@@ -207,6 +212,18 @@ export class Waters {
   stop(): void { this.#worker?.terminate(); }
 
   #upload(pixels: Pixels): TextureHandle { return this.#source.upload(this.#freeTextures.pop() ?? this.#textures++, pixels); }
+
+  /** Without room for it there is none, and the water has another picture that is there. */
+  #large(pixels: Pixels): TextureHandle | undefined {
+    if (performance.now() < this.#refused) return undefined;
+    try {
+      return this.#upload(pixels);
+    } catch (error) {
+      this.#refused = performance.now() + ROOM_MS;
+      console.warn('no room for a picture of water:', error);
+      return undefined;
+    }
+  }
 
   /** Paints what the worker does not: one tile for each picture of the world, and more as long as there is time. */
   #work(limit: number): void {
@@ -257,12 +274,15 @@ export class Waters {
     const name = `${kind} ${detail}`;
     let texture = this.#whole.get(name);
     if (!texture) {
+      if (performance.now() < this.#refused) return undefined;
       const all = DEPTHS.map((depth) => this.#water(kind, depth, detail));
       if (!all.every((each) => each)) return undefined;
       const { width, height } = all[0]!;
       const rgba = new Uint8ClampedArray(width * height * 4 * all.length);
       all.forEach((each, at) => rgba.set(each!.rgba, at * each!.rgba.length));
-      this.#whole.set(name, (texture = this.#upload({ width, height: height * all.length, rgba })));
+      texture = this.#large({ width, height: height * all.length, rgba });
+      if (!texture) return undefined;
+      this.#whole.set(name, texture);
     }
     if (kind === 'lively' && detail === 2 && !this.#isWaving) {
       const waves = this.#file(this.#list.waves);
@@ -346,13 +366,15 @@ export class Waters {
     for (const { entry, detail, water, land } of this.#painted.splice(0)) {
       if (this.#entries.get(entry.key) !== entry || this.#bytes > MOST) continue;
       entry.on.set(detail, [this.#add(detail, water, entry.water), ...(land && entry.land !== undefined ? [this.#add(detail, land, entry.land)] : [])]);
-      entry.isReady = true;
       changed.add(entry);
     }
     for (const sheet of this.#sheets) if (sheet.isNew) {
+      const texture = this.#large(sheet.pixels);
+      // The one before stays, for the tiles that it has.
+      if (!texture) continue;
       if (sheet.texture) this.#old.push(sheet.texture);
       sheet.isNew = false;
-      sheet.texture = this.#upload(sheet.pixels);
+      sheet.texture = texture;
       for (const number of sheet.shown.keys()) changed.add(this.#owners.get(number)!);
     }
     for (const entry of changed) this.#turn(entry);
@@ -360,7 +382,9 @@ export class Waters {
 
   /** Has a painting shown in the wanted size, or in the other one until that is there. */
   #turn(entry: Entry): void {
-    const detail = entry.on.has(this.#detail) ? this.#detail : this.#detail === 1 ? 2 : 1;
+    const detail = ([this.#detail, this.#detail === 1 ? 2 : 1] as const).find((each) => entry.on.get(each)?.every(({ isNew }) => !isNew));
+    if (!detail) return;
+    entry.isReady = true;
     const [width, height] = [WIDE * detail, HIGH * detail];
     entry.on.get(detail)!.forEach((sheet, at) => {
       const number = at === 0 ? entry.water : entry.land!;

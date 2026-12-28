@@ -114,6 +114,17 @@ test('caps stick out where a wall ends, and meet the next where it goes on', () 
   assert.deepEqual(['wall_stone4.d.111', 'wall_stone4.d.131'].flatMap((face) => [ALONE, GOES_ON, TURNS].map((ends) => edge(face, ends))), Array(6).fill(1.04));
 });
 
+test('a wall without room for its texture is plain, and has it once there is room', (t) => {
+  t.mock.method(console, 'warn', () => {});
+  let isFull = true;
+  const walls = new Mason((id, { width }) => { if (isFull && width > 4) throw new Error('the texture store is full'); return { id } as never; }, KINDS, MATERIALS);
+  const wall = () => walls.wall(pieceOf(KINDS.of('wall_stone4.d.111'))! as Piece, 50, 0, { south: false, east: false }, 'nothing', ALONE, [0, 0]).faces[0]!;
+  const plain = wall();
+  assert.ok(plain.texture && !plain.frame);
+  isFull = false;
+  assert.ok(wall().frame && wall().texture !== plain.texture);
+});
+
 test('textures are made once, for each dye and size', () => {
   let made = 0;
   const seen = new Set<number>();

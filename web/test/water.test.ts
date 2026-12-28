@@ -64,7 +64,7 @@ test('two kinds of water mix by the corners of the tile', () => {
 });
 
 /** A map of water. The worker answers at once. */
-async function map(rows: readonly string[], { fine = true, missing = (_: string): boolean => false, broken = false, late = false } = {}) {
+async function map(rows: readonly string[], { fine = true, missing = (_: string): boolean => false, broken = false, late = false, isFull = (_: Pixels): boolean => false } = {}) {
   const names: Record<string, string> = { '~': 'water_lt.101', c: 'water_lt_calm.101', d: 'water_lt_dark.101', s: 'sand.1', g: 'grass.1', t: 'sand.1', b: 'bridge.1' };
   const NAMES = [...new Set(Object.values(names))];
   const tiles = new Map<number, Tile>();
@@ -97,7 +97,8 @@ async function map(rows: readonly string[], { fine = true, missing = (_: string)
       if (late) await wait;
       return name as never;
     }, decode: async (name: any) => (/^waves|^rings/.test(name) ? colour(8, 8, [0, 0, 0, 0]) : colour(name.endsWith('2') ? 768 : 384, name.endsWith('2') ? 384 : 192, [0, 0, 99, 255])),
-    upload: (id: number) => {
+    upload: (id: number, pixels: Pixels) => {
+      if (isFull(pixels)) throw new Error('the texture store is full');
       assert.ok(!textures.has(id), 'the number of a texture that is there');
       textures.add(id);
       most = Math.max(most, id);
@@ -310,6 +311,27 @@ test('a new tile with two waters shows each as its own kind', async () => {
   const floor = tiles.get(tileKey(1, 2))!.objects.get(LayerKind.FLOOR)!;
   assert.equal(it.floor(0, tileKey(50, 2), floor)?.water, MOVES.lively);
   assert.equal(it.floor(0, tileKey(50, 2), { ...floor, face: faceOf('c'), layer: LayerKind.FLOOR + 7 })?.water, MOVES.calm);
+});
+
+test('water without room for its pictures is plain, and has them once there is room', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  let [full, now] = [true, 1000];
+  t.mock.method(performance, 'now', () => now);
+  // The pictures that the world names are there at all times: `pass` looks at that.
+  const { waters, pass, at, shown, change } = await map(SEA.map((row) => `s${row}`), { isFull: ({ width }) => full && width > 48 });
+  const deep = waters.open('lively', 3);
+  assert.equal(shown.get(deep).frame.width, 48);
+  const plain = at(1, 2)['picture'];
+  change(9, 3, 's');
+  await pass();
+  [full, now] = [false, 20_000];
+  await pass();
+  assert.equal(shown.get(deep).frame.width, 768);
+  assert.notEqual(at(1, 2)['picture'], plain, 'the shore is painted');
+  [full, now] = [true, 40_000];
+  change(5, 3, 's');
+  await pass();
+  assert.notEqual(at(1, 2)['picture'], plain, 'what was painted stays');
 });
 
 test('a shore whose picture is on its way counts as pending until it shows', async () => {

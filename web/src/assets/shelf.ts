@@ -41,20 +41,23 @@ export class Shelf {
 
   shows(place: Place): boolean { return this.#shown.has(place); }
 
+  /** Whether some picture is not in its texture, as nobody renewed it yet or there was no room. */
+  get isBehind(): boolean { return this.#held.length > this.#shown.size; }
+
   get texture(): TextureHandle { return this.#texture!; }
 
-  /** Makes a texture with all pictures. Gives the one before, which nothing needs any more once the new one shows. */
+  /** Makes a texture with all pictures. If there is no room for it, this throws, and the one before stays. Gives the one before, which nothing needs any more once the new one shows. */
   renew(): TextureHandle | undefined {
     const old = this.#texture;
     const width = Math.max(...this.#held.map(({ place }) => place.x + place.width));
     const rgba = new Uint8ClampedArray(width * this.#below * 4);
     for (const { pixels, place } of this.#held) {
-      this.#shown.add(place);
       for (let row = 0; row < place.height; row += 1) {
         rgba.set(pixels.rgba.subarray(row * place.width * 4, (row + 1) * place.width * 4), ((place.y + row) * width + place.x) * 4);
       }
     }
     this.#texture = this.#upload({ width, height: this.#below, rgba });
+    for (const { place } of this.#held) this.#shown.add(place);
     return old;
   }
 }
