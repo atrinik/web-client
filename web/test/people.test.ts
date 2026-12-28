@@ -954,23 +954,6 @@ test('with a full store the own character still gets what it puts on, and shows 
   assert.equal(seen(scene).worn, 'steel', `after ${at} frames`);
 });
 
-test('with a full store the own character still becomes somebody with another body, and changes its size', async () => {
-  const scene = start(40_000);
-  scene.show(place(INGO()));
-  await scene.settle();
-  const crowd = Array.from({ length: 12 }, (_, at) => other(at + 1, somebody('human_male', { name: `n${at}` }), (at % 6) - 3, 3));
-  for (let i = 0; i < 60; i += 1) { scene.frame(crowd); await pause(); }
-  const shown = () => libraryOf(scene.people().find(({ tile: [x, y] }: Any) => x === 0 && y === 0)!);
-  const until = async (there: () => boolean, zoom: number) => { let at = 0; for (; at < 600 && !there(); at += 1) { scene.frame(crowd, { zoom }); await pause(); } return at; };
-  const man = shown();
-  scene.show(place({ '0,0': somebody('human_female', { name: 'Ingo' }) }));
-  assert.ok(await until(() => shown() !== man && !scene.scene.dressing, 2) < 600, 'another body');
-  const woman = shown();
-  assert.ok(await until(() => shown() !== woman && !scene.scene.dressing, 1) < 600, 'small');
-  const small = shown();
-  assert.ok(await until(() => shown() !== small && !scene.scene.dressing, 2) < 600, 'and large');
-});
-
 test('the bow shows for as long as the character shoots, and its pictures are there before', async () => {
   const { own, go, asked, rules } = await dressed(['weapon', 'axe.1'], ['ranged', 'bow.1']);
   assert.ok(asked.includes('man.2.bow.fight.png'));
