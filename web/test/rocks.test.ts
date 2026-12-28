@@ -150,3 +150,8 @@ test('rock looks the same in every browser, and repeats', () => {
   }
   assert.ok(Math.abs(sum / (art.rgba.length / 4) - 102) < 3);
 });
+
+test('rock without room for its texture shows all of a smaller one', () => {
+  const { shapes } = new Quarry(() => ({ id: 1, width: 4, height: 4 }) as never).rock([0, 0, 1, 1] as never, 0, 0, () => undefined);
+  assert.deepEqual((shapes[0] as { readonly frame: object }).frame, { x: 0, y: 0, width: 4, height: 4 });
+});

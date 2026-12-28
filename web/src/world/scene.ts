@@ -1331,9 +1331,9 @@ export class Scene implements Drawn {
   /** Draws all walls and roofs anew, for their pictures now have another size. */
   #renew(): void {
     this.#buildings.renew();
-    for (const roofed of this.#roofed.values()) delete roofed.around;
+    for (const each of [...this.#roofed.values(), ...this.#rocky.values()]) delete each.around;
     const all = new Map<number, Set<number>>();
-    for (const [id, { level, x, y }] of this.#placed) if (this.#buildings.has(id) || this.#roofed.has(id)) all.set(level, (all.get(level) ?? new Set<number>()).add(tileKey(x, y)));
+    for (const [id, { level, x, y }] of this.#placed) if (this.#buildings.has(id) || this.#roofed.has(id) || this.#rocky.has(id)) all.set(level, (all.get(level) ?? new Set<number>()).add(tileKey(x, y)));
     this.#join(all);
   }
 

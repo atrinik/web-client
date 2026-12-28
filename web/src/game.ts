@@ -3,6 +3,7 @@ import { Art, type Pixels } from './assets/art.ts';
 import { Figures, type FigureFiles } from './assets/figures.ts';
 import { Materials } from './assets/materials.ts';
 import { Soils } from './assets/soils.ts';
+import { Store } from './assets/store.ts';
 import { decode } from './assets/pixels.ts';
 import { ART, type Library } from './assets/library.ts';
 import { BOW_MS, partsOf, type Gear } from './assets/looks.ts';
@@ -220,7 +221,13 @@ export class Game implements WorldView {
       clearColor: [0, 0, 0, 1], stretch: STRETCH, cutAtFloors: true,
     });
     const arrived = () => { this.#artReady = true; };
-    const upload = (id: number, pixels: Pixels) => renderer.uploadTexture({ id, ...pixels });
+    const store = this.#store = new Store({ upload: (id, pixels) => renderer.uploadTexture({ id, ...pixels }), remove: (texture) => { renderer.removeTexture(texture); } }, () => {
+      this.#art?.retry();
+      // Walls and roofs are made anew for it.
+      if (this.#materials) this.#materials.version += 1;
+      this.#artReady = true;
+    });
+    const upload = (id: number, pixels: Pixels) => store.upload(id, pixels);
     const atlas = async (file: string) => {
       const response = await fetch(ART + file);
       if (!response.ok) throw new Error(`no atlas ${file}`);
@@ -249,7 +256,7 @@ export class Game implements WorldView {
     materials.fine = this.#zoom > 1;
     const mason = new Mason(upload, kinds, materials);
     if (figures?.looks) this.#partsOf = ({ slot, face }) => partsOf(figures.looks!, slot, faces[face]?.name ?? '');
-    this.#scene = new Scene(this.#world, art, animations, this.#source.cover, mason, this.#dressing(renderer, upload, figures));
+    this.#scene = new Scene(this.#world, art, animations, this.#source.cover, mason, this.#dressing(renderer, (id, pixels) => store.clear(id, pixels), figures));
     if (land) this.#scene.soils = this.#soils = new Soils(land, {
       file: async (name) => {
         const response = await fetch(name);
@@ -299,10 +306,14 @@ export class Game implements WorldView {
     }
   }
 
+  /** Gives the renderer the pictures of the map. */
+  #store: Store | undefined;
+
   stop(): void {
     this.#running = false;
     this.#abort.abort();
     this.#names.stop();
+    this.#store?.stop();
     this.#renderer?.destroy();
     this.#renderer = undefined;
     this.#figures?.destroy();
