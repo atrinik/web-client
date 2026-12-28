@@ -22,13 +22,18 @@ const REFUSED_MS = 6000;
 /** Lets the player drag things to the quick slots, where there are any. */
 const carrying = (play: Around['play']) => (has(play, 'slots') ? (event: PointerEvent, id: number) => carry(event, play.slots, { kind: 'item', id }) : undefined);
 
-/** What the character looks like now, as in the world, or in the old picture if there is no other. */
+/** What the character looks like now, as in the world, over the old picture until that is there. */
 function Self({ play, library, figure: { who, animation }, facing }: Around & { figure: NonNullable<Outfit['figure']>; facing: number }) {
   // Only then the figures are known.
   void play.loading.value;
   const { view } = play;
-  if (view?.knows?.(who)) return <Likeness view={view} who={who} facing={facing} />;
-  return <Icon library={library} face={animation === undefined ? undefined : library?.still(animation, facing)} size={160} />;
+  return (
+    <>
+      {/* The old pictures count from 1 for none. */}
+      <Icon library={library} face={animation === undefined ? undefined : library?.still(animation, facing + 1)} size={160} />
+      {view?.knows?.(who) && <Likeness view={view} who={who} facing={facing} />}
+    </>
+  );
 }
 
 /** The places on the body, what is in them and what could be. */
@@ -73,7 +78,7 @@ function Worn({ play, library }: Around) {
   };
   // In a small window what a place has to tell may lie below what can be seen.
   const about = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  const reveal = () => {
     const body = about.current?.closest('.body');
     const pressed = places.current?.querySelector('[aria-pressed=true]');
     if (!body || !pressed) return;
@@ -81,8 +86,21 @@ function Worn({ play, library }: Around) {
     const [told, top] = [about.current!.getBoundingClientRect(), pressed.getBoundingClientRect().top - seen.top];
     const below = told.bottom - seen.bottom;
     // The place stays in view, unless there is no room for both.
-    body.scrollTop += below > top ? Math.min(below, told.top - seen.top) : Math.max(0, Math.min(below + LIST_PX, top));
-  }, [place?.id, thing?.isComing]);
+    body.scrollTop += Math.max(0, below > top ? Math.min(below, told.top - seen.top) : Math.min(below + LIST_PX, top));
+  };
+  const its = place && outfit.in(place);
+  /** The thing of a place just chosen, of which more is still to come. */
+  const awaited = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    awaited.current = its?.isComing ? its.id : undefined;
+    reveal();
+  }, [place?.id]);
+  useEffect(() => {
+    if (awaited.current === undefined || its?.isComing) return;
+    // Once only, and not if the player looks at something else by now.
+    if (awaited.current === its?.id && !other) reveal();
+    awaited.current = undefined;
+  }, [its?.id, its?.isComing]);
   useEffect(() => thing?.study?.());
   const told = (one: Place, its: Thing) => [`${one.name}: ${its.called}`, ...(its.curse ? [its.curse] : []), ...(outfit.hinders(one) ? ['gives nothing now'] : [])].join(', ');
   const [main, ...rest] = thing ? outfit.deeds(thing, place) : [];

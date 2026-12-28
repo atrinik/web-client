@@ -281,7 +281,8 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .body-places { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 2px; }
 .body-places .slot { width: auto; height: auto; padding: 3px 2px 2px; }
 .body-places small { font-size: 0.76rem; line-height: 1.3; }
-.body-places.around { grid-template-columns: minmax(0, 1fr) 160px minmax(0, 1fr); }
+/* The figure gives way where the names need the room. */
+.body-places.around { grid-template-columns: minmax(min-content, 1fr) minmax(0, 160px) minmax(min-content, 1fr); }
 .around :is(.left, .right) { display: grid; gap: 6px; align-content: space-between; }
 /* Five in a row, and the rest of them fill another. */
 .around .under { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -289,6 +290,8 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .around small { font-size: 0.74rem; letter-spacing: -0.02em; white-space: nowrap; }
 .around .self > div:first-child { position: relative; display: grid; place-items: center; aspect-ratio: 80 / 104; overflow: hidden; border-radius: 6px; background: #545c61; }
 .around .self canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+/* A finger on a figure scrolls the window. */
+:is(.around, .mirror) canvas { touch-action: auto; }
 .around .turn { justify-content: center; margin-top: 6px; }
 .around .turn button { min-width: 2.75rem; min-height: 2.4rem; font-size: 1.1rem; }
 .pages { display: grid; grid-template-columns: 3fr 2fr; gap: 4px; margin-bottom: 0.6rem; }
