@@ -34,8 +34,8 @@ export interface Looks {
 
 /** How long people hold what they shoot with after a shot. */
 export const BOW_MS = 3000;
-/** Nobody is told more. */
-const MOST_PARTS = 20;
+/** Nobody is told more. Servers send up to 20 for now. */
+const MOST_PARTS = 32;
 const MOST_COLOURS = 4;
 /** Marks a colour, so that black differs from none. */
 const COLOUR = 0x0100_0000;

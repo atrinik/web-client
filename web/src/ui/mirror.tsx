@@ -2,7 +2,7 @@ import { useSignal, type Signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 import type { Look } from '../assets/figures.ts';
-import type { Area, Dyeing, Model, Tint } from '../play/dyeing.ts';
+import type { Area, Dyeing, Model, Somebody, Tint } from '../play/dyeing.ts';
 import type { WorldView } from '../play/play.ts';
 
 /** What draws the figures. */
@@ -25,6 +25,13 @@ export function Portrait({ play: { view }, model, facing, kind = '', seen }: { p
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => view?.pose?.(canvas.current!, model, facing, seen && ((look) => seen(model, look))), [view, model, facing, seen]);
   return <canvas ref={canvas} class={kind} width={80} height={104} aria-hidden="true" />;
+}
+
+/** Anybody as the world shows them, over what is there until their picture is. */
+export function Likeness({ view, who, facing }: { view: NonNullable<Drawn['view']>; who: Somebody; facing: number }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => view.pose?.(canvas.current!, who, facing), [view, who, facing]);
+  return <canvas ref={canvas} width={80} height={104} aria-hidden="true" />;
 }
 
 /** Turns the figures. */

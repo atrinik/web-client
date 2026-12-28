@@ -1,15 +1,13 @@
 import { useSignal } from '@preact/signals';
-import type { ComponentChildren } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 import { takesKeys } from '../controls.ts';
 import type { Library } from '../assets/library.ts';
 import { colorOf, plain } from '../play/markup.ts';
-import type { Somebody } from '../play/dyeing.ts';
 import type { Dialogue, Page, Part } from '../play/talk.ts';
 import { has, type Ability, type Having, type Play } from '../play/play.ts';
 import { Icon } from './icon.tsx';
 import { windowsOf } from './menu.tsx';
-import { FRONT } from './mirror.tsx';
+import { FRONT, Likeness } from './mirror.tsx';
 import { keyOf, letGo, Window } from './parts.tsx';
 import { byTouch } from './phone.ts';
 import { Rich, type RichContext } from './rich.tsx';
@@ -56,13 +54,6 @@ function Said({ part: { text, color, shown }, library, context }: { part: Part; 
   );
 }
 
-/** Whoever speaks: as in the world, over their old picture until that is there. */
-function Speaker({ view, who, children }: { view: NonNullable<Play['view']>; who: Somebody; children: ComponentChildren }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => view.pose?.(canvas.current!, who, FRONT), [view, who]);
-  return <div class="likeness">{children}<canvas ref={canvas} width={80} height={104} aria-hidden="true" /></div>;
-}
-
 function Conversation({ play, library, context, dialogue }: { play: Having<'talk'>; library: Library | undefined; context: RichContext; dialogue: Dialogue }) {
   const text = useRef<HTMLDivElement>(null);
   useEffect(() => { if (text.current) text.current.scrollTop = 0; }, [dialogue]);
@@ -76,7 +67,7 @@ function Conversation({ play, library, context, dialogue }: { play: Having<'talk
   return (
     <section class="window dialogue" aria-label={title || 'Conversation'}>
       <header>
-        {who && play.view?.knows?.(who) ? <Speaker key={who.id} view={play.view} who={who}>{picture}</Speaker> : picture}
+        {who && play.view?.knows?.(who) ? <div key={who.id} class="likeness">{picture}<Likeness view={play.view} who={who} facing={FRONT} /></div> : picture}
         <h2>{title}</h2>
         <button class="close" aria-label="End the conversation" onClick={() => play.talk.close()}>×</button>
       </header>

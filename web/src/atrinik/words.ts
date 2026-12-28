@@ -137,6 +137,7 @@ export function itemRefusal(errand: Errand, reason: Reason, what: string, second
     case Reason.TOO_WET: return `The ${what} does not burn in this rain. Light it under a roof.`;
     case Reason.CANNOT_WEAR: return `The ${what} cannot be worn there.`;
     case Reason.LEVEL_TOO_LOW: return `Your level is too low for the ${what}.`;
+    case Reason.NOT_PIERCED: return `The ${what} needs a hole there first. A jeweller can make one.`;
     case Reason.CURSED: return `A curse keeps you from taking off the ${what}.`;
     case Reason.NO_BAG_SLOT: return `There is no free place for a bag with your ${what}. Take the one there out first.`;
     case Reason.NOT_FOR_GROUP: return `This bag is not made for ${what}.`;

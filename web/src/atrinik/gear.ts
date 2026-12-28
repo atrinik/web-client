@@ -7,6 +7,8 @@ export const PLACES: { readonly [One in Slot]?: string } = {
   [Slot.NECK]: 'neck', [Slot.HEAD]: 'head', [Slot.CLOAK]: 'cloak', [Slot.WEAPON]: 'weapon', [Slot.BODY]: 'body', [Slot.SHIELD]: 'shield', [Slot.BRACERS]: 'bracers',
   [Slot.BELT]: 'belt', [Slot.HANDS]: 'hands', [Slot.RIGHT_RING]: 'right_ring', [Slot.LEGS]: 'legs', [Slot.LEFT_RING]: 'left_ring', [Slot.RANGED]: 'ranged', [Slot.FEET]: 'feet',
   [Slot.AMMUNITION]: 'ammunition', [Slot.LIGHT]: 'light', [Slot.TOOL]: 'tool', [Slot.TALISMAN]: 'talisman',
+  [Slot.UNDERCLOTHES]: 'underclothes', [Slot.SOCKS]: 'socks', [Slot.HAIR]: 'hair', [Slot.HAT_ORNAMENT]: 'hat_ornament', [Slot.EARS]: 'ears', [Slot.BROW]: 'brow', [Slot.NOSE]: 'nose',
+  [Slot.LIP]: 'lip', [Slot.BELLY]: 'belly', [Slot.WRISTS]: 'wrists', [Slot.ANKLES]: 'ankles',
 };
 
 /** The parts of somebody's figure, without those worn at places that the page does not know. */

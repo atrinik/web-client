@@ -4,6 +4,7 @@ import {
   decodeServer, encodeClient, encodeServer, Item_Curse, ItemGroup, ItemUse, Refused_Reason as Reason, Slot, Thing_Kind,
   type Contents, type Inventory as Told, type ItemDetails, type Reading,
 } from '@atrinik/play-protocol';
+import { PLACES as SHOWN } from '../../src/atrinik/gear.ts';
 import { Belongings, type Asked } from '../../src/atrinik/belongings.ts';
 import { coins } from '../../src/atrinik/facts.ts';
 import type { Found } from '../../src/atrinik/found.ts';
@@ -401,4 +402,21 @@ test('a load above the limit slows by 5 % for each tenth of it, up to half', () 
   const { own, tell } = start([]);
   const slow = (grams: number) => { tell({ load: { grams, limitGrams: 5000 } }); return own.slowness; };
   assert.deepEqual([0, 5000, 5001, 5499, 5500, 7000, 9499, 9500, 50_000].map(slow), [0, 0, 5, 5, 10, 25, 45, 50, 50]);
+});
+
+test('every place has a square of its own beside the figure or under it', () => {
+  const { own } = start([]);
+  const all = Object.values(Slot).flatMap((slot) => (typeof slot === 'number' && slot !== Slot.UNSPECIFIED ? [slot as Slot] : []));
+  assert.deepEqual(own.outfit.places.map(({ id }) => id).sort((a, b) => a - b), all);
+  assert.deepEqual(all.filter((slot) => SHOWN[slot] === undefined), [], 'gear can be drawn there');
+  assert.equal(new Set(all.map((slot) => SHOWN[slot])).size, all.length);
+  const count = (page: string, side: string) => own.outfit.places.filter(({ at }) => at?.page === page && at.side === side).length;
+  assert.deepEqual(['clothes', 'jewellery'].map((page) => ['left', 'right', 'under'].map((side) => count(page, side))), [[4, 4, 9], [4, 4, 4]]);
+});
+
+test('jewellery for a place without a hole stays in the bag, and the player hears why', () => {
+  const { own, act, refuse } = start([item(1, 'nose ring', ItemGroup.JEWELLERY, { fits: Slot.NOSE })]);
+  assert.deepEqual(own.outfit.fitting(own.outfit.places.find(({ id }) => id === Slot.NOSE)!).map(({ id }) => id), [1]);
+  act('nose ring', 'Wear');
+  assert.equal(refuse(Reason.NOT_PIERCED), 'The nose ring needs a hole there first. A jeweller can make one.');
 });

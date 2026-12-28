@@ -281,11 +281,26 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .body-places { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 2px; }
 .body-places .slot { width: auto; height: auto; padding: 3px 2px 2px; }
 .body-places small { font-size: 0.76rem; line-height: 1.3; }
+/* The figure gives way where the names need the room. */
+.body-places.around { grid-template-columns: minmax(min-content, 1fr) minmax(0, 160px) minmax(min-content, 1fr); }
+.around :is(.left, .right) { display: grid; gap: 6px; align-content: space-between; }
+/* Five in a row, and the rest of them fill another. */
+.around .under { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.around .under .slot { flex: 1 0 17%; }
+.around small { font-size: 0.74rem; letter-spacing: -0.02em; white-space: nowrap; }
+.around .self > div:first-child { position: relative; display: grid; place-items: center; aspect-ratio: 80 / 104; overflow: hidden; border-radius: 6px; background: #545c61; }
+.around .self canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+/* A finger on a figure scrolls the window. */
+:is(.around, .mirror) canvas { touch-action: auto; }
+.around .turn { flex-wrap: nowrap; gap: 0.3rem; justify-content: center; margin-top: 6px; }
+.around .turn button { min-width: 2.75rem; min-height: 2.4rem; font-size: 1.1rem; }
+.pages { display: grid; grid-template-columns: 3fr 2fr; gap: 4px; margin-bottom: 0.6rem; }
+.pages button { padding: 0.35rem 0.4rem; }
 .body-places .idle .icon { opacity: 0.35; }
 .body-places b { bottom: 1.1rem; }
 .about-worn { min-height: 6.6rem; }
 .about-worn > .quiet { padding-top: 0.7rem; }
-.about-worn > .details { position: static !important; }
+.about-worn > .details { position: static !important; background: none !important; }
 .hinders { margin-top: 0.6rem; color: var(--loud); }
 /* A long list scrolls behind what is told about the chosen item. */
 .windows > .window .body .details { position: sticky; bottom: 0; padding-bottom: 0.3rem; background: #0d1013; }
@@ -473,7 +488,7 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
   .windows > .window ~ .window { flex: 0 1 auto; max-height: none; }
   .windows > .window:has(~ .window), .windows > .window ~ .window ~ .nearby { display: none; }
   .windows { top: auto; left: var(--gap); bottom: var(--menu); width: auto; max-height: 62dvh; }
-  .windows:has(.trial .mirror) { max-height: 80dvh; }
+  .windows:has(.trial .mirror, .around) { max-height: 80dvh; }
   .windows.raised { z-index: 1; }
   /* One sheet at a time: the trade, or what is said. */
   .game:has(.windows.raised :is(.trade, .dyeing)) .dialogue, .game:has(.dialogue) .windows:not(.raised) :is(.trade, .dyeing) { visibility: hidden; }
@@ -499,7 +514,7 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
   .actions { justify-self: start; }
   .quick { align-self: end; justify-self: end; }
   .log:is(.open, :focus-within) { right: auto; bottom: var(--gap); width: calc(100vw - 20rem - 3 * var(--gap)); height: calc(100% - 2 * var(--gap)); }
-  .windows:has(.trial .mirror) { max-height: none; }
+  .windows:has(.trial .mirror, .around) { max-height: none; }
   .windows { top: var(--gap); left: auto; width: min(24rem, calc(100vw - 2 * var(--gap))); max-height: none; justify-content: end; }
   .effects { top: var(--gap); width: calc(100vw - 25rem - 3 * var(--gap)); }
   .hint { top: 5.5rem; }
