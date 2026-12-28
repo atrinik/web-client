@@ -68,10 +68,11 @@ export function split(whole: object): object {
   };
   const isPlain = (name: string) => SHAPES.includes(name);
   const { pixels, frame, feet } = rest;
-  const parts = Object.keys(shapes).filter((name) => !isPlain(name)).map((name) => {
+  const parts = Object.keys(shapes).filter((name) => !isPlain(name) && !name.endsWith('_low')).map((name) => {
+    const names = [name, `${name}_low`].filter((each) => shapes[each]);
     const file = `part.${PARTS.size}.${name}.json`;
-    PARTS.set(file, { format: 'tilewright.figure-part/1', pixels, frame, feet, ...only([name]) });
-    return [name, { file, shapes: { [name]: shapes[name]!.place } }];
+    PARTS.set(file, { format: 'tilewright.figure-part/1', pixels, frame, feet, ...only(names) });
+    return [name, { file, shapes: Object.fromEntries(names.map((each) => [each, shapes[each]!.place])) }];
   });
   return { ...rest, ...only(Object.keys(shapes).filter(isPlain)), parts: Object.fromEntries(parts) };
 }
@@ -106,6 +107,17 @@ export const CHOICES_FILE = {
     { number: 3, name: 'dwarf', race: 'dwarf', bodies: [], animations: [], offers: [] },
     { number: 5, name: 'ogre', race: 'ogre', bodies: [{ body: 1, figure: 'ogre_man', own: [] }], animations: [{ animation: 'ogre_male', body: 1 }], offers: [] },
   ],
+};
+/** The lists with dwarves, of whom only the men have pictures: with ears and a beard of their own, and the clothes of the man. */
+export const DWARVES = {
+  outfits: { ...OUTFITS, bodies: { dwarf_man: { outfits: 'man' } } } satisfies Outfits,
+  choices: {
+    ...CHOICES_FILE,
+    options: [...CHOICES_FILE.options, { number: 10, name: 'ears', kind: 'shape', coloured_by: 2, values: [{ number: 1, name: 'round', shape: 'ears_round' }, { number: 2, name: 'pointed', shape: 'ears_leaf' }] }],
+    peoples: CHOICES_FILE.peoples.map((people) => (people.name !== 'dwarf' ? people : {
+      ...people, bodies: [{ body: 1, figure: 'dwarf_man', own: [{ option: 10, shape: 'ears_round' }, { option: 4, shape: 'hair_long' }, { option: 8, shape: 'beard_full' }] }], animations: [{ animation: 'dwarf_male', body: 1 }],
+    })),
+  },
 };
 /** The same with two styles, and the colours that lie over them. */
 export const LAYERS_FILE = {

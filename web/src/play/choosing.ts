@@ -1,5 +1,5 @@
 import { batch, computed, signal, type ReadonlySignal } from '@preact/signals';
-import { bodyFor, chosenLook, deciding, FREE_COLOUR, isColour, layersOf, optionOf, shapesOf, valueOf, withValues, type Choices, type Chosen, type Option } from '../assets/choices.ts';
+import { bodyFor, chosenLook, deciding, FREE_COLOUR, isColour, layersOf, optionOf, ownPieces, shapesOf, valueOf, withValues, type Choices, type Chosen, type Option } from '../assets/choices.ts';
 import { lookOf, picturesOf, placesOf, type FigureFiles, type Look } from '../assets/figures.ts';
 import type { Gear } from '../assets/looks.ts';
 import type { Model } from './dyeing.ts';
@@ -224,7 +224,7 @@ export class Choosing {
   #look(pairs: readonly number[]): Look | undefined {
     const [files, { name, animation }, chosen] = [this.#files(), this.#sitter(), this.#chosen(pairs)];
     const body = files?.choices && bodyFor(files.choices, animation, chosen)?.body;
-    return body === undefined ? undefined : chosenLook(files!.choices!, lookOf(files!.outfits, body, name), chosen, (shape) => hasShape(files!, body, shape));
+    return body === undefined ? undefined : chosenLook(files!.choices!, lookOf(files!.outfits, body, name, files!.choices), chosen, (shape) => hasShape(files!, body, shape));
   }
 
   #named(pairs: readonly number[]): Look | undefined {
@@ -291,7 +291,9 @@ export class Choosing {
     if (value !== undefined && value >= FREE_COLOUR) return value - FREE_COLOUR;
     const colour = options.get(number)?.values.get(value ?? 0)?.colour;
     if (colour !== undefined) return colour;
-    const its = this.#look([])?.parts?.find(({ shape }) => shape === 'hair')?.dyes?.[0];
+    const look = this.#look([]);
+    const hair = look && ownPieces(this.#files()?.choices, look.body).filter((piece) => piece.colour === 'hair').map(({ shape }) => shape);
+    const its = look?.parts?.find(({ shape }) => hair!.includes(shape))?.dyes?.[0];
     return typeof its === 'number' ? its : undefined;
   }
 
