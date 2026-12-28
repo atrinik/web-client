@@ -171,6 +171,18 @@ function Face({ library, character, pictures: { view, isOut } }: { library: Libr
   return <span class="likeness" aria-hidden="true">{view && <Portrait play={{ view }} model={model} facing={FRONT} />}</span>;
 }
 
+/** What there is to say of a people. Where there is little room, only the first sentence shows until the player asks for more. */
+function Told({ text }: { text: string }) {
+  const isOpen = useSignal(false);
+  const first = /^.*?[.!?](?=\s)/s.exec(text)?.[0] ?? text;
+  const rest = text.slice(first.length);
+  return (
+    <p class={isOpen.value ? 'quiet told open' : 'quiet told'}>
+      {first}{rest && <><span>{rest}</span> <button type="button" aria-expanded={isOpen.value} onClick={() => (isOpen.value = !isOpen.value)}>{isOpen.value ? 'Less' : 'More'}</button></>}
+    </p>
+  );
+}
+
 function Create({ app, pictures: { view, isOut }, done }: { app: App; pictures: Pictures; done?: () => void }) {
   const first = useFirst<HTMLInputElement>();
   const { races = [], hint, offers } = app.making.value ?? {};
@@ -215,10 +227,10 @@ function Create({ app, pictures: { view, isOut }, done }: { app: App; pictures: 
       {race && !isNew && (
         <div class="about">
           <Icon library={library} face={form && library?.number(form.face)} size={96} />
-          {description && <p class="quiet">{description}</p>}
+          {description && <Told key={race.name} text={description} />}
         </div>
       )}
-      {isNew && description && <p class="quiet">{description}</p>}
+      {race && isNew && description && <Told key={race.name} text={description} />}
       <div class="row" role="group" aria-label="Gender">
         {race?.forms.map(({ gender }, at) => (
           <button type="button" key={gender} aria-pressed={at === chosen.value.form} onClick={() => (chosen.value = { ...chosen.value, form: at })}>
