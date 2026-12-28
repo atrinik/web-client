@@ -19,7 +19,7 @@ const AGAIN_MS = 1000;
 export interface RegionMap extends Region { readonly picture: ImageBitmap }
 
 /** A face as a part of an image file, for use in a page. */
-export interface Picture { readonly url: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+export interface Picture { readonly url: string; /** One of the new pictures of items. */ readonly isNew?: boolean; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 
 /** Loads an image file into the page, which then has it for good. A browser may ask for a mere link again, after a deployment took the file away. */
 async function own(url: string): Promise<string> {
@@ -108,18 +108,22 @@ export class Library {
     return framesOf(entry, entry && entry.facings > 1 ? facing : 0, 0)[0];
   }
 
-  /** A face for the page; undefined while it is on its way or if there is none. */
-  picture(face: number): Picture | undefined {
-    if (this.#pictures.has(face)) {
-      const known = this.#pictures.get(face);
+  /** A face for the page, or one of the new pictures of items at half its size; undefined while it is on its way or if there is none. */
+  picture(face: number, small = false): Picture | undefined {
+    const key = small ? -1 - face : face;
+    if (this.#pictures.has(key)) {
+      const known = this.#pictures.get(key);
       if (known === undefined) void this.#arrived.value;
       return known;
     }
     const entry = this.faces[face];
     if (entry === undefined) return undefined;
-    const { item } = entry;
-    const packed = item ? [0, 0, 0, 0, item.full.width, item.full.height] as const : packedPlace(this.index, entry);
-    const file = item ? ITEMS + item.full.file : packed && this.index.atlases[packed[1]] && ART + this.index.atlases[packed[1]]!.file;
+    const older = packedPlace(this.index, entry);
+    const listed = small ? entry.item?.half : entry.item?.full;
+    // If the file of a new picture does not come, an older one stays.
+    const item = listed && older && this.#atlas(ITEMS + listed.file).gone ? undefined : listed;
+    const packed = item ? [0, 0, 0, 0, item.width, item.height] as const : older;
+    const file = item ? ITEMS + item.file : packed && this.index.atlases[packed[1]] && ART + this.index.atlases[packed[1]]!.file;
     const atlas = packed && file !== undefined ? this.#atlas(file) : undefined;
     // There is no server to ask for these.
     if (item && atlas!.gone) return undefined;
@@ -128,13 +132,13 @@ export class Library {
         void this.#arrived.value;
         return undefined;
       }
-      const picture = { url: atlas.url, x: packed[2], y: packed[3], width: packed[4], height: packed[5] };
-      this.#pictures.set(face, picture);
+      const picture = { url: atlas.url, x: packed[2], y: packed[3], width: packed[4], height: packed[5], ...(item && { isNew: true }) };
+      this.#pictures.set(key, picture);
       return picture;
     }
-    this.#pictures.set(face, undefined);
+    this.#pictures.set(key, undefined);
     void this.#arrived.value;
-    this.#fetch(face).catch((error: unknown) => console.warn(`no picture for ${entry.name}:`, error));
+    this.#fetch(face, key).catch((error: unknown) => console.warn(`no picture for ${entry.name}:`, error));
     return undefined;
   }
 
@@ -151,7 +155,7 @@ export class Library {
     return atlas;
   }
 
-  async #fetch(face: number): Promise<void> {
+  async #fetch(face: number, key: number): Promise<void> {
     const png = await this.client.face(face);
     if (!isFace(png, this.faces[face]!)) throw new Error('the server sent another file');
     const { width, height, rgba } = await decode(new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' }));
@@ -159,7 +163,7 @@ export class Library {
     [canvas.width, canvas.height] = [width, height];
     canvas.getContext('2d')!.putImageData(new ImageData(rgba as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
     if (this.#gone) return;
-    this.#pictures.set(face, { url: canvas.toDataURL(), x: 0, y: 0, width, height });
+    this.#pictures.set(key, { url: canvas.toDataURL(), x: 0, y: 0, width, height });
     this.#arrived.value += 1;
   }
 

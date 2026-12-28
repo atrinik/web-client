@@ -142,7 +142,7 @@ export class Play implements AnyPlay {
     this.hardship = new Hardship({ get strain() { return world.strain; }, get load() { return own?.slowness ?? 0; }, note: (text) => this.note(text) });
     if (target) {
       const own = this.condition = new Own({
-        now: link.now, face: (image) => this.#pack.value?.face(image, false), note: (text) => this.note(text), announce: (text) => {
+        now: link.now, face: (image) => this.#pack.value?.icon(image), note: (text) => this.note(text), announce: (text) => {
           this.announcement.value = { text, color: 'ffe066' };
           world.magic.rises(link.now());
         },
@@ -172,7 +172,7 @@ export class Play implements AnyPlay {
         },
         face: (item) => this.#pack.value && bagFaceOf(this.#pack.value, item), follow: (goal) => this.moving.follow(goal), note: (text) => this.note(text),
       });
-      this.journal = new Quests({ now: link.now, face: (image) => this.#pack.value?.face(image, false), tell: (text) => this.#write({ kind: 0, color: 'f0c274', text }) });
+      this.journal = new Quests({ now: link.now, face: (image) => this.#pack.value?.icon(image), tell: (text) => this.#write({ kind: 0, color: 'f0c274', text }) });
       this.greet = () => {
         const target = this.combat?.target.value;
         talk.greet(target?.canTalk ? target.id : undefined);
@@ -186,7 +186,7 @@ export class Play implements AnyPlay {
           if (asked.case !== 'setQuickSlot') this.resting?.acts();
           return act(asked);
         }, get enemy() { return fight.enemy; }, get facing() { return world.facing; }, get mana() { return state.mana.now; }, get skills() { return state.skills; },
-        carried: (id) => things.get(id), worn: (slot) => things.worn(slot), face: (image) => this.#pack.value?.face(image, false), refuse: (text) => things.refuse(text),
+        carried: (id) => things.get(id), worn: (slot) => things.worn(slot), face: (image) => this.#pack.value?.icon(image), refuse: (text) => things.refuse(text),
       });
       this.cooldown = this.hands.cooldown;
     }
@@ -210,7 +210,7 @@ export class Play implements AnyPlay {
         ...(link.chooses && { chooses: (offer: Offer) => new Choosing(() => this.#pack.value?.library.figures, () => offer, () => look.value) }),
         sell: (thing, item, count, price) => deal((request) => ({ case: 'sell', value: { request, thing, item, count, price } })),
         end: () => deal((request) => ({ case: 'endTrade', value: { request } })),
-        face: (image) => this.#pack.value?.face(image, false), note: (text) => this.note(text),
+        face: (image) => this.#pack.value?.icon(image), note: (text) => this.note(text),
       });
     }
     this.moving = new Steering({
