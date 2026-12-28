@@ -62,6 +62,9 @@ export class Combat implements AnyCombat {
   /** Whom the character strikes. */
   get foe(): number | undefined { return this.#told.attacks && this.#told.thing !== 0 ? this.#told.thing : undefined; }
 
+  /** Whether the player attacks somebody, answered or not. */
+  get attacks(): boolean { return this.#aim.attacks && this.#aim.thing !== 0; }
+
   /** The enemy that the player has chosen, and whether the server has been told of it, with or without an answer. */
   get enemy(): { readonly id: number; readonly isTold: boolean } | undefined {
     const being = this.#arena.get(this.#aim.thing);

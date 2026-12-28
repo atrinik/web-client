@@ -353,6 +353,8 @@ try {
     }, [x, y] as const);
     assert.deepEqual(pointed, clicked);
   }
+  await page.getByRole('group', { name: 'Quick slots' }).hover();
+  assert.equal(await page.evaluate(() => window.atrinik.game.pointed()), undefined, 'over a window it is nowhere in the world');
   // Of two presses in a row the second comes too early and does nothing. The town allows no harmful magic.
   await command(page, '/create spell_minor_healing');
   await page.keyboard.press('k');
@@ -472,8 +474,12 @@ try {
     await command(page, `/tpto /shattered_islands/${open} ${x} ${y + 5}`);
     await page.waitForTimeout(500);
     for (let shots = 6; shots > 0 && !(await pierced.isVisible()); shots--) {
-      await page.keyboard.press('x');
-      await page.waitForTimeout(350);
+      // A right-click only chooses it, and the key shoots at whoever is under the pointer.
+      const at = await point(page, 'creature').catch(() => undefined);
+      if (!at) break;
+      await page.mouse.click(at.x, at.y, { button: 'right' });
+      await target.waitFor();
+      assert.ok(await page.getByRole('button', { name: 'Peaceful' }).isVisible(), 'a right-click starts no fight');
       await page.keyboard.press('r');
       await page.waitForTimeout(900);
     }

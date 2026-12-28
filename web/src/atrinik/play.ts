@@ -192,7 +192,7 @@ export class Play implements AnyPlay {
           return { someone: id === undefined ? undefined : world.being(id), facing: to && facingOf(to.x, to.y) };
         },
         // Whoever fights somebody else goes on with that.
-        choose: (id) => { if (fight.foe === undefined) fight.choose(id); }, turn: (at) => world.aims(at), get facing() { return world.facing; }, get mana() { return state.mana.now; }, get skills() { return state.skills; },
+        choose: (id) => { if (!fight.attacks) fight.choose(id); }, turn: (at) => world.aims(at), get facing() { return world.facing; }, get mana() { return state.mana.now; }, get skills() { return state.skills; },
         carried: (id) => things.get(id), worn: (slot) => things.worn(slot), face: (image) => this.#pack.value?.icon(image), refuse: (text) => things.refuse(text),
       });
       this.cooldown = this.hands.cooldown;
@@ -272,7 +272,7 @@ export class Play implements AnyPlay {
   /** Somebody else whom the player points at, by their sign or themselves. */
   #someone({ who, placed }: Target): number | undefined {
     const id = who ?? (placed && this.world.who(placed.object));
-    return id === undefined || id === this.world.id || !this.world.being(id) ? undefined : id;
+    return id !== undefined && this.world.being(id) ? id : undefined;
   }
 
   /** Walks, also while no frames are drawn. */

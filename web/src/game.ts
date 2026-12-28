@@ -156,7 +156,7 @@ export class Game implements WorldView {
     this.controls = new Controls(surface, moving, (x, y) => this.#target(x, y), this.#abort.signal, options.keys);
     surface.addEventListener('pointermove', (event) => { if (event.pointerType !== 'touch') events.hover(this.#hover(event)); }, { signal: this.#abort.signal });
     surface.addEventListener('pointerleave', () => events.hover(''), { signal: this.#abort.signal });
-    for (const type of ['pointermove', 'pointerdown', 'pointerleave'] as const) surface.addEventListener(type, ({ pointerType, clientX, clientY }) => {
+    for (const type of ['pointerenter', 'pointermove', 'pointerdown', 'pointerleave'] as const) surface.addEventListener(type, ({ pointerType, clientX, clientY }) => {
       this.#pointer = type === 'pointerleave' || pointerType === 'touch' ? undefined : [clientX, clientY];
     }, { signal: this.#abort.signal });
     surface.addEventListener('wheel', (event) => {
@@ -166,7 +166,10 @@ export class Game implements WorldView {
     fingers(surface, {
       tap: (x, y) => moving.click(this.#target(x, y)),
       steer: (right, down) => this.controls.steer(right, down),
-      ...(moving.choose && { choose: (x: number, y: number) => moving.choose!(this.#target(x, y)), isSomeone: (x: number, y: number) => moving.isSomeone?.(this.#target(x, y)) === true }),
+      someone: (x, y) => {
+        const target = this.#target(x, y);
+        return moving.isSomeone?.(target) ? () => moving.choose?.(target) : undefined;
+      },
       ...(moving.aim && { aim: (right: number, down: number) => moving.aim!(right, down) }),
       resize: (step) => this.#resize(step),
       middle: () => {

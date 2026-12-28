@@ -35,8 +35,8 @@ export class Combat {
   readonly #health: () => number;
   /** The choice that the server has not answered yet. */
   #wanted: { id: number | undefined; at: number } | undefined;
-  /** Whether to strike, as last asked for and not yet answered. */
-  #asked: boolean | undefined;
+  /** Whether to strike, as last asked for and not yet answered, and when that was. */
+  #asked: { readonly on: boolean; readonly at: number } | undefined;
   /** Whether the player wants to strike. The server also starts it by itself when somebody hits the player. */
   #wants = false;
   /** Until then, one answer that there is no target means nothing: the target was put aside for a moment only. */
@@ -60,12 +60,18 @@ export class Combat {
     const target = kind === undefined || kind === 'self' ? undefined : { id, kind, name, about: `Level ${level} · ${WORDS[kind]}`, color: /^[0-9a-f]{6}$/i.test(color) ? color : 'ffffff' };
     if (target || performance.now() >= this.#aside) this.target.value = target;
     else this.#aside = -Infinity;
-    if (this.#wanted && target?.id === this.#wanted.id) this.#wanted = undefined;
-    if (strikes === this.#asked) this.#asked = undefined;
-    if (!strikes && this.#asked === undefined) this.#wants = false;
+    if (this.#wanted && target?.id === this.#wanted.id) {
+      this.#wanted = undefined;
+      // The server may tell of the choice only.
+      if (target) this.#aside = -Infinity;
+    }
+    // What was not answered in time was refused.
+    if (this.#asked && performance.now() - this.#asked.at >= ANSWER_MS) [this.#asked, this.#wants] = [undefined, this.fighting.value];
+    if (strikes === this.#asked?.on) this.#asked = undefined;
+    if (!strikes && !this.#asked) this.#wants = false;
     this.fighting.value = strikes && this.#wants;
     // Being hit starts no fight.
-    if (strikes && !this.#wants && this.#asked !== false) this.#strike(false);
+    if (strikes && !this.#wants && this.#asked?.on !== false) this.#strike(false);
     const chased = this.#chased;
     if (!chased || !target || chased.arrive) return; // Without a target, `moved` chooses it again.
     if (target.id === chased.id && target.kind !== 'friend') Object.assign(chased, { again: 0, answered: true });
@@ -86,8 +92,11 @@ export class Combat {
     this.#drop();
     run();
     if (!someone) return;
-    this.#aside = performance.now() + ANSWER_MS;
     this.select(someone);
+    this.#aside = performance.now() + ANSWER_MS;
+    const wanted = this.#wanted;
+    // It may be out of reach by then, which the server says without a name.
+    if (wanted) setTimeout(() => { if (this.#wanted === wanted) this.target.value = undefined; }, ANSWER_MS);
   }
 
   #find(wanted: number | undefined): Someone | undefined {
@@ -96,7 +105,7 @@ export class Combat {
   }
 
   #strike(on: boolean): void {
-    this.#asked = on;
+    this.#asked = { on, at: performance.now() };
     if (this.#session.phase === 'playing') this.#session.command(new PacketWriter(Send.COMBAT).u8(on ? 1 : 0).u8(0));
   }
 
@@ -106,6 +115,7 @@ export class Combat {
     const cell = state && cellOf(state, someone.x, someone.y);
     if (!cell || this.#session.phase !== 'playing') return;
     this.#wanted = { id: someone.id, at: performance.now() };
+    this.#aside = -Infinity;
     this.#session.command(new PacketWriter(Send.TARGET).u8(1).u8(cell[0]).u8(cell[1]).u8(someone.level - state.player.level).u32(someone.id));
   }
 
@@ -141,11 +151,14 @@ export class Combat {
 
   #drop(): void {
     this.#wanted = { id: undefined, at: performance.now() };
+    this.#aside = -Infinity;
     if (this.#session.phase === 'playing') this.#session.command(new PacketWriter(Send.TARGET).u8(2));
   }
 
-  /** Makes someone the target, and walks after nobody. */
-  choose(someone: Someone): void {
+  /** Makes someone the target, and walks after nobody. They may have moved since they were pointed at. */
+  choose({ id }: Someone): void {
+    const someone = this.#find(id);
+    if (!someone) return;
     this.stop();
     this.select(someone);
   }
@@ -155,14 +168,19 @@ export class Combat {
 
   fight(on: boolean): void {
     if (!on) this.stop();
-    this.#wants = on;
-    this.#strike(on);
+    this.#mean(on);
   }
 
   /** Ends a fight until the player starts it again, and the walk after an enemy, but not the one to a friend. */
   rest(): void {
-    if (this.#asked ?? this.fighting.value) this.fight(false);
-    else if (this.#chased && !this.#chased.arrive) this.stop();
+    if (this.#chased && !this.#chased.arrive) this.stop();
+    if (this.#asked?.on ?? this.fighting.value) this.#mean(false);
+  }
+
+  /** It shows at once, so that the next press or click goes by it and not by what the server has not heard of. */
+  #mean(on: boolean): void {
+    this.#wants = this.fighting.value = on;
+    this.#strike(on);
   }
 
   /** Targets the nearest friend or anyone else; asked again, the next. */

@@ -23,7 +23,7 @@ function start(context: TestContext, aims = false, isSomeone = false) {
   const stop = new AbortController();
   fingers(surface as HTMLElement, {
     tap: (x, y) => did.push(['tap', x, y]), steer: (right, down) => did.push([right, down]), resize: (step) => did.push(step), middle: () => [200, 200],
-    isSomeone: () => isSomeone, choose: (x, y) => did.push(['choose', x, y]),
+    someone: (x, y) => (isSomeone ? () => did.push(['choose', x, y]) : undefined),
     ...(aims && { aim: (right: number, down: number) => did.push(['aim', right, down]) }),
   }, stop.signal);
   const send = (type: string, x = 0, y = 0, pointerId = 1, pointerType = 'touch') => surface.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { clientX: x, clientY: y, pointerId, pointerType }));

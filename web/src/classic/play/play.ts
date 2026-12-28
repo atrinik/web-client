@@ -114,7 +114,7 @@ export class Play implements AnyPlay {
         if (id === this.ranged) this.world.shot = performance.now();
       },
       get: (id) => this.items.get(id), rest: () => this.combat.rest(), means: (at) => ({ someone: at.placed && someoneOf(at.placed), direction: pointedTo(at) }),
-      select: (someone) => { if (someone.id !== this.combat.aim) this.combat.select(someone); }, aside: (run) => this.combat.aside(run),
+      select: (someone) => { if (someone.id !== this.combat.target.value?.id) this.combat.select(someone); }, target: () => this.combat.target.value?.id, aside: (run) => this.combat.aside(run),
       cooldown: () => this.cooldown.value, now: () => performance.now(),
     });
     const hands: Hands = {

@@ -169,6 +169,84 @@ test('a shot or spell ends the fight and the walk after the enemy, until the pla
   assert.equal(combat.fighting.value, true);
 });
 
+test('whoever attacks right after a shot fights on, before any answer', () => {
+  const { combat, now, take, answer } = fight(world([[1, 101, 50], [2, 99, 50, true]] as never));
+  const [one, two] = [1, 2].map((id) => around(now.state).find((each) => each.id === id)!);
+  combat.attack(one!);
+  answer(1, 1, 1);
+  combat.rest();
+  assert.equal(combat.fighting.value, false, 'the button and its key go by that');
+  take();
+  combat.attack(one!);
+  assert.deepEqual(take().filter(([command]) => command === Send.COMBAT), [[Send.COMBAT, 1, 0]]);
+  answer(1, 1, 0); // The answer to the shot.
+  answer(1, 1, 1);
+  assert.equal(combat.fighting.value, true);
+  now.state = world([[1, 101, 50], [2, 93, 50, true]] as never);
+  combat.approach({ ...two!, x: 93 }, () => {});
+  take();
+  combat.rest();
+  assert.deepEqual([take(), combat.chasing], [[[Send.COMBAT, 0, 0]], true], 'the way to a friend goes on');
+});
+
+test('a fight that the server refuses is not wanted for ever', (context) => {
+  let time = 1000;
+  context.mock.method(performance, 'now', () => time);
+  const { combat, take, answer } = fight(world([[1, 101, 50]]));
+  combat.fight(true);
+  answer(1, 1, 0);
+  assert.equal(combat.fighting.value, false);
+  take();
+  time += 10_000;
+  answer(1, 1, 1);
+  assert.deepEqual([take(), combat.fighting.value], [[[Send.COMBAT, 0, 0]], false]);
+});
+
+test('the loss of a target shows, however the server answers a shot past it', (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const start = () => {
+    const all = fight(world([[1, 101, 50]]));
+    all.answer(1, 1);
+    all.combat.aside(() => {});
+    return all;
+  };
+  const died = start();
+  died.answer(1, 1);
+  died.answer(0, 9);
+  assert.equal(died.combat.target.value, undefined, 'one answer for both, and then it died');
+  const dropped = start();
+  dropped.combat.clear();
+  dropped.answer(0, 9);
+  assert.equal(dropped.combat.target.value, undefined);
+  const refused = start();
+  refused.answer(0, 9);
+  assert.equal(refused.combat.target.value?.id, 1);
+  context.mock.timers.tick(1500);
+  assert.equal(refused.combat.target.value, undefined);
+});
+
+test('keys send what the pointer means, and right-clicks only choose', () => {
+  const sent: number[][] = [];
+  const session = { phase: 'playing', command: (packet: PacketWriter) => sent.push([...packet.frame().subarray(2)]) };
+  const play = new Play(session as unknown as Session, 'Zed');
+  Object.defineProperty(play.world, 'state', { get: () => world([[1, 103, 50]]) });
+  const { x, y, level, ...target } = around(play.world.state!)[0]!;
+  const rat = { placed: { id: 1, level, x, y, object: { layer: 4, face: 1, flags: 0, target } } };
+  const take = () => sent.splice(0).filter(([command]) => [Send.FIRE, Send.TARGET, Send.COMBAT].includes(command as never)).map(([command, first]) => [command, first]);
+  play.shooting.shoot({ towards: [200, -100] });
+  assert.deepEqual(take(), [[Send.FIRE, 1]]);
+  play.shooting.shoot({ ...rat, towards: [200, 0] });
+  assert.deepEqual(take(), [[Send.TARGET, 1], [Send.FIRE, 0]]);
+  play.moving.choose!(rat);
+  assert.deepEqual(take(), [[Send.TARGET, 1]]);
+  play.combat.attack({ ...target, x, y, level });
+  take();
+  play.shooting.shoot({ towards: [200, -100] });
+  assert.deepEqual(take(), [[Send.COMBAT, 0], [Send.TARGET, 2], [Send.FIRE, 1], [Send.TARGET, 1]]);
+  play.shooting.shoot();
+  assert.deepEqual(take(), [[Send.FIRE, 0]]);
+});
+
 test('choosing somebody ends the walk after another, and starts no fight', () => {
   const { combat, now, take, answer } = fight(world([[1, 104, 50], [2, 96, 50]]));
   const [one, two] = [1, 2].map((wanted) => around(now.state).find(({ id }) => id === wanted)!);

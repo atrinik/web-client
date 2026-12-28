@@ -16,10 +16,10 @@ const ANNA: Someone = { id: 80, friend: true, x: 1, y: 2, level: 0 };
 
 function range() {
   const did: unknown[] = [];
-  const state = { now: 10_000, cooldown: undefined as Cooldown | undefined, someone: undefined as Someone | undefined, direction: 3, rests: 0 };
+  const state = { now: 10_000, cooldown: undefined as Cooldown | undefined, someone: undefined as Someone | undefined, direction: 3, rests: 0, target: undefined as number | undefined };
   const firing = new Firing({
     fire: (id, direction) => did.push([id, direction]), rest: () => { state.rests += 1; }, get: (id) => THINGS.get(id), means: () => state, select: ({ id }) => did.push(id),
-    aside: (run) => { did.push('aside'); run(); }, cooldown: () => state.cooldown, now: () => state.now,
+    target: () => state.target, aside: (run) => { did.push('aside'); run(); }, cooldown: () => state.cooldown, now: () => state.now,
   });
   /** What a press does while somebody, or nobody, is under the pointer. */
   const on = (someone: Someone | undefined, id: number, ...at: [Pointed?]) => {
@@ -38,6 +38,8 @@ test('shots and bolts go to the enemy under the pointer, or in its direction', (
     assert.deepEqual(on(ANNA, id), ['aside', [id, 3]], 'a friend is not shot at, only that way');
     assert.deepEqual(on(RAT, id, undefined), [[id, 0]], 'a button goes at the target, or ahead');
   }
+  state.target = ANNA.id;
+  assert.deepEqual([on(ANNA, BOW), on(ANNA, BOLT)], [[[BOW, 0]], ['aside', [BOLT, 3]]], 'a rod may heal the friend who is the target');
   state.direction = 0;
   assert.deepEqual(on(undefined, BOLT), [[BOLT, 0]], 'right beside the character there is no direction');
 });

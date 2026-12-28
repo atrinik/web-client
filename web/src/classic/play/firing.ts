@@ -14,6 +14,7 @@ export interface Field {
   rest(): void;
   /** Makes somebody the target. */
   select(someone: Someone): void;
+  readonly target: () => number | undefined;
   /** Does something while there is no target. */
   aside(run: () => void): void;
   readonly cooldown: () => Cooldown | undefined;
@@ -37,6 +38,8 @@ export class Firing {
     // Whoever cannot be helped or harmed by it stays out of it.
     const isMeant = someone !== undefined && (isSpell && (aims & Aim.FRIEND) !== 0 ? someone.friend : !someone.friend && (!isSpell || (aims & (Aim.ENEMY | Aim.DIRECTION)) !== 0));
     if (isMeant) field.select(someone);
+    // A rod may heal, which is not told; so a friend who is the target already stays that.
+    else if (!isSpell && someone && someone.id === field.target()) { /* Goes to them. */ }
     else if (direction !== 0 && (!isSpell || aims === Aim.DIRECTION)) return field.aside(() => field.fire(id, direction));
     field.fire(id, 0);
   }

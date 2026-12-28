@@ -20,9 +20,8 @@ export interface Touched {
   steer(right: number, down: number): void;
   /** The same in any direction, in pixels, for a game that can. */
   readonly aim?: ((right: number, down: number) => void) | undefined;
-  /** Whether there is somebody to choose, and choosing them. */
-  isSomeone?(x: number, y: number): boolean;
-  choose?(x: number, y: number): void;
+  /** What chooses whoever is there, if anybody is. They may have walked on by the time it is called. */
+  someone?(x: number, y: number): (() => void) | undefined;
   /** One size larger, 1, or smaller, -1. */
   resize(step: 1 | -1): void;
   /** Where the character stands on the page. */
@@ -85,9 +84,10 @@ export function fingers(surface: HTMLElement, touched: Touched, signal: AbortSig
     if (down.size === 1) {
       first = [clientX, clientY];
       doing = 'waiting';
-      hold = touched.isSomeone?.(clientX, clientY) ? setTimeout(() => {
+      const choose = touched.someone?.(clientX, clientY);
+      hold = choose ? setTimeout(() => {
         doing = 'over';
-        touched.choose?.(clientX, clientY);
+        choose();
       }, CHOOSE_MS) : setTimeout(walk, TAP_MS);
       return;
     }
