@@ -815,7 +815,7 @@ test('a fight gives its effects to whoever is in it, and a death only shows if i
   assert.deepEqual([...world.magic.lasting(around.now)], []);
 });
 
-test('a creature that is hit says so for a moment, and one that dies stays where it was, as nobody', () => {
+test('a creature that is hit says so for a moment, and one that dies without a corpse stays for a moment as nobody', () => {
   const { world, around } = yard([0, 0]);
   world.use(pack(undefined, RATS));
   world.fill();
@@ -831,15 +831,13 @@ test('a creature that is hit says so for a moment, and one that dies stays where
   around.now += 300;
   assert.deepEqual(seen(), [first, second]);
   hit(9);
-  see(world, { tick: 9, gone: [9, 10], things: [{ id: 30, kind: Thing_Kind.CORPSE, name: 'corpse', image: 'rat.2', position: position(0, 8.5, 9.5), opens: true }] });
+  see(world, { tick: 9, gone: [9, 10] });
   const dead = { ...first, who: undefined, health: undefined, falls: true };
   assert.deepEqual(seen(), [dead], 'the other one only went away');
-  const lies = () => { world.fill(); return [...tile(world, 0, 8, 9)!.objects.values()].some((object) => world.finds.of(object)?.id === 30); };
-  assert.deepEqual([lies(), world.finds.get(30)?.opens], [false, true], 'the corpse shows only after that, and can be opened before');
   around.now += 1900;
   assert.deepEqual(seen(), [dead]);
   around.now += 200;
-  assert.deepEqual([seen(), lies()], [[], true]);
+  assert.deepEqual(seen(), []);
   // Without a figure they go at once, as the picture of standing would stay.
   world.see(comesTo(9, 8.5, 9.5));
   seen();
@@ -853,6 +851,29 @@ test('a creature that is hit says so for a moment, and one that dies stays where
   assert.equal(seen().length, 1);
   world.arrived(arrived(0, 10.5, 10.5));
   assert.deepEqual(seen(), [], 'nobody lies in another place');
+});
+
+test('a corpse that names a creature with a figure is that creature, for as long as it is there', () => {
+  const { world, around } = yard([0, 0]);
+  world.use(pack(undefined, RATS));
+  world.fill();
+  around.now = 1000;
+  world.see(comesTo(9, 8.5, 9.5, 'rat_b'));
+  const [alive] = world.others(around.now);
+  const corpse = (id: number, animation: string, x = 8.5) => ({ id, kind: Thing_Kind.CORPSE, name: 'corpse of a rat', image: 'rat.2', animation, position: position(0, x, 9.5), facing: 64, opens: true });
+  world.fight(message<Fight>({ case: 'fight', value: { tick: 3, hits: [{ by: 7, on: 9, result: Hit_Result.HIT, amount: 3 }] } }));
+  see(world, { tick: 3, gone: [9], things: [corpse(30, 'rat_b'), corpse(31, 'rat_b', 9.5), corpse(32, 'rat', 11.5)] });
+  const lies = () => world.others(around.now).map(({ key, who, x, object }) => [key === alive!.key, who, x, object.falls, world.finds.of(object)?.id]);
+  assert.deepEqual(lies(), [[true, undefined, 8, true, 30], [false, undefined, 9, true, 31]], 'whoever died just now goes on as before, and a click means the corpse');
+  world.fill();
+  const drawn = (x: number) => [...tile(world, 0, x, 9)!.objects.values()].map((object) => world.finds.of(object)?.id).filter((id) => id !== undefined);
+  assert.deepEqual([drawn(8), drawn(9), drawn(11)], [[], [], [32]], 'only the others have the old picture');
+  const key = world.others(around.now)[1]!.key;
+  around.now += 60_000;
+  see(world, { tick: 1200, things: [{ ...corpse(31, 'rat_b', 9.5), opens: false }] });
+  assert.equal(world.others(around.now).find(({ object }) => world.finds.of(object)?.id === 31)?.key, key, 'it is still the same one when it is told of again');
+  see(world, { tick: 1201, gone: [30, 31] });
+  assert.deepEqual(lies(), []);
 });
 
 test('the player looks at whom they strike, also while walking, but only from near', () => {

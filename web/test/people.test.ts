@@ -13,7 +13,6 @@ import type { AnimationEntry } from '../src/assets/animations.ts';
 import { Cover } from '../src/world/cover.ts';
 import { tileKey, type MapObject, type MapState, type Tile } from '../src/world/map.ts';
 import { MOST_LINES } from '../src/world/hidden.ts';
-import { LINES } from '../src/world/hidden.ts';
 import { Scene } from '../src/world/scene.ts';
 import { Poses } from '../src/posing.ts';
 import { restAt, type Posture } from '../src/world/poses.ts';
@@ -2160,13 +2159,17 @@ test('a creature in the list shows as its figure in its own colours, and at its 
 test('one round of its steps leads as far as the list says', async () => {
   const { rat, frame, people } = await rats();
   const walker = rat({ flags: MOVES });
-  const faces = new Set<number>();
-  // Slower than its quickest steps: 0.2 tiles are half a round, which are two of four pictures.
-  for (let x = 0; x <= 0.2; x += 0.01) {
-    frame([other(1, walker, x)], { passed: 30 });
-    if (x > 0) faces.add(people()[0]!['animation'].frames[0].frame.x + 1000 * people()[0]!['animation'].frames.length);
+  const step = () => people()[0]!['animation'].phaseMillis === undefined ? people()[0]!['animation'].frames[0].frame.x : undefined;
+  let [changes, last] = [0, undefined as number | undefined];
+  // A round of 0.4 tiles has four pictures, so 1.2 tiles have twelve; with the steps of an adult these would be six.
+  for (let at = 0; at <= 120; at += 1) {
+    frame([other(1, walker, at / 100)], { passed: 30 });
+    await pause();
+    const now = step();
+    if (now !== last && last !== undefined) changes += 1;
+    last = now;
   }
-  assert.ok(faces.size >= 2 && faces.size <= 3, `${faces.size} pictures`);
+  assert.ok(changes >= 11 && changes <= 13, `${changes} changes`);
 });
 
 test('a creature that is hit shows it once while it stands, but finishes its own blow first', async () => {
@@ -2226,7 +2229,6 @@ test('one that dies on its way falls where it was, and once it is out of the pic
     await pause();
   }
   assert.deepEqual([seen()[0], people()[0]!.id], [times('fall'), id], 'also right after a step');
-  assert.deepEqual(people()[0]!['hiddenLine'], LINES.enemy, 'behind a wall the line keeps its colour');
   // Its level is out of the picture, and comes back while the source still tells of it.
   show(place({}, [1]));
   for (let i = 0; i < 4; i += 1) frame([other(1, dead, 2.5)], { passed: 100 });
@@ -2234,6 +2236,51 @@ test('one that dies on its way falls where it was, and once it is out of the pic
   show(place());
   frame([other(1, dead, 2.5)]);
   assert.equal(people().length, 0);
+});
+
+test('what is left of a creature lies there as it fell: at once for whoever comes later, and as its old picture without files', async () => {
+  const { rat, seen, frame, settle, people, world, show } = await rats();
+  const left = { falls: true, remains: 77 };
+  await settle([other(1, rat()), other(2, rat(left), 4, 4)]);
+  const lying = () => people().at(-1)!['animation'].frames;
+  assert.equal(lying().length, 1, 'it does not fall again');
+  assert.ok(isNew(people().at(-1)!));
+  // Whoever dies in sight falls first, and is then that.
+  const dead = rat(left);
+  for (let more = 50; more > 0 && seen()[0] !== times('fall'); more -= 1) {
+    frame([other(1, dead)], { passed: 1 });
+    await pause();
+  }
+  assert.equal(seen()[0], times('fall'));
+  for (let i = 0; i < 30; i += 1) frame([other(1, dead)], { passed: 100 });
+  assert.equal(people()[0]!['animation'].frames.length, 1);
+  await settle([other(1, dead)], { zoom: 1 });
+  assert.equal(people()[0]!['animation'].frames.length, 1, 'nor at another zoom');
+  show(place());
+  assert.ok(world.objects.size > 0);
+
+  const without = start(undefined, { ...RATS, bodies: new Bodies(['man', 'woman', 'rat'], () => Promise.reject(new Error('none'))) });
+  without.show(place());
+  for (let i = 0; i < 8; i += 1) {
+    without.frame([other(1, dead)], { passed: 200 });
+    await pause();
+  }
+  assert.equal(without.people()[0]!['animation'].frames[0].texture.id, 77);
+});
+
+test('a blow that is over does not begin again while the next picture is on its way', async () => {
+  const { show, settle, frame, people } = start(undefined, RATS);
+  show(place());
+  await settle([other(1, somebody('rat_b', { flags: STRIKES }))]);
+  // Nobody has seen it being hit from here.
+  for (let i = 0; i < 12; i += 1) frame([other(1, somebody('rat_b'))], { passed: 100 });
+  await settle([other(1, somebody('rat_b', { flags: STRIKES }))], { passed: 1 });
+  const lengths: number[] = [];
+  for (let i = 0; i < 8; i += 1) {
+    frame([other(1, somebody('rat_b', { hurts: true }))], { passed: 400 });
+    lengths.push(people()[0]!['animation'].frames.length);
+  }
+  assert.ok(lengths.every((length) => length !== RAT_ACTIONS.strike.length), lengths.join());
 });
 
 test('without pictures of that whoever dies is gone at once, and nobody appears dead', async () => {

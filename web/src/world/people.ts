@@ -102,6 +102,8 @@ interface Person {
   jumps: boolean;
   /** What they do that is shown to its end, such as a strike, and when it ends. */
   deed: 'strike' | 'hurt' | 'fall' | undefined;
+  /** What they are to show, which the last picture that there is may not be. */
+  wants: string;
   until: number;
   seat: Seat | undefined;
   /** For how long they have been waiting for a picture since those of their body are there, and for how long for these. */
@@ -183,7 +185,7 @@ export class People {
       const look = isOwn || !now.gear ? plain : this.#figures.dressed(size, plain, now.gear, now.shoots);
       person = {
         ...now, plain, look, size, worn: this.#figures.wear(size, look), before: undefined, spare: undefined, late: 0, known: undefined, changing: 0, tries: [], x: NaN, y: NaN, way: 0, step: (input.id * 0.618) % 1, stood: Infinity,
-        pace: 0, moved: 0, come: 0, runs: false, jumps: false, deed: undefined, until: 0, seat: undefined, waited: 0, absent: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(plain),
+        pace: 0, moved: 0, come: 0, runs: false, jumps: false, deed: undefined, wants: 'idle', until: 0, seat: undefined, waited: 0, absent: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(plain),
       };
       // It goes on with what it had on, also if it was just changing.
       if (own) Object.assign(person, { look: own.look, size: own.size, tries: own.tries, worn: this.#again(own.worn), before: own.before && this.#again(own.before), seat: own.seat, waited: own.waited, absent: own.absent });
@@ -201,7 +203,7 @@ export class People {
   /** Whether there are pictures of somebody who dies. Whoever shows nothing new so far goes at once. */
   falls(id: number): boolean {
     const person = this.#all.get(id);
-    return person !== undefined && typeof person.shows === 'object' && person.worn.wardrobe.falls;
+    return person !== undefined && typeof person.shows === 'object' && (person.before ?? person.worn).wardrobe.falls;
   }
 
   /** Tells of others who are to show as soon as the game begins. */
@@ -504,6 +506,9 @@ export class People {
     // Whoever is hit on the way walks on, or they would slide.
     if (!stands && person.deed === 'hurt') person.deed = undefined;
     const action = person.falls && can('falls') ? 'fall' : can('fights') && (person.strikes || goesOn('strike')) ? 'strike' : stands && can('hurts') && (person.hurts || goesOn('hurt')) ? 'hurt' : stands ? 'idle' : person.runs && (person.before ?? person.worn).wardrobe.ran ? 'run' : 'walk';
+    person.wants = action;
+    // Nobody who is dead stands there.
+    if (action !== 'fall' && person.falls && wardrobe.library) return undefined;
     const strip = person.tries.length === 0 ? person.worn.figure.strip(action, person.facing) : undefined;
     if (strip && person.before) Object.assign(person, { before: undefined, spare: undefined });
     return this.#meanwhile(person, strip ?? person.before?.figure.strip(action, person.facing), action, passed);
@@ -543,10 +548,13 @@ export class People {
     if (only !== undefined) moment = only;
     else if (steps) moment = Math.floor(person.step * count);
     else if (isDeed(strip.action)) {
-      // Its pictures may have come after the blow began, and each blow shows from the first one on. Nobody gets up again who has fallen.
+      // Its pictures may have come after the blow began, and each blow shows from the first one on. Nobody gets up again who has fallen,
+      // and whoever comes into sight dead lies already.
+      const isMeant = strip.action === person.wants;
+      if (isMeant && strip.action === 'fall' && typeof person.shows !== 'object') [person.deed, person.until] = ['fall', clock];
       const isOver = clock >= person.until;
-      if (person.deed !== strip.action || (isOver && strip.action !== 'fall')) [person.deed, person.until] = [strip.action, clock + lasts];
-      else if (isOver) only = count - 1;
+      if (isMeant && (person.deed !== strip.action || (isOver && strip.action !== 'fall'))) [person.deed, person.until] = [strip.action, clock + lasts];
+      else if (isOver || person.deed !== strip.action) only = count - 1;
       moment = only ?? person.until;
     }
     if (person.shows === strip && person.moment === moment && !person.again) return;

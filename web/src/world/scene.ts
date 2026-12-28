@@ -339,7 +339,7 @@ export class Scene implements Drawn {
 
   /** The old picture of somebody who has no new one, once it is there. */
   #old(object: MapObject): AnimationInput | undefined {
-    const sprites = this.#framesOf(object).map((face) => this.#art.get(face));
+    const sprites = (object.remains === undefined ? this.#framesOf(object) : [object.remains]).map((face) => this.#art.get(face));
     if (sprites.length === 0 || sprites.includes(undefined)) return undefined;
     return { frames: sprites.map((sprite) => ({ ...sprite!, pivot: pivotOf(sprite!.frame), millis: Math.max(1, object.animated!.speed) * TICK_MS })) };
   }
@@ -891,7 +891,7 @@ export class Scene implements Drawn {
       const tile: readonly [number, number] = [Math.round(x), Math.round(y)];
       const [at, known] = [tileKey(...tile), this.#figures.get(key)];
       // Without pictures of that whoever dies is gone at once.
-      if (object.falls && !(known && this.#people?.falls(known.id))) continue;
+      if (object.falls && object.remains === undefined && !(known && this.#people?.falls(known.id))) continue;
       const isKnown = this.#shown(level)?.has(at);
       // Where nothing is known, nobody can appear. Whoever walks there stays as high as they were.
       if (isKnown === undefined || (!known && !isKnown)) continue;
@@ -904,7 +904,7 @@ export class Scene implements Drawn {
       const { z, offset } = this.#stands(this.#along(figure, moves), tile, { up: up + height - ground + (flies ?? 0), lean }, object.align ?? 0);
       const looks = known !== undefined && before!.object === object && !known.waits;
       const id = known?.id ?? this.#next++;
-      if (flies === undefined) this.#hidden.add(id, sideOf(figure.canBeAttacked === true || object.falls === true));
+      if (flies === undefined) this.#hidden.add(id, sideOf(figure.canBeAttacked === true));
       // The ground may also change under somebody who stands still.
       if (looks && !moves && !known.moves && known.height === height && known.z === z && known.surface === surface) {
         // Their health may be another.

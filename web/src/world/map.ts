@@ -35,6 +35,8 @@ export interface MapObject {
   /** A creature that has just been hit, and one that has died and is only a picture. */
   readonly hurts?: boolean;
   readonly falls?: boolean;
+  /** The picture of what is left of one that lies there, if it has none of itself. Without it the creature is only on its way down. */
+  readonly remains?: number;
   readonly nameColor?: string;
   readonly height?: number;
   readonly align?: number;

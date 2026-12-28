@@ -57,7 +57,7 @@ function start(items: Items = [SWORD, ARROWS, RING, SACK, QUIVER, LAMP, OIL, BRE
   return { own, asked, notes, tell, open, shelf, does, act, done, refuse };
 }
 const names = (shelf: { readonly things: readonly Thing[] } | undefined) => shelf?.things.map(({ called }) => called);
-const lies = (id: number, more: Partial<Found> = {}): Found => ({ id, kind: Thing_Kind.ITEM, name: `thing ${id}`, count: 1, others: 0, opens: true, image: '', animation: '', at: { level: 0, x: 512, y: 512 }, tile: { x: 0, y: id }, object: undefined, ...more });
+const lies = (id: number, more: Partial<Found> = {}): Found => ({ facing: 0, id, kind: Thing_Kind.ITEM, name: `thing ${id}`, count: 1, others: 0, opens: true, image: '', animation: '', at: { level: 0, x: 512, y: 512 }, tile: { x: 0, y: id }, object: undefined, ...more });
 
 test('things show in their groups, and what is worn on the body only', () => {
   const { own, shelf } = start();

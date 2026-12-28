@@ -136,6 +136,9 @@ export class Others {
   /** The server says something about this tick. */
   heard(tick: number, now: number): void { this.#clock.heard(tick, now); }
 
+  /** A key for somebody that the server does not count among these. */
+  key(): number { return this.#keys += 1; }
+
   /** Nobody is known any more. */
   clear(): void { this.#people.clear(); }
 
