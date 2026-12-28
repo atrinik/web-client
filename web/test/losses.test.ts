@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { TilewrightError } from '@seraphinastudios/tilewright-render';
-import { isLoss, Losses } from '../src/losses.ts';
+import { isBroken, isLoss, Losses } from '../src/losses.ts';
 
 test('a lost device is replaced, then drawn on in another way, and then given up', () => {
   const losses = new Losses();
@@ -19,4 +19,5 @@ test('only a lost device is a loss', () => {
   assert.equal(isLoss(new TilewrightError('device-lost', 'the GPU device was lost')), true);
   assert.equal(isLoss(new TilewrightError('surface-lost', 'gone')), true);
   for (const error of [new TilewrightError('internal', 'a trap'), new Error('device-lost'), undefined, 'device-lost']) assert.equal(isLoss(error), false);
+  assert.deepEqual([new TilewrightError('internal', 'a trap'), new TilewrightError('backend-unavailable', 'none'), undefined].map(isBroken), [true, false, false]);
 });

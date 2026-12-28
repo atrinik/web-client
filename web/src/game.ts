@@ -8,7 +8,7 @@ import { ART, type Library } from './assets/library.ts';
 import { BOW_MS, partsOf, type Gear } from './assets/looks.ts';
 import { Controls, type Moving, type Target } from './controls.ts';
 import { fingers } from './fingers.ts';
-import { isLoss, Losses } from './losses.ts';
+import { isBroken, isLoss, Losses } from './losses.ts';
 import type { WorldView } from './play/play.ts';
 import type { Worn } from './play/worn.ts';
 import { Poses } from './posing.ts';
@@ -221,7 +221,7 @@ export class Game implements WorldView {
         return await this.#build(loading);
       } catch (error) {
         // After a loss there may be no other device at first.
-        const isLost = isLoss(error) || (this.#losses.any && !this.#renderer);
+        const isLost = isLoss(error) || (this.#losses.any && !this.#renderer && !isBroken(error));
         if (!this.#running || !isLost || !this.#lose(error)) throw error;
         await this.#pause();
       }
