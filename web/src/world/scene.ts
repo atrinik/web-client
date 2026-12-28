@@ -831,13 +831,14 @@ export class Scene implements Drawn {
     }
   }
 
-  /** Whether a tile can be drawn with all that is on it. What found no room does not count, and whoever is there does not wait for the rest. */
+  /** Whether a tile can be drawn with all that is on it. What found no room does not count, and neither whoever is there nor what covers the storey below waits for the rest. */
   #isWhole(level: number, key: number): boolean {
+    if (level > this.#state!.player.level) return true;
     const objects = [...this.#state!.levels.get(level)?.get(key)?.objects.values() ?? []];
     return !this.#art.pending || objects.some(({ layer }) => layer % LAYER_KINDS === LayerKind.LIVING) || !objects.some((object) => this.#framesOf(object).some((face) => this.#art.loading(face)));
   }
 
-  /** Draws some of the tiles anew whose art has arrived, the nearest first: so many objects, or a few more. Until then they stay as they are. */
+  /** Draws some of the tiles anew whose art has arrived, the highest storey first, as it covers the others, and there the nearest: so many objects, or a few more. Until then they stay as they are. */
   #catchUp(now: number, left: number): void {
     if (this.#due.size === 0 && this.#hasMore) {
       this.#hasMore = false;
@@ -852,10 +853,12 @@ export class Scene implements Drawn {
     const { player, levels } = this.#state!;
     const far = (key: number) => Math.max(Math.abs(tileX(key) - player.x), Math.abs(tileY(key) - player.y));
     const dirty = new Map<number, Set<number>>();
-    for (const [level, key] of [...this.#due].flatMap(([level, keys]) => [...keys].map((key) => [level, key] as const)).sort(([, a], [, b]) => far(a) - far(b))) {
+    for (const [level, key] of [...this.#due].flatMap(([level, keys]) => [...keys].map((key) => [level, key] as const)).sort(([above, a], [below, b]) => below - above || far(a) - far(b))) {
       if (left <= 0) break;
       if (this.#coming.get(level)?.has(key)) {
+        // It is drawn with its storey, but may be there already.
         this.#caughtUp(level, key);
+        this.#wait(level, key);
         continue;
       }
       left -= levels.get(level)?.get(key)?.objects.size ?? 0;

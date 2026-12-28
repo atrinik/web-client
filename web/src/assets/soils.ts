@@ -142,16 +142,21 @@ export class Soils {
    */
   relieve(bytes: number, now = performance.now()): number {
     let given = 0;
-    const wanted = new Set(this.#shown.filter((_, at) => !this.#asleep.has(at + 1)).map(({ place }) => place.shelf));
+    const wanted = this.#wanted();
     for (const [shelf, since] of this.#unusedAt) {
       if (given >= bytes || now - since < UNSEEN_MS) break;
-      if (this.#planted.has(shelf) || this.#needed.has(shelf) || wanted.has(shelf)) continue;
+      if (wanted.has(shelf)) continue;
       given += shelf.bytes;
       this.#drop(shelf);
       // Nothing shows it, so it does not have to stay until the next picture of the world.
       this.#source.remove(this.#old.pop()!);
     }
     return given;
+  }
+
+  /** The shelves of all that ground is to show, and of plants. */
+  #wanted(): Set<Shelf> {
+    return new Set([...this.#planted, ...this.#shown.filter((_, at) => !this.#asleep.has(at + 1)).map(({ place }) => place.shelf)]);
   }
 
   /** Notes what ground shows no longer. */
@@ -362,6 +367,9 @@ export class Soils {
       this.#need(now.place);
       this.#changed.add(at + 1);
     });
+    // What had no room before the zoom changed is not to take it from others later: nothing would show it.
+    const wanted = this.#wanted();
+    for (const shelf of this.#needed) if (!wanted.has(shelf)) for (const set of [this.#needed, this.#refused]) set.delete(shelf);
   }
 
   #plant(place: Place): Place {

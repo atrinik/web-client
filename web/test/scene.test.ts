@@ -32,7 +32,7 @@ const state = (x: number, y: number, levels: Record<number, Tiles>, at = 0): Map
   player: { x, y, level: at, subLayer: 0 }, position: [x, y], levels: new Map(Object.entries(levels).map(([depth, tiles]) => [Number(depth), level(tiles)])),
 });
 
-function start(missing = new Set<number>(), names: Record<number, string> = {}, maps?: Structured, widths: Record<number, number> = {}, animations: AnimationEntry[] = []) {
+function start(missing = new Set<number>(), names: Record<number, string> = {}, maps?: Structured, widths: Record<number, number> = {}, animations: AnimationEntry[] = [], materials = MATERIALS) {
   const world = new FakeWorld();
   const cover = new Cover(maps);
   const art: Sprites & { pending?: number } = {
@@ -41,7 +41,7 @@ function start(missing = new Set<number>(), names: Record<number, string> = {}, 
     pieces: (face, _, pivot, parts): Pieces | 'loading' => missing.has(face + 1000) ? 'loading' : parts.map((_, at) => ({ texture: { id: face + 1000 } as never, frame: { x: at * 100, y: 0, width: 96, height: 60 }, pivot })),
     name: (face) => names[face] ?? 'x',
   };
-  const scene = new Scene(world as unknown as World, art, animations, cover, mason());
+  const scene = new Scene(world as unknown as World, art, animations, cover, mason(materials));
   scene.screen = [480, 270];
   let last: MapState | undefined;
   const show = (next: MapState, now = 0, reset = last === undefined) => {
@@ -1174,6 +1174,58 @@ test('people do not wait for the walls beside them', () => {
   scene.frame(100);
   world.submit();
   assert.deepEqual([drawn(7).length, drawn(2).length], [1, 0]);
+});
+
+test('a roof does not wait for what is under it, and is there before the rooms below', () => {
+  const { show, drawn, scene, missing, world, art, cover } = start(new Set([2, 3, 4]));
+  const square = (from: number, to: number, make: (x: number, y: number) => Tile): Tiles => Object.fromEntries(Array.from({ length: (to - from) ** 2 }, (_, key) => [from + (key % (to - from)), from + Math.floor(key / (to - from))] as const).map(([x, y]) => [`${x},${y}`, make(x, y)]));
+  const town = state(0, 0, {
+    0: square(0, 16, (x, y) => tile(Math.min(x, y) > 3 ? [object(FLOOR, 1), object(WALL, 2)] : [object(FLOOR, 1)])),
+    1: square(4, 18, () => tile([object(ITEM, 3), object(WALL + 7, 4, { roof: true })], { occluder: { bits: 4, sides: 0, down: 15 } })),
+  });
+  cover.apply(over(0), town);
+  show(town);
+  scene.frame(0);
+  art.pending = 1;
+  for (const face of [2, 4]) missing.delete(face);
+  scene.refresh(100, true);
+  let frames = 0;
+  while (scene.pending > 0) {
+    scene.frame(100 + 16 * (frames += 1));
+    world.submit();
+    assert.ok(drawn(2).length === 0 || drawn(4).length === 14 ** 2, `${drawn(4).length} roofs`);
+  }
+  assert.deepEqual([drawn(2).length, drawn(3).length, drawn(4).length], [12 ** 2, 0, 14 ** 2]);
+  assert.ok(frames > 5, 'in portions');
+});
+
+test('a tile of a storey that is there before its turn has the material that came meanwhile', () => {
+  for (let when = 1; when < 16; when += 1) {
+    let isThere = false;
+    const materials = { ...MATERIALS, get: (name: string) => (isThere ? MATERIALS.get(name) : undefined) } as typeof MATERIALS;
+    const { show, drawn, scene, cover } = start(new Set(), { 20: 'wall_stone4.d.111' }, undefined, { 61: 96 }, [], materials);
+    const square = (size: number, make: () => Tile): Tiles => Object.fromEntries(Array.from({ length: size ** 2 }, (_, key) => [`${key % size},${Math.floor(key / size)}`, make()]));
+    const low = square(25, () => tile([object(FLOOR, 1)]));
+    // The larger object there is drawn anew with the tiles around it.
+    const high = { ...square(20, () => tile([object(FLOOR, 1), object(ITEM, 5), object(WALL, 5)])), '10,10': tile([object(FLOOR, 1), object(ITEM, 61, { part: 0x30 }), object(WALL + 7, 20)]) };
+    let now = 0;
+    const go = (stops: number, ground: Tiles) => {
+      const next = state(22, 11, { 0: ground, 1: high });
+      cover.apply(over(stops), next);
+      show(next, now += 16);
+      scene.frame(now += 16);
+    };
+    for (const stops of [0, 255, 0]) go(stops, low);
+    for (let frame = 0; frame < 40; frame += 1) {
+      if (frame === when) {
+        isThere = true;
+        go(0, { ...low, '24,24': tile([object(FLOOR, 1, { height: 40 })], { height: 40 }) });
+        scene.refresh(now, true);
+      }
+      scene.frame(now += 16);
+    }
+    assert.equal(drawn(20).length, 0, `after ${when} frames`);
+  }
 });
 
 test('what has no room keeps nobody else waiting, and nobody waits for a place that is left', () => {

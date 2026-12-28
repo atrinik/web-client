@@ -563,6 +563,40 @@ test('ground of the size before a change of the zoom goes when something finds n
   assert.ok(count.uploads - uploads <= 6);
 });
 
+test('ground that had no room before the zoom changed back takes none from others', async (t) => {
+  const { soils, live, shown, pass, floors } = crowded(t, 2 ** 20 + 4 * LARGE);
+  soils.fine = false;
+  const world = floors(0, 6);
+  await pass(4000);
+  soils.fine = true;
+  await pass(1500);
+  soils.fine = false;
+  await pass(1500);
+  const before = [...live.keys()];
+  await pass(30_000);
+  assert.ok(world.every((number) => shown.get(number).tile[0] === 48));
+  assert.deepEqual([...live.keys()], before, 'nothing more came');
+  soils.relieve(Infinity);
+  const shows = new Set([...shown.values()].map(({ texture }) => texture.id));
+  assert.deepEqual([...live.keys()].filter((id) => id >= 800_002 && !shows.has(id)), [], 'all that nobody sees can go');
+});
+
+test('ground never gives back a texture that it is about to show', async (t) => {
+  const { soils, live, shown, pass, floors } = crowded(t, 2 ** 20 + 8 * LARGE);
+  const world = floors(0, 3);
+  await pass(4000);
+  soils.fine = false;
+  await pass(4000);
+  const [small] = [shown.get(world[0]!).texture.id];
+  const large = [...live.keys()].filter((id) => id >= 800_002 && live.get(id) === LARGE && id !== small);
+  assert.equal(large.length, 3);
+  soils.fine = true;
+  soils.relieve(Infinity);
+  assert.ok(large.every((id) => live.has(id)));
+  soils.fine = false;
+  assert.equal(soils.relieve(1), LARGE, 'no more than is needed');
+});
+
 test('plants keep a texture that no ground shows any more', async (t) => {
   const { soils, live, pass, floors } = crowded(t, 2 ** 26, file(90));
   soils.fine = false;

@@ -101,8 +101,10 @@ test('many faces at once leave the world time in between, and one that fails doe
   for (let face = 60; face < 120; face += 1) find.get(face);
   await until(() => uploads > 60, 'some more');
   world.abort();
+  const before = uploads;
   await new Promise((done) => { setTimeout(done, 30); });
-  assert.ok(uploads < 110, 'no more when the world is left');
+  assert.ok(before < 119);
+  assert.equal(uploads, before, 'no more when the world is left');
 });
 
 test('of many atlases only one or two are read before the world goes on', async () => {
@@ -140,6 +142,32 @@ test('an atlas leaves the memory when nobody needs it, and comes back for anothe
   find.get(2);
   await until(() => find.pending === 0, 'the third');
   assert.deepEqual([loads, colors], [2, 1], 'its colours stay known');
+});
+
+test('an atlas that was there is asked for again after one failure, and one that never came is not', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const names = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const loads = [0, 0];
+  let isOffline = false;
+  const find = new Art(names.map((name) => ({ name, size: 1, crc: 7 })), { ...NO_ART, atlases: [{ file: '0', width: 8, height: 8 }, { file: '1', width: 8, height: 8 }], faces: Object.fromEntries(names.map((name, at) => [name, [7, at < 4 ? 0 : 1, 0, 0, 1, 1]])) }, {
+    atlas: async (file) => {
+      loads[Number(file)]! += 1;
+      if (isOffline || file === '1') throw new Error('gone');
+      return () => ({ width: 8, height: 8, rgba: new Uint8Array(256) });
+    }, face: () => Promise.reject(new Error('nobody answers')), decode: () => Promise.reject(), upload: (id) => ({ id }) as never,
+  }, () => {}, 10);
+  const get = async (face: number) => {
+    find.get(face);
+    await until(() => find.pending === 0, 'an answer');
+    await new Promise((done) => { setTimeout(done, 60); });
+  };
+  await get(0);
+  isOffline = true;
+  await get(1);
+  isOffline = false;
+  for (const face of [2, 3, 4, 5]) await get(face);
+  assert.deepEqual(names.map((_, face) => find.get(face) !== undefined), [true, false, true, true, false, false]);
+  assert.deepEqual(loads, [4, 1]);
 });
 
 test('asks the server for faces that are missing or another file', async () => {
