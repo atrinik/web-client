@@ -280,7 +280,7 @@ test('a bunch shows the plants that the ground shows at its tile', () => {
 
 const object = (layer: number, face: number, more: Partial<MapObject> = {}): MapObject => ({ layer, face, flags: 0, ...more });
 const { FLOOR, FLOOR_MASK, ITEM, WALL } = LayerKind;
-const NAMES = ['', ...FLOORS, 'water.1', 'grassd_m1.101', 'sand_dm1.101', 'grass_thick_m2.101', 'grass_thick_m8.101', 'bridge.1', 'rail.1'];
+const NAMES = ['', ...FLOORS, 'water.1', 'grassd_m1.101', 'grassd_m3.101', 'sand_dm1.101', 'grass_thick_m2.101', 'grass_thick_m8.101', 'bridge.1', 'rail.1'];
 const face = (name: string) => NAMES.indexOf(name);
 const tile = (...objects: MapObject[]): Tile => ({
   height: 0, fog: false, light: [], local: [0], occluder: { bits: 0, sides: 0, down: 0 }, objects: new Map(objects.map((each) => [each.layer, each])),
@@ -424,7 +424,7 @@ test('sand lies on sandstone as far as there is sand beside it', async () => {
 });
 
 test('an edge over its own soil hides nothing', async () => {
-  const edge = object(FLOOR_MASK, face('grassd_m1.101'));
+  const edge = object(FLOOR_MASK, face('grassd_m3.101'));
   const { on } = await turf({ '0,0': tile(object(FLOOR, face('meadow.1')), edge), '1,0': tile(object(FLOOR, face('dry.1'))) });
   assert.equal(on(0, 0).filter((each) => each['anchor'] === 'ground').length, 0);
 });
