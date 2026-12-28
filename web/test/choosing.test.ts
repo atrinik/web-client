@@ -321,3 +321,9 @@ test('nobody pays for streaks or tips in the colour of the hair, but shadows sho
   under.pick(5, 2);
   assert.equal(under.isDifferent, false, 'what lies over them does not make them show');
 });
+
+test('a body whose files say nothing of shapes has no hair to choose but none, and that is all', () => {
+  const pictures: FigureFiles = { ...FILES, bodies: bodiesOf({ man: { fine: {}, half: {} }, woman: { fine: {}, half: {} } }), choices: readChoices(CHOICES_FILE, ['man', 'woman']) };
+  const { looks } = choosing({ pictures });
+  assert.equal(looks.choices.some(({ values }) => values.some(({ name }) => name === 'Long')), false);
+});

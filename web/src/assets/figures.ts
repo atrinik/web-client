@@ -181,7 +181,7 @@ interface FileParts {
 const PLACES = new WeakMap<object, ReadonlyMap<string, string>>();
 /** All pieces that a file knows and where on the body each belongs, those in other files, too. */
 export function placesOf(file: unknown): ReadonlyMap<string, string> {
-  const { shapes, parts = {} } = file as FileParts;
+  const { shapes = {}, parts = {} } = file as Partial<FileParts>;
   let places = PLACES.get(file as object);
   if (!places) {
     const own = Object.entries(shapes).map(([name, { place }]) => [name, place] as const);
@@ -190,9 +190,9 @@ export function placesOf(file: unknown): ReadonlyMap<string, string> {
   return places;
 }
 
-/** What tells the pictures of a piece from others, also under a hat; its name if they are in a file of their own, since equal ones are in the same file. */
+/** What tells the pictures of a piece from others, also under a hat; only its name if they are in a part, so equal ones have to be in the first file. */
 export function picturesOf(file: unknown, name: string): string {
-  const { shapes } = file as FileParts;
+  const { shapes = {} } = file as Partial<FileParts>;
   const of = (name: string | undefined) => {
     const shape = name === undefined ? undefined : shapes[name];
     return shape && { ...shape, instead: undefined, art: Object.entries(shape.art).map(([build, art]) => {
@@ -221,7 +221,12 @@ async function fetchFile(address: string, signal: AbortSignal, { kind }: Pick<Fi
   // A site may answer with a page instead of a picture.
   if (!response.ok || response.headers.get('content-type')?.includes('html')) throw new Error(`no ${kind}, but ${response.status}`);
   const blob = await response.blob();
-  if (kind === 'part') return blob;
+  if (kind === 'part') {
+    // The library would refuse it, and leave out what it has. What was under that is gone.
+    const { format } = JSON.parse(await blob.text()) as { readonly format?: unknown };
+    if (typeof format !== 'string' || !format.startsWith('tilewright.figure-part/')) throw new Error('no part, but something else');
+    return blob;
+  }
   // The library would leave out what is none, and not tell.
   const start = new Uint8Array(await blob.slice(0, PNG.length).arrayBuffer());
   if (PNG.some((byte, at) => start[at] !== byte)) throw new Error('no picture, but something else');
@@ -452,6 +457,9 @@ export class Figures {
     const all = await Promise.all(parts.filter(({ shape }) => this.#choosable.has(shape)).map(async ({ shape }) => [shape, await library?.load(shape)] as const));
     return this.#ended ? undefined : new Set(all.flatMap(([shape, isThere]) => (isThere ? [] : [shape])));
   }
+
+  /** Whether anybody with the body of this look waited for a picture after the last `work`. */
+  isWaiting(size: Size, { body }: Look): boolean { return (this.#wardrobes[size].get(body)?.library?.state().waiting ?? 0) > 0; }
 
   /** Whether a picture of a piece cannot be loaded for now. Those of people who sit count as well, or the wearer would never be seen to. */
   #isLost(size: Size, body: Body, shape: string): boolean {

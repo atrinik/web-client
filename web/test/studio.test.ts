@@ -12,9 +12,11 @@ const INGO: Model = { body: 'man', name: 'Ingo', gear: { parts: [], conditions: 
 function studio(t: TestContext) {
   const told: string[] = [];
   const renderer = { width: 80, height: 104, alive: true, frames: 0, reads: 0, fails: false, waits: undefined as Promise<void> | undefined };
-  const scene = { sprite: () => scene };
+  /** How many layers each picture has, and which one the canvas gets. */
+  const [layers, shows] = [new Map<number, number>(), { layers: 0 }];
+  const scene = { sprite: ({ texture }: { texture: { id: number } }) => { shows.layers = layers.get(texture.id)!; return scene; } };
   const made = {
-    ...renderer, maximumTextureSide: 8192, resize: () => undefined, uploadTexture: ({ id }: { id: number }) => ({ id }), composeTexture: ({ id }: { id: number }) => ({ id }), removeTexture: () => true,
+    ...renderer, maximumTextureSide: 8192, resize: () => undefined, uploadTexture: ({ id }: { id: number }) => ({ id }), composeTexture: ({ id, layers: { length } }: { id: number; layers: readonly unknown[] }) => { layers.set(id, length); return { id }; }, removeTexture: () => true,
     destroy: () => { assert.ok(renderer.alive, 'once only'); renderer.alive = false; }, scene: () => scene, submit: () => undefined,
     readFrame: async () => {
       renderer.reads += 1;
@@ -36,8 +38,8 @@ function studio(t: TestContext) {
   let arrives = Promise.resolve();
   const one = new Studio({ ready: () => told.push('ready'), failed: () => told.push('failed') }, async () => { await arrives; if (renderer.fails) throw new Error('no WebGL'); return made as unknown as TilewrightRenderer; });
   t.after(() => one.close());
-  const painted = { times: 0 };
-  const canvas = { getContext: () => ({ putImageData: () => { painted.times += 1; } }) } as unknown as HTMLCanvasElement;
+  const painted = { times: 0, layers: 0 };
+  const canvas = { getContext: () => ({ putImageData: () => { painted.times += 1; painted.layers = shows.layers; } }) } as unknown as HTMLCanvasElement;
   const until = async (what: string, holds: () => boolean, tries = 2000) => { for (let i = 0; !holds(); i += 1) { assert.ok(i < tries, what); await new Promise((done) => setTimeout(done, 1)); } };
   return { one, told, renderer, painted, canvas, until, late: (promise: Promise<void>) => { arrives = promise; } };
 }
@@ -101,31 +103,71 @@ test('nobody hears of a studio that was closed while it opened or drew', async (
   assert.deepEqual([told, painted.times], [['ready'], 0]);
 });
 
-test('a studio tells what somebody really looks like, so without hair that cannot be loaded', async (t) => {
-  t.mock.method(console, 'warn', () => {});
-  const gone = () => Promise.reject(new Error('gone'));
-  const junk = async () => new Response('something else', { headers: { 'content-type': 'image/png' } });
-  // The cloak stands for hair of its own. With `parted` the plain hair has its pictures, and those are of a style as well.
+/** Bodies whose plain hair has the pictures of the cloak, and those are of a style as well. */
+const PARTED = (() => {
   const parted = (body: 'man' | 'woman') => {
     const of = (size: 'fine' | 'half') => { const file = BODY_FILES[body][size] as { shapes: Record<string, object> }; const hair = { ...file.shapes['cloak'], place: 'hair' }; return { ...file, shapes: { ...file.shapes, hair, hair_parted: hair } }; };
     return { fine: of('fine'), half: of('half') };
   };
-  const bodies = bodiesOf({ man: parted('man'), woman: parted('woman') });
+  return bodiesOf({ man: parted('man'), woman: parted('woman') });
+})();
+
+test('a studio tells what somebody really looks like, so without hair that cannot be loaded', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  // The cloak stands for hair of its own.
+  const gone = () => Promise.reject(new Error('gone'));
+  const junk = async () => new Response('something else', { headers: { 'content-type': 'image/png' } });
   for (const [shape, answer] of [['cloak', gone], ['cloak', junk], ['hair_parted', gone]] as const) {
     const { one, canvas, until } = studio(t);
     let fails = true;
     globalThis.fetch = async (address) => (fails && String(address).includes('.cloak.') ? answer() : new Response(SHEET));
     const list = structuredClone(CHOICES_FILE) as any;
     list.options[3].values[0].shape = shape;
-    await one.open({ ...FILES, ...(shape === 'hair_parted' && { bodies }), choices: readChoices(list, FILES.bodies.names) });
+    await one.open({ ...FILES, ...(shape === 'hair_parted' && { bodies: PARTED }), choices: readChoices(list, FILES.bodies.names) });
     const seen: boolean[] = [];
     one.pose(canvas, { ...INGO, gear: { ...INGO.gear, chosen: { people: 1, pairs: [4, 1] } } }, 4, ({ parts }) => seen.push(parts!.some((part) => part.shape === shape)));
     await until(`a picture without ${shape}`, () => seen.length > 0);
     assert.ok(!seen.includes(true), `${shape} is not there`);
     fails = false;
-    // It is asked for again after five seconds. For plain hair the library does that, but only for a figure that is still to be drawn, so when the style is picked again.
+    // It is asked for again after five seconds. The next test is about plain hair.
     if (answer !== junk) { one.close(); continue; }
     await until('the right one', () => seen.at(-1) === true, 9000);
+    one.close();
+  }
+});
+
+test('hair that could not be loaded is said to be there only once it is in the picture', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  let [ahead, fails] = [0, true];
+  const now = performance.now.bind(performance);
+  t.mock.method(performance, 'now', () => now() + ahead);
+  const list = structuredClone(CHOICES_FILE) as any;
+  list.options[3].values[0].shape = 'hair_parted';
+  // The window is open all the time, opens again right after, or opens when it is time to ask for the hair again.
+  for (const opens of ['before', 'soon', 'later'] as const) {
+    const { one, painted, canvas, until } = studio(t);
+    fails = true;
+    globalThis.fetch = async (address) => (fails && String(address).includes('.cloak.') ? new Response('', { status: 503 }) : new Response(SHEET));
+    await one.open({ ...FILES, bodies: PARTED, choices: readChoices(list, FILES.bodies.names) });
+    /** Whether the hair was said to be there each time, and how many layers the canvas had then. */
+    const heard = (...pairs: number[]) => {
+      const told: (readonly [boolean, number])[] = [];
+      return { told, end: one.pose(canvas, { ...INGO, gear: { ...INGO.gear, chosen: { people: 1, pairs } } }, 4, ({ parts }) => told.push([parts!.some(({ shape }) => shape === 'hair_parted'), painted.layers])) };
+    };
+    const first = opens === 'later' ? heard() : heard(4, 1);
+    await until('a picture', () => first.told.length > 0);
+    const [[isThere, bald]] = first.told as [readonly [boolean, number]];
+    assert.equal(isThere, false);
+    fails = false;
+    const { length } = first.told;
+    if (opens !== 'before') first.end();
+    if (opens === 'later') ahead += 5200;
+    const { told } = opens === 'before' ? first : heard(4, 1);
+    if (opens === 'soon') await until('the first word', () => told.length > 0);
+    if (opens !== 'later') ahead += 5200;
+    await until('the hair', () => told.at(-1)?.[0] === true);
+    assert.deepEqual(told.filter(([is]) => is), [[true, bald + 1]], opens);
+    if (opens !== 'before') assert.equal(first.told.length, length, 'a window that is closed hears nothing');
     one.close();
   }
 });

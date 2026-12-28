@@ -222,7 +222,7 @@ all of the hair. They need a chosen style, so picking one of them chooses the st
 **Files of a body.** The figure file of a body may leave worn things, hair and beards to parts (`parts` in Tilewright's `docs/FIGURES.md`), which are loaded when somebody has one on; whole files work
 the same. `placesOf` in `assets/figures.ts` knows the pieces of all parts at once. A part, or a picture of something only worn, that does not come is asked for again and again, and counts as not
 worn until it is there. What everybody needs has to stay in the first file: the body, what it `wears`, the plain clothes of `outfits.json` and `hair`. So does a style with the same pictures as
-the `hair` of the body, since the page finds equal pictures only within a file, and would else sell people the hair they have. Before anybody can pay for a look, `Figures.lacking` loads all of its
+the `hair` of the body, since the page finds equal pictures only within the first file, and would else sell people the hair they have. Before anybody can pay for a look, `Figures.lacking` loads all of its
 chosen pieces, also what shows only while they run or fight.
 
 **Trying on.** "See it on you" in the trade window shows what somebody offers on the player's own figure before anything is paid. `atrinik/fitting.ts` makes a `Trial` of each offered
