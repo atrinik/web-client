@@ -179,7 +179,7 @@ export class Turf {
     }
   }
 
-  /** All ground pictures that the world has, but only one for all floors with the same face: they share a texture. */
+  /** All ground pictures that the world has. Floors that nobody asked for yet, such as on storeys that do not show, have none. */
   #pictures(): Set<number> {
     const all = new Set<number>();
     const faces = new Set<number>();
@@ -188,8 +188,7 @@ export class Turf {
       if (object.animated) continue;
       faces.add(object.face);
       const floor = this.#floorOf(object);
-      const picture = floor ? this.#soils.floor(floor) : this.#soils.known(object.face);
-      if (picture !== undefined) all.add(picture);
+      for (const picture of floor ? this.#soils.of(floor) : [this.#soils.known(object.face)]) if (picture !== undefined) all.add(picture);
     }
     for (const held of this.#held.values()) for (const { pictures } of held.values()) for (const picture of pictures) all.add(picture);
     return all;

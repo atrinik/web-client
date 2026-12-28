@@ -43,13 +43,14 @@ function store(missing: readonly string[] = [], isFull = (_: Pixels): boolean =>
   const uploads: Pixels[] = [];
   const asked: string[] = [];
   const gone: number[] = [];
+  const textures = new Map<number, Pixels>();
   const soils = new Soils(new Land(LIST), {
     file: async (name) => { asked.push(name); return missing.includes(name) ? Promise.reject(new Error('gone')) : name as never; },
     decode: async (png) => pixelsOf(png as never),
-    upload: (id, pixels) => { if (isFull(pixels)) throw new NoRoom('full'); uploads.push(pixels); return { id } as never; },
+    upload: (id, pixels) => { if (isFull(pixels)) throw new NoRoom('full'); uploads.push(pixels); textures.set(id, pixels); return { id } as never; },
     set: (number, picture) => shown.set(number, picture), remove: (texture) => { gone.push(texture.id); },
   });
-  return { soils, shown, uploads, asked, gone };
+  return { soils, shown, uploads, asked, gone, textures };
 }
 
 test('a list of ground is checked as a whole', () => {
@@ -395,17 +396,20 @@ async function turf(tiles: Record<string, Tile>, fine = true, up = 0, isFull?: (
 test('all ground that the world has is among what is kept', async () => {
   const { it, world, soils, shown } = await turf({
     '0,0': tile(object(FLOOR, face('meadow.1'))), '1,0': tile(object(FLOOR, face('across.1'))), '2,0': tile(object(FLOOR, face('bridge.1'))),
-    '1,1': tile(object(FLOOR, face('across.1')), object(FLOOR_MASK, face('grassd_m1.101'))), '4,4': tile(object(FLOOR, face('dry.1'))), '5,4': tile(object(FLOOR, face('crop.1'))),
+    '1,1': tile(object(FLOOR, face('across.1')), object(FLOOR_MASK, face('grassd_m1.101'))), '4,4': tile(object(FLOOR, face('dry.1'))), '5,4': tile(object(FLOOR, face('crop.1'))), '7,7': tile(object(FLOOR, face('desert.1'))),
   });
+  const has = ['meadow.1', 'across.1', 'bridge.1', 'dry.1', 'crop.1'].map((name) => it.picture(object(FLOOR, face(name)))!);
+  it.frame();
   let kept: Iterable<number> = [];
   soils.isCrowded = () => true;
   soils.keep = (numbers) => { kept = numbers; };
+  const before = shown.size;
   it.frame();
+  assert.equal(shown.size, before, 'nobody asked for the last one, so it is not made');
   const textures = new Set([...kept].map((number) => shown.get(number).texture.id));
-  const has = [...world.objects.values()].flatMap((each) => each['picture'] ?? []);
-  assert.ok(has.length > 0, 'edges and what is below a bridge');
-  for (const name of ['meadow.1', 'across.1', 'bridge.1', 'dry.1', 'crop.1']) has.push(it.picture(object(FLOOR, face(name))));
-  for (const number of has) assert.ok(textures.has(shown.get(number).texture.id), `${number}`);
+  const drawn = [...world.objects.values()].flatMap((each) => each['picture'] ?? []);
+  assert.ok(drawn.length > 0, 'edges and what is below a bridge');
+  for (const number of [...has, ...drawn]) assert.ok(textures.has(shown.get(number).texture.id), `${number}`);
 });
 
 test('ground and plants without room for their pictures cost only these, and come once there is room', async (t) => {
@@ -427,6 +431,104 @@ test('ground and plants without room for their pictures cost only these, and com
   it.frame();
   assert.equal(shown.get(lawn).frame.width, 768);
   assert.ok(on(1, 0).length >= some && on(1, 0).every((each) => each['picture'] || each['texture']));
+});
+
+test('what has no room keeps the picture that it had, and never covers what is below it', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  let [full, now] = [false, 1000];
+  t.mock.method(performance, 'now', () => now);
+  const { soils, shown, textures, gone } = store([], () => full);
+  const floor = (name: string) => soils.land.floor(name)!;
+  const frames = async () => { for (let at = 0; at < 6; at += 1) { await settle(); now += 300; soils.frame(); soils.drawn(); } };
+  /** How much of a picture covers what is below, from 0 to 1. */
+  const cover = (number: number) => {
+    const { texture, frame } = shown.get(number);
+    const { rgba, width } = textures.get(texture.id)!;
+    let sum = 0;
+    for (let y = 0; y < frame.height; y += 1) for (let x = 0; x < frame.width; x += 1) sum += rgba[((frame.y + y) * width + frame.x + x) * 4 + 3]! / 255;
+    return sum / frame.width / frame.height;
+  };
+  const lawn = soils.floor(floor('lawn.1'));
+  await frames();
+  full = true;
+  const [edge, meadow] = [soils.edge(floor('desert.1'), 1, 0, 0), soils.floor(floor('meadow.1'))];
+  soils.frame(-1);
+  assert.equal(cover(edge), 0, 'before it is painted');
+  await frames();
+  assert.equal(cover(edge), 0, 'without room');
+  soils.fine = false;
+  await frames();
+  assert.deepEqual([lawn, meadow].map((number) => shown.get(number).tile), [[96, 48], [96, 48]], 'they keep the large picture');
+  assert.ok([...shown.values()].every(({ texture }) => !gone.includes(texture.id)));
+  [full, now] = [false, now + 10_000];
+  await frames();
+  assert.deepEqual([lawn, meadow].map((number) => shown.get(number).tile), [[48, 24], [48, 24]]);
+  assert.ok(cover(edge) > 0 && cover(edge) < 1);
+  assert.ok([...shown.values()].every(({ texture }) => !gone.includes(texture.id)));
+});
+
+test('whatever finds room or not, what shows is there, and the world keeps what it has', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  let seed = 5;
+  const random = () => (seed = (seed * 16_807) % 2_147_483_647) / 2_147_483_647;
+  const kinds = Array.from({ length: 16 }, (_, at) => `kind${at}`);
+  const list = { ...LIST, soils: Object.fromEntries(kinds.map((kind, at) => [kind, soil(at * 2 + 1)])), floors: Object.fromEntries(kinds.map((kind, at) => [`${kind}.1`, { kind, ...(at % 2 && { set: 'high' }) }])) };
+  const [live, shown] = [new Set<number>(), new Map<number, any>()];
+  const soils = new Soils(new Land(list), {
+    file: async (name) => name as never, decode: async (png) => pixelsOf(png as never),
+    upload: (id) => { if (live.size > 1 && random() < 0.4) throw new NoRoom('full'); live.add(id); return { id } as never; },
+    set: (number, picture) => shown.set(number, picture), remove: ({ id }) => assert.ok(live.delete(id), 'it was there'),
+  });
+  const isThere = () => { for (const { texture } of shown.values()) assert.ok(live.has(texture.id)); };
+  const spare = [...live];
+  const isOwn = (number: number) => !spare.includes(shown.get(number).texture.id);
+  let world: number[] = [];
+  for (let round = 0; round < 70; round += 1) {
+    now += random() < 0.2 ? 6000 : 300;
+    if (random() < 0.15) soils.fine = !soils.fine;
+    if (random() < 0.4) {
+      const names = kinds.filter(() => random() < 0.2);
+      world = names.flatMap((name, at) => [soils.floor(soils.land.floor(`${name}.1`)!), soils.edge(soils.land.floor(`${name}.1`)!, 1 + (at % 15), 0, 0)]);
+      await settle();
+    }
+    const had = world.filter((number) => shown.has(number) && isOwn(number));
+    soils.keep(world, now);
+    soils.frame();
+    isThere();
+    soils.drawn();
+    isThere();
+    assert.ok(had.every(isOwn), 'it keeps its picture');
+  }
+});
+
+test('more ground without room does not put off the next try', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  let [full, now] = [true, 1000];
+  t.mock.method(performance, 'now', () => now);
+  const { soils, shown } = store([], ({ width, height }) => full && width * height > 48 * 24);
+  const street = soils.floor(soils.land.floor('street.1')!);
+  await settle();
+  soils.frame();
+  now += 8000;
+  soils.floor(soils.land.floor('desert.1')!);
+  await settle();
+  soils.frame();
+  [full, now] = [false, now + 2100];
+  soils.frame();
+  assert.equal(shown.get(street).frame.width, 768);
+});
+
+test('after a change of the zoom, only ground that comes near is brought in the new size', async () => {
+  const { soils, asked } = store();
+  soils.near('grass');
+  soils.rest();
+  soils.fine = false;
+  soils.near('paving');
+  assert.deepEqual(asked.map((name) => name.split('/').at(-1)), [file(1), file(4)]);
+  soils.near('grass');
+  assert.equal(asked.length, 3);
 });
 
 test('the ground itself shows what covers it, near and far', async () => {

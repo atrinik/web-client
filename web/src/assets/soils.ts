@@ -48,8 +48,8 @@ export interface Source {
 }
 
 type Look = Pick<GroundPictureInput, 'tint' | 'mirrored'>;
-/** What a ground picture shows: a place on a shelf, or a part of it. */
-interface Shown extends Look { readonly place: Place; readonly part?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }; readonly detail: number }
+/** What a ground picture shows: a place on a shelf, or a part of it. What lies `over` a floor shows that where it is clear. */
+interface Shown extends Look { readonly place: Place; readonly over?: true; readonly part?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }; readonly detail: number }
 
 /** Gives the renderer the pictures of ground, each when it is first needed. Until it is there, the ground has its plain colour. */
 export class Soils {
@@ -62,9 +62,13 @@ export class Soils {
   readonly #files = new Map<string, Pixels | 'loading' | { readonly missingSince: number }>();
   readonly #tries = new Map<string, number>();
   readonly #numbers = new Map<string, number>();
+  /** All numbers that were given for a floor. */
+  readonly #floors = new Map<string, Set<number>>();
   /** By number less 1: how each is made, for a size of which the files are there, and what it shows. */
   readonly #makes: (() => Shown)[] = [];
   readonly #shown: Shown[] = [];
+  /** What the world shows by number, until it can show the above. */
+  readonly #seen = new Map<number, Shown>();
   /** Those that show something new. */
   readonly #changed = new Set<number>();
   readonly #places = new Map<string, Place>();
@@ -84,8 +88,9 @@ export class Soils {
   /** Those for whose textures there was no room, and when that is tried again. */
   readonly #refused = new Set<Shelf>();
   #again = 0;
-  /** What shows instead of a picture without a texture. It is there from the start, when there is room. */
+  /** What shows instead of a floor and of what lies over one, if they never had a texture. They are there from the start, when there is room. */
   readonly #spare: GroundPictureInput;
+  readonly #clear: GroundPictureInput;
   /** When the world last had something of those shelves that may go: the large pictures of a soil, and old floors. What grows and all small pictures stay. */
   readonly #neededAt = new Map<Shelf, number>();
   #lookedAt = -Infinity;
@@ -96,7 +101,7 @@ export class Soils {
 
   constructor(land: Land, source: Source) {
     [this.land, this.#source] = [land, source];
-    this.#spare = { texture: source.upload(this.#textures++, plain([90, 90, 90, 255])), frame: { x: 0, y: 0, width: WIDE, height: HIGH }, tile: [WIDE, HIGH] };
+    [this.#spare, this.#clear] = [[90, 90, 90, 255], [0, 0, 0, 0]].map((color) => ({ texture: source.upload(this.#textures++, plain(color)), frame: { x: 0, y: 0, width: WIDE, height: HIGH }, tile: [WIDE, HIGH] })) as unknown as [GroundPictureInput, GroundPictureInput];
   }
 
   /** The bytes of all textures here. */
@@ -111,8 +116,8 @@ export class Soils {
    */
   keep(numbers: Iterable<number>, now = performance.now()): void {
     this.#lookedAt = now;
-    for (const number of numbers) {
-      const shelf = this.#shown[number - 1]?.place.shelf;
+    for (const number of numbers) for (const shows of [this.#shown[number - 1], this.#seen.get(number)]) {
+      const shelf = shows?.place.shelf;
       if (shelf && this.#neededAt.has(shelf)) this.#neededAt.set(shelf, now);
     }
     let { bytes } = this;
@@ -129,11 +134,16 @@ export class Soils {
     for (const set of [this.#needed, this.#refused, this.#neededAt]) set.delete(shelf);
     for (const [key, each] of this.#shelves) if (each === shelf) this.#shelves.delete(key);
     for (const [key, place] of this.#places) if (place.shelf === shelf) this.#places.delete(key);
-    this.#shown.forEach(({ place }, at) => {
+    for (const [number, { place }] of this.#seen) if (place.shelf === shelf) {
+      this.#seen.delete(number);
+      this.#changed.add(number);
+    }
+    this.#shown.forEach(({ place, over }, at) => {
       if (place.shelf !== shelf || this.#asleep.has(at + 1)) return;
       this.#asleep.add(at + 1);
       this.#changed.delete(at + 1);
-      this.#source.set(at + 1, this.#spare);
+      this.#seen.delete(at + 1);
+      this.#source.set(at + 1, over ? this.#clear : this.#spare);
     });
   }
 
@@ -146,10 +156,15 @@ export class Soils {
     const size = fine ? 0 : 1;
     if (size === this.#size) return;
     this.#size = size;
+    // What comes near from now on is brought in the new size. What is there already shows until its other size is painted.
+    this.#near.clear();
     // What is still needed is asked for again in the new size.
     this.#queue.clear();
     this.#renew();
   }
+
+  /** The numbers that `floor` gave for a floor so far. */
+  of(floor: Floor): Iterable<number> { return this.#floors.get(nameOf(floor)) ?? []; }
 
   /** The number of the ground picture for a floor. */
   floor(floor: Floor): number {
@@ -157,7 +172,7 @@ export class Soils {
     const crop = grows === undefined ? undefined : this.land.crops.get(grows)!;
     const covers = crop !== undefined && crop.way !== 'chance';
     const look: Look = { ...(tint && { tint }), ...(turned && { mirrored: true }) };
-    return this.#number(`${soil} ${tint} ${turned} ${covers ? grows : ''}`, () => {
+    const number = this.#number(`${soil} ${tint} ${turned} ${covers ? grows : ''}`, () => {
       // It comes along, as nothing stands there without it.
       if (crop) this.#there(this.land.sheet);
       const size = this.#there(this.land.soils.get(soil)!.files);
@@ -167,6 +182,9 @@ export class Soils {
       if (own) return { place: own.place, detail: DETAIL[own.size] };
       return { ...look, place: this.#place(soil, soil, size, () => this.#pixels(soil, size)), detail: DETAIL[size] };
     });
+    const name = nameOf(floor);
+    this.#floors.set(name, (this.#floors.get(name) ?? new Set()).add(number));
+    return number;
   }
 
   /** The same for a floor that keeps its old picture, which is that of one tile. */
@@ -183,8 +201,8 @@ export class Soils {
       const { files } = this.land.soils.get(soil)!;
       this.#there(files);
       const own = this.#best(`edge ${way} of ${soil}`, soil, (each) => this.#has(files[each]), (each) => edges(this.#pixels(soil, each), DETAIL[each], soil === 'grass', way));
-      if (!own) return { place: this.#place('nothing', 'old', 1, () => plain([0, 0, 0, 0])), detail: 1 };
-      return { ...(tint && { tint }), place: own.place, part: edgeFrame(x, y, DETAIL[own.size]), detail: DETAIL[own.size] };
+      if (!own) return { place: this.#place('nothing', 'old', 1, () => plain([0, 0, 0, 0])), over: true, detail: 1 };
+      return { over: true, ...(tint && { tint }), place: own.place, part: edgeFrame(x, y, DETAIL[own.size]), detail: DETAIL[own.size] };
     });
   }
 
@@ -236,17 +254,20 @@ export class Soils {
     } catch (error) {
       if (!(error instanceof NoRoom)) throw error;
       // The game goes on without these pictures.
+      if (this.#refused.size === 0) this.#again = since + ROOM_MS;
       this.#refused.add(shelf);
-      this.#again = since + ROOM_MS;
       console.warn('no room for pictures of ground:', error);
     }
-    if (renewed.size > 0) this.#shown.forEach(({ place }, at) => { if (renewed.has(place.shelf)) this.#changed.add(at + 1); });
+    if (renewed.size > 0) this.#shown.forEach(({ place }, at) => { if (renewed.has(place.shelf) || renewed.has(this.#seen.get(at + 1)?.place.shelf!)) this.#changed.add(at + 1); });
     for (const number of this.#changed) {
-      const { place, part, detail, ...look } = this.#shown[number - 1]!;
-      if (!place.shelf.shows(place)) {
-        this.#source.set(number, this.#spare);
+      const wanted = this.#shown[number - 1]!;
+      const shows = [wanted, this.#seen.get(number)].find((each) => each?.place.shelf.shows(each.place));
+      if (!shows) {
+        this.#source.set(number, wanted.over ? this.#clear : this.#spare);
         continue;
       }
+      this.#seen.set(number, shows);
+      const { place, part, detail, over, ...look } = shows;
       const frame = part ? { ...part, x: place.x + part.x, y: place.y + part.y } : { x: place.x, y: place.y, width: place.width, height: place.height };
       this.#source.set(number, { ...look, texture: place.shelf.texture, frame, tile: [WIDE * detail, HIGH * detail] });
     }
@@ -261,20 +282,22 @@ export class Soils {
   near(soil: string): void {
     if (this.#near.has(soil)) return;
     this.#near.add(soil);
-    if (this.#isResting) this.rest();
+    if (this.#isResting) this.#bring(soil);
   }
 
   /** From now on, has the files brought of what is near, so that they are there when it comes into sight. Their pictures are made when they are needed. */
   rest(): void {
     this.#isResting = true;
-    for (const soil of this.#near) {
-      const file = this.land.soils.get(soil)!.files[this.#size];
-      if (this.#files.has(file) || this.#kept.has(file)) continue;
-      const kept = this.#source.file(file);
-      this.#kept.set(file, kept);
-      // Then it is asked for again, and that tells.
-      kept.catch(() => this.#kept.delete(file));
-    }
+    for (const soil of this.#near) this.#bring(soil);
+  }
+
+  #bring(soil: string): void {
+    const file = this.land.soils.get(soil)!.files[this.#size];
+    if (this.#files.has(file) || this.#kept.has(file)) return;
+    const kept = this.#source.file(file);
+    this.#kept.set(file, kept);
+    // Then it is asked for again, and that tells.
+    kept.catch(() => this.#kept.delete(file));
   }
 
   #number(key: string, make: () => Shown): number {
@@ -407,6 +430,8 @@ export class Soils {
 const OLD = 4;
 /** They come one by one, and all of their shelf is uploaded for each: so it is a small one of their own. */
 const [OLD_FLOORS, OLD_BYTES] = ['old floors', 2 * 1024 * 1024] as const;
+
+const nameOf = ({ soil, tint, turned, grows }: Floor): string => `${soil} ${tint} ${turned} ${grows}`;
 
 /** One tile in a colour. */
 const plain = (color: readonly number[]): Pixels => ({ width: WIDE, height: HIGH, rgba: Uint8ClampedArray.from({ length: WIDE * HIGH * 4 }, (_, at) => color[at % 4]!) });
