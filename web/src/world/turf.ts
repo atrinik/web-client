@@ -100,6 +100,8 @@ export class Turf {
   readonly #guessed = new Map<number, Set<number>>();
   /** All that grows, and where its picture is. */
   readonly #plants = new Map<number, Shelf>();
+  /** What grows whose picture has no room yet. */
+  readonly #late = new Map<number, Thing>();
   /** For which view everything was looked at last. */
   #view = '';
 
@@ -148,6 +150,7 @@ export class Turf {
     this.#held.clear();
     this.#guessed.clear();
     this.#plants.clear();
+    this.#late.clear();
     this.#dirty.clear();
     this.#view = '';
   }
@@ -162,10 +165,20 @@ export class Turf {
     // Only now all pictures that the tiles need are in the textures.
     const renewed = this.#soils.frame(limit);
     if (renewed.size > 0) for (const [id, shelf] of this.#plants) if (renewed.has(shelf)) this.#world.update(id, { texture: shelf.texture });
-    for (const [id, { shelf, ...thing }] of put) {
-      if (shelf) this.#plants.set(id, shelf);
-      this.#world.put({ ...thing, id, ...(shelf && { texture: shelf.texture }) });
+    for (const [id, { shelf, ...thing }] of this.#late) if (!shelf!.isBehind) {
+      this.#late.delete(id);
+      this.#put(id, thing, shelf);
     }
+    for (const [id, { shelf, ...thing }] of put) {
+      // Without room for its picture it is left out, and there may be some later.
+      if (shelf?.isBehind) this.#late.set(id, { shelf, ...thing });
+      else this.#put(id, thing, shelf);
+    }
+  }
+
+  #put(id: number, thing: Thing, shelf?: Shelf): void {
+    if (shelf) this.#plants.set(id, shelf);
+    this.#world.put({ ...thing, id, ...(shelf && { texture: shelf.texture }) });
   }
 
   /** Looks at the tiles near the screen on which something may be new, and tells what is to be put there. */
@@ -245,6 +258,7 @@ export class Turf {
     for (const id of ids) {
       this.#world.remove(id);
       this.#plants.delete(id);
+      this.#late.delete(id);
     }
   }
 

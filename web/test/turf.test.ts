@@ -37,7 +37,7 @@ const pixelsOf = (name: string): Pixels => {
 const settle = () => new Promise((done) => setTimeout(done));
 
 /** A store of ground whose files arrive when the test says so. */
-function store(missing: readonly string[] = []) {
+function store(missing: readonly string[] = [], isFull = (_: Pixels): boolean => false) {
   const shown = new Map<number, any>();
   const uploads: Pixels[] = [];
   const asked: string[] = [];
@@ -45,7 +45,7 @@ function store(missing: readonly string[] = []) {
   const soils = new Soils(new Land(LIST), {
     file: async (name) => { asked.push(name); return missing.includes(name) ? Promise.reject(new Error('gone')) : name as never; },
     decode: async (png) => pixelsOf(png as never),
-    upload: (id, pixels) => { uploads.push(pixels); return { id } as never; },
+    upload: (id, pixels) => { if (isFull(pixels)) throw new Error('the texture store is full'); uploads.push(pixels); return { id } as never; },
     set: (number, picture) => shown.set(number, picture), remove: (texture) => { gone.push(texture.id); },
   });
   return { soils, shown, uploads, asked, gone };
@@ -312,8 +312,8 @@ const tile = (...objects: MapObject[]): Tile => ({
 });
 
 /** The new ground over a map; `draw` shows other tiles in the place of some. */
-async function turf(tiles: Record<string, Tile>, fine = true, up = 0) {
-  const { soils, shown, uploads } = store();
+async function turf(tiles: Record<string, Tile>, fine = true, up = 0, isFull?: (pixels: Pixels) => boolean) {
+  const { soils, shown, uploads } = store([], isFull);
   soils.fine = fine;
   const world = new FakeWorld();
   const filled = new Set(['water.1', 'bridge.1']);
@@ -339,6 +339,27 @@ async function turf(tiles: Record<string, Tile>, fine = true, up = 0) {
   const on = (x: number, y: number) => [...world.objects.values()].filter((each) => each['tile'][0] === x && each['tile'][1] === y);
   return { it, world, draw, on, shown, uploads, soils, filled };
 }
+
+test('ground and plants without room for their pictures cost only these, and come once there is room', async (t) => {
+  const warned = t.mock.method(console, 'warn', () => {});
+  let [full, now] = [true, 1000];
+  t.mock.method(performance, 'now', () => now);
+  const { it, on, shown } = await turf({ '0,0': tile(object(FLOOR, face('lawn.1'))), '1,0': tile(object(FLOOR, face('grass_thick1.101')), object(FLOOR_MASK, face('grass_thick_m1.101'))) }, true, 0, ({ width, height }) => full && width * height > 48 * 24);
+  const lawn = it.picture(object(FLOOR, face('lawn.1')))!;
+  it.frame();
+  await settle();
+  it.frame();
+  assert.deepEqual([shown.get(lawn).tile, shown.get(lawn).texture.id > 0], [[48, 24], true], 'a small plain one');
+  assert.ok([...shown.values()].every(({ texture }) => texture), 'each number that ground may name has a texture');
+  const before = warned.mock.callCount();
+  it.frame();
+  assert.equal(warned.mock.callCount(), before, 'it is not tried again at once');
+  const some = on(1, 0).length;
+  [full, now] = [false, 20_000];
+  it.frame();
+  assert.equal(shown.get(lawn).frame.width, 768);
+  assert.ok(on(1, 0).length >= some && on(1, 0).every((each) => each['picture'] || each['texture']));
+});
 
 test('the ground itself shows what covers it, near and far', async () => {
   for (const fine of [true, false]) {

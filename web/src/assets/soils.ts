@@ -17,6 +17,8 @@ const REPEAT = 8;
 const PAINT_MS = 5;
 /** What was painted shows after so long at the latest. */
 const TOGETHER_MS = 250;
+/** After how long pictures that found no room are tried again. */
+const ROOM_MS = 10_000;
 /** A file that did not come is asked for again after so long, and so many times in all. */
 const [AGAIN_MS, TRIES] = [30_000, 4] as const;
 /** The most bytes of a picture, a little less than what the renderer takes. */
@@ -72,6 +74,11 @@ export class Soils {
   #paintedAt = -Infinity;
   /** Shelves with pictures that are needed and not in their textures. */
   readonly #needed = new Set<Shelf>();
+  /** Those for whose textures there was no room, and when that is tried again. */
+  readonly #refused = new Set<Shelf>();
+  #again = 0;
+  /** What shows instead of a picture without a texture. */
+  #spare: GroundPictureInput | undefined;
   /** Textures that others have replaced since the last picture of the world. */
   readonly #old: TextureHandle[] = [];
 
@@ -163,20 +170,37 @@ export class Soils {
       [this.#isPainted, this.#paintedAt] = [false, since];
       this.#renew();
     }
-    const renewed = new Set(this.#needed);
-    this.#needed.clear();
-    for (const shelf of renewed) {
+    if (this.#refused.size > 0 && since > this.#again) this.#refused.clear();
+    const renewed = new Set<Shelf>();
+    for (const shelf of this.#needed) if (!this.#refused.has(shelf)) try {
       const old = shelf.renew();
       if (old) this.#old.push(old);
+      renewed.add(shelf);
+      this.#needed.delete(shelf);
+    } catch (error) {
+      // Such as a full store. The game goes on without these pictures.
+      this.#refused.add(shelf);
+      this.#again = since + ROOM_MS;
+      console.warn('no room for pictures of ground:', error);
     }
     if (renewed.size > 0) this.#shown.forEach(({ place }, at) => { if (renewed.has(place.shelf)) this.#changed.add(at + 1); });
     for (const number of this.#changed) {
       const { place, part, detail, ...look } = this.#shown[number - 1]!;
+      if (!place.shelf.shows(place)) {
+        this.#source.set(number, this.#instead());
+        continue;
+      }
       const frame = part ? { ...part, x: place.x + part.x, y: place.y + part.y } : { x: place.x, y: place.y, width: place.width, height: place.height };
       this.#source.set(number, { ...look, texture: place.shelf.texture, frame, tile: [WIDE * detail, HIGH * detail] });
     }
     this.#changed.clear();
     return renewed;
+  }
+
+  #instead(): GroundPictureInput {
+    if (this.#spare) return this.#spare;
+    // There is nearly always room for one this small.
+    return (this.#spare = { texture: this.#source.upload(this.#textures++, plain([90, 90, 90, 255])), frame: { x: 0, y: 0, width: WIDE, height: HIGH }, tile: [WIDE, HIGH] });
   }
 
   /** After a picture of the world: what it no longer shows can go. */
