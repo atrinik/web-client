@@ -785,7 +785,7 @@ export class Scene implements Drawn {
     const { fine = false } = this.#mason.materials ?? {};
     if (this.#isFine === fine) return;
     this.#isFine = fine;
-    for (const { level, x, y, object } of this.#placed.values()) if (this.#art.get(this.#framesOf(object)[0]!)?.fine) this.#wait(level, tileKey(x, y));
+    for (const { level, x, y, object } of this.#placed.values()) if (object.layer % LAYER_KINDS !== LayerKind.LIVING && this.#art.get(this.#framesOf(object)[0]!)?.fine) this.#wait(level, tileKey(x, y));
   }
 
   /** Draws what was waiting for art that has arrived. */

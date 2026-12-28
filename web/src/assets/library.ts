@@ -136,9 +136,9 @@ export class Library {
       this.#pictures.set(key, picture);
       return picture;
     }
-    this.#pictures.set(face, undefined);
+    this.#pictures.set(key, undefined);
     void this.#arrived.value;
-    this.#fetch(face).catch((error: unknown) => console.warn(`no picture for ${entry.name}:`, error));
+    this.#fetch(face, key).catch((error: unknown) => console.warn(`no picture for ${entry.name}:`, error));
     return undefined;
   }
 
@@ -155,7 +155,7 @@ export class Library {
     return atlas;
   }
 
-  async #fetch(face: number): Promise<void> {
+  async #fetch(face: number, key: number): Promise<void> {
     const png = await this.client.face(face);
     if (!isFace(png, this.faces[face]!)) throw new Error('the server sent another file');
     const { width, height, rgba } = await decode(new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' }));
@@ -163,7 +163,7 @@ export class Library {
     [canvas.width, canvas.height] = [width, height];
     canvas.getContext('2d')!.putImageData(new ImageData(rgba as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
     if (this.#gone) return;
-    this.#pictures.set(face, { url: canvas.toDataURL(), x: 0, y: 0, width, height });
+    this.#pictures.set(key, { url: canvas.toDataURL(), x: 0, y: 0, width, height });
     this.#arrived.value += 1;
   }
 
