@@ -50,6 +50,33 @@ function file(body: string, pixels: number, runs: boolean, sits?: Readonly<Recor
   };
 }
 
+type Frame = [sheet: number, ...number[]];
+type Whole = Readonly<Record<string, unknown>> & { readonly sheets: readonly object[]; readonly shapes: Readonly<Record<string, { readonly place: string; readonly art: { readonly person: { readonly frames: Readonly<Record<string, readonly (readonly (Frame | null)[])[]>> } } }>> };
+/** The files with some of the pieces, by their names. */
+const PARTS = new Map<string, object>();
+/** The same file with each thing that is only worn in a file of its own, as the content splits the real ones. */
+export function split(whole: object): object {
+  // Pieces may share an object here, which a file cannot.
+  const { sheets, shapes, ...rest } = JSON.parse(JSON.stringify(whole)) as Whole;
+  /** Some of the pieces with the sheets that they are on. */
+  const only = (names: readonly string[]) => {
+    const frames = names.flatMap((name) => Object.values(shapes[name]!.art.person.frames).flat(2)).filter((frame) => frame !== null);
+    // The body is on the first sheets, which belong to the plain things as well.
+    const used = [...new Set(frames.map(([sheet]) => sheet))].sort((a, b) => a - b);
+    for (const frame of frames) frame[0] = used.indexOf(frame[0]);
+    return { sheets: used.map((sheet) => sheets[sheet]!), shapes: Object.fromEntries(names.map((name) => [name, shapes[name]!])) };
+  };
+  const isPlain = (name: string) => SHAPES.includes(name);
+  const { pixels, frame, feet } = rest;
+  const parts = Object.keys(shapes).filter((name) => !isPlain(name)).map((name) => {
+    const file = `part.${PARTS.size}.${name}.json`;
+    PARTS.set(file, { format: 'tilewright.figure-part/1', pixels, frame, feet, ...only([name]) });
+    return [name, { file, shapes: { [name]: shapes[name]!.place } }];
+  });
+  return { ...rest, ...only(Object.keys(shapes).filter(isPlain)), parts: Object.fromEntries(parts) };
+}
+export const splitBoth = ({ fine, half }: BodyFile): BodyFile => ({ fine: split(fine as object), half: split(half as object) }) as BodyFile;
+
 /** Lists as long as the real ones. A colour says where it is in them: skins are 1 to 6, hair 11 to 65 and clothes 256 and up. */
 const color = (number: number) => `#${number.toString(16).padStart(6, '0')}`;
 export const OUTFITS: Outfits = {
@@ -123,6 +150,8 @@ const release = (runs: boolean): FigureFiles => ({
 export const [FILES, OLDER] = [release(true), release(false)];
 /** With files for those who sit. */
 export const SITTING: FigureFiles = { ...FILES, sitting: async (size, body) => file(body, size === 'fine' ? 2 : 1, true, sittingOf(body)) };
+/** With each worn thing in a file of its own. */
+export const SPLIT: FigureFiles = { ...FILES, bodies: bodiesOf({ man: splitBoth(BODY_FILES.man), woman: splitBoth(BODY_FILES.woman) }), sitting: async (size, body) => split(file(body, size === 'fine' ? 2 : 1, true, sittingOf(body))) };
 /** The same, but the small ones know only one pose. */
 export const OLD_AND_NEW: FigureFiles = { ...FILES, sitting: async (size, body) => file(body, size === 'fine' ? 2 : 1, true, size === 'fine' ? sittingOf(body) : { sit: 8, rest: 4 }) };
 
@@ -161,7 +190,7 @@ export function fakeFigures(bytes?: number, files = FILES, patience?: number) {
     ...(bytes !== undefined && { bytes }),
     ...(patience !== undefined && { patience }),
     again: 5,
-    async fetchSheet(address, signal) {
+    async fetchSheet(address, signal, { kind }) {
       const name = address.slice(FILES.base.length);
       asked.push(name);
       coming.add(name);
@@ -172,6 +201,7 @@ export function fakeFigures(bytes?: number, files = FILES, patience?: number) {
         }
         if (rules.fails(name)) throw new Error('not in this test');
         signal.throwIfAborted();
+        if (kind === 'part') return new Blob([JSON.stringify(PARTS.get(name))]);
         unpacking += 1;
         const { unpacks } = rules;
         if (unpacks === 0) return SHEET;

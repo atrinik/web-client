@@ -1,6 +1,6 @@
 import { batch, computed, signal, type ReadonlySignal } from '@preact/signals';
 import { bodyFor, chosenLook, deciding, FREE_COLOUR, isColour, layersOf, optionOf, shapesOf, valueOf, withValues, type Choices, type Chosen, type Option } from '../assets/choices.ts';
-import { lookOf, type FigureFiles, type Look } from '../assets/figures.ts';
+import { lookOf, picturesOf, placesOf, type FigureFiles, type Look } from '../assets/figures.ts';
 import type { Gear } from '../assets/looks.ts';
 import type { Model } from './dyeing.ts';
 
@@ -41,10 +41,7 @@ const NONE: Readonly<Record<string, string>> = { hair_style: 'Bald', beard: 'Cle
 /** Whether the page has pictures of a shape for a body, near and far. */
 const hasShape = ({ bodies }: FigureFiles, body: Look['body'], shape: string): boolean => {
   const file = bodies.use(body);
-  return file !== undefined && Object.values(file).every((size) => {
-    const { shapes } = size as { readonly shapes?: object };
-    return shapes !== undefined && Object.hasOwn(shapes, shape);
-  });
+  return file !== undefined && Object.values(file).every((size) => placesOf(size).has(shape));
 };
 
 /** For each body, what shapes are called that have the same pictures: a man's own hair is that of a style. */
@@ -61,12 +58,7 @@ function named({ bodies, choices }: FigureFiles, look: Look | undefined): Look |
   if (!names) {
     const [first, all] = [new Map<string, string>(), new Map<string, string>()];
     for (const shape of shapesOf(choices)) {
-      const pictures = JSON.stringify(Object.values(file).map((size) => {
-        const { shapes = {} } = size as { readonly shapes?: Readonly<Record<string, { readonly instead?: string }>> };
-        const its = shapes[shape];
-        // Under a hat another one shows, whose name says nothing either.
-        return its ? { ...its, instead: its.instead === undefined ? undefined : shapes[its.instead] } : shape;
-      }));
+      const pictures = JSON.stringify(Object.values(file).map((size) => picturesOf(size, shape)));
       if (!first.has(pictures)) first.set(pictures, shape);
       all.set(shape, first.get(pictures)!);
     }

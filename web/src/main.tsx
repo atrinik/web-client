@@ -5,7 +5,7 @@ import { App, type Surroundings } from './app.ts';
 import { effects, weather } from './calm.ts';
 import { Game, type GameOptions } from './game.ts';
 import { loadDirectory, type ServerEntry } from './net/directory.ts';
-import { loadPage, Version } from './net/version.ts';
+import { gone, loadPage, Version } from './net/version.ts';
 import { music, touched } from './music.ts';
 import { jagged, NAMES, renderers, type Backend } from './renderer.ts';
 import { wornBy } from './play/worn.ts';
@@ -104,6 +104,7 @@ const version = new Version(document.head.innerHTML, loadPage, () => performance
 version.watch();
 // A page that is out of date may be why.
 effect(() => { if (app.error.value || app.lost.value) void version.check(); });
+effect(() => { if (gone.value) version.expire(); });
 
 effect(() => { document.documentElement.dataset['text'] = settings.value.textSize; });
 effect(() => {

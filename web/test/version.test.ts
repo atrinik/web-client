@@ -46,7 +46,14 @@ test('a version asks no more than it should, forgives failures and stays out of 
 test('a page in development asks nothing', async () => {
   const version = new Version('<script type="module" src="/src/main.tsx"></script>', () => assert.fail('asked'), () => 0);
   await version.check();
+  version.expire();
   assert.equal(version.outdated.value, false);
+});
+
+test('a file that is gone from the site makes the page out of date, whatever scripts the site names', () => {
+  const version = new Version(page('index-A.js'), async () => page('index-A.js'), () => 0);
+  version.expire();
+  assert.equal(version.outdated.value, true);
 });
 
 test('the faces of an atlas that is gone come from the server', async () => {

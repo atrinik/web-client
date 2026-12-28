@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { TilewrightError, type World, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
-import { BODIES_FILE, bodiesOf, BODY_FILES, BUILDS, CHOICES_FILE, COLOURS, fakeFigures, FEET_AT, FILES, likeMen, LOOKS_FILE, OLD_AND_NEW, OLDER, OUTFITS, SITTING, WIDTH, WOMAN_SITS } from './fake-figures.ts';
+import { BODIES_FILE, bodiesOf, BODY_FILES, BUILDS, CHOICES_FILE, COLOURS, fakeFigures, FEET_AT, FILES, likeMen, LOOKS_FILE, OLD_AND_NEW, OLDER, OUTFITS, SITTING, SPLIT, splitBoth, WIDTH, WOMAN_SITS } from './fake-figures.ts';
 import { FakeWorld, type Any } from './fake-world.ts';
 import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
 import { readChoices } from '../src/assets/choices.ts';
 import { Figures, figureFiles, lookOf, type FigureFiles } from '../src/assets/figures.ts';
 import { partsOf, type Gear } from '../src/assets/looks.ts';
+import { gone } from '../src/net/version.ts';
 import type { AnimationEntry } from '../src/assets/animations.ts';
 import { Cover } from '../src/world/cover.ts';
 import { tileKey, type MapObject, type MapState, type Tile } from '../src/world/map.ts';
@@ -1455,6 +1456,7 @@ const CHOOSING: FigureFiles = (() => {
   const both = ({ fine, half }: BodyFile) => ({ fine: of(fine), half: of(half) });
   return { ...SITTING, bodies: bodiesOf({ man: both(BODY_FILES.man), woman: both(BODY_FILES.woman) }), choices: readChoices(CHOICES_FILE, ['man', 'woman']) };
 })();
+const CHOOSING_SPLIT: FigureFiles = { ...CHOOSING, bodies: bodiesOf({ man: splitBoth(CHOOSING.bodies.get('man')!), woman: BODY_FILES.woman }) };
 const chosen = (...pairs: number[]): Gear => ({ parts: [], conditions: [], chosen: { people: 1, pairs } });
 const [IVORY, RAVEN] = [0xf8dfd0, 0x1c1f2b];
 
@@ -1495,8 +1497,8 @@ test('everybody shows the look that they have chosen, near and far, on the feet 
   assert.deepEqual([shown(0)[0], shown(0)[1].includes(IVORY)], [6, true], 'sitting as a woman does');
 });
 
-test('hair whose picture cannot be loaded gives way to that of the body until it can', async () => {
-  const scene = start(undefined, CHOOSING, 5);
+for (const [how, choosing] of [['', CHOOSING], [', also from a file of its own', CHOOSING_SPLIT]] as const) test(`hair whose picture cannot be loaded gives way to that of the body until it can${how}`, async () => {
+  const scene = start(undefined, choosing, 5);
   scene.show(place(INGO()));
   const who = [other(1, somebody('human_male', { name: 'Alda', gear: chosen(4, 1) }))];
   const { figures, rules } = scene;
@@ -1839,7 +1841,7 @@ test('the own character does not stay in the old picture for something that neve
   assert.deepEqual([shown.slice(0, 2), shown.at(-1)!.startsWith('2 ')], [['nothing', 'old'], true], shown.join());
 });
 
-test('a style that shares its pictures with plain hair is lost with the one to stand, and not with one to fight', async (context) => {
+test('a chosen style lacks something as long as any of its pictures does, also those to fight, and also when it shares them with plain hair', async (context) => {
   context.mock.method(console, 'warn', () => {});
   const of = (size: 'fine' | 'half') => {
     const file = BODY_FILES.man[size] as Any;
@@ -1848,18 +1850,117 @@ test('a style that shares its pictures with plain hair is lost with the one to s
   };
   const list = structuredClone(CHOICES_FILE) as any;
   list.options[3].values[0].shape = 'hair_parted';
-  const files: FigureFiles = { ...FILES, bodies: bodiesOf({ man: { fine: of('fine'), half: of('half') }, woman: BODY_FILES.woman }), choices: readChoices(list, ['man', 'woman']) };
-  for (const [sheet, action, shape] of [['fight', 'strike', 'hair_parted'], ['move', 'idle', 'hair']] as const) {
-    const { figures, rules, asked } = fakeFigures(undefined, files);
-    rules.fails = (name) => name === `man.2.cloak.${sheet}.png`;
-    const { figure } = figures.wear('fine', figures.look('man', 'Ingo'));
+  const man: BodyFile = { fine: of('fine'), half: of('half') };
+  for (const body of [man, splitBoth(man)]) for (const sheet of [undefined, 'move', 'fight', 'hair_parted.json']) {
+    const { figures, rules, asked } = fakeFigures(undefined, { ...FILES, bodies: bodiesOf({ man: body, woman: BODY_FILES.woman }), choices: readChoices(list, ['man', 'woman']) });
+    rules.fails = (name) => sheet !== undefined && (name === `man.2.cloak.${sheet}.png` || name.endsWith(sheet));
+    figures.opened = true;
+    const styled = () => figures.look('man', 'Ingo', { people: 1, pairs: [4, 1] });
+    const look = styled();
+    figures.wear('fine', look);
+    // Opens the files.
+    figures.work('fine');
+    let lacking: ReadonlySet<string> | undefined;
+    void figures.lacking('fine', look).then((found) => (lacking = found));
     for (let i = 0; i < 60; i += 1) {
-      figure.strip(action, 4);
       figures.work('fine');
       await pause();
     }
-    assert.ok(asked.includes(`man.2.cloak.${sheet}.png`));
-    assert.equal(figures.look('man', 'Ingo', { people: 1, pairs: [4, 1] }).parts!.find((part) => part.shape.startsWith('hair'))!.shape, shape, sheet);
+    const isBad = sheet !== undefined && asked.some(rules.fails);
+    // What is only worn is asked for again and again, and gives way meanwhile. What everybody needs is the library's to ask for.
+    const isLost = styled().parts!.every(({ shape }) => shape !== 'hair_parted');
+    assert.deepEqual([isBad ? isLost || lacking?.has('hair_parted') : isLost || lacking?.size], [isBad ? true : 0], `${sheet}, ${body === man ? 'whole' : 'split'}`);
     figures.destroy();
   }
+});
+
+test('a thing with two files that fail is lost until both are there', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  const { figures, rules, asked } = fakeFigures(undefined, CHOOSING);
+  figures.opened = true;
+  let left = ['move', 'fight'];
+  rules.fails = (name) => left.some((sheet) => name === `man.2.axe.${sheet}.png`);
+  const styled = () => figures.look('man', 'Alda', chosen(4, 1).chosen);
+  const { figure } = figures.wear('fine', styled());
+  figures.work('fine');
+  void figures.lacking('fine', styled());
+  const pass = async (until: () => boolean) => { for (let i = 0; !until(); i += 1) { assert.ok(i < 500); figure.strip('idle', 4); figures.work('fine'); await pause(); } };
+  const hair = () => styled().parts![0]!.shape;
+  const times = (sheet: string) => asked.filter((name) => name === `man.2.axe.${sheet}.png`).length;
+  await pass(() => times('move') > 1 && times('fight') > 1);
+  assert.equal(hair(), 'hair');
+  left = ['move'];
+  const before = [times('fight'), times('move')] as const;
+  await pass(() => {
+    assert.equal(hair(), 'hair', 'one is still missing');
+    return times('fight') > before[0] && times('move') > before[1] + 1;
+  });
+  left = [];
+  await pass(() => hair() === 'hair_long');
+});
+
+test('what a body wears by itself is there before the game begins, like the body', async () => {
+  const wearing = (file: unknown) => ({ ...file as Any, bodies: { man: { ...(file as Any)['bodies'].man, wears: ['cloak'] } } });
+  const { figures, asked } = fakeFigures(undefined, { ...FILES, bodies: bodiesOf({ man: { fine: wearing(BODY_FILES.man.fine), half: wearing(BODY_FILES.man.half) }, woman: BODY_FILES.woman }) });
+  const { figure } = figures.wear('fine', figures.look('man', 'Ingo'));
+  for (let i = 0; !figures.opened; i += 1) { assert.ok(i < 500); figure.strip('idle', 4); figures.work('fine'); await pause(); }
+  assert.ok(asked.includes('man.2.cloak.move.png'));
+});
+
+test('the files with worn things are asked for once somebody has one on', async () => {
+  const { wear, go, asked } = await dress(start(undefined, SPLIT, 5));
+  const parts = () => asked.filter((name) => name.endsWith('.json')).map((name) => name.split('.')[2]);
+  assert.deepEqual(parts(), []);
+  wear(['weapon', 'axe.1']);
+  assert.deepEqual(await go(30), ['', 'wood']);
+  assert.deepEqual(parts(), ['axe']);
+});
+
+test('a thing whose file cannot be loaded counts as not worn until it can', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  const { rules, wear, go, seen } = await dress(start(undefined, SPLIT, 5));
+  const { plain } = seen();
+  rules.fails = (name) => name.endsWith('.robe.json');
+  wear(['cloak', 'robe_midnight.1'], ['weapon', 'axe.1']);
+  assert.deepEqual(await go(40), ['', 'wood']);
+  assert.equal(seen().plain, plain, 'nobody loses the shirt over it');
+  rules.fails = () => false;
+  for (let i = 0; i < 300 && seen().worn === 'wood'; i += 1) await go(1);
+  assert.equal(seen().worn, 'silver,wood');
+});
+
+test('a file that the site no longer has is asked for once a minute, and the page knows', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  gone.value = false;
+  let [asked, status] = [0, 500];
+  context.mock.method(globalThis, 'fetch', async () => { asked += 1; return new Response('', { status }); });
+  const { figures, wear } = (() => {
+    const figures = new Figures({ maximumTextureSide: 8192, uploadTexture: ({ id }: { id: number }) => ({ id }), removeTexture: () => {} } as unknown as TilewrightRenderer, (id) => ({ id }) as never, SPLIT, { again: 5 });
+    figures.opened = true;
+    const look = figures.look('man', 'Ingo');
+    return { figures, wear: () => { figures.wear('fine', { ...look, parts: [{ shape: 'axe' }] }).figure.strip('idle', 4); figures.work('fine'); } };
+  })();
+  const pass = async () => { for (let i = 0; i < 40; i += 1) { wear(); await pause(); } };
+  await pass();
+  assert.deepEqual([asked > 1, gone.value], [true, false], 'a site in trouble may still have it');
+  status = 404;
+  await pass();
+  assert.equal(gone.value, true);
+  const before = asked;
+  await pass();
+  assert.equal(asked, before);
+  figures.destroy();
+  gone.value = false;
+});
+
+test('a part that is something else counts as one that cannot be loaded', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  let asked = 0;
+  context.mock.method(globalThis, 'fetch', async () => { asked += 1; return new Response(asked % 2 ? 'busy' : '{}'); });
+  const figures = new Figures({ maximumTextureSide: 8192, uploadTexture: ({ id }: { id: number }) => ({ id }), removeTexture: () => {} } as unknown as TilewrightRenderer, (id) => ({ id }) as never, CHOOSING_SPLIT, { again: 5 });
+  figures.opened = true;
+  const styled = () => figures.look('man', 'Alda', chosen(4, 1).chosen);
+  for (let i = 0; i < 40; i += 1) { figures.wear('fine', styled()).figure.strip('idle', 4); figures.work('fine'); await pause(); }
+  assert.deepEqual([asked > 1, styled().parts![0]!.shape], [true, 'hair']);
+  figures.destroy();
 });

@@ -63,7 +63,11 @@ async function drawn(page: Page, count: number, { before = '', which = '.mirror 
 }
 /** The files with the pictures of one shape. */
 async function sheetsOf(body: string, shape: string): Promise<ReadonlySet<string>> {
-  const { sheets, shapes } = await (await fetch(new URL(`figures/${body}.json`, pageWith({ server })))).json() as { sheets: Readonly<Record<string, unknown>>[]; shapes: Readonly<Record<string, unknown>> };
+  type File = { sheets: Readonly<Record<string, unknown>>[]; shapes: Readonly<Record<string, unknown>>; parts?: Readonly<Record<string, { file: string; shapes: object }>> };
+  const load = async (file: string) => await (await fetch(new URL(`figures/${file}`, pageWith({ server })))).json() as File;
+  const whole = await load(`${body}.json`);
+  const part = Object.values(whole.parts ?? {}).find(({ shapes }) => shape in shapes);
+  const { sheets, shapes } = part ? await load(part.file) : whole;
   // Each picture is a list that begins with the number of its file.
   const numbers = [...JSON.stringify(shapes[shape]).matchAll(/\[(\d+)(?:,-?\d+){6}\]/g)].map(([, number]) => Number(number));
   assert.ok(numbers.length > 0, shape);

@@ -182,25 +182,30 @@ test('hair from before does not keep anybody from another colour of the skin', (
 });
 
 test('nobody pays for a style that is the hair they have, by another name', () => {
-  const same = (body: 'man' | 'woman', isSame: boolean): BodyFile => {
+  const same = (body: 'man' | 'woman', isSame: boolean, isLike: boolean): BodyFile => {
     const of = (size: 'fine' | 'half') => {
-      const file = BODY_FILES[body][size] as { shapes: Record<string, object> };
-      const hair = file.shapes['hair']!;
+      const file = BODY_FILES[body][size] as { sheets: object[]; shapes: Record<string, object> };
+      const hair = file.shapes['hair'] as { art: { person: { frames: Record<string, ([number] | null)[][]> } } };
+      const sheets = [...new Set(Object.values(hair.art.person.frames).flat(2).flatMap((frame) => (frame ? [frame[0]] : [])))];
+      // A file can say so without the numbers. With other sheets it is something else.
+      if (isLike) return { ...file, shapes: { ...file.shapes, hair_long: { ...hair, art: { person: { like: 'hair', sheets: Object.fromEntries(sheets.map((sheet, at) => [sheet, isSame ? sheet : sheets[(at + 1) % sheets.length]])) } } } } };
       // Under a hat both have a picture of their own name.
       return { ...file, shapes: { ...file.shapes, hair: { ...hair, instead: 'hair_low' }, hair_low: hair, hair_long_low: hair, hair_long: { ...hair, instead: 'hair_long_low', ...(!isSame && { areas: ['fur'] }) } } };
     };
     return { fine: of('fine'), half: of('half') };
   };
-  const pictures: FigureFiles = { ...FILES, bodies: bodiesOf({ man: same('man', true), woman: same('woman', false) }), choices: readChoices(CHOICES_FILE, ['man', 'woman']) };
-  const { looks, one, who } = choosing({ pictures });
-  assert.deepEqual([one('Hair style').now?.name, one('Hair style').isChosen], ['Long', false], 'the window says so');
-  looks.pick(4, 1);
-  assert.deepEqual([looks.pairs, looks.isDifferent], [[4, 1], false]);
-  looks.pick(4, 0);
-  assert.equal(looks.isDifferent, true);
-  looks.pick(4, 1);
-  who.value = { name: 'Mira', animation: 'human_female' };
-  assert.equal(looks.isDifferent, true, 'the other body has other hair');
+  for (const isLike of [false, true]) {
+    const pictures: FigureFiles = { ...FILES, bodies: bodiesOf({ man: same('man', true, isLike), woman: same('woman', false, isLike) }), choices: readChoices(CHOICES_FILE, ['man', 'woman']) };
+    const { looks, one, who } = choosing({ pictures });
+    assert.deepEqual([one('Hair style').now?.name, one('Hair style').isChosen], ['Long', false], 'the window says so');
+    looks.pick(4, 1);
+    assert.deepEqual([looks.pairs, looks.isDifferent], [[4, 1], false]);
+    looks.pick(4, 0);
+    assert.equal(looks.isDifferent, true);
+    looks.pick(4, 1);
+    who.value = { name: 'Mira', animation: 'human_female' };
+    assert.equal(looks.isDifferent, true, 'the other body has other hair');
+  }
 });
 
 /** Long hair with everything over it, and shaved hair without tips. A man's own hair is the long one. */
@@ -315,4 +320,10 @@ test('nobody pays for streaks or tips in the colour of the hair, but shadows sho
   const under = woman(3, 2, 4, 1, 6, 1).looks;
   under.pick(5, 2);
   assert.equal(under.isDifferent, false, 'what lies over them does not make them show');
+});
+
+test('a body whose files say nothing of shapes has no hair to choose but none, and that is all', () => {
+  const pictures: FigureFiles = { ...FILES, bodies: bodiesOf({ man: { fine: {}, half: {} }, woman: { fine: {}, half: {} } }), choices: readChoices(CHOICES_FILE, ['man', 'woman']) };
+  const { looks } = choosing({ pictures });
+  assert.equal(looks.choices.some(({ values }) => values.some(({ name }) => name === 'Long')), false);
 });

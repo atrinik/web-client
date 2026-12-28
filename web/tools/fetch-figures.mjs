@@ -2,41 +2,43 @@
 // deployed and for development, and adds their credits to those of the art.
 //
 //   npm run fetch-figures [-- path/to/the/release.tar.gz]
+//
+// With a path the files of the release before are left out.
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readBuilds } from '../src/assets/builds.ts';
 import { readChoices } from '../src/assets/choices.ts';
 import { readLooks } from '../src/assets/looks.ts';
 import { credit } from './credits.mjs';
+import { bodiesIn, copyFigures } from './figure-files.mjs';
 import { archiveOf } from './release.mjs';
 
-const VERSION = '1.82.0';
-const SHA256 = 'c04d3bb93f12596fd846a3b22bf05944fd666a7d59b0be1fca410a6053684151';
+/** The release to show. When you raise it, move the one that was here down to `BEFORE`. */
+const RELEASE = { version: '1.82.0', sha256: 'c04d3bb93f12596fd846a3b22bf05944fd666a7d59b0be1fca410a6053684151' };
+/** The one that the site showed before. Pages that are still open ask for its files, and a deployment takes away what it does not have. */
+const BEFORE = { version: '1.81.0', sha256: '264ae4a96fc4de5864a87302b58d7f7a50f7f6b73f1fe17fec42fe6acb1ac94f' };
 const art = join(import.meta.dirname, '../public/art');
 const out = join(import.meta.dirname, '../public/figures');
 
+/** The folder with the files of a release. */
+async function unpacked({ version, sha256 }, folder, given) {
+  mkdirSync(folder);
+  const archive = await archiveOf(`https://github.com/atrinik/content/releases/download/v${version}/atrinik-content-${version}-figures.tar.gz`, sha256, folder, given);
+  execFileSync('tar', ['-xzf', archive], { cwd: folder });
+  return join(folder, 'figures');
+}
+
 const directory = mkdtempSync(join(tmpdir(), 'atrinik-figures-'));
 try {
-  const archive = await archiveOf(`https://github.com/atrinik/content/releases/download/v${VERSION}/atrinik-content-${VERSION}-figures.tar.gz`, SHA256, directory, process.argv[2]);
-  execFileSync('tar', ['-xzf', archive], { cwd: directory });
-  const from = join(directory, 'figures');
+  const given = process.argv[2];
+  const [from, before] = await Promise.all([unpacked(RELEASE, join(directory, 'now'), given), given ? undefined : unpacked(BEFORE, join(directory, 'before'))]);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  const bodies = readdirSync(from, { withFileTypes: true }).filter((each) => each.isDirectory()).map(({ name }) => name);
-  for (const body of bodies) for (const size of ['', '.half', '.sit', '.sit.half']) {
-    const figure = JSON.parse(readFileSync(join(from, body, `${body}${size}.figure.json`), 'utf8'));
-    // A picture is named by its content, so that browsers may keep it for good.
-    const named = (file) => {
-      const name = `${createHash('sha256').update(readFileSync(join(from, body, file))).digest('hex').slice(0, 16)}.png`;
-      cpSync(join(from, body, file), join(out, name));
-      return name;
-    };
-    for (const sheet of figure.sheets) for (const part of ['color', 'guide', 'relief']) if (sheet[part] !== undefined) sheet[part] = named(sheet[part]);
-    writeFileSync(join(out, `${body}${size}.json`), JSON.stringify(figure));
-  }
+  copyFigures(from, out);
+  if (before) copyFigures(before, out, { older: true });
+  const bodies = bodiesIn(from);
   for (const list of ['outfits.json', 'bodies.json', 'looks.json', 'choices.json']) cpSync(join(from, list), join(out, list));
   // The page would show nobody at all, nobody's gear, or nobody's chosen look, with a list that it cannot read.
   const builds = readBuilds(JSON.parse(readFileSync(join(out, 'bodies.json'), 'utf8')));
@@ -44,8 +46,10 @@ try {
   readLooks(JSON.parse(readFileSync(join(out, 'looks.json'), 'utf8')));
   readChoices(JSON.parse(readFileSync(join(out, 'choices.json'), 'utf8')), bodies);
 
-  const texts = ['COPYING', 'credits.md'].map((file) => `==== figures/${file} ====\n\n${readFileSync(join(from, file), 'utf8').trim()}\n`).join('\n');
-  credit(join(art, 'credits.txt'), 'The pictures of people', `Credits and licences, from content release ${VERSION}\nhttps://github.com/atrinik/content\n\n${texts}`);
+  const textsOf = (folder) => ['COPYING', 'credits.md'].map((file) => `==== figures/${file} ====\n\n${readFileSync(join(folder, file), 'utf8').trim()}\n`).join('\n');
+  const told = (title, { version }, folder) => credit(join(art, 'credits.txt'), title, `Credits and licences, from content release ${version}\nhttps://github.com/atrinik/content\n\n${textsOf(folder)}`);
+  told('The pictures of people', RELEASE, from);
+  if (before && textsOf(before) !== textsOf(from)) told('Older pictures of people', BEFORE, before);
 } finally {
   rmSync(directory, { recursive: true });
 }

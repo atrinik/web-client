@@ -7,15 +7,43 @@ import { renderers, type Backend } from './renderer.ts';
 
 /** The size of a picture of somebody in a window, where the feet are in it, and what is behind them: neither dark nor bright things get lost on it. */
 const POSE = { width: 80, height: 104, feet: [40, 90], behind: [0.33, 0.36, 0.38, 1] } as const;
-interface Sitter { readonly canvas: HTMLCanvasElement; readonly model: Model; readonly facing: number; /** Hears what they really look like, which may lack a picture. */ readonly seen?: ((look: Look) => void) | undefined; dressed?: Worn; version?: number; /** What could be shown when it was drawn. */ drawn?: number }
+interface Sitter {
+  readonly canvas: HTMLCanvasElement;
+  readonly model: Model;
+  readonly facing: number;
+  /** Hears what they really look like, which may lack a picture. */
+  readonly seen?: ((look: Look) => void) | undefined;
+  dressed?: Worn;
+  version?: number;
+  /** What could be shown when it was drawn. */
+  drawn?: number;
+  /** What could be shown when drawing them failed. */
+  broken?: number;
+  /** The picture on the canvas. */
+  painted?: object;
+  check?: Check | undefined;
+}
+/** Whether somebody can always look as they do now. */
+interface Check {
+  /** What of their look cannot be loaded, once that is known, and when it was. */
+  lacking?: { readonly shapes: ReadonlySet<string>; readonly at: number };
+  /** How often their picture was asked for since then. */
+  asks: number;
+  isTold: boolean;
+}
+
+/** How long to wait before what is missing is asked for again. The library takes five seconds for that. */
+const AGAIN_MS = 5100;
+/** So many frames somebody waits for the last word about their picture while others wait for theirs, which may be for ever if there is no room. */
+const MOST_ASKS = 120;
 
 /** Whoever is to be drawn in a window, until that is done. */
 export class Poses {
   readonly #sitters = new Set<Sitter>();
 
   get size(): number { return this.#sitters.size; }
-  /** Everybody shows what there is for now. */
-  isDone({ version }: Figures): boolean { return [...this.#sitters].every(({ drawn }) => drawn === version); }
+  /** Everybody shows what there is for now, and has heard so. */
+  isDone({ version }: Figures): boolean { return [...this.#sitters].every(({ drawn, check }) => drawn === version && (!check?.lacking || check.isTold)); }
 
   /** Draws somebody on a canvas, once their pictures are there. Returns what gives it up. */
   add(canvas: HTMLCanvasElement, model: Model, facing: number, seen?: (look: Look) => void): () => void {
@@ -27,15 +55,22 @@ export class Poses {
   /**
    * Draws one of those who wait for it, by way of the canvas of the renderer, which shows something else next. Without one the picture is read back,
    * since WebGPU leaves a canvas empty that is not in the page. The renderer can do nothing else until the promise for that is settled.
+   * Call it once after each `work` of the figures: everybody's picture is asked for each time, since another one may come for the same look.
    */
   draw(renderer: TilewrightRenderer, figures: Figures, from?: HTMLCanvasElement): Promise<void> | undefined {
     if (renderer.width < POSE.width || renderer.height < POSE.height) return undefined;
+    let isTaken = false;
+    let reading: Promise<void> | undefined;
     for (const sitter of this.#sitters) {
-      if (sitter.drawn === figures.version) continue;
       const { canvas, model: { body, name, gear, shoots }, facing } = sitter;
+      if (sitter.broken === figures.version) continue;
+      let texture: object | undefined;
       try {
         // Other things can be shown than before.
-        if (!sitter.dressed || sitter.version !== figures.version) [sitter.dressed, sitter.version] = [figures.wear('fine', figures.dressed('fine', figures.look(body, name, gear.chosen), gear, shoots)), figures.version];
+        if (!sitter.dressed || sitter.version !== figures.version) {
+          [sitter.dressed, sitter.version] = [figures.wear('fine', figures.dressed('fine', figures.look(body, name, gear.chosen), gear, shoots)), figures.version];
+          sitter.check = undefined;
+        }
         // There is none, unless its files come later.
         if (!sitter.dressed.wardrobe.library && sitter.dressed.wardrobe.failed) {
           sitter.drawn = figures.version;
@@ -44,35 +79,68 @@ export class Poses {
         const strip = sitter.dressed.figure.strip('idle', facing);
         // Until its own picture is there.
         if (strip?.facing !== facing) continue;
-        const { look } = sitter.dressed;
-        const { texture, frame, pivot } = strip.animation.frames[0]!;
+        texture = strip.texture;
+        if (texture === sitter.painted) {
+          sitter.drawn = figures.version;
+          this.#check(sitter, figures, sitter.dressed);
+          continue;
+        }
+        if (isTaken) continue;
+        isTaken = true;
+        const { frame, pivot } = strip.animation.frames[0]!;
         const [x, y] = [POSE.feet[0] - Math.round(pivot![0]), POSE.feet[1] - Math.round(pivot![1])];
-        renderer.submit(renderer.scene({ clearColor: POSE.behind }).sprite({ id: 1, texture, frame: frame!, x, y, width: frame!.width, height: frame!.height, sampling: 'nearest' }));
+        renderer.submit(renderer.scene({ clearColor: POSE.behind }).sprite({ id: 1, texture: strip.texture, frame: frame!, x, y, width: frame!.width, height: frame!.height, sampling: 'nearest' }));
         const paint = (put: (context: CanvasRenderingContext2D) => void) => {
           [canvas.width, canvas.height] = [POSE.width, POSE.height];
           put(canvas.getContext('2d')!);
-          sitter.seen?.(look);
         };
-        if (!from) {
-          sitter.drawn = figures.version;
-          return renderer.readFrame().then(({ rgba, width, height }) => {
+        if (from) {
+          // The browser may leave a picture out, and then there is nothing to copy.
+          if (!renderer.render()) continue;
+          paint((context) => context.drawImage(from, 0, 0, POSE.width, POSE.height, 0, 0, POSE.width, POSE.height));
+        } else {
+          reading = renderer.readFrame().then(({ rgba, width, height }) => {
             // Somebody else may be asked for by now, on the same canvas.
             if (this.#sitters.has(sitter)) paint((context) => context.putImageData(new ImageData(new Uint8ClampedArray(rgba), width, height), 0, 0));
           });
         }
-        // The browser may leave a picture out, and then there is nothing to copy.
-        if (!renderer.render()) return undefined;
-        paint((context) => context.drawImage(from, 0, 0, POSE.width, POSE.height, 0, 0, POSE.width, POSE.height));
       } catch (error) {
         // Without a game there is nothing else to draw, and it is over.
         if (!from) throw error;
         // The game goes on without it.
         console.warn('no picture for a window:', error);
+        sitter.broken = figures.version;
       }
       sitter.drawn = figures.version;
-      return undefined;
+      if (texture) sitter.painted = texture;
     }
-    return undefined;
+    return reading;
+  }
+
+  /**
+   * Tells somebody whose picture is on the canvas what they look like, once it is known whether they can always look so: the picture shows them
+   * standing, and says nothing of what they fight in. It may also be one from before something could be loaded, until the library has made another.
+   */
+  #check(sitter: Sitter, figures: Figures, { look }: Worn): void {
+    if (!sitter.seen) return;
+    if (!sitter.check) {
+      const check: Check = { asks: 0, isTold: false };
+      sitter.check = check;
+      void figures.lacking('fine', look).then((shapes) => { if (shapes) check.lacking = { shapes, at: performance.now() }; });
+      return;
+    }
+    const { check } = sitter;
+    if (!check.lacking) return;
+    const { shapes, at } = check.lacking;
+    check.asks += 1;
+    if (check.isTold) {
+      if (shapes.size > 0 && performance.now() - at > AGAIN_MS) sitter.check = undefined;
+      return;
+    }
+    // The first time asks for another picture if this one lacks something, and `work` was called before the second.
+    if (shapes.size === 0 && (check.asks < 2 || (figures.isWaiting('fine', look) && check.asks < MOST_ASKS))) return;
+    check.isTold = true;
+    sitter.seen({ ...look, parts: (look.parts ?? []).filter(({ shape }) => !shapes.has(shape)) });
   }
 }
 

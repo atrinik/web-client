@@ -1,5 +1,8 @@
 import { signal } from '@preact/signals';
 
+/** Whether a file was missing on the site that this page knows of. An older page may ask for some that a deployment took away. */
+export const gone = signal(false);
+
 const EVERY_MS = 10 * 60_000;
 /** Asked for by a problem, it may be sooner, but not for each of several in a row. */
 const PAUSE_MS = 5000;
@@ -31,6 +34,9 @@ export class Version {
     this.#load = load;
     this.#now = now;
   }
+
+  /** Something is missing on the site, so it has another version, even if that names the same scripts. */
+  expire(): void { if (this.#own.length > 0) this.outdated.value = true; }
 
   /** Asks the site, unless it was asked a moment ago. */
   async check(least = PAUSE_MS): Promise<void> {
