@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { TilewrightError, type World, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
-import { BODIES_FILE, bodiesOf, BODY_FILES, BUILDS, CHOICES_FILE, COLOURS, DWARVES, fakeFigures, FEET_AT, FILES, likeMen, LOOKS_FILE, OLD_AND_NEW, OLDER, OUTFITS, SITTING, SPLIT, splitBoth, WIDTH, WOMAN_SITS } from './fake-figures.ts';
+import { BODIES_FILE, bodiesOf, BODY_FILES, BUILDS, CHOICES_FILE, COLOURS, DWARVES, fakeFigures, FEET_AT, FILES, likeMen, LOOKS_FILE, NAMED_OUTFITS, OLD_AND_NEW, OLDER, OUTFITS, PEOPLE_FILE, SITTING, SPLIT, splitBoth, WIDTH, WOMAN_SITS, YOUNG, YOUNG_BODIES_FILE } from './fake-figures.ts';
 import { FakeWorld, type Any } from './fake-world.ts';
 import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
 import { readChoices } from '../src/assets/choices.ts';
@@ -22,7 +22,7 @@ import { Mason } from '../src/world/walls.ts';
 import type { At, Magic } from '../src/world/magic/magic.ts';
 import { Stage } from '../src/world/magic/stage.ts';
 
-const NAMES = ['', 'human_male', 'human_female', 'half_elf_male', 'half_elf_female', 'dwarf_male', 'dwarf_female', 'thelra_male', 'thelra_female', 'guard', 'constructor'];
+const NAMES = ['', 'human_male', 'human_female', 'half_elf_male', 'half_elf_female', 'dwarf_male', 'dwarf_female', 'thelra_male', 'thelra_female', 'guard', 'constructor', 'childm2', 'childf1', 'teen_helena'];
 /** Every animation has one face for all: a hundred more than its number. */
 const ANIMATIONS: AnimationEntry[] = NAMES.map((name, at) => ({ name, facings: 25, faces: Array.from({ length: 25 }, () => 100 + at) }));
 const [LIVING, EFFECT] = [5, 6];
@@ -121,7 +121,7 @@ test('humans and half-elves are new people, and all others keep their pictures',
   const { show, settle, people, faces } = start();
   show(place(Object.fromEntries(NAMES.slice(1).map((name, at) => [`${at - 5},2`, somebody(name, { target: { id: at + 1, friend: true } })]))));
   await settle();
-  assert.deepEqual(people().map(isNew), [true, true, true, true, false, false, false, false, false, false]);
+  assert.deepEqual(people().map(isNew), [true, true, true, true, ...NAMES.slice(5).map(() => false)]);
   assert.deepEqual([101, 102, 103, 104].filter((face) => faces.has(face)), [], 'and nobody loads the old ones for nothing');
   assert.deepEqual(new Set(people().slice(0, 4).map(({ animation }) => Math.floor(animation.frames[0].texture.id / 1_000_000))), new Set([1, 2]), 'men and women');
 });
@@ -246,10 +246,10 @@ function deed({ people, composed }: Pick<ReturnType<typeof start>, 'people' | 'c
 }
 
 /** Somebody of the new server, moved from frame to frame. Tells which pictures of steps showed: how many their round has, and which one it was. */
-async function walks(files = FILES) {
+async function walks(files = FILES, animation = 'human_female') {
   const scene = start(undefined, files);
   scene.show(place());
-  const walker = somebody('human_female', { flags: MOVES });
+  const walker = somebody(animation, { flags: MOVES });
   await scene.settle([other(1, walker, 0, 2)]);
   let x = 0;
   /** At so many tiles a second for so many frames of 10 ms. With `every` they get on only in each second or third of them. */
@@ -715,12 +715,12 @@ test('the lists come first, and the files of a body once somebody has it', async
   });
   const { sitting, bodies, base, outfits, looks, choices } = (await figureFiles('https://play.test/x?y'))!;
   assert.deepEqual([bodies.names, base, outfits, looks, choices], [['man', 'woman'], 'https://play.test/figures/', OUTFITS, FILES.looks, undefined]);
-  assert.deepEqual(asked.map((url) => url.split('/').at(-1)).sort(), ['bodies.json', 'choices.json', 'looks.json', 'outfits.json'], 'those of bodies come when somebody has them');
+  assert.deepEqual(asked.map((url) => url.split('/').at(-1)).sort(), ['bodies.json', 'choices.json', 'looks.json', 'outfits.json', 'people.json'], 'those of bodies come when somebody has them');
   assert.deepEqual([bodies.get('man'), bodies.get('man'), bodies.get('__proto__')], [undefined, undefined, undefined]);
   await pause();
   // Never `deepEqual` for whole files: to tell how two of them differ takes all memory.
   assert.ok(isDeepStrictEqual(bodies.get('man'), BODY_FILES.man), 'the files as they are');
-  assert.deepEqual(asked.slice(4).map((url) => url.split('/').at(-1)), ['man.json', 'man.half.json'], 'each once, and nothing of the other body');
+  assert.deepEqual(asked.slice(5).map((url) => url.split('/').at(-1)), ['man.json', 'man.half.json'], 'each once, and nothing of the other body');
   await assert.rejects(sitting!('fine', 'man'), /no man\.sit/);
   answers['woman.sit.half'] = { small: true };
   assert.deepEqual(await sitting!('half', 'woman'), { small: true });
@@ -742,6 +742,12 @@ test('the lists come first, and the files of a body once somebody has it', async
     answers['looks'] = looks;
     const files = (await figureFiles('https://play.test/'))!;
     assert.deepEqual([files.looks, files.outfits.version], [undefined, 1], 'without the list of items there are people all the same');
+  }
+  [answers['outfits'], answers['bodies']] = [NAMED_OUTFITS, YOUNG_BODIES_FILE];
+  for (const [people, names, count] of [[PEOPLE_FILE, ['man', 'woman', 'child', 'teen'], 3], [{ ...PEOPLE_FILE, version: 2 }, ['man', 'woman'], 0], [undefined, ['man', 'woman'], 0]] as const) {
+    answers['people'] = people;
+    const files = (await figureFiles('https://play.test/'))!;
+    assert.deepEqual([files.bodies.names, files.fixed!.size], [names, count], 'a bad list of children takes the pictures of nobody else');
   }
 });
 
@@ -2011,4 +2017,111 @@ test('a part that is something else counts as one that cannot be loaded', async 
   for (let i = 0; i < 40; i += 1) { figures.wear('fine', styled()).figure.strip('idle', 4); figures.work('fine'); await pause(); }
   assert.deepEqual([asked > 1, styled().parts![0]!.shape], [true, 'hair']);
   figures.destroy();
+});
+
+/** The colours of what is shown, with those of the skin and the hair. */
+const coloursOf = ({ people, composed }: ReturnType<typeof start>, column: number): readonly number[] => {
+  const { texture } = people().find(({ tile }) => tile[0] === column)!['animation'].frames[0];
+  return composed.find(({ id }) => id === texture.id)!.layers.flatMap(({ dyes }) => (dyes ?? []).flatMap((dye) => (dye ? [dye.color] : [])));
+};
+const KIDS = () => [other(1, somebody('childm2', { name: 'Roy' })), other(2, somebody('childf1', { name: 'Maria' }), 3, 3), other(3, somebody('teen_helena', { name: 'Helena' }), 4, 4)];
+
+test('children and teens always look the same, whatever they are called, wear or have chosen, near and far', async () => {
+  const scene = start(undefined, YOUNG);
+  scene.show(place());
+  await scene.settle(KIDS());
+  const looks = () => [2, 3, 4].map((column) => coloursOf(scene, column));
+  const known = [[2, 257, 258, 259, 21], [6, 260, 261, 262, 61], [6, 263, 264, 265, 62]];
+  assert.deepEqual([looks(), scene.people().map(isNew), scene.figures.opened], [known, [true, true, true], true]);
+  const others = [other(1, somebody('childm2', { name: 'Somebody else', gear: { ...gearOf(PLATE), chosen: { people: 1, pairs: [2, 1] } } })), ...KIDS().slice(1)];
+  await scene.settle(others);
+  assert.deepEqual(looks(), known);
+  await scene.settle(others, { zoom: 1 });
+  assert.deepEqual(looks(), known);
+});
+
+test('children wait for their hair before the game begins, and show without it if it cannot be loaded', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  const scene = start(undefined, YOUNG);
+  scene.rules.waits = (name) => name.includes('hair');
+  scene.show(place({ '0,0': somebody('childm2') }));
+  const go = async () => { for (let i = 0; i < 30; i += 1) { scene.frame(); await pause(); } };
+  await go();
+  assert.equal(scene.figures.opened, false);
+  [scene.rules.waits, scene.rules.fails] = [() => false, (name) => name.includes('hair')];
+  await go();
+  assert.deepEqual([scene.figures.opened, scene.people().map(isNew), coloursOf(scene, 0)], [true, [true], [2, 257, 258, 259]]);
+});
+
+test('without their files children and teens show the old picture', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  const scene = start(undefined, { ...YOUNG, bodies: new Bodies(['child', 'teen'], () => Promise.reject(new Error('not in this test'))) });
+  scene.show(place());
+  for (let i = 0; i < 40; i += 1) { scene.frame(KIDS()); await pause(); }
+  assert.deepEqual(scene.people().map(isOld), [true, true, true]);
+});
+
+test('a child that is said to strike just stands there, since it has no pictures of that', async () => {
+  const scene = start(undefined, YOUNG);
+  scene.show(place());
+  await scene.settle(KIDS());
+  const striking = [other(1, somebody('childm2', { name: 'Roy', flags: STRIKES }))];
+  for (let i = 0; i < 10; i += 1) { scene.frame(striking); await pause(); }
+  assert.deepEqual(scene.people().filter(({ tile }) => tile[0] === 2).map(isNew), [true]);
+});
+
+test('children take shorter steps, and run at a lower pace', async () => {
+  const { go } = await walks(YOUNG, 'childm2');
+  const slow = await go(0.5, 160);
+  assert.ok(slow.length >= 16 && slow.length <= 17, `two rounds of eight pictures on 0.8 tiles, not ${slow.length}`);
+  assert.deepEqual(kinds(await go(1.4, 150)), ['walk']);
+  assert.deepEqual(kinds(await go(2, 100)), ['walk', 'run']);
+  const quick = await go(2.5, 136);
+  assert.ok(quick.length >= 24 && quick.length <= 25, `two rounds of twelve pictures on 3.4 tiles, not ${quick.length}`);
+  assert.deepEqual(kinds(await go(0.6, 100)), ['run', 'walk']);
+});
+
+test('a child sits down in its only way, and stays so for as long as it sits', async () => {
+  const scene = start(undefined, YOUNG);
+  const roy = [KIDS()[0]!];
+  scene.show(place());
+  await scene.settle(roy);
+  for (const ticks of [40, 900, 5000, 60_000]) {
+    scene.own.seats = new Map([[1, sitting(ticks, 'Roy')]]);
+    await scene.settle(roy);
+    const [shown] = scene.people();
+    assert.ok(libraryOf(shown!) > 4 * 2, `library ${libraryOf(shown!)}`);
+    assert.deepEqual(coloursOf(scene, 2), [2, 257, 258, 259, 21]);
+  }
+  scene.own.seats = undefined;
+  for (let i = 0; i < 20; i += 1) { scene.frame(roy, { passed: 50 }); await pause(); }
+  assert.ok(libraryOf(scene.people()[0]!) <= 4 * 2);
+});
+
+test('an adult who becomes a child in the middle of a blow does not end the game', async () => {
+  for (const flags of [STRIKES, 0]) {
+    const scene = start(undefined, YOUNG);
+    const as = (animation: string, flags: number) => [other(1, somebody(animation, { name: 'Roy', flags })), other(2, somebody('childf1', { name: 'Maria' }), 3, 3)];
+    scene.show(place());
+    await scene.settle(as('human_female', 0));
+    for (let i = 0; i < 6; i += 1) { scene.frame(as('human_female', STRIKES)); await pause(); }
+    for (let i = 0; i < 60; i += 1) { scene.frame(as('childm2', flags)); await pause(); }
+    assert.deepEqual(coloursOf(scene, 2), [2, 257, 258, 259, 21]);
+  }
+});
+
+for (const wrong of ['childm2', 'childf1'] as const) test(`a child with a body that the files do not have shows the old picture, on the feet and sitting, and the others are not harmed: ${wrong}`, async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  const fixed = new Map(YOUNG.fixed);
+  const { look } = fixed.get(wrong)!;
+  fixed.set(wrong, { look: { ...look, variant: 'child_gown' } });
+  const scene = start(undefined, { ...YOUNG, fixed });
+  scene.show(place());
+  const [bad, good] = wrong === 'childm2' ? [2, 3] : [3, 2];
+  const shows = (column: number, is: (object: Any) => boolean) => is(scene.people().find(({ tile }) => tile[0] === column)!);
+  for (const seats of [undefined, new Map([[1, sitting(40)], [2, sitting(40)]])]) {
+    scene.own.seats = seats;
+    for (let i = 0; i < 60; i += 1) { scene.frame(KIDS(), { passed: 100 }); await pause(); }
+    assert.deepEqual([shows(bad, isOld), shows(good, isNew)], [true, true]);
+  }
 });
