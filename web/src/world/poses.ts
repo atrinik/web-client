@@ -45,6 +45,8 @@ export function poseAt(sits: Sits, { name, began, seated, tick }: Posture, have:
     const then = course.since + WAIT + (draw(2 * course.change - 1) % (MORE + 1));
     if (then > now) break;
     const ways = next[course.is]!;
+    // There is no other way to sit.
+    if (ways.length === 0) break;
     [course.from, course.is, course.since] = [course.is, ways[draw(2 * course.change) % ways.length]!, then];
   }
   const { is, from, since } = course;

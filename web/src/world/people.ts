@@ -143,10 +143,13 @@ export class People {
     this.#animations = animations;
   }
 
+  /** What somebody is called in the lists of pictures. */
+  #kind({ layer, animated, face }: MapObject): string | undefined { return layer % 7 === LayerKind.LIVING && animated ? this.#animations[face]?.name : undefined; }
+
   /** The body of whoever is one of the new people. All others keep their pictures. */
-  #body({ layer, animated, face, gear }: MapObject): Body | undefined {
-    const name = layer % 7 === LayerKind.LIVING && animated ? this.#animations[face]?.name : undefined;
-    return name === undefined ? undefined : this.#figures.body(name, gear?.chosen);
+  #body(object: MapObject): Body | undefined {
+    const kind = this.#kind(object);
+    return kind === undefined ? undefined : this.#figures.body(kind, object.gear?.chosen);
   }
 
   /** What stands in for the picture of an object while its size is worked out; nothing if it is none of the new people. */
@@ -163,9 +166,12 @@ export class People {
       return input;
     }
     const name = (object.name ?? '').replace(MARKS, '');
-    const plain = this.#figures.look(body, name, object.gear?.chosen);
+    // Neither gear nor choices show on whoever always looks the same.
+    const fixed = this.#figures.fixed(this.#kind(object)!);
+    const gear = fixed ? undefined : object.gear;
+    const plain = fixed ?? this.#figures.look(body, name, gear?.chosen);
     const direction = object.animated!.direction;
-    const now = { name, facing: direction > 1 ? Math.min(8, direction - 1) : VIEWER, strikes: (object.animated!.flags & Flag.ATTACKING) !== 0, isOwn, zoom: input.scale ?? [1, 1], old, gear: object.gear, shoots: object.shoots ?? false };
+    const now = { name, facing: direction > 1 ? Math.min(8, direction - 1) : VIEWER, strikes: (object.animated!.flags & Flag.ATTACKING) !== 0, isOwn, zoom: input.scale ?? [1, 1], old, gear, shoots: object.shoots ?? false };
     const { texture: _, frame: __, pivot: ___, ...rest } = input;
     let person = this.#all.get(input.id);
     if (!person) {
@@ -306,9 +312,10 @@ export class People {
       // The picture that shows says how far a step goes. In both gaits the same foot is in front at the same moment, so one goes over into the other.
       const runs = typeof person.shows === 'object' && person.shows.action === 'run';
       const { stride, round } = GAITS[runs ? 'run' : 'walk'];
+      const share = this.#figures.step(person.look.body);
       // Each frame adds its share of a round as long as it is now, so the feet go on from where they are when the pace changes.
-      const length = runs ? Math.min(stride, Math.max(GAITS.walk.stride, (person.pace * LONGEST_MS) / 1000)) : stride;
-      person.step = (person.step + Math.min(person.way / length, passed / round)) % 1;
+      const length = runs ? Math.min(stride, Math.max(GAITS.walk.stride, (person.pace / share * LONGEST_MS) / 1000)) : stride;
+      person.step = (person.step + Math.min(person.way / (length * share), passed / round)) % 1;
       person.way = 0;
       // Without the files of the body nothing is known of what is worn either.
       if (!person.worn.wardrobe.library && !person.before) {
@@ -425,7 +432,7 @@ export class People {
     if (!before) {
       // Better in plain clothes, and with the hair of the body, than not at all. The old picture stays until the right one is there.
       if (isThere || person.shows === 'old' || person.waited < PLAIN_MS) return;
-      const bare = this.#figures.bare(plain.body, person.name, person.gear?.chosen);
+      const bare = plain.variant === undefined ? this.#figures.bare(plain.body, person.name, person.gear?.chosen) : plain;
       if (look !== bare) Object.assign(person, { before: this.#figures.wear(size, bare), changing: 0 });
       return;
     }
@@ -474,12 +481,13 @@ export class People {
       person.come += person.way;
     } else if (person.stood >= STOP_MS) [person.pace, person.come] = [0, 0];
     person.jumps = false;
-    person.runs = person.come > SET_OUT && person.pace > (person.runs ? WALKS : RUNS);
+    // Whoever takes shorter steps runs at a lower pace, too.
+    person.runs = person.come > SET_OUT && person.pace > (person.runs ? WALKS : RUNS) * this.#figures.step(person.look.body);
   }
 
   #strip(person: Person, clock: number, passed: number): FigureStrip | undefined {
     // A blow that has begun is finished. Whoever is fast walks until the pictures to run are there: the last one may face another way.
-    const action = person.strikes || clock < person.until ? 'strike' : person.stood >= STOP_MS ? 'idle' : person.runs && (person.before ?? person.worn).wardrobe.ran ? 'run' : 'walk';
+    const action = (person.strikes || clock < person.until) && (person.before ?? person.worn).wardrobe.fights ? 'strike' : person.stood >= STOP_MS ? 'idle' : person.runs && (person.before ?? person.worn).wardrobe.ran ? 'run' : 'walk';
     const strip = person.tries.length === 0 ? person.worn.figure.strip(action, person.facing) : undefined;
     if (strip && person.before) Object.assign(person, { before: undefined, spare: undefined });
     return this.#meanwhile(person, strip ?? person.before?.figure.strip(action, person.facing), action, passed);

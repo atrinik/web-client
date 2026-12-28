@@ -534,7 +534,7 @@ export class Figures {
    * whose pictures cannot be loaded for now counts as not worn.
    */
   dressed(size: Size, plain: Look, gear: Gear, shoots: boolean): Look {
-    const places = this.#looks && plain.variant === undefined ? this.#of(plain.body)?.[size].places : undefined;
+    const places = this.#looks && this.#of(plain.body)?.[size].places;
     if (!this.#looks || !places) return plain;
     const pieces = piecesOf(this.#looks, plain.body, gear, (shape) => (this.#isLost(size, plain.body, shape) ? undefined : places.get(shape)), shoots);
     if (pieces.length === 0) return plain;
@@ -692,10 +692,11 @@ export class Figures {
       if (!wardrobe.first || wardrobe.complete || (dressing && this.opened && wardrobe.stands)) continue;
       // First what everybody needs, and then what the first run and the first strike would have to wait for.
       const { stands, runs, ran, fights } = wardrobe;
-      const strip = wardrobe.first.strip(!this.opened || !stands ? 'idle' : runs && !ran ? 'run' : fights ? 'strike' : 'idle', 4);
+      const strip = wardrobe.first.strip(!this.opened || !stands ? 'idle' : runs && !ran ? 'run' : 'strike', 4);
       if (strip) [wardrobe.stands, wardrobe.failed] = [true, false];
       wardrobe.ran ||= strip?.action === 'run';
-      wardrobe.complete = fights ? strip?.action === 'strike' : wardrobe.stands && wardrobe.ran === runs && this.opened;
+      // The library refuses what the files do not have.
+      wardrobe.complete = fights ? strip?.action === 'strike' : wardrobe.stands && wardrobe.ran === runs;
     }
     this.opened ||= all.length > 0 && all.every(({ stands, failed }) => stands || failed);
   }
