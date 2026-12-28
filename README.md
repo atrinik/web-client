@@ -69,13 +69,13 @@ this is remembered on the device.
 **Smooth edges** in the settings draws walls, roofs and other shapes without steps at their edges. It is on at
 first. Where drawing is too slow or fails, the page turns it off until it is opened anew (`web/src/slow.ts` says when).
 
-**Effects** in the settings says how much moves for spells, hits and conditions such as poison: all of it, less, without motion, or
-none, which brings the old pictures of spells back. Where the system asks for less motion, they stand still. Where drawing
+**Effects** in the settings says how much moves for spells, hits and conditions such as poison: all of it, less, or without
+motion. Where the system asks for less motion, they stand still. Where drawing
 stays too slow without smooth edges, there are fewer particles. With all of it, spells also light up what is around them, and
 there is snow and fog where the server says so.
 
 **Rain, snow and fog** has a choice of its own on the new server, where its world has a calendar: as the effects, all, calm (less of it, and no
-flashes) or off. As the effects means all of it with all effects, calm with fewer, and none without motion or with effects off. Where effects have no motion there is none in any case. The time and the date stand
+flashes) or off. As the effects means all of it with all effects, calm with fewer, and none without motion. Where effects have no motion there is none in any case. The time and the date stand
 below the character's name. **Sounds of the weather** are rain, wind and thunder. The browser makes them from noise (`web/src/rumble.ts`), so there are no files.
 
 Where the new server lets weather do something, the page says so. Fog and storms close in where one sees no further, whichever weather is chosen in the settings: whoever is behind that is not told to the page

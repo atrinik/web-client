@@ -1,6 +1,6 @@
 /**
  * Casts spells at creatures on a local Classic server, and checks that effects show instead of the old pictures: what flies, what it does to
- * whom it hits, a condition, and that nothing of them is left when they are off. Needs the same as `play.ts`.
+ * whom it hits, and a condition. Needs the same as `play.ts`.
  *
  *   npm run e2e:effects -- chromium|firefox|webkit [directory for screenshots and the film]
  */
@@ -102,13 +102,6 @@ try {
   await page.waitForFunction(() => (window as unknown as { shown: { looks: Set<string> } }).shown.looks.has('slowed'));
   ok('a condition shows');
 
-  await page.evaluate(() => { window.atrinik.game.effects = 'off'; });
-  await cast('firebolt');
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: `${out}/${name}-off.png` });
-  assert.deepEqual((await seen()).looks.includes('fire-bolt'), false, 'effects are asked for although they are off');
-  assert.equal(await page.evaluate(() => (window as unknown as { count: number }).count), 0);
-  ok('nothing is left of the effects when they are off');
   assert.deepEqual(errors, []);
 } finally {
   await page.close();

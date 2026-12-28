@@ -113,20 +113,13 @@ test('without motion there are no flashes, and with fewer there are fewer', () =
   assert.deepEqual(world.set['setEffectStyle']!.get(''), { amount: 0.4, still: false });
 });
 
-test('turned off, everything goes at once and nothing comes', () => {
-  const { stage, frame, lasts, happens, shown } = start();
-  lasts('asleep');
-  happens('blood');
-  frame(0);
-  assert.equal(shown().length, 2);
-  assert.deepEqual([stage.show('few'), stage.show('off')], [false, true], 'pictures change only with on and off');
-  assert.equal(shown().length, 0);
-  happens('blood');
-  frame(16);
-  assert.equal(shown().length, 0);
-  stage.show('all');
-  frame(32);
-  assert.deepEqual(shown().map(({ effect }) => effect.file), [LOOKS.asleep.file], 'what happened meanwhile is over');
+test('the renderer is told how much shows, whatever is said first', () => {
+  for (const [amount, style] of [['all', { amount: 1, still: false }], ['still', { amount: 1, still: true }]] as const) {
+    const world = new FakeWorld();
+    const stage = new Stage(world as unknown as World, (file) => ({ file }) as never, { told() {}, lasting: () => [], happened: () => [] });
+    stage.show(amount);
+    assert.deepEqual(world.set['setEffectStyle']?.get(''), style);
+  }
 });
 
 test('effects on a level that goes away go with it', () => {

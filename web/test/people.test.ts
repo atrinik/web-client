@@ -1153,7 +1153,7 @@ test('what burns in a hand is where the picture of this moment has the weapon, a
   const asked: At[] = [{ who: '7', on: 'weapon' }, { who: '7', on: 'bow' }];
   const magic: Magic = { told() {}, lasting: () => asked.map((at) => ({ key: 'on' in at ? `${at.on}` : '', look: 'blade-fire', at })), happened: () => [] };
   scene.scene.stage = new Stage(scene.world as unknown as World, (file) => ({ file, lengthMillis: 100, longestLifeMillis: 100 }) as never, magic);
-  scene.scene.enchant('all', 0);
+  scene.scene.enchant('all');
   const person = (more: Partial<MapObject> = {}): Figure => ({ ...wearing(AXE_AND_BOW, more), who: 7 });
   let clock = 0;
   const burning = async (figure: Figure, count = 40) => {

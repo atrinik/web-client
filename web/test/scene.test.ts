@@ -2372,7 +2372,7 @@ test('an effect upstairs starts with the tile it is on', () => {
   const { world, scene, levels, count, go, tiles } = town();
   const magic: Magic = { told() {}, lasting: () => [{ key: 'a', look: 'asleep', at: { level: 1, x: 6, y: 7 } }], happened: () => [] };
   scene.stage = new Stage(world as unknown as World, (file) => ({ file, lengthMillis: 100, longestLifeMillis: 100 }) as never, magic);
-  scene.enchant('all', 0);
+  scene.enchant('all');
   const outside = state(0, 0, levels);
   go(0, outside, 0);
   go(255, outside, 1000);
@@ -2766,16 +2766,13 @@ function enchanted() {
   return { ...all, cast };
 }
 
-test('effects take the place of the pictures of spells, and the pictures come back without them', () => {
+test('effects take the place of the pictures of spells, with motion and without', () => {
   const { scene, show, drawn } = enchanted();
   show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), me]), '1,0': tile([object(FLOOR, 1), object(EFFECT, 30)]), '2,0': tile([object(FLOOR, 1), object(EFFECT, 32)]) } }));
-  assert.deepEqual([drawn(30).length, drawn(32).length], [1, 1]);
-  scene.enchant('all', 0);
-  assert.deepEqual([drawn(30).length, drawn(32).length], [0, 1], 'what has no effect keeps its picture');
-  scene.enchant('still', 0);
-  assert.equal(drawn(30).length, 0);
-  scene.enchant('off', 0);
-  assert.equal(drawn(30).length, 1);
+  for (const amount of ['all', 'few', 'still'] as const) {
+    scene.enchant(amount);
+    assert.deepEqual([drawn(30).length, drawn(32).length], [0, 1], `${amount}: what has no effect keeps its picture`);
+  }
 });
 
 test('a spell that flies between tiles is an effect too, and an arrow or a thing to pick up keeps its picture', () => {
@@ -2785,16 +2782,12 @@ test('a spell that flies between tiles is an effect too, and an arrow or a thing
   let now = 0;
   /** After whatever fades is gone. */
   const seen = () => { for (const passed of [0, 900]) scene.frame(now += passed, undefined, [flying(30, 1), flying(33, 2)]); return [drawn(30).length, drawn(33).length]; };
-  assert.deepEqual(seen(), [3, 1]);
-  scene.enchant('all', now);
   assert.deepEqual(seen(), [1, 1], 'only what lies there is left');
-  scene.enchant('off', now);
-  assert.deepEqual(seen(), [3, 1], 'and it comes back');
 });
 
 test('an effect is where its tile or its creature is drawn, and nowhere if that is not', () => {
   const { scene, show, cast } = enchanted();
-  scene.enchant('all', 0);
+  scene.enchant('all');
   const rat = object(LIVING, 40, { target: { id: 7, friend: false } });
   show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), me]), '2,0': tile([object(FLOOR, 1, { height: 30 }), rat]) } }));
   const [onTile, onRat, ...rest] = cast(2000, { level: 0, x: 2, y: 0, height: 5 }, { who: '7' }, { who: '8' }, { level: 0, x: 9, y: 9 }, { level: 3, x: 2, y: 0 });
@@ -2805,7 +2798,7 @@ test('an effect is where its tile or its creature is drawn, and nowhere if that 
 
 test('another place takes all effects along', () => {
   const { world, scene, show, cast } = enchanted();
-  scene.enchant('all', 0);
+  scene.enchant('all');
   show(state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), me]) } }));
   assert.equal(cast(100, { level: 0, x: 0, y: 0 }).length, 1);
   show({ ...state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), me]) } }), generation: 2 }, 200, true);
@@ -2814,7 +2807,7 @@ test('another place takes all effects along', () => {
 
 test('effects on whoever walks go with the view, and others stay at their exact place', () => {
   const { world, scene, show, cast } = enchanted();
-  scene.enchant('all', 0);
+  scene.enchant('all');
   world.whole = true;
   const at = (x: number) => state(x, 2, { 0: Object.fromEntries([2, 3, 4].map((each) => [`${each},2`, tile([object(FLOOR, 1, { height: 5 }), ...(each === x ? [me] : [])], { height: 5 })])) });
   let beside = 0;
@@ -2834,7 +2827,7 @@ test('effects on whoever walks go with the view, and others stay at their exact 
 
 test('only what lies on the layers of spells loses its picture, and a trap or a thing keeps it', () => {
   const { scene, show, drawn, cast } = enchanted();
-  scene.enchant('all', 0);
+  scene.enchant('all');
   for (const kind of [ITEM, WALL, EFFECT]) {
     show({ ...state(0, 0, { 0: { '0,0': tile([object(FLOOR, 1), me]), '1,0': tile([object(FLOOR, 1), object(kind, 30, kind === EFFECT ? { height: 5000 } : {})]) } }), generation: kind + 2 }, 0, true);
     assert.equal(drawn(30).length, kind === EFFECT ? 0 : 1, `layer ${kind}`);
@@ -2898,7 +2891,7 @@ function outside(tiles: Tiles, roof: Structure) {
   const make = (file: unknown) => ({ file, lengthMillis: 100, longestLifeMillis: 100 }) as never;
   it.scene.stage = new Stage(it.world as unknown as World, make, magic);
   it.scene.weather = new Weather(it.world as unknown as World, make);
-  it.scene.enchant('all', 0);
+  it.scene.enchant('all');
   const at = state(0, 0, { 0: tiles });
   it.cover.apply(roof, at);
   it.show(at);
@@ -2918,9 +2911,9 @@ test('a spell gives light where the player sees the ground, and in the fog it do
     dark.frame(0);
     assert.equal(dark.lights(), 0);
   }
-  for (const amount of ['few', 'still', 'off'] as const) {
+  for (const amount of ['few', 'still'] as const) {
     const less = outside(meadow(), over(0));
-    less.scene.enchant(amount, 0);
+    less.scene.enchant(amount);
     less.frame(0, 'snow_light');
     assert.deepEqual([less.lights(), less.snow()], [0, 0], amount);
   }
@@ -2930,7 +2923,7 @@ test('snow falls under the open sky, fog lies where the server says, and both go
   const open = outside(meadow(), over(0));
   open.frame(0, 'snow_light');
   assert.ok(open.snow() > 0);
-  open.scene.enchant('few', 20);
+  open.scene.enchant('few');
   open.frame(20, 'snow_light');
   assert.ok([...open.world.effects.values()].filter(({ rank }) => rank === 6).every(({ end }) => end === 20), 'it stops softly');
   const past = outside(Object.fromEntries(Object.keys(meadow()).map((key) => [key, tile([object(FLOOR, 1)], { fog: true })])), over(0));
