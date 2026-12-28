@@ -1,7 +1,7 @@
 import { STEP_MS } from './walk.ts';
 
-/** How long whoever lets go of an arrow, throws something or casts a spell stands from then on, as the server has it. */
-const LETS_GO_MS = 6 * STEP_MS;
+/** How long whoever lets go of an arrow or throws something stands from then on, and whoever casts a spell, as the server has it. */
+const [LETS_GO_MS, CASTS_MS] = [6 * STEP_MS, 12 * STEP_MS];
 /** The character stops so much sooner than it has to, and waits so much longer than usual for the word of the server that it began. */
 const [SPARE_MS, ANSWER_MS] = [2 * STEP_MS, 500];
 
@@ -32,10 +32,10 @@ export class Standstill {
     // Something that is not drawn is in the hand now.
     if (!this.#isDrawn) this.#drawMs = 0;
     this.#isDrawn = false;
-    this.casts(now);
+    this.#until = now + LETS_GO_MS;
   }
 
-  casts(now: number): void { this.#until = now + LETS_GO_MS; }
+  casts(now: number): void { this.#until = now + CASTS_MS; }
 
   /** Whether it stands now, with so many steps under way that the server has not answered. */
   holds(now: number, steps: number): boolean {

@@ -63,6 +63,8 @@ const [BRIEF_MS, LONG_MS] = [250, 750];
 /** Whoever dies and leaves nothing lies there until so long after, if there are pictures of that. The longest fall, that of people, takes 2.7 seconds, and
  *  its pictures may come a little late. */
 const FALLEN_MS = 3500;
+/** The number of a spell that was cast then. */
+const spellAt = (now: number): number => Math.max(1, Math.round(now));
 /** Without pictures of one, whoever strikes jumps forward so far, in tiles. */
 const LUNGE = 0.3;
 const [CALM, STRIKING] = [{ striking: false, x: 0, y: 0 }, { striking: true, x: 0, y: 0 }];
@@ -142,7 +144,7 @@ export class World implements WorldSource, Outside {
   /** Whom the player's fights have hurt in this tick of the server. */
   #wounded: { readonly tick: number; readonly who: Set<number> } = { tick: 0, who: new Set() };
   /** Those who were drawn last, and how. */
-  #met: ReadonlyMap<number, { readonly look: Look; readonly direction: number; readonly flags: number; readonly shoots: boolean; readonly aims: MapObject['aims']; readonly hurts: boolean; readonly object: MapObject }> = new Map();
+  #met: ReadonlyMap<number, { readonly look: Look; readonly direction: number; readonly flags: number; readonly shoots: boolean; readonly aims: MapObject['aims']; readonly casts: number; readonly hurts: boolean; readonly object: MapObject }> = new Map();
   /** Where the dead lie that can be opened, and as whom the scene knows them. */
   readonly #laid = new Map<number, Pick<Shown, 'key' | 'x' | 'y'>>();
   /** Those who have just died and leave nothing to open, as they were drawn last. */
@@ -153,8 +155,11 @@ export class World implements WorldSource, Outside {
   #talkers: number[] = [];
   /** What was said a moment ago, and until when it shows. */
   readonly #said = new Map<number, { readonly words: string; readonly until: number }>();
-  /** When the player's character struck last. */
+  /** When the player's character struck last, and whether that was a spell. */
   #struck = -Infinity;
+  #casts = false;
+  /** Whether it knows any spells. */
+  knowsSpells: () => boolean = () => false;
   /** And when it shot. */
   shot = -Infinity;
   /** Whether it draws a bow, and what shows of that. */
@@ -555,8 +560,9 @@ export class World implements WorldSource, Outside {
       const look = this.look(thing);
       const shows = kind === Act_Kind.STRIKE || ((kind === Act_Kind.SHOOT || kind === Act_Kind.CAST) && look !== undefined && (this.#pack?.strikes(this.#animationOf(look).animation) ?? 0) > 0);
       if (!shows) continue;
-      if (thing === this.#id) this.#struck = now;
-      else this.#others.strikes(thing, now);
+      const casts = kind === Act_Kind.CAST;
+      if (thing === this.#id) [this.#struck, this.#casts, this.#own, this.#dirty] = [now, casts, undefined, true];
+      else this.#others.strikes(thing, now, casts);
     }
     if (this.#wounded.tick !== tick) this.#wounded = { tick, who: new Set() };
     const shown = hits.flatMap(({ on, result, amount, damage }): Hit[] => {
@@ -692,16 +698,17 @@ export class World implements WorldSource, Outside {
     // Until the new place shows, nobody who is there may be seen in the old one.
     const shown = this.#others.shown(now).filter(({ key }) => (!this.#held && !this.#waiting) || this.#met.has(key));
     const strikes = new Map(shown.map(({ key, struck, facing, look }) => [key, this.#strike(struck, now, facing, look)]));
-    this.#met = new Map(shown.map(({ id, key, facing, moving, look, shot, draws, hit }) => {
+    this.#met = new Map(shown.map(({ id, key, facing, moving, look, struck, casts: isSpell, shot, draws, hit }) => {
       const [direction, before, flags] = [eighth(facing), this.#met.get(key), strikes.get(key)!.striking ? ATTACKING : moving ? MOVING : 0];
       const shoots = now - shot < BOW_MS;
       const aims = aimOf(draws, now);
+      const casts = isSpell && flags === ATTACKING ? spellAt(struck) : 0;
       const hurts = look.isCreature && now - hit < BRIEF_MS;
-      const isSame = before?.look === look && before.direction === direction && before.flags === flags && before.shoots === shoots && before.aims === aims && before.hurts === hurts;
+      const isSame = before?.look === look && before.direction === direction && before.flags === flags && before.shoots === shoots && before.aims === aims && before.casts === casts && before.hurts === hurts;
       if (isSame) return [key, before];
-      const object = this.#person(facing, flags, look, { ...(shoots && { shoots }), ...(aims && { aims }), ...(hurts && { hurts }) });
+      const object = this.#person(facing, flags, look, { ...(shoots && { shoots }), ...(aims && { aims }), ...(casts && { casts }), ...(hurts && { hurts }) });
       this.#ids.set(object, id);
-      return [key, { look, direction, flags, shoots, aims, hurts, object }];
+      return [key, { look, direction, flags, shoots, aims, casts, hurts, object }];
     }));
     const explored = this.#explored.get(this.#plane);
     this.#talkers = [];
@@ -967,7 +974,7 @@ export class World implements WorldSource, Outside {
   }
 
   #withPlayer(under: Tile): Tile {
-    const own = this.#own ??= this.#person(this.#facing, this.#striking ? ATTACKING : this.#moving ? MOVING : 0, this.#ownLook, this.#aims && { aims: this.#aims });
+    const own = this.#own ??= this.#person(this.#facing, this.#striking ? ATTACKING : this.#moving ? MOVING : 0, this.#ownLook, { ...(this.#aims && { aims: this.#aims }), ...((this.#casts || this.knowsSpells()) && { casts: this.#striking && this.#casts ? spellAt(this.#struck) : 0 }) });
     if (this.#ownTile?.under !== under || this.#ownTile.own !== own) {
       this.#ownTile = { under, own, tile: { ...under, objects: new Map([...under.objects, [own.layer, own]]) } };
     }
@@ -983,7 +990,7 @@ export class World implements WorldSource, Outside {
     };
   }
 
-  #person(facing: number, flags: number, { name, isCreature, gear, ...look }: Look, does: Pick<MapObject, 'shoots' | 'aims' | 'hurts' | 'falls'> = {}): MapObject {
+  #person(facing: number, flags: number, { name, isCreature, gear, ...look }: Look, does: Pick<MapObject, 'shoots' | 'aims' | 'casts' | 'hurts' | 'falls'> = {}): MapObject {
     const { image, animation: wanted } = isCreature || look.image || look.animation ? look : { image: STAND_IN, animation: STAND_IN };
     const animation = this.#pack!.animation(wanted);
     return {

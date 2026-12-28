@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { TilewrightError, type World, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
-import { ADULTS, ADULTS_FILE, BODIES_FILE, bodiesOf, BODY_FILES, BUILDS, CHOICES_FILE, COLOURS, DWARVES, fakeFigures, FALLS, FEET_AT, FILES, HURTS, likeMen, LOOKS_FILE, NAMED_OUTFITS, OLD_AND_NEW, OLDER, OUTFITS, PEOPLE_FILE, BOW_ACTIONS, RAT_ACTIONS, RATS, SHOOTING, SITTING, SPLIT, splitBoth, WIDTH, WOMAN_SITS, YOUNG, YOUNG_BODIES_FILE } from './fake-figures.ts';
+import { ADULTS, ADULTS_FILE, BODIES_FILE, BODY_FILES, BOW_ACTIONS, BUILDS, CASTING, CASTS, CHOICES_FILE, COLOURS, DWARVES, FALLS, FEET_AT, FILES, HURTS, LOOKS_FILE, NAMED_OUTFITS, OLDER, OLD_AND_NEW, OUTFITS, PEOPLE_FILE, RATS, RAT_ACTIONS, SHOOTING, SITTING, SPLIT, WIDTH, WOMAN_SITS, YOUNG, YOUNG_BODIES_FILE, bodiesOf, fakeFigures, likeMen, splitBoth } from './fake-figures.ts';
 import { FakeWorld, type Any } from './fake-world.ts';
 import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
 import { readBuilds } from '../src/assets/builds.ts';
@@ -2494,4 +2494,55 @@ test('a window shows a grown person of the world as the world does, whatever the
   const seen = new Set(composed.flatMap(({ layers }) => layers.flatMap(({ dyes }) => (dyes ?? []).flatMap((dye) => (dye ? [dye.color] : [])))));
   assert.deepEqual([COLOURS.steel, COLOURS.bronze, 0xc4203a].map((colour) => seen.has(colour)), [true, true, true]);
   assert.equal(seen.has(COLOURS.gold) || seen.has(COLOURS.silver), false);
+});
+
+/** What somebody shows in so many frames of 10 ms: how many pictures it has, each time that changes. */
+async function caster(files: typeof FILES, body = 'human_male') {
+  const scene = start(undefined, files);
+  scene.show(place(INGO()));
+  const go = async (count: number, more: Partial<MapObject> = {}, flags = 0) => {
+    const all: number[] = [];
+    for (let i = 0; i < count; i += 1) {
+      scene.frame([other(1, somebody(body, { name: 'Ingo', animated: { speed: 1, direction: 3, flags, state: 0 }, ...more }))], { passed: 10 });
+      const { animation } = scene.people().find(({ tile, alpha }: Any) => tile[0] !== 0 && alpha !== 0)!;
+      if (all.at(-1) !== animation.frames.length) all.push(animation.frames.length);
+      await pause();
+    }
+    return all;
+  };
+  await go(60);
+  return { ...scene, go };
+}
+
+test('each spell shows once, from its first picture on, and is no blow', async () => {
+  const { go } = await caster(CASTING);
+  await go(30, { casts: 1 }, STRIKES);
+  await go(80);
+  assert.deepEqual(await go(90, { casts: 2 }, STRIKES), [CASTS, 4], 'also if it is said for longer');
+  assert.deepEqual([(await go(30, { casts: 3 }, STRIKES))[0], await go(50)], [CASTS, [CASTS, 4]], 'it is finished');
+  assert.deepEqual(await go(65, { casts: 4 }, STRIKES), [CASTS, 4]);
+  assert.equal((await go(20, { casts: 5 }, STRIKES))[0], CASTS, 'and the next one follows');
+  await go(80);
+  assert.equal((await go(20, {}, STRIKES)).at(-1), 8, 'a blow');
+});
+
+test('whoever has no pictures to cast strikes instead', async () => {
+  const { go } = await caster(FILES);
+  await go(80, { casts: 1 }, STRIKES);
+  await go(80);
+  assert.equal((await go(30, { casts: 2 }, STRIKES))[0], 8);
+});
+
+test('the own character has the pictures for its first spell there as soon as it knows one', async () => {
+  const cast = async (casts?: number) => {
+    const { show, settle, frame, people } = start(undefined, CASTING);
+    const own = (more: Partial<MapObject> = {}) => show(place(INGO(more)));
+    own(casts === undefined ? {} : { casts });
+    await settle();
+    own({ casts: 7, animated: { speed: 1, direction: 3, flags: STRIKES, state: 0 } });
+    frame(undefined, { passed: 10 });
+    frame(undefined, { passed: 10 });
+    return people().map(({ animation }: Any) => animation.frames.length);
+  };
+  assert.deepEqual([await cast(0), await cast()], [[CASTS], [4]]);
 });

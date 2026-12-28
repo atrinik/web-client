@@ -30,7 +30,7 @@ test('it waits only so long for an answer, and not in another place', () => {
   asks(1000, 0, false);
   assert.deepEqual([still.holds(1000, 0), still.holds(1490, 0), still.holds(1500, 0), still.holds(1510, 9)], [true, true, false, false]);
   still.casts(2000);
-  assert.deepEqual([still.holds(2290, 0), still.holds(2300, 0)], [true, false]);
+  assert.deepEqual([still.holds(2590, 0), still.holds(2600, 0)], [true, false]);
   still.draws(8, 3000);
   assert.equal(still.holds(2500, 0), true);
   still.ends();

@@ -92,6 +92,9 @@ interface Person {
   facing: number;
   strikes: boolean;
   aims: MapObject['aims'];
+  /** The spell that they cast, and the last one that has shown. */
+  casts: MapObject['casts'];
+  cast: number;
   hurts: boolean;
   falls: boolean;
   isOwn: boolean;
@@ -148,6 +151,8 @@ export class People {
   #gear: Gear | undefined;
   #shoots = false;
   #known: { readonly of: readonly unknown[]; readonly look: Look; readonly other: Look } | undefined;
+  /** Nobody in the world: it asks for the pictures of the own character's spells, until they are there. */
+  #spells: { readonly look: Look; readonly size: Size; worn: Worn | undefined } | undefined;
   /** Its look with the bow in the hand, or without: the pictures of that are loaded before it shoots. */
   #other: { readonly look: Look; readonly size: Size; tries: readonly Trying[]; archer?: Archer | undefined } | undefined;
   #tried = 0;
@@ -191,7 +196,7 @@ export class People {
     const gear = fixed ? undefined : adult ? adult.gear : object.gear;
     const plain = fixed ?? this.#figures.look(body, name, gear?.chosen);
     const direction = object.animated!.direction;
-    const now = { name, facing: direction > 1 ? Math.min(8, direction - 1) : VIEWER, strikes: (object.animated!.flags & Flag.ATTACKING) !== 0, aims: object.aims, hurts: object.hurts ?? false, falls: object.falls ?? false, isOwn, zoom: input.scale ?? [1, 1], old, gear, shoots: object.shoots ?? false };
+    const now = { name, facing: direction > 1 ? Math.min(8, direction - 1) : VIEWER, strikes: (object.animated!.flags & Flag.ATTACKING) !== 0, aims: object.aims, casts: object.casts, hurts: object.hurts ?? false, falls: object.falls ?? false, isOwn, zoom: input.scale ?? [1, 1], old, gear, shoots: object.shoots ?? false };
     const { texture: _, frame: __, pivot: ___, ...rest } = input;
     let person = this.#all.get(input.id);
     if (!person) {
@@ -200,7 +205,7 @@ export class People {
       const look = isOwn || !now.gear ? plain : this.#figures.dressed(size, plain, now.gear, now.shoots);
       person = {
         ...now, plain, look, size, worn: this.#figures.wear(size, look), before: undefined, spare: undefined, late: 0, known: undefined, changing: 0, tries: [], x: NaN, y: NaN, way: 0, step: (input.id * 0.618) % 1, stood: Infinity,
-        pace: 0, moved: 0, come: 0, runs: false, jumps: false, deed: undefined, upright: 0, wants: 'idle', until: 0, seat: undefined, archer: undefined, waited: 0, absent: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(plain),
+        pace: 0, moved: 0, come: 0, runs: false, jumps: false, deed: undefined, cast: 0, upright: 0, wants: 'idle', until: 0, seat: undefined, archer: undefined, waited: 0, absent: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(plain),
       };
       // It goes on with what it had on, also if it was just changing.
       if (own) Object.assign(person, { look: own.look, size: own.size, tries: own.tries, worn: this.#again(own.worn), before: own.before && this.#again(own.before), seat: own.seat, waited: own.waited, absent: own.absent });
@@ -519,13 +524,17 @@ export class People {
     // A blow that has begun is finished. Whoever is fast walks until the pictures to run are there: the last one may face another way.
     // Somebody may just have become a child, and the library refuses what the files do not have.
     const { worn: { wardrobe }, before } = person;
-    const can = (deed: 'fights' | 'hurts' | 'falls') => (!wardrobe.library || wardrobe[deed]) && (before?.wardrobe ?? wardrobe)[deed];
+    const can = (deed: 'fights' | 'casts' | 'hurts' | 'falls') => (!wardrobe.library || wardrobe[deed]) && (before?.wardrobe ?? wardrobe)[deed];
     const goesOn = (deed: Person['deed']) => person.deed === deed && clock < person.until;
     const stands = person.stood >= STOP_MS;
     const aim = person.falls ? undefined : this.#aim(person, stands, goesOn);
     // Whoever is hit on the way walks on, or they would slide.
     if (!stands && person.deed === 'hurt') person.deed = undefined;
-    const action = person.falls && can('falls') ? 'fall' : can('fights') && (person.strikes || goesOn('strike') || (aim === 'shoot' && !person.archer)) ? 'strike' : stands && can('hurts') && (person.hurts || goesOn('hurt')) ? 'hurt' : stands ? 'idle' : person.runs && (person.before ?? person.worn).wardrobe.ran ? 'run' : 'walk';
+    if (person === this.#own && person.casts !== undefined && can('casts')) this.#learn(person);
+    // Each spell shows once. Whoever has no pictures for it strikes.
+    const isSpell = can('casts') && !!person.casts;
+    const casts = goesOn('cast') || (isSpell && person.strikes && person.casts !== person.cast);
+    const action = person.falls && can('falls') ? 'fall' : casts ? 'cast' : can('fights') && ((person.strikes && !isSpell) || goesOn('strike') || (aim === 'shoot' && !person.archer)) ? 'strike' : stands && can('hurts') && (person.hurts || goesOn('hurt')) ? 'hurt' : stands ? 'idle' : person.runs && (person.before ?? person.worn).wardrobe.ran ? 'run' : 'walk';
     person.wants = action;
     // Nobody who is dead stands there.
     if (action !== 'fall' && person.falls && wardrobe.library) {
@@ -537,7 +546,7 @@ export class People {
     const shown = this.#meanwhile(person, strip ?? person.before?.figure.strip(action, person.facing), action, passed);
     // In a full store the pictures of the fall may never come.
     person.upright = action !== 'fall' || shown?.action === 'fall' ? 0 : person.upright + passed;
-    if (person.archer && (aim || action === 'idle' || action === 'walk')) return this.#bow(person, person.archer, aim ?? action, passed) ?? shown;
+    if (person.archer && action !== 'cast' && (aim || action === 'idle' || action === 'walk')) return this.#bow(person, person.archer, aim ?? action, passed) ?? shown;
     if (person.archer) person.archer.shows = false;
     return person.upright < PATIENCE_MS ? shown : undefined;
   }
@@ -545,6 +554,12 @@ export class People {
   #archer(size: Size, look: Look, last?: Seated): Archer | undefined {
     const [worn, ahead] = [this.#figures.archer(size, look, last), this.#figures.archer(size, look)];
     return worn && { worn, ahead, shows: false, late: 0 };
+  }
+
+  /** Has the pictures to cast a spell there before the own character does. */
+  #learn({ worn: { look, size }, facing }: Person): void {
+    if (this.#spells?.look !== look || this.#spells.size !== size) this.#spells = { look, size, worn: this.#figures.wear(size, look) };
+    if (this.#spells.worn?.figure.strip('cast', facing)?.action === 'cast') this.#spells.worn = undefined;
   }
 
   /** Has the pictures to draw a bow there before somebody does. */
@@ -622,7 +637,10 @@ export class People {
       const isMeant = strip.action === person.wants;
       if (isMeant && strip.action === 'fall' && typeof person.shows !== 'object') [person.deed, person.until] = ['fall', clock];
       const isOver = clock >= person.until;
-      if (isMeant && (person.deed !== strip.action || (isOver && !STAYS.has(strip.action)))) [person.deed, person.until] = [strip.action, clock + lasts];
+      if (isMeant && (person.deed !== strip.action || (isOver && !STAYS.has(strip.action)))) {
+        [person.deed, person.until] = [strip.action, clock + lasts];
+        if (strip.action === 'cast') person.cast = person.casts ?? 0;
+      }
       else if (isOver || person.deed !== strip.action) only = count - 1;
       moment = only ?? person.until;
     }
@@ -665,8 +683,8 @@ export class People {
   }
 }
 
-type Deed = 'strike' | 'hurt' | 'fall' | 'draw' | 'shoot' | 'lower';
-const DEEDS: ReadonlySet<string> = new Set<Deed>(['strike', 'hurt', 'fall', 'draw', 'shoot', 'lower']);
+type Deed = 'strike' | 'cast' | 'hurt' | 'fall' | 'draw' | 'shoot' | 'lower';
+const DEEDS: ReadonlySet<string> = new Set<Deed>(['strike', 'cast', 'hurt', 'fall', 'draw', 'shoot', 'lower']);
 const isDeed = (action: string): action is Deed => DEEDS.has(action);
 /** Those that end in a picture which stays: whoever has fallen lies there, and whoever has drawn a bow holds it. */
 const STAYS: ReadonlySet<string> = new Set<Deed>(['fall', 'draw']);

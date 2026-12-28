@@ -212,6 +212,8 @@ interface Wardrobe {
   readonly runs: boolean;
   /** There are pictures to strike. Children have none. */
   readonly fights: boolean;
+  /** There are pictures to cast a spell. Few have them. */
+  readonly casts: boolean;
   /** There are pictures of somebody who is hit, and of somebody who dies. */
   readonly hurts: boolean;
   readonly falls: boolean;
@@ -441,7 +443,7 @@ export class Figures {
   #wardrobe(size: Size, body: Body): Wardrobe {
     let wardrobe = this.#wardrobes[size].get(body);
     if (!wardrobe) {
-      wardrobe = { library: undefined, places: new Map(), runs: false, fights: false, hurts: false, falls: false, first: undefined, stands: false, ran: false, failed: false, ahead: [], complete: false };
+      wardrobe = { library: undefined, places: new Map(), runs: false, fights: false, casts: false, hurts: false, falls: false, first: undefined, stands: false, ran: false, failed: false, ahead: [], complete: false };
       this.#wardrobes[size].set(body, wardrobe);
       if (!this.opened) wardrobe = this.#fill(size, body, wardrobe);
     }
@@ -471,7 +473,7 @@ export class Figures {
       // People have the pictures of that with those of a strike, and few of them are ever seen to fall.
       const ahead = this.isCreature(body) ? ['run', 'strike', 'hurt', 'fall'] : ['run', 'strike'];
       const wardrobe: Wardrobe = {
-        library, places: known[size].places, runs: actions.includes('run'), fights: actions.includes('strike'), hurts, falls, first, stands: false, ran: false, failed: false,
+        library, places: known[size].places, runs: actions.includes('run'), fights: actions.includes('strike'), casts: actions.includes('cast'), hurts, falls, first, stands: false, ran: false, failed: false,
         ahead: ahead.filter((action) => actions.includes(action)), complete: false,
       };
       this.#wardrobes[size].set(body, wardrobe);

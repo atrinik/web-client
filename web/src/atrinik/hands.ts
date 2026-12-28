@@ -140,6 +140,7 @@ export class Hands implements Shooting, QuickSlots, Crafts {
   }
   get #isBusy(): boolean { return this.#reach.now() < this.#recovered; }
 
+  get knowsSpells(): boolean { return this.#spells.value.size > 0; }
   /** The shots and spells that the server has not answered, the oldest first. */
   get wanted(): readonly Wanted[] {
     return [...this.#asked.values()].map(({ since, action }) => ({ since, recovered: this.#recovered, shoots: action.case === 'shoot' }));

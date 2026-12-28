@@ -775,7 +775,7 @@ test('whoever draws, shoots or casts stands, and then walks on', () => {
   answered();
   assert.deepEqual([walks(290), walks(200)], [false, true], 'the key is still held');
   act(Act_Kind.CAST);
-  assert.deepEqual([walks(290), walks(200)], [false, true]);
+  assert.deepEqual([walks(590), walks(200)], [false, true], 'a spell takes longer');
   act(Act_Kind.STRIKE);
   assert.equal(walks(200), true, 'blows do not stop anybody');
   act(Act_Kind.CAST, 0, 99);
@@ -1396,4 +1396,27 @@ test('a grown person of the world who is dressed like a player falls where they 
   assert.deepEqual(seen(), [true], 'for as long as the corpse is there');
   see(world, { tick: 1300, gone: [30] });
   assert.deepEqual(seen(), []);
+});
+
+test('a spell is told from a blow, for everybody, and each from the last', () => {
+  const { world, around } = yard([0, 0]);
+  around.now = 1000;
+  world.see(sight({ things: [wearer(8, { animation: 'guard' }), { ...wearer(world.id, { animation: 'guard' }), position: position(0, 10.5, 10.5) }] }));
+  const act = (kind: Act_Kind) => world.fight(message<Fight>({ case: 'fight', value: { tick: 3, acts: [8, world.id].map((thing) => ({ thing, kind })) } }));
+  const casts = () => {
+    world.own(around.now);
+    world.fill();
+    const own = [...world.state!.levels.get(0)!.values()].map(({ objects }) => objects.get(LayerKind.LIVING)).find(Boolean);
+    return [world.others(around.now)[0]!.object.casts, own?.casts];
+  };
+  assert.deepEqual(casts(), [undefined, undefined]);
+  world.knowsSpells = () => true;
+  act(Act_Kind.CAST);
+  assert.deepEqual(casts(), [1000, 1000]);
+  around.now += 100;
+  act(Act_Kind.CAST);
+  assert.deepEqual(casts(), [1100, 1100]);
+  around.now += 100;
+  act(Act_Kind.STRIKE);
+  assert.deepEqual(casts(), [undefined, 0], 'it knows spells');
 });
