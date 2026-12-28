@@ -21,7 +21,7 @@ export const EDGES: readonly { readonly soils: readonly string[]; readonly piece
     },
   },
   {
-    soils: ['sand', 'sandstone'], pieces: {
+    soils: ['sand', 'sandstone', 'gravel'], pieces: {
       'sand_dm1.101': '01093', 'sand_dm2.101': '08001', 'sand_dm3.101': '94004', 'sand_dm4.101': '00019', 'sand_dm5.101': '06082',
       'sand_dm6.101': '99003', 'sand_dm7.101': '00695', 'sand_dm8.101': '80709', 'sand_dm9.101': '06083', 'sand_dm10.101': '98004',
       'sand_dm11.101': '00695', 'sand_dm12.101': '40509', 'sand_dm13.101': '50369', 'sand_dm14.101': '87904', 'sand_dm15.101': '89051',

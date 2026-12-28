@@ -17,10 +17,10 @@ const file = (number: number) => `${String(number).padStart(16, '0')}.png`;
 const soil = (number: number) => ({ files: [file(number), file(number + 1)], color: [10, 20, 30] });
 const thing = (lies: boolean) => ({ lies, variants: [[[0, 0, 8, 8, 4, 6], [0, 0, 4, 4, 2, 3]], [[8, 0, 8, 8, 4, 6], [4, 0, 4, 4, 2, 3]]] });
 const LIST = {
-  schema: LAND, soils: { grass: soil(1), paving: soil(3), field: soil(5), sand: soil(7), sandstone: soil(9) }, sheet: [file(90), file(91)],
+  schema: LAND, soils: { grass: soil(1), paving: soil(3), field: soil(5), sand: soil(7), sandstone: soil(9), gravel: soil(11) }, sheet: [file(90), file(91)],
   floors: {
     'lawn.1': { kind: 'grass' }, 'slab.1': { kind: 'sandstone' }, 'desert.1': { kind: 'sand' }, 'meadow.1': { kind: 'grass', set: 'high' }, 'some.1': { kind: 'grass', set: 'some' }, 'dry.1': { kind: 'grass', tint: [1.2, 1, 1] },
-    'street.1': { kind: 'paving', turn: 'x' }, 'across.1': { kind: 'paving', turn: 'y' }, 'crop.1': { kind: 'field', set: 'crop' }, 'stony.1': { kind: 'grass', set: 'stony' }, 'grass_thick1.101': { kind: 'grass', set: 'high' },
+    'street.1': { kind: 'paving', turn: 'x' }, 'across.1': { kind: 'paving', turn: 'y' }, 'crop.1': { kind: 'field', set: 'crop' }, 'stony.1': { kind: 'grass', set: 'stony' }, 'grass_thick1.101': { kind: 'grass', set: 'high' }, 'path.1': { kind: 'gravel' },
   },
   crops: {
     high: { way: 'spread', count: 6, mix: { tuft: 1 } }, some: { way: 'chance', share: 0.25, mix: { tuft: 3, stone: 1 } },
@@ -231,12 +231,12 @@ test('files that nobody needs yet are brought, and asked for again if that faile
   const gone = [file(5)];
   const { soils, asked } = store(gone);
   soils.rest();
-  assert.deepEqual([asked, soils.pending], [[file(1), file(3), file(5), file(7), file(9)], 0]);
+  assert.deepEqual([asked, soils.pending], [[file(1), file(3), file(5), file(7), file(9), file(11)], 0]);
   await settle();
   gone.length = 0;
   soils.floor(soils.land.floor('street.1')!);
   soils.floor(soils.land.floor('crop.1')!);
-  assert.deepEqual(asked.slice(5), [file(90), file(5)], 'the picture of the street is there, and the field needs what grows on it');
+  assert.deepEqual(asked.slice(6), [file(90), file(5)], 'the picture of the street is there, and the field needs what grows on it');
 });
 
 test('textures of all ground stay small, and those that nothing shows any more are taken away', async () => {
@@ -446,6 +446,18 @@ test('sand lies on sandstone as far as there is sand beside it', async () => {
   const { on } = await turf({ '0,0': tile(stone, edge), '0,-1': tile(sand), '5,5': tile(stone, edge), '5,4': tile(stone) });
   assert.equal(on(0, 0).filter((each) => each['rank'] === FLOOR_MASK).length, 1);
   assert.equal(on(5, 5).filter((each) => each['rank'] === FLOOR_MASK).length, 0, 'no sand is near');
+});
+
+test('the old edges of sand go round a path of gravel, in its own picture', async () => {
+  const [lawn, edge] = [object(FLOOR, face('lawn.1')), object(FLOOR_MASK, face('sand_dm1.101'))];
+  const [path, desert] = [tile(object(FLOOR, face('path.1'))), tile(object(FLOOR, face('desert.1')))];
+  // The three places are so far apart that the same picture shows at each of them.
+  const { on } = await turf({ '0,0': tile(lawn, edge), '0,-1': path, '8,0': tile(lawn, edge), '8,-1': path, '-8,0': tile(lawn, edge), '-8,-1': desert });
+  const [near, far, sandy] = [0, 8, -8].map((x) => on(x, 0).filter((each) => each['rank'] === FLOOR_MASK).map((each) => each['picture']));
+  assert.equal(near!.length, 1);
+  assert.deepEqual(far, near);
+  assert.equal(sandy!.length, 1);
+  assert.notDeepEqual(sandy, near);
 });
 
 test('an edge over its own soil hides nothing', async () => {
