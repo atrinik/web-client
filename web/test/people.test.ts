@@ -554,16 +554,15 @@ test('people keep their look when the server marks their name, and get another o
   assert.notEqual(await texture('Ingo'), borin);
 });
 
-test('the size that does not show keeps little', async () => {
+test('all pictures of people have one limit together, and their sheets another, in any size and also on seats', async () => {
   const { show, settle, figures } = start();
-  show(place({ '1,1': somebody('human_male') }));
+  show(place({ '1,1': somebody('human_male'), '2,1': somebody('human_female') }));
   await settle();
   const { library } = figures.wear('fine', figures.look('man', '')).wardrobe;
-  const most = library!.maximumBytes;
+  const limits = () => [library!.maximumBytes, library!.maximumSheetBytes].map((bytes) => bytes / 1024 / 1024);
+  assert.deepEqual(limits(), [32, 64]);
   await settle(undefined, { zoom: 1 });
-  assert.ok(library!.maximumBytes <= most / 8);
-  await settle();
-  assert.equal(library!.maximumBytes, most);
+  assert.deepEqual(limits(), [32, 64]);
 });
 
 test('the pictures can be let go of after the renderer broke down', async () => {

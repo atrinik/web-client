@@ -32,10 +32,8 @@ export const FEET = TILE_HEIGHT / 2;
 const SHOES = 'boots';
 /** The first texture of each library; it counts up from there. All else has lower numbers. */
 const FIRST = 1_000_000;
-/** What the pictures of one body may take in the size that shows, and in the other one. */
-const [MOST_BYTES, LEFT_BYTES] = [32 * 1024 * 1024, 4 * 1024 * 1024];
-/** Those of people who sit take no more than this besides. */
-const SEAT_BYTES = 16 * 1024 * 1024;
+/** What the finished pictures of everybody may take, and the sheets that they are made from. The renderer keeps 256 MiB of pictures at most, and the world needs the rest. */
+const [MOST_BYTES, SHEET_BYTES] = [32 * 1024 * 1024, 64 * 1024 * 1024];
 /** How long one library may work in a frame, and all of a size together. It takes so long only while many wait: a picture takes about half a millisecond on a PC. */
 const [WORK_MS, ALL_WORK_MS, SEAT_WORK_MS, ALL_SEATS_WORK_MS] = [4, 8, 2, 4];
 /** How long to wait before the files of people who sit are asked for again. */
@@ -394,7 +392,7 @@ export class Figures {
         }
       };
       return new FigureLibrary(renderer, file, {
-        ...more, base, outline: OUTLINE,
+        ...more, base, outline: OUTLINE, maximumSheetBytes: SHEET_BYTES,
         fetchSheet: (address, signal, info) => (isWorn(info) ? this.#insist(() => fetchSheet(address, AbortSignal.any([signal, AbortSignal.timeout(this.#patience)]), info), signal, `${more.firstId} ${address}`, info.shapes.map((shape) => `${size} ${body} ${shape}`)) : load(address, signal, info)),
       });
     };
@@ -701,7 +699,7 @@ export class Figures {
     try {
       const file = await this.#sitting(size, body) as FileParts;
       if (this.#ended) return;
-      const library = this.#open(size, body, file, { firstId: this.#first(SIZES.length + SIZES.indexOf(size), body), maximumBytes: Math.min(this.#bytes, SEAT_BYTES), onError: (error) => console.warn(`pictures of a ${body} who sits:`, error) });
+      const library = this.#open(size, body, file, { firstId: this.#first(SIZES.length + SIZES.indexOf(size), body), maximumBytes: this.#bytes, onError: (error) => console.warn(`pictures of a ${body} who sits:`, error) });
       if (!library.figure(inFile(this.#anyOf(body, file)))) {
         library.destroy();
         throw new Error(`no body of a ${body}`);
@@ -744,14 +742,11 @@ export class Figures {
     const forLooks = clock(WORK_MS, ALL_WORK_MS);
     for (const each of SIZES) for (const { library } of inTurn(this.#wardrobes[each])) {
       if (!library) continue;
-      // Pictures of the other size stay only while somebody still shows them.
-      library.maximumBytes = each === size ? this.#bytes : Math.min(this.#bytes, LEFT_BYTES);
       library.work(each === size ? forLooks() : 0);
     }
     const forSeats = clock(SEAT_WORK_MS, ALL_SEATS_WORK_MS);
     for (const each of SIZES) for (const { stock } of inTurn(this.#chairs[each])) {
       if (!stock) continue;
-      stock.library.maximumBytes = Math.min(this.#bytes, each === size ? SEAT_BYTES : LEFT_BYTES);
       stock.library.work(each === size ? forSeats() : 0);
     }
     const all = [...this.#wardrobes[size].values()];
