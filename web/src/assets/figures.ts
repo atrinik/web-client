@@ -602,7 +602,7 @@ export class Figures {
     if (!wardrobe.library) return { figure: NOBODY, wardrobe, look, size };
     // The library would show something else for what it does not know, such as a sword for a whip.
     const parts = look.parts?.filter(({ shape }) => wardrobe.places.has(shape)) ?? [];
-    // The list of children may be of another release than the files, and name a body that they do not have. Whoever has that shows the old picture.
+    // The list of children may be of another release than the files, and name a body that they do not have. Whoever comes into sight with that shows the old picture.
     const figure = wardrobe.library.figure(inFile({ ...look, parts }), last?.wardrobe === wardrobe ? last.figure as Figure : undefined);
     return { figure: figure ?? NOBODY, wardrobe, look, size };
   }
