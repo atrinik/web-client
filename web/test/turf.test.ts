@@ -305,7 +305,7 @@ test('a bunch shows the plants that the ground shows at its tile', () => {
 
 const object = (layer: number, face: number, more: Partial<MapObject> = {}): MapObject => ({ layer, face, flags: 0, ...more });
 const { FLOOR, FLOOR_MASK, ITEM, WALL } = LayerKind;
-const NAMES = ['', ...FLOORS, 'water.1', 'grassd_m1.101', 'grassd_m3.101', 'sand_dm1.101', 'sand_dm9.101', 'grassd_m8.101', 'grassd_m12.101', 'sand_dm13.101', 'grass_thick_m1.101', 'grass_thick_m2.101', 'grass_thick_m8.101', 'bridge.1', 'rail.1'];
+const NAMES = ['', ...FLOORS, 'water.1', 'grassd_m1.101', 'grassd_m3.101', 'sand_dm1.101', 'sand_dm9.101', 'grassd_m8.101', 'grassd_m12.101', 'sand_dm13.101', 'sand_dm17.101', 'grass_leafm5.101', 'grass_thick_m1.101', 'grass_thick_m2.101', 'grass_thick_m8.101', 'bridge.1', 'rail.1'];
 const face = (name: string) => NAMES.indexOf(name);
 const tile = (...objects: MapObject[]): Tile => ({
   height: 0, fog: false, light: [], local: [0], occluder: { bits: 0, sides: 0, down: 0 }, objects: new Map(objects.map((each) => [each.layer, each])),
@@ -510,7 +510,8 @@ test('an edge never takes the soil of its own tile from farther away', async () 
 });
 
 test('two tiles never both take a corner, whatever other edges are there', async () => {
-  const [lawn, path] = [object(FLOOR, face('lawn.1')), object(FLOOR, face('path.1'))];
+  const lawn = object(FLOOR, face('lawn.1'));
+  const paths = ['path.1', 'slab.1', 'desert.1'].map((name) => object(FLOOR, face(name)));
   const mask = (name: string) => object(FLOOR_MASK, face(name));
   const [overLawn, overPath] = [['sand_dm1.101', 'sand_dm9.101', 'sand_dm13.101', 'grass_thick_m1.101'], ['grassd_m1.101', 'grassd_m8.101', 'grassd_m12.101']];
   let seed = 7;
@@ -522,21 +523,29 @@ test('two tiles never both take a corner, whatever other edges are there', async
   for (let y = -7; y < 7; y += 1) for (let x = -7; x < 7; x += 1) {
     const isLawn = chance(2) === 0;
     const names = isLawn ? overLawn : overPath;
-    tiles[`${x},${y}`] = tile(isLawn ? lawn : path, ...(chance(5) > 0 ? [mask(names[chance(names.length)]!)] : []));
+    tiles[`${x},${y}`] = tile(isLawn ? lawn : paths[chance(3)]!, ...(chance(5) > 0 ? [mask(names[chance(names.length)]!)] : []));
   }
   const asked = await edgesOf(tiles);
   let [met, both] = [0, 0];
   for (let y = -6; y < 7; y += 1) for (let x = -6; x < 7; x += 1) {
     // The tiles around the rear corner of this one, each with the number that the corner has on it.
     const there = ([[-1, -1, 3], [0, -1, 2], [-1, 0, 1], [0, 0, 0]] as const).map(([dx, dy, corner]) => [tiles[`${x + dx},${y + dy}`]!, asked.get(`${x + dx},${y + dy}`), corner] as const);
-    const edged = (on: MapObject, soil: string) => there.filter(([each, edge]) => each.objects.get(FLOOR) === on && edge?.soil === soil);
-    const isTaken = (on: MapObject, soil: string) => edged(on, soil).some(([, edge, corner]) => (edge!.way >> corner) % 2 === 1);
-    if (edged(lawn, 'gravel').length === 0 || edged(path, 'grass').length === 0) continue;
+    const edged = (isLawn: boolean) => there.filter(([each, edge]) => (each.objects.get(FLOOR) === lawn) === isLawn && edge && (edge.soil === 'grass') !== isLawn);
+    const isTaken = (isLawn: boolean) => edged(isLawn).some(([, edge, corner]) => (edge!.way >> corner) % 2 === 1);
+    if (edged(true).length === 0 || edged(false).length === 0) continue;
     met += 1;
-    if (isTaken(lawn, 'gravel') && isTaken(path, 'grass')) both += 1;
+    if (isTaken(true) && isTaken(false)) both += 1;
   }
   assert.ok(met > 30, `${met}`);
   assert.equal(both, 0);
+});
+
+test('an edge that got no corner leaves no patch in the middle of its tile', async () => {
+  const [lawn, path] = [object(FLOOR, face('lawn.1')), object(FLOOR, face('path.1'))];
+  // Its old picture is full in the middle, but those around it have more at every corner.
+  const tiles: Record<string, Tile> = { '0,0': tile(path, object(FLOOR_MASK, face('grass_leafm5.101'))) };
+  for (const at of ['-1,-1', '0,-1', '1,-1', '-1,0', '1,0', '-1,1', '0,1', '1,1']) tiles[at] = tile(lawn, object(FLOOR_MASK, face('sand_dm17.101')));
+  assert.equal((await edgesOf(tiles)).get('0,0'), undefined);
 });
 
 test('an edge over its own soil hides nothing', async () => {

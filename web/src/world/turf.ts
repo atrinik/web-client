@@ -1,7 +1,7 @@
 import type { World, WorldObjectInput } from '@seraphinastudios/tilewright-render';
 import type { Pixels } from '../assets/art.ts';
 import type { Shelf } from '../assets/shelf.ts';
-import { tallOf } from '../assets/edges.ts';
+import { isAlike, tallOf } from '../assets/edges.ts';
 import { edgeAs, type Soils } from '../assets/soils.ts';
 import type { Size } from './changes.ts';
 import { STOREY, TILE_HEIGHT, TILE_WIDTH } from './grid.ts';
@@ -415,7 +415,7 @@ export class Turf {
         if (!piece) continue;
         if (piece.soils === soils) {
           [much, edges] = [much + piece.corners[its]!, edges + 1];
-          if (found?.soil === on) mine.push(piece.corners[its]!);
+          if (isAlike(found?.soil, on)) mine.push(piece.corners[its]!);
         } else if (on && piece.soils.includes(on) && found && soils.includes(found.soil)) theirs.push(piece.corners[its]!);
       }
       // Along a path of one tile the maps have edges of both on both sides. The old pictures tell which of them has the corner.

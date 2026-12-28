@@ -112,3 +112,7 @@ export function edges(soil: Pixels, detail: number, blades: boolean, way: number
   }
   return { width, height, rgba };
 }
+
+/** Whether the old edges are the same for two soils. */
+export const isAlike = (one: string | undefined, other: string | undefined): boolean =>
+  one === other || EDGES.some(({ soils }) => soils.includes(one!) && soils.includes(other!));
