@@ -1591,15 +1591,46 @@ test('whoever has a body without files shows the old picture at once', async (co
   assert.deepEqual([libraries(scene.people()), scene.figures.opened, asked], [{ 0: 'old', 1: 1 }, true, ['woman']]);
 });
 
-test('the game waits for what a body has by itself, also if that is in a file of its own, and begins', async () => {
+/** A dwarf man whose ears, here a shield, are in a file of their own. `clothes` are those of the man, or a piece of a list of his own. */
+function withEars(clothes = 'man'): FigureFiles {
   const list = structuredClone(DWARVES.choices) as any;
-  list.peoples[0].bodies[0].own.push({ option: 10, shape: 'shield' });
-  const scene = start(undefined, { ...SPLIT, choices: readChoices(list, ['man', 'woman']) });
-  scene.show(place(INGO()));
+  list.peoples.find(({ name }: { name: string }) => name === 'dwarf').bodies[0].own = [{ option: 4, shape: 'hair' }, { option: 10, shape: 'shield' }];
+  const of = (size: 'fine' | 'half') => ({ ...BODY_FILES.man[size] as object, bodies: { dwarf_man: (BODY_FILES.man[size] as any).bodies.man } });
+  return { ...SPLIT, builds: likeMen('dwarf_man'), outfits: { ...OUTFITS, bodies: { dwarf_man: { outfits: clothes === 'man' ? 'man' : [{ [clothes]: ['dye3'] }] } } }, bodies: bodiesOf({ dwarf_man: splitBoth({ fine: of('fine'), half: of('half') }) }), choices: readChoices(list, ['dwarf_man']) };
+}
+const DWARF = () => ({ '0,0': somebody('dwarf_male', { name: 'Borin' }) });
+
+for (const clothes of ['man', 'greaves']) test(`the game waits for what a body has by itself, also if that is in a file of its own, and begins, in the clothes ${clothes}`, async () => {
+  const scene = start(undefined, withEars(clothes));
+  scene.show(place(DWARF()));
   scene.frame();
   assert.equal(scene.figures.opened, false);
   await scene.settle();
   assert.deepEqual([scene.figures.opened, isNew(scene.people()[0]!), scene.asked.some((name) => name.includes('shield'))], [true, true, true]);
+});
+
+test('the game does not begin with the old picture because ears cannot be loaded, but without them', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  const { figures, rules } = fakeFigures(undefined, withEars());
+  [rules.fails, rules.waits] = [(name) => name.includes('shield'), (name) => !name.includes('shield')];
+  const { figure } = figures.wear('fine', figures.look('dwarf_man', 'Borin'))!;
+  const go = async () => { for (let i = 0; i < 30; i += 1) { figures.work('fine'); figure.strip('idle', 4); await new Promise((done) => setTimeout(done, 2)); } };
+  await go();
+  assert.deepEqual([figures.opened, figure.strip('idle', 4)], [false, undefined]);
+  rules.waits = () => false;
+  await go();
+  assert.deepEqual([figures.opened, figure.strip('idle', 4)?.missing], [true, ['shield']]);
+  figures.destroy();
+});
+
+test('a new body shows on nobody as long as no animation belongs to it', async () => {
+  const files = withEars();
+  const list = structuredClone(DWARVES.choices) as any;
+  for (const people of list.peoples) if (people.name === 'dwarf') people.animations = [];
+  const scene = start(undefined, { ...files, choices: readChoices(list, ['dwarf_man']) });
+  scene.show(place(DWARF()));
+  await scene.settle();
+  assert.deepEqual([scene.people().map(isNew), scene.asked], [[false], []]);
 });
 
 test('files of a body that say something else than they should are not opened again and again', async (context) => {

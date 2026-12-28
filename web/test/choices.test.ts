@@ -61,6 +61,7 @@ test('two peoples can have the same body with other ears', () => {
   const { parts } = chosenLook(choices, plain, { people: 7, pairs: [] }, () => true);
   assert.deepEqual(parts!.slice(0, 2), [{ shape: 'hair_long', dyes: hair(PLAIN)!.dyes }, { shape: 'ears_leaf', dyes: PLAIN.dyes }]);
   assert.equal(parts!.length, PLAIN.parts!.length + 1, 'and nothing of what the others have');
+  assert.equal(ownPieces(choices, 'dwarf_man').at(-1)!.shape, 'ears_round', 'whose people is not known has what the first one has');
 });
 
 test('with a people that the page does not know the values still count', () => {

@@ -6,7 +6,7 @@ import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
 import type { FigureFiles, Look } from '../src/assets/figures.ts';
 import type { Gear } from '../src/assets/looks.ts';
 import { Choosing, grouped, type Choice, type Offer, type Sitter } from '../src/play/choosing.ts';
-import { bodiesOf, BODY_FILES, CHOICES_FILE, FILES, LAYERS_FILE } from './fake-figures.ts';
+import { bodiesOf, BODY_FILES, CHOICES_FILE, DWARVES, FILES, LAYERS_FILE } from './fake-figures.ts';
 
 /** The made-up pictures, with those of long hair for these bodies. */
 function files(...long: readonly ('man' | 'woman')[]): FigureFiles {
@@ -50,6 +50,22 @@ test('nothing is offered to a people that has nothing, or without pictures', () 
   const { looks } = choosing();
   const without = new Choosing(() => undefined, () => OFFER, () => ({ name: 'Mira', animation: 'human_male' }));
   assert.deepEqual([without.choices, without.then, looks.then?.body], [[], undefined, 'man']);
+});
+
+test('a dwarf without a choice has ears and a beard, and shows the colour of the hair that is his', () => {
+  const list = structuredClone(DWARVES.choices) as any;
+  const dwarf = list.peoples.find(({ name }: { name: string }) => name === 'dwarf');
+  dwarf.bodies[0].figure = 'man';
+  list.peoples = [dwarf];
+  const pictures = { ...files('man', 'woman'), choices: readChoices(list, ['man', 'woman']) };
+  const { looks, one, who } = choosing({ pictures, sitter: { name: 'Borin', animation: 'dwarf_male' }, offer: { people: 3, options: [{ option: 3, values: [1, 2] }, { option: 4, values: [1, 0] }, { option: 8, values: [1, 0] }, { option: 9, values: [0, 1] }] } });
+  assert.deepEqual([one('Hair style').now?.name, one('Beard').now?.name], ['Long', 'Full'], 'they are his own');
+  const byName = one('Beard colour').values[0]!.color;
+  assert.match(byName!, /^#/);
+  who.value = { name: 'Ingrid', animation: 'dwarf_male' };
+  assert.notEqual(one('Beard colour').values[0]!.color, byName);
+  looks.pick(4, 0);
+  assert.equal(one('Beard').now?.name, 'Full');
 });
 
 test('the figure follows the name and the gender where nothing was chosen', () => {

@@ -219,6 +219,9 @@ const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 /** How long nobody asks again for a file that the site does not have. */
 const GONE_MS = 60_000;
 const missing = new Map<string, number>();
+/** Failures of what a body has by itself, such as ears. It can be drawn without that meanwhile, so nobody has to show the old picture for it. */
+const spared = new WeakSet<object>();
+const isSpared = (error: unknown): boolean => error instanceof Error && (spared.has(error) || isSpared(error.cause));
 /** Loads a picture, or a file with further pieces. */
 async function fetchFile(address: string, signal: AbortSignal, { kind }: Pick<FigureFetchInfo, 'kind'>): Promise<Blob> {
   if (performance.now() < (missing.get(address) ?? -Infinity)) throw new Error('the site does not have it');
@@ -314,11 +317,20 @@ export class Figures {
     this.#choosable = new Set([...choices?.options.values() ?? []].flatMap(({ values, layers }) => [...values.values()].flatMap(({ shape }) => (shape === undefined ? [] : [shape, ...layers.map(({ ending }) => shape + ending)]))));
     this.#open = (size, body, file, more) => {
       // What nobody goes without. The rest is only worn.
-      const plain = new Set([...ownPieces(choices, body).map(({ shape }) => shape), ...clothesFor(outfits, body).flatMap((outfit) => Object.keys(outfit)), ...file.bodies[body]?.wears ?? []]);
+      const own = new Set(ownPieces(choices, body).map(({ shape }) => shape));
+      const plain = new Set([...own, ...clothesFor(outfits, body).flatMap((outfit) => Object.keys(outfit)), ...file.bodies[body]?.wears ?? []]);
       const isWorn = ({ shapes }: FigureFetchInfo) => shapes.length > 0 && !shapes.some((shape) => plain.has(shape));
+      const load: typeof fetchSheet = async (address, signal, info) => {
+        try {
+          return await fetchSheet(address, signal, info);
+        } catch (error) {
+          if (error instanceof Error && info.shapes.length > 0 && info.shapes.every((shape) => own.has(shape))) spared.add(error);
+          throw error;
+        }
+      };
       return new FigureLibrary(renderer, file, {
         ...more, base, outline: OUTLINE,
-        fetchSheet: (address, signal, info) => (isWorn(info) ? this.#insist(() => fetchSheet(address, AbortSignal.any([signal, AbortSignal.timeout(this.#patience)]), info), signal, `${more.firstId} ${address}`, info.shapes.map((shape) => `${size} ${body} ${shape}`)) : fetchSheet(address, signal, info)),
+        fetchSheet: (address, signal, info) => (isWorn(info) ? this.#insist(() => fetchSheet(address, AbortSignal.any([signal, AbortSignal.timeout(this.#patience)]), info), signal, `${more.firstId} ${address}`, info.shapes.map((shape) => `${size} ${body} ${shape}`)) : load(address, signal, info)),
       });
     };
   }
@@ -376,7 +388,7 @@ export class Figures {
       library = this.#open(size, body, this.#files.get(body)![size] as FileParts, {
         firstId: this.#first(SIZES.indexOf(size), body), maximumBytes: this.#bytes,
         onError: (error) => {
-          wardrobe.failed = !wardrobe.stands;
+          if (!isSpared(error)) wardrobe.failed = !wardrobe.stands;
           console.warn(`pictures of a ${body}:`, error);
         },
       });

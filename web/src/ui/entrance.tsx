@@ -190,8 +190,8 @@ function Create({ app, pictures: { view, isOut }, done }: { app: App; pictures: 
   }), [app]);
   const { choices, then } = looks;
   const canChoose = choices.length > 0;
-  // Some have new pictures before there is anything to choose.
-  const isNew = canChoose || (offers !== undefined && then !== undefined && !isOut && !library?.figures?.bodies.isMissing(then.body));
+  // Some have new pictures before there is anything to choose for them.
+  const isNew = canChoose || (offers !== undefined && !offers.some(({ people }) => people === race?.people) && then !== undefined && !isOut && !library?.figures?.bodies.isMissing(then.body));
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
     if (form) app.create(String(new FormData(event.currentTarget as HTMLFormElement).get('name') ?? '').trim(), form.archetype, looks.pairs);
