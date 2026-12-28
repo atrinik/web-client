@@ -45,7 +45,8 @@ export class Waters {
   readonly #moments: TextureHandle[] = [];
   /** Whether the worker was asked for the waves. */
   #isWaving = false;
-  #plain: TextureHandle | undefined;
+  /** The mean colours of all water. They are there from the start, when there is room. */
+  readonly #plain: TextureHandle;
   /** The pictures that the worker has. */
   readonly #sent = new Set<string>();
   readonly #entries = new Map<string, Entry>();
@@ -75,6 +76,10 @@ export class Waters {
 
   constructor(list: WaterList, source: WaterSource, worker: () => Worker = () => new Worker(new URL('./shore-worker.ts', import.meta.url), { type: 'module' })) {
     [this.#list, this.#source] = [list, source];
+    const colors = WATERS.flatMap((kind) => list.kinds[kind].map(({ color }) => color));
+    const rgba = new Uint8ClampedArray(WIDE * HIGH * colors.length * 4);
+    for (let at = 0; at < rgba.length; at += 4) rgba.set([...colors[Math.floor(at / (WIDE * HIGH * 4))]!, 255], at);
+    this.#plain = this.#upload({ width: WIDE, height: HIGH * colors.length, rgba });
     try {
       this.#worker = worker();
     } catch (error) {
@@ -255,21 +260,12 @@ export class Waters {
     const moment = this.fine && kind === 'lively' ? this.#moments[at] : undefined;
     const [detail, texture, name] = moment ? [wanted, moment, `${wanted} ${at}`] as const
       : this.#wholeOf(kind, wanted) ? [wanted, this.#wholeOf(kind, wanted)!, kind === 'lively' && this.fine ? `${wanted} still` : `${wanted} ${at}`] as const
-      : this.#whole.has(`${kind} ${other}`) ? [other, this.#whole.get(`${kind} ${other}`)!, 'other'] as const : [1, this.#plainly(), 'plain'] as const;
+      : this.#whole.has(`${kind} ${other}`) ? [other, this.#whole.get(`${kind} ${other}`)!, 'other'] as const : [1, this.#plain, 'plain'] as const;
     if (shows === name) return;
     open.shows = name;
     const [wide, high] = [WIDE * detail, HIGH * detail];
     this.#source.set(number, name === 'plain' ? { texture, frame: { x: 0, y: (WATERS.indexOf(kind) * 3 + depth - 1) * HIGH, width: WIDE, height: HIGH }, tile: [WIDE, HIGH] }
       : { texture, frame: { x: 0, y: (depth - 1) * high * REPEAT, width: wide * REPEAT, height: high * REPEAT }, tile: [wide, high] } satisfies GroundPictureInput);
-  }
-
-  /** The mean colours of all water. */
-  #plainly(): TextureHandle {
-    if (this.#plain) return this.#plain;
-    const colors = WATERS.flatMap((kind) => this.#list.kinds[kind].map(({ color }) => color));
-    const rgba = new Uint8ClampedArray(WIDE * HIGH * colors.length * 4);
-    for (let at = 0; at < rgba.length; at += 4) rgba.set([...colors[Math.floor(at / (WIDE * HIGH * 4))]!, 255], at);
-    return (this.#plain = this.#upload({ width: WIDE, height: HIGH * colors.length, rgba }));
   }
 
   #wholeOf(kind: Kind, detail: Detail): TextureHandle | undefined {
