@@ -93,11 +93,8 @@ export interface FigureFiles {
   readonly base: string;
 }
 
-/**
- * Loads the lists that tell what people look like; nothing if there are none, and people look as they always did. The files of each body come when
- * somebody has it. Without `adults` the grown people of the world keep their old pictures.
- */
-export async function figureFiles(page: string, { limit = FILES_MS, adults: dresses = true }: { readonly limit?: number; readonly adults?: boolean } = {}): Promise<FigureFiles | undefined> {
+/** Loads the lists that tell what people look like; nothing if there are none, and people look as they always did. The files of each body come when somebody has it. */
+export async function figureFiles(page: string, limit = FILES_MS): Promise<FigureFiles | undefined> {
   const base = new URL(FIGURES, page).href;
   const early = AbortSignal.timeout(limit);
   const load = async (name: string, signal = early) => {
@@ -125,8 +122,8 @@ export async function figureFiles(page: string, { limit = FILES_MS, adults: dres
     });
     const [looks, list] = [await wearing, await listed];
     const choices = list === undefined ? undefined : choicesIn(list, names);
-    const adults = dresses ? adultsIn(await told, names, people, looks, choices) : undefined;
-    return { bodies, builds, outfits, fixed, base, ...(adults && { adults }), ...(looks && { looks }), ...(choices && { choices }), sitting: (size, body) => load(`${body}.sit${size === 'half' ? '.half' : ''}`, AbortSignal.timeout(limit)) };
+    const adults = adultsIn(await told, names, people, looks, choices);
+    return { bodies, builds, outfits, fixed, adults, base, ...(looks && { looks }), ...(choices && { choices }), sitting: (size, body) => load(`${body}.sit${size === 'half' ? '.half' : ''}`, AbortSignal.timeout(limit)) };
   } catch (error) {
     console.warn('no new pictures of people:', error);
     return undefined;

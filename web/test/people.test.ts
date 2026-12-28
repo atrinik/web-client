@@ -756,7 +756,7 @@ test('files that never arrive do not keep the game from beginning', async (conte
   context.mock.method(globalThis, 'fetch', (_: string, { signal }: RequestInit = {}) => new Promise((_done, fail) => signal?.addEventListener('abort', () => fail(signal.reason))));
   // Such a clock alone does not keep the test running.
   const running = setTimeout(() => {}, 1000);
-  assert.ok(await figureFiles('https://play.test/', { limit: 20 }) === undefined, 'they take too long');
+  assert.ok(await figureFiles('https://play.test/', 20) === undefined, 'they take too long');
   clearTimeout(running);
 });
 
@@ -2358,16 +2358,15 @@ test('such a person strikes, is hit, falls and stays down, and lies there for wh
   assert.ok(isNew(people().at(-1)!) && people().at(-1)!['animation'].frames.length === 1);
 });
 
-test('the page dresses the grown people of the list, and keeps the old pictures where it is told to', async (context) => {
+test('the page dresses the grown people of the list, and a mistake in one list harms no other', async (context) => {
   context.mock.method(console, 'warn', () => {});
   const answers: Record<string, unknown> = { outfits: OUTFITS, bodies: BODIES_FILE, looks: LOOKS_FILE, choices: CHOICES_FILE, people: ADULTS_FILE };
   context.mock.method(globalThis, 'fetch', async (url: string) => {
     const found = answers[/figures\/(.*)\.json$/.exec(url)![1]!];
     return found ? Response.json(found) : new Response('', { status: 404 });
   });
-  const adults = async (options?: { adults: boolean }) => (await figureFiles('https://play.test/', options))!.adults;
+  const adults = async () => (await figureFiles('https://play.test/'))!.adults;
   assert.deepEqual((await adults())!.get('guard')!.shows!.body, 'man');
-  assert.equal(await adults({ adults: false }), undefined);
   answers['people'] = { ...ADULTS_FILE, people: PEOPLE_FILE.people, adults: 3 };
   answers['outfits'] = NAMED_OUTFITS;
   answers['bodies'] = YOUNG_BODIES_FILE;

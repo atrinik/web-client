@@ -1306,6 +1306,13 @@ test('a grown person of the world who is dressed like a player falls where they 
   const seen = () => world.others(around.now).map(({ object }) => object.falls ?? false);
   assert.deepEqual(seen(), [false]);
   world.fight(message<Fight>({ case: 'fight', value: { tick: 9, hits: [{ by: 7, on: 9, result: Hit_Result.HIT, amount: 3 }] } }));
-  see(world, { tick: 9, gone: [9] });
-  assert.deepEqual(seen(), [true]);
+  const [alive] = world.others(around.now);
+  const corpse = { id: 30, kind: Thing_Kind.CORPSE, name: 'corpse of a guard', image: 'corpse.1', animation: 'guard', position: position(0, 8.5, 9.5), facing: 64, opens: true };
+  see(world, { tick: 9, gone: [9], things: [corpse] });
+  const [dead, ...more] = world.others(around.now);
+  assert.deepEqual([dead!.key, dead!.x, dead!.y, dead!.object.falls, world.finds.of(dead!.object)?.id, more.length], [alive!.key, alive!.x, alive!.y, true, 30, 0]);
+  around.now += 60_000;
+  assert.deepEqual(seen(), [true], 'for as long as the corpse is there');
+  see(world, { tick: 1300, gone: [30] });
+  assert.deepEqual(seen(), []);
 });
