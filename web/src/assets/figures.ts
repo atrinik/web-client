@@ -458,9 +458,6 @@ export class Figures {
     return this.#ended ? undefined : new Set(all.flatMap(([shape, isThere]) => (isThere ? [] : [shape])));
   }
 
-  /** Whether anybody with the body of this look waited for a picture after the last `work`. */
-  isWaiting(size: Size, { body }: Look): boolean { return (this.#wardrobes[size].get(body)?.library?.state().waiting ?? 0) > 0; }
-
   /** Whether a picture of a piece cannot be loaded for now. Those of people who sit count as well, or the wearer would never be seen to. */
   #isLost(size: Size, body: Body, shape: string): boolean {
     return this.#lost.size > 0 && this.#lost.has(`${size} ${body} ${shape}`);

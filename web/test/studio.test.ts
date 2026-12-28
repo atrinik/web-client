@@ -176,12 +176,12 @@ test('hair that could not be loaded is said to be there only once it is in the p
 /** Figures that do as they are told, and a renderer that counts what it draws. */
 function sitting() {
   const texture = { id: 1 };
-  const rules = { fails: false, waits: false, version: 1, drawn: 0, texture };
+  const rules = { fails: false, missing: [] as string[], version: 1, drawn: 0, texture };
   const figures = {
-    get version() { return rules.version; }, look: (body: string) => ({ body, parts: [{ shape: 'hair_long' }] }), dressed: (_: string, look: object) => look, isWaiting: () => rules.waits, lacking: async () => new Set<string>(),
+    get version() { return rules.version; }, look: (body: string) => ({ body, parts: [{ shape: 'hair_long' }] }), dressed: (_: string, look: object) => look, lacking: async () => new Set<string>(),
     wear: (_: string, look: object) => {
       if (rules.fails) throw new Error('too many layers');
-      return { look, wardrobe: { library: {} }, figure: { strip: (_: string, facing: number) => ({ facing, texture: rules.texture, animation: { frames: [{ texture: rules.texture, frame: { width: 1, height: 1 }, pivot: [0, 0] }] } }) } };
+      return { look, wardrobe: { library: {} }, figure: { strip: (_: string, facing: number) => ({ facing, missing: rules.missing, texture: rules.texture, animation: { frames: [{ texture: rules.texture, frame: { width: 1, height: 1 }, pivot: [0, 0] }] } }) } };
     },
   } as unknown as Figures;
   const scene = { sprite: () => scene };
@@ -203,22 +203,18 @@ test('one is drawn at a time, and nobody again without another picture', async (
   assert.equal(rules.drawn, 6);
 });
 
-test('nobody hears that all is there while a picture is waited for, but not for ever', async () => {
+test('what is loaded but not in the picture yet is not said to be there, however long that takes', async () => {
   const { rules, figures, poses, canvas, draw } = sitting();
-  const told: object[] = [];
-  const add = () => poses.add(canvas(), INGO, 4, (look) => told.push(look));
-  add();
-  rules.waits = true;
-  await draw(50);
-  assert.deepEqual([told.length, poses.isDone(figures)], [0, false]);
-  rules.waits = false;
+  const told: boolean[] = [];
+  poses.add(canvas(), INGO, 4, ({ parts }) => told.push(parts!.length > 0));
   await draw();
-  assert.deepEqual([told.length, poses.isDone(figures)], [1, true]);
-  // Others may wait for good, when there is no room for them.
-  rules.waits = true;
-  add();
-  await draw(200);
-  assert.equal(told.length, 2);
+  assert.deepEqual([told, poses.isDone(figures)], [[], true], 'what is loaded is not known yet');
+  rules.missing = ['hair_long'];
+  await draw(300);
+  assert.deepEqual([told, poses.isDone(figures)], [[false], true]);
+  [rules.missing, rules.texture] = [[], { id: 2 }];
+  await draw(5);
+  assert.deepEqual([told, rules.drawn], [[false, true], 2]);
 });
 
 test('somebody who cannot be drawn is tried again once something has changed', async (t) => {
