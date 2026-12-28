@@ -371,7 +371,7 @@ export class Game implements WorldView {
       this.#materials!.fine = this.#zoom > 1;
       if (this.#artReady || this.#materials!.version !== version) {
         this.#artReady = false;
-        scene.refresh(performance.now());
+        scene.refresh(performance.now(), this.#drawn && this.#veil.dark < 1);
       }
       const own = this.#source.own?.(now, this.#veil.dark === 1);
       // After the step that this may bring, which a new sky waits for.
