@@ -58,6 +58,8 @@ export class Soils {
   readonly #source: Source;
   /** Files that came before anybody needed them. */
   readonly #kept = new Map<string, Promise<Blob>>();
+  readonly #near = new Set<string>();
+  #isResting = false;
   readonly #files = new Map<string, Pixels | 'loading' | { readonly missingSince: number }>();
   readonly #tries = new Map<string, number>();
   readonly #numbers = new Map<string, number>();
@@ -83,8 +85,8 @@ export class Soils {
   /** Those for whose textures there was no room, and when that is tried again. */
   readonly #refused = new Set<Shelf>();
   #again = 0;
-  /** What shows instead of a picture without a texture. */
-  #spare: GroundPictureInput | undefined;
+  /** What shows instead of a picture without a texture. It is there from the start, when there is room. */
+  readonly #spare: GroundPictureInput;
   /** When the world last had something of those shelves that may go: the large pictures of a soil, and old floors. What grows and all small pictures stay. */
   readonly #neededAt = new Map<Shelf, number>();
   #lookedAt = -Infinity;
@@ -93,7 +95,10 @@ export class Soils {
   /** Textures that others have replaced since the last picture of the world. */
   readonly #old: TextureHandle[] = [];
 
-  constructor(land: Land, source: Source) { [this.land, this.#source] = [land, source]; }
+  constructor(land: Land, source: Source) {
+    [this.land, this.#source] = [land, source];
+    this.#spare = { texture: source.upload(this.#textures++, plain([90, 90, 90, 255])), frame: { x: 0, y: 0, width: WIDE, height: HIGH }, tile: [WIDE, HIGH] };
+  }
 
   /** The bytes of all textures here. */
   get bytes(): number { return [...this.#shelves.values()].reduce((sum, shelf) => sum + shelf.bytes, 0); }
@@ -129,7 +134,7 @@ export class Soils {
       if (place.shelf !== shelf || this.#asleep.has(at + 1)) return;
       this.#asleep.add(at + 1);
       this.#changed.delete(at + 1);
-      this.#source.set(at + 1, this.#instead());
+      this.#source.set(at + 1, this.#spare);
     });
   }
 
@@ -255,7 +260,7 @@ export class Soils {
     for (const number of this.#changed) {
       const { place, part, detail, ...look } = this.#shown[number - 1]!;
       if (!place.shelf.shows(place)) {
-        this.#source.set(number, this.#instead());
+        this.#source.set(number, this.#spare);
         continue;
       }
       const frame = part ? { ...part, x: place.x + part.x, y: place.y + part.y } : { x: place.x, y: place.y, width: place.width, height: place.height };
@@ -273,19 +278,21 @@ export class Soils {
     return this.#has(file) ? this.#files.get(file) as Pixels : this.#isMissing(file) ? null : undefined;
   }
 
-  #instead(): GroundPictureInput {
-    if (this.#spare) return this.#spare;
-    // There is nearly always room for one this small.
-    return (this.#spare = { texture: this.#source.upload(this.#textures++, plain([90, 90, 90, 255])), frame: { x: 0, y: 0, width: WIDE, height: HIGH }, tile: [WIDE, HIGH] });
-  }
-
   /** After a picture of the world: what it no longer shows can go. */
   drawn(): void { for (const old of this.#old.splice(0)) this.#source.remove(old); }
 
-  /** Has the files brought that nobody needed yet: a deployment may take them away. Their pictures are made when they are needed. */
+  /** Some of this soil is on the maps that are loaded, though perhaps not in sight. */
+  near(soil: string): void {
+    if (this.#near.has(soil)) return;
+    this.#near.add(soil);
+    if (this.#isResting) this.rest();
+  }
+
+  /** From now on, has the files brought of what is near, so that they are there when it comes into sight. Their pictures are made when they are needed. */
   rest(): void {
-    for (const { files } of this.land.soils.values()) {
-      const file = files[this.#size];
+    this.#isResting = true;
+    for (const soil of this.#near) {
+      const file = this.land.soils.get(soil)!.files[this.#size];
       if (this.#files.has(file) || this.#kept.has(file)) continue;
       const kept = this.#source.file(file);
       this.#kept.set(file, kept);

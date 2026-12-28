@@ -229,16 +229,22 @@ test('after a change of the zoom, what is painted shows until the other size is'
   assert.deepEqual([shown.get(meadow), shown.get(edge)].map(({ tile, frame }) => [tile[0], frame.width]), [[48, 384], [48, 48]]);
 });
 
-test('files that nobody needs yet are brought, and asked for again if that failed', async () => {
+test('files of what is near are brought before it is in sight, and asked for again if that failed', async () => {
   const gone = [file(5)];
   const { soils, asked } = store(gone);
+  const [field, street, other] = ['crop.1', 'street.1', Object.keys(LIST.floors).find((name) => !['crop.1', 'street.1'].map((each) => soils.land.floor(each)!.soil).includes(soils.land.floor(name)!.soil))!].map((name) => soils.land.floor(name)!.soil) as [string, string, string];
+  soils.near(field);
+  assert.deepEqual(asked, [], 'what is in sight comes first');
   soils.rest();
-  assert.deepEqual([asked, soils.pending], [[file(1), file(3), file(5), file(7), file(9), file(11)], 0]);
+  for (const soil of [street, street, field]) soils.near(soil);
+  assert.deepEqual([asked, soils.pending], [[file(5), soils.land.soils.get(street)!.files[0]], 0], 'each once, and nothing else');
+  soils.near(other);
+  assert.equal(asked.length, 3);
   await settle();
   gone.length = 0;
   soils.floor(soils.land.floor('street.1')!);
   soils.floor(soils.land.floor('crop.1')!);
-  assert.deepEqual(asked.slice(6), [file(90), file(5)], 'the picture of the street is there, and the field needs what grows on it');
+  assert.deepEqual(asked.slice(3), [file(90), file(5)], 'the picture of the street is there, and the field needs what grows on it');
 });
 
 test('textures of all ground stay small, and those that nothing shows any more are taken away', async () => {
@@ -706,4 +712,14 @@ test('plants on a slope stand on it', async () => {
   const [level, slope] = [await offsets(0), await offsets(8)];
   assert.equal(level.length, slope.length);
   assert.notDeepEqual(level, slope);
+});
+
+test('all ground of the loaded maps is told to be near, also what is out of sight', async (t) => {
+  const near = t.mock.method(Soils.prototype, 'near');
+  const { draw } = await turf({ '0,0': tile(object(FLOOR, face('crop.1'))), '90,90': tile(object(FLOOR, face('street.1'))) });
+  const soils = () => new Set(near.mock.calls.map(({ arguments: [soil] }) => soil));
+  assert.equal(soils().size, 2);
+  near.mock.resetCalls();
+  draw({ '1,0': tile(object(FLOOR, face('crop.1'))) });
+  assert.equal(near.mock.callCount(), 1, 'each tile is looked at once');
 });

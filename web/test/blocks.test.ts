@@ -115,21 +115,26 @@ test('caps stick out where a wall ends, and meet the next where it goes on', () 
   assert.deepEqual(['wall_stone4.d.111', 'wall_stone4.d.131'].flatMap((face) => [ALONE, GOES_ON, TURNS].map((ends) => edge(face, ends))), Array(6).fill(1.04));
 });
 
-test('a wall without room for its texture is plain, and has it when the walls are made anew', (t) => {
-  t.mock.method(console, 'warn', () => {});
-  let [isFull, tried] = [true, 0];
-  const materials = Object.create(MATERIALS, { version: { value: 0, writable: true } });
-  const walls = new Mason((id, { width }) => {
+test('a wall without room for its texture is plain, and has it when the walls are made anew', () => {
+  let [isFull, tried, read] = [true, 0, 0];
+  const get = (name: string) => {
+    const found = MATERIALS.get(name)!;
+    return { size: found.size, get pixels() { read += 1; return found.pixels; } };
+  };
+  const materials = Object.create(MATERIALS, { version: { value: 0, writable: true }, get: { value: get } });
+  const grey = { id: 1 } as never;
+  const walls = new Mason((id) => {
     tried += 1;
-    if (isFull && width > 4) throw new NoRoom('full');
+    if (isFull) throw new NoRoom('full');
     return { id } as never;
-  }, KINDS, materials);
+  }, KINDS, materials, grey);
   const wall = () => walls.wall(pieceOf(KINDS.of('wall_stone4.d.111'))! as Piece, 50, 0, { south: false, east: false }, 'nothing', ALONE, [0, 0]).faces[0]!;
   const plain = wall();
-  assert.ok(plain.texture && !plain.frame);
-  const before = tried;
+  assert.ok(plain.texture === grey && !plain.frame);
+  assert.ok(tried === 1 && read > 0);
+  const before = read;
   wall();
-  assert.equal(tried, before, 'not for every wall');
+  assert.deepEqual([tried, read], [1, before], 'neither tried nor made for every face');
   isFull = false;
   materials.version = 1;
   assert.ok(wall().frame && wall().texture !== plain.texture);

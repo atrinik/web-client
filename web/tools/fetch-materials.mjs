@@ -13,8 +13,8 @@ import { LAND, Land } from '../src/world/land.ts';
 import { credit } from './credits.mjs';
 import { archiveOf } from './release.mjs';
 
-const VERSION = '1.103.0';
-const SHA256 = '8bee9c71090c5b204675c0455565cca2fe8e24637c297661d886f4703618a283';
+const VERSION = '1.108.0';
+const SHA256 = '57e6042c0754be292e99f9b87947e5285011950e592109b2b15cb257f405d703';
 const name = `atrinik-content-${VERSION}-materials`;
 const out = join(import.meta.dirname, '../public/materials');
 /** What the page draws of it, besides the ground. Rock is not yet. */
@@ -39,13 +39,13 @@ try {
   const from = join(directory, 'materials');
   cpSync(join(from, 'kinds.json'), join(out, 'kinds.json'));
   const table = JSON.parse(readFileSync(join(from, 'kinds.json'), 'utf8'));
-  // A material that another one has mixed in is not drawn yet either.
+  // A material that another one has mixed in is not drawn yet, and one that is `planned` has its files before it is to be seen.
   const worn = new Set(Object.values(table.materials).map((material) => material.worn));
   const materials = {};
   let bytes = 0;
   for (const file of readdirSync(from).filter((each) => each.endsWith('.json')).sort()) {
     const { name: material, kind, files } = JSON.parse(readFileSync(join(from, file), 'utf8'));
-    if (!DRAWN.includes(kind) || worn.has(material) || !table.materials[material]) continue;
+    if (!DRAWN.includes(kind) || worn.has(material) || !table.materials[material] || table.materials[material].planned) continue;
     // The full picture and the half one, under names that change with them.
     materials[material] = [1, 0.5].map((scale) => {
       const [picture, about] = Object.entries(files).find(([, { use, scale: own }]) => use === 'color' && own === scale) ?? [];

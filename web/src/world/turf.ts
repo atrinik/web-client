@@ -352,6 +352,7 @@ export class Turf {
       if (isFree(object)) free.push([0.5 + (object.off?.[0] ?? 0), 0.5 + (object.off?.[1] ?? 0)]);
       if (kind === LayerKind.FLOOR && object.face !== 0 && !this.#site.isEmpty(object)) {
         const its = this.#floorOf(object);
+        if (its) this.#soils.near(its.soil);
         if (!its && !object.align && !object.off && !object.zoom && !object.rotate) old.push(surface);
         if (surface > top) [top, floor] = [surface, its];
       } else if (this.takes(tile, object)) {

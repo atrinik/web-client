@@ -63,8 +63,6 @@ export class Quarry {
   /** What a piece at a tile of the map looks like: its slopes, and the sides where it ends high towards the viewer. */
   rock(piece: Rock, x: number, y: number, near: RockNear, above: RockAbove = () => 0): { readonly shapes: readonly MoundShapeInput[]; readonly faces: readonly FaceInput[] } {
     const texture = this.#upload('rock', () => rock(8));
-    // Without room for it there is a smaller one.
-    const { width = ROCK.across, height: tall = ROCK.down } = texture;
     // On uneven ground, high corners are as high as at the highest of the pieces that share them.
     const lift = ([[0, 0], [1, 0], [1, 1], [0, 1]] as const).map(([cx, cy], at) =>
       (piece[at] ? Math.max(0, above(cx - 1, cy - 1), above(cx, cy - 1), above(cx - 1, cy), above(cx, cy)) : 0)) as unknown as readonly [number, number, number, number];
@@ -86,7 +84,7 @@ export class Quarry {
     const [south, east] = [near(0, 1), near(1, 0)];
     const open = { south: (left && !south?.[0]) || (front && !south?.[1]), east: (front && !east?.[3]) || (right && !east?.[0]) };
     for (const way of ['south', 'east'] as const) if (open[way]) this.#side(height, way, Boolean(open.south && open.east), x, y, texture, faces);
-    return { shapes: [{ kind: 'mound', steps: STEPS, heights, shades, relief: 1.4, texture, frame: { x: 0, y: 0, width, height: tall }, repeat: [ROCK.across, ROCK.down] }], faces };
+    return { shapes: [{ kind: 'mound', steps: STEPS, heights, shades, relief: 1.4, texture, frame: { x: 0, y: 0, width: ROCK.across, height: ROCK.down }, repeat: [ROCK.across, ROCK.down] }], faces };
   }
 
   #side(height: (u: number, v: number) => number, way: 'south' | 'east', both: boolean, x: number, y: number, texture: TextureHandle, out: FaceInput[]): void {
