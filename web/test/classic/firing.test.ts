@@ -19,7 +19,7 @@ function range() {
   const state = { now: 10_000, cooldown: undefined as Cooldown | undefined, someone: undefined as Someone | undefined, direction: 3, rests: 0, target: undefined as number | undefined };
   const firing = new Firing({
     fire: (id, direction) => did.push([id, direction]), rest: () => { state.rests += 1; }, get: (id) => THINGS.get(id), means: () => state, select: ({ id }) => did.push(id),
-    target: () => state.target, aside: (run) => { did.push('aside'); run(); }, cooldown: () => state.cooldown, now: () => state.now,
+    isTarget: ({ id }) => id === state.target, aside: (run) => { did.push('aside'); run(); }, cooldown: () => state.cooldown, now: () => state.now,
   });
   /** What a press does while somebody, or nobody, is under the pointer. */
   const on = (someone: Someone | undefined, id: number, ...at: [Pointed?]) => {

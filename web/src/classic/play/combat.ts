@@ -35,8 +35,8 @@ export class Combat {
   readonly #health: () => number;
   /** The choice that the server has not answered yet. */
   #wanted: { id: number | undefined; at: number } | undefined;
-  /** Whether to strike, as last asked for and not yet answered, and when that was. */
-  #asked: { readonly on: boolean; readonly at: number } | undefined;
+  /** Whether to strike, as last asked for and not yet answered, and since when the server has said otherwise, as it does until it has heard of it. */
+  #asked: { readonly on: boolean; not?: number } | undefined;
   /** Whether the player wants to strike. The server also starts it by itself when somebody hits the player. */
   #wants = false;
   /** Until then, one answer that there is no target means nothing: the target was put aside for a moment only. */
@@ -65,11 +65,10 @@ export class Combat {
       // The server may tell of the choice only.
       if (target) this.#aside = -Infinity;
     }
-    // What was not answered in time was refused.
-    if (this.#asked && performance.now() - this.#asked.at >= ANSWER_MS) [this.#asked, this.#wants] = [undefined, this.fighting.value];
-    if (strikes === this.#asked?.on) this.#asked = undefined;
+    // It is refused if the server goes on saying otherwise.
+    if (this.#asked && (strikes === this.#asked.on || performance.now() - (this.#asked.not ??= performance.now()) >= ANSWER_MS)) this.#asked = undefined;
     if (!strikes && !this.#asked) this.#wants = false;
-    this.fighting.value = strikes && this.#wants;
+    this.fighting.value = this.#wants;
     // Being hit starts no fight.
     if (strikes && !this.#wants && this.#asked?.on !== false) this.#strike(false);
     const chased = this.#chased;
@@ -84,6 +83,9 @@ export class Combat {
     if (this.#wanted && performance.now() - this.#wanted.at < ANSWER_MS) return this.#wanted.id;
     return this.target.value?.id;
   }
+
+  /** Whether someone is the target for the server as well as for the player. */
+  isTarget(id: number): boolean { return id === this.aim && id === this.target.value?.id; }
 
   /** Does something while there is no target, which comes back after it: the server handles all of this in order. */
   aside(run: () => void): void {
@@ -105,7 +107,7 @@ export class Combat {
   }
 
   #strike(on: boolean): void {
-    this.#asked = { on, at: performance.now() };
+    this.#asked = { on };
     if (this.#session.phase === 'playing') this.#session.command(new PacketWriter(Send.COMBAT).u8(on ? 1 : 0).u8(0));
   }
 
@@ -156,8 +158,9 @@ export class Combat {
   }
 
   /** Makes someone the target, and walks after nobody. They may have moved since they were pointed at. */
-  choose({ id }: Someone): void {
-    const someone = this.#find(id);
+  choose(pointed: Someone): void {
+    // Those on other levels are only known as they were pointed at.
+    const someone = this.#find(pointed.id) ?? (pointed.level === this.#state()?.player.level ? undefined : pointed);
     if (!someone) return;
     this.stop();
     this.select(someone);

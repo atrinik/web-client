@@ -195,11 +195,19 @@ test('a fight that the server refuses is not wanted for ever', (context) => {
   const { combat, take, answer } = fight(world([[1, 101, 50]]));
   combat.fight(true);
   answer(1, 1, 0);
-  assert.equal(combat.fighting.value, false);
+  assert.equal(combat.fighting.value, true, 'it has not heard of it yet');
   take();
-  time += 10_000;
+  time += 1500;
+  answer(1, 1, 0);
+  assert.equal(combat.fighting.value, false);
   answer(1, 1, 1);
   assert.deepEqual([take(), combat.fighting.value], [[[Send.COMBAT, 0, 0]], false]);
+  combat.fight(true);
+  take();
+  time += 10_000;
+  answer(1, 1, 0);
+  answer(1, 1, 1);
+  assert.deepEqual([take(), combat.fighting.value], [[], true], 'answers may be late');
 });
 
 test('the loss of a target shows, however the server answers a shot past it', (context) => {
@@ -239,6 +247,15 @@ test('keys send what the pointer means, and right-clicks only choose', () => {
   assert.deepEqual(take(), [[Send.TARGET, 1], [Send.FIRE, 0]]);
   play.moving.choose!(rat);
   assert.deepEqual(take(), [[Send.TARGET, 1]]);
+  play.combat.target.value = { id: 1, kind: 'enemy', name: 'rat', about: '', color: 'ffffff' };
+  play.combat.clear();
+  take();
+  play.shooting.shoot({ ...rat, towards: [200, 0] });
+  assert.deepEqual(take(), [[Send.TARGET, 1], [Send.FIRE, 0]], 'the server has dropped it by now');
+  play.shooting.shoot({ ...rat, towards: [200, 0] });
+  assert.deepEqual(take(), [[Send.FIRE, 0]], 'it is the target');
+  play.moving.choose!({ placed: { ...rat.placed, id: 5, level: level + 1, object: { ...rat.placed.object, target: { ...target, id: 5 } } } } as never);
+  assert.deepEqual(take(), [[Send.TARGET, 1]], 'on another level');
   play.combat.attack({ ...target, x, y, level });
   take();
   play.shooting.shoot({ towards: [200, -100] });
