@@ -176,9 +176,9 @@ test('hair that could not be loaded is said to be there only once it is in the p
 /** Figures that do as they are told, and a renderer that counts what it draws. */
 function sitting() {
   const texture = { id: 1 };
-  const rules = { fails: false, missing: [] as string[], version: 1, drawn: 0, texture };
+  const rules = { fails: false, missing: [] as string[], lacking: [] as string[], version: 1, drawn: 0, texture };
   const figures = {
-    get version() { return rules.version; }, look: (body: string) => ({ body, parts: [{ shape: 'hair_long' }] }), dressed: (_: string, look: object) => look, lacking: async () => new Set<string>(),
+    get version() { return rules.version; }, look: (body: string) => ({ body, parts: [{ shape: 'hair_long' }] }), dressed: (_: string, look: object) => look, lacking: async () => new Set(rules.lacking),
     wear: (_: string, look: object) => {
       if (rules.fails) throw new Error('too many layers');
       return { look, wardrobe: { library: {} }, figure: { strip: (_: string, facing: number) => ({ facing, missing: rules.missing, texture: rules.texture, animation: { frames: [{ texture: rules.texture, frame: { width: 1, height: 1 }, pivot: [0, 0] }] } }) } };
@@ -215,6 +215,24 @@ test('what is loaded but not in the picture yet is not said to be there, however
   [rules.missing, rules.texture] = [[], { id: 2 }];
   await draw(5);
   assert.deepEqual([told, rules.drawn], [[false, true], 2]);
+});
+
+test('what the picture has but another movement lacks is not said to be there, until it can be loaded', async (t) => {
+  const { rules, poses, canvas, draw } = sitting();
+  const now = performance.now.bind(performance);
+  let ahead = 0;
+  t.mock.method(performance, 'now', () => now() + ahead);
+  const told: boolean[] = [];
+  rules.lacking = ['hair_long'];
+  poses.add(canvas(), INGO, 4, ({ parts }) => told.push(parts!.length > 0));
+  await draw(10);
+  assert.deepEqual(told, [false]);
+  rules.lacking = [];
+  await draw(10);
+  assert.deepEqual(told, [false], 'asked again too soon');
+  ahead = 6000;
+  await draw(10);
+  assert.deepEqual([told, rules.drawn], [[false, true], 1]);
 });
 
 test('somebody who cannot be drawn is tried again once something has changed', async (t) => {
