@@ -131,6 +131,24 @@ export const isColour = ({ kind, values }: Option, value: number | undefined): b
 
 export const optionOf = ({ options }: Choices, kind: Option['kind']): Option | undefined => [...options.values()].find((option) => option.kind === kind);
 
+/** The option that says the colour of something as long as nothing was chosen, such as that of the hair for a beard. */
+const rootOf = (options: Choices['options'], option: number | undefined): number | undefined => (option === undefined ? undefined : options.get(option)?.follows ?? option);
+
+/** Something that a body has by itself, and whether it has the colour of the skin or that of the hair. */
+export interface OwnPiece { readonly shape: string; readonly colour: 'skin' | 'hair' }
+const HAIR: readonly OwnPiece[] = [{ shape: 'hair', colour: 'hair' }];
+/** What those with a body have who have chosen nothing, in the order of the options. Several peoples can have the same body: this is what the first of them has. */
+export function ownPieces(choices: Choices | undefined, body: Body): readonly OwnPiece[] {
+  const own = [...choices?.peoples.values() ?? []].flatMap(({ bodies }) => [...bodies.values()]).find(({ figure }) => figure === body)?.own;
+  if (!choices || !own) return HAIR;
+  const { options } = choices;
+  const skin = rootOf(options, optionOf(choices, 'body')?.colouredBy);
+  return [...options.values()].flatMap(({ number, kind, colouredBy }) => {
+    const shape = kind === 'shape' ? own.get(number) : undefined;
+    return shape === undefined ? [] : [{ shape, colour: skin !== undefined && rootOf(options, colouredBy) === skin ? 'skin' : 'hair' } as const];
+  });
+}
+
 /** A body with its number, if the page has pictures of it. */
 interface Found { readonly number: number; readonly body: Body; readonly own: OwnBody['own'] }
 const found = (drawn: Choices['bodies'], people: People | undefined, number: number | undefined): Found | undefined => {
@@ -156,7 +174,6 @@ export function chosenLook(choices: Choices, plain: Look, chosen: Chosen, has: (
   // Whose people is not known has what others with this body have.
   const own = of(peoples.get(chosen.people)) ?? [...peoples.values()].map(of).find((each) => each) ?? new Map<number, string>();
   const parts = plain.parts ?? [];
-  const partOf = (shape: string | undefined) => parts.find((part) => part.shape === shape);
   /** The colour that an option gives, or else what the name does. */
   const colour = (number: number | undefined, byName: number | null): number | null => {
     const option = number === undefined ? undefined : deciding(options, number, chosen);
@@ -164,6 +181,10 @@ export function chosenLook(choices: Choices, plain: Look, chosen: Chosen, has: (
     if (value === undefined || option?.kind !== 'colour') return byName;
     return value >= FREE_COLOUR ? value - FREE_COLOUR : option.values.get(value)?.colour ?? byName;
   };
+  const owned = ownPieces(choices, plain.body);
+  const hair = parts.find(({ shape }) => owned.some((piece) => piece.shape === shape && piece.colour === 'hair'));
+  const body = optionOf(choices, 'body');
+  const isSkin = (option: number | undefined) => option !== undefined && rootOf(options, option) === rootOf(options, body?.colouredBy);
   const colourOf = (dye: unknown): number | null => (typeof dye === 'number' ? dye : null);
   const shapes = [...options.values()].flatMap((option) => {
     const { number, kind, colouredBy, values } = option;
@@ -172,17 +193,14 @@ export function chosenLook(choices: Choices, plain: Look, chosen: Chosen, has: (
     const wanted = value === undefined ? undefined : values.get(value)?.shape;
     const shape = value === 0 ? undefined : wanted !== undefined && has(wanted) ? wanted : own.get(number);
     if (shape === undefined) return [];
-    // Everything with the same colour has that of the name, such as a beard that of the hair.
-    const root = (option: number | undefined) => (option === undefined ? undefined : options.get(option)?.follows ?? option);
-    const named = [...own].find(([option, its]) => root(options.get(option)?.colouredBy) === root(colouredBy) && partOf(its))?.[1];
+    // Everything with the same colour has that of the name: ears that of the skin, and a beard that of the hair.
+    const byName = isSkin(colouredBy) ? plain.dyes?.[0] : hair?.dyes?.[0];
     const over = layersOf(choices, option, chosen, has).flatMap((layer) => {
       const dye = colour(layer.option.number, null);
       return dye === null ? [] : [{ shape: layer.shape, dyes: [dye] }];
     });
-    return [{ shape, dyes: [colour(colouredBy, colourOf(partOf(named)?.dyes?.[0]))] }, ...over];
+    return [{ shape, dyes: [colour(colouredBy, colourOf(byName))] }, ...over];
   });
-  const owned = new Set([...own].flatMap(([option, shape]) => (options.get(option)?.kind === 'shape' ? [shape] : [])));
-  const body = [...options.values()].find(({ kind }) => kind === 'body');
-  const look: Look = { ...plain, dyes: [colour(body?.colouredBy, colourOf(plain.dyes?.[0]))], parts: [...shapes, ...parts.filter(({ shape }) => !owned.has(shape))] };
+  const look: Look = { ...plain, dyes: [colour(body?.colouredBy, colourOf(plain.dyes?.[0]))], parts: [...shapes, ...parts.filter(({ shape }) => !owned.some((piece) => piece.shape === shape))] };
   return JSON.stringify(look) === JSON.stringify(plain) ? plain : look;
 }

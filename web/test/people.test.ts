@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { TilewrightError, type World, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
-import { BODIES_FILE, bodiesOf, BODY_FILES, BUILDS, CHOICES_FILE, COLOURS, fakeFigures, FEET_AT, FILES, likeMen, LOOKS_FILE, OLD_AND_NEW, OLDER, OUTFITS, SITTING, SPLIT, splitBoth, WIDTH, WOMAN_SITS } from './fake-figures.ts';
+import { BODIES_FILE, bodiesOf, BODY_FILES, BUILDS, CHOICES_FILE, COLOURS, DWARVES, fakeFigures, FEET_AT, FILES, likeMen, LOOKS_FILE, OLD_AND_NEW, OLDER, OUTFITS, SITTING, SPLIT, splitBoth, WIDTH, WOMAN_SITS } from './fake-figures.ts';
 import { FakeWorld, type Any } from './fake-world.ts';
 import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
 import { readChoices } from '../src/assets/choices.ts';
@@ -735,6 +735,9 @@ test('the lists come first, and the files of a body once somebody has it', async
   assert.deepEqual((await figureFiles('https://play.test/'))!.bodies.names, ['man', 'woman'], 'nobody has a body of an unknown height');
   answers['bodies'] = { ...BODIES_FILE, bodies: { ...BODIES_FILE.bodies, dwarf_man: BODIES_FILE.bodies.man } };
   assert.deepEqual((await figureFiles('https://play.test/'))!.bodies.names, ['man', 'woman', 'dwarf_man'], 'new bodies need only the lists');
+  answers['outfits'] = { ...DWARVES.outfits, bodies: { ...DWARVES.outfits.bodies, man_2: { outfits: 'dwarf_man' }, man_3: { outfits: 'constructor' }, man_4: { outfits: OUTFITS.outfits['man'] } } };
+  answers['bodies'] = { ...BODIES_FILE, bodies: Object.fromEntries(['man', 'woman', 'dwarf_man', 'man_2', 'man_3', 'man_4'].map((body) => [body, BODIES_FILE.bodies.man])) };
+  assert.deepEqual((await figureFiles('https://play.test/'))!.bodies.names, ['man', 'woman', 'dwarf_man', 'man_4'], 'with the clothes of a body that has a list, or with a list of their own');
   for (const looks of [{ ...LOOKS_FILE, version: 2 }, { ...LOOKS_FILE, items: { axe: [['axe', 'no such colour']] } }, undefined]) {
     answers['looks'] = looks;
     const files = (await figureFiles('https://play.test/'))!;
@@ -1586,6 +1589,51 @@ test('whoever has a body without files shows the old picture at once', async (co
   await pause();
   await scene.settle();
   assert.deepEqual([libraries(scene.people()), scene.figures.opened, asked], [{ 0: 'old', 1: 1 }, true, ['woman']]);
+});
+
+/** A dwarf man whose ears, here a shield, are in a file of their own, with those for under a hat. `clothes` are those of the man, or a piece of a list of his own. */
+function withEars(clothes = 'man'): FigureFiles {
+  const list = structuredClone(DWARVES.choices) as any;
+  list.peoples.find(({ name }: { name: string }) => name === 'dwarf').bodies[0].own = [{ option: 4, shape: 'hair' }, { option: 10, shape: 'shield' }];
+  const of = (size: 'fine' | 'half') => {
+    const file = BODY_FILES.man[size] as any;
+    return { ...file, bodies: { dwarf_man: file.bodies.man }, places: [...file.places, { name: 'shield_low' }], shapes: { ...file.shapes, shield: { ...file.shapes.shield, instead: 'shield_low' }, shield_low: { ...file.shapes.shield, place: 'shield_low' } } };
+  };
+  return { ...SPLIT, builds: likeMen('dwarf_man'), outfits: { ...OUTFITS, bodies: { dwarf_man: { outfits: clothes === 'man' ? 'man' : [{ [clothes]: ['dye3'] }] } } }, bodies: bodiesOf({ dwarf_man: splitBoth({ fine: of('fine'), half: of('half') }) }), choices: readChoices(list, ['dwarf_man']) };
+}
+const DWARF = () => ({ '0,0': somebody('dwarf_male', { name: 'Borin' }) });
+
+for (const clothes of ['man', 'greaves']) test(`the game waits for what a body has by itself, also if that is in a file of its own, and begins, in the clothes ${clothes}`, async () => {
+  const scene = start(undefined, withEars(clothes));
+  scene.show(place(DWARF()));
+  scene.frame();
+  assert.equal(scene.figures.opened, false);
+  await scene.settle();
+  assert.deepEqual([scene.figures.opened, isNew(scene.people()[0]!), scene.asked.some((name) => name.includes('shield'))], [true, true, true]);
+});
+
+test('the game does not begin with the old picture because ears cannot be loaded, but without them', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  const { figures, rules } = fakeFigures(undefined, withEars());
+  [rules.fails, rules.waits] = [(name) => name.includes('shield'), (name) => !name.includes('shield')];
+  const { figure } = figures.wear('fine', figures.look('dwarf_man', 'Borin'))!;
+  const go = async () => { for (let i = 0; i < 30; i += 1) { figures.work('fine'); figure.strip('idle', 4); await new Promise((done) => setTimeout(done, 2)); } };
+  await go();
+  assert.deepEqual([figures.opened, figure.strip('idle', 4)], [false, undefined]);
+  rules.waits = () => false;
+  await go();
+  assert.deepEqual([figures.opened, figure.strip('idle', 4)?.missing], [true, ['shield']]);
+  figures.destroy();
+});
+
+test('a new body shows on nobody as long as no animation belongs to it', async () => {
+  const files = withEars();
+  const list = structuredClone(DWARVES.choices) as any;
+  for (const people of list.peoples) if (people.name === 'dwarf') people.animations = [];
+  const scene = start(undefined, { ...files, choices: readChoices(list, ['dwarf_man']) });
+  scene.show(place(DWARF()));
+  await scene.settle();
+  assert.deepEqual([scene.people().map(isNew), scene.asked], [[false], []]);
 });
 
 test('files of a body that say something else than they should are not opened again and again', async (context) => {

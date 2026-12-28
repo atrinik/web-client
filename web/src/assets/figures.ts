@@ -4,7 +4,7 @@ import { gone } from '../net/version.ts';
 import { TILE_HEIGHT } from '../world/grid.ts';
 import { Bodies } from './bodies.ts';
 import { readBuilds, type Build, type Sits } from './builds.ts';
-import { bodyFor, chosenLook, readChoices, type Choices, type Chosen } from './choices.ts';
+import { bodyFor, chosenLook, ownPieces, readChoices, type Choices, type Chosen } from './choices.ts';
 import { piecesOf, readLooks, type Gear, type Looks } from './looks.ts';
 
 const FIGURES = 'figures/';
@@ -57,6 +57,15 @@ export interface Outfits {
   readonly hair: Readonly<Record<string, string>>;
   readonly skins: readonly { readonly colour: string; readonly hair: readonly string[] }[];
   readonly outfits: Readonly<Record<Body, readonly Outfit[]>>;
+  /** More bodies: with a list of their own, or with the name of a body whose list fits. Older pages would draw them wrongly if they were among those above. */
+  readonly bodies?: Readonly<Record<Body, { readonly outfits: string | readonly Outfit[] }>>;
+}
+/** The plain clothes for a body; none if the lists do not know it. */
+export function clothesFor({ outfits, bodies = {} }: Outfits, body: Body): readonly Outfit[] {
+  const of = (name: Body) => (Object.hasOwn(outfits, name) ? outfits[name] : Object.hasOwn(bodies, name) ? bodies[name]!.outfits : undefined);
+  const its = of(body);
+  const list = typeof its === 'string' ? of(its) : its;
+  return Array.isArray(list) ? list : [];
 }
 export interface FigureFiles {
   readonly bodies: Bodies;
@@ -89,7 +98,7 @@ export async function figureFiles(page: string, limit = FILES_MS): Promise<Figur
     const [outfits, builds] = await Promise.all([load('outfits') as Promise<Outfits>, load('bodies').then(readBuilds)]);
     if (outfits.version !== 1) throw new Error(`outfits of version ${outfits.version}`);
     // Nobody can have a body without clothes for it, or one of an unknown height.
-    const names = Object.keys(outfits.outfits).filter((body) => NAME.test(body) && builds.has(body) && outfits.outfits[body]!.length > 0);
+    const names = [...new Set([...Object.keys(outfits.outfits), ...Object.keys(outfits.bodies ?? {})])].filter((body) => NAME.test(body) && builds.has(body) && clothesFor(outfits, body).length > 0);
     const bodies = new Bodies(names, async (body) => {
       const signal = AbortSignal.timeout(limit);
       const [fine, half] = await Promise.all([load(body, signal), load(`${body}.half`, signal)]);
@@ -115,8 +124,9 @@ function choicesIn(list: unknown, names: readonly Body[]): Choices | undefined {
 
 const color = (text: string): number => parseInt(text.slice(1), 16);
 
-/** The skin, hair and clothes that go with a name. Everybody works out the same. */
-export function lookOf({ dyes, hair, skins, outfits }: Outfits, body: Body, name: string): Look {
+/** The skin, hair and clothes that go with a name, and what the body has by itself, as the list of choices says. Everybody works out the same. */
+export function lookOf(outfits: Outfits, body: Body, name: string, choices?: Choices): Look {
+  const { dyes, hair, skins } = outfits;
   let number = 0x811c9dc5;
   for (const byte of new TextEncoder().encode(name.toLowerCase())) number = Math.imul(number ^ byte, 0x01000193) >>> 0;
   const pick = <T>(list: readonly T[]): T => {
@@ -125,11 +135,11 @@ export function lookOf({ dyes, hair, skins, outfits }: Outfits, body: Body, name
     return list[at]!;
   };
   const skin = pick(skins);
-  const hairs = color(hair[pick(skin.hair)]!);
-  const outfit = pick(outfits[body]!);
+  const colours = { skin: color(skin.colour), hair: color(hair[pick(skin.hair)]!) };
+  const outfit = pick(clothesFor(outfits, body));
   return {
-    body, dyes: [color(skin.colour)],
-    parts: [{ shape: 'hair', dyes: [hairs] }, ...Object.entries(outfit).map(([shape, names]) => ({ shape, dyes: names.map((each) => color(dyes[each]!)) }))],
+    body, dyes: [colours.skin],
+    parts: [...ownPieces(choices, body).map(({ shape, colour }) => ({ shape, dyes: [colours[colour]] })), ...Object.entries(outfit).map(([shape, names]) => ({ shape, dyes: names.map((each) => color(dyes[each]!)) }))],
   };
 }
 
@@ -209,6 +219,9 @@ const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 /** How long nobody asks again for a file that the site does not have. */
 const GONE_MS = 60_000;
 const missing = new Map<string, number>();
+/** Failures of what a body has by itself, such as ears. It can be drawn without that meanwhile, so nobody has to show the old picture for it. */
+const spared = new WeakSet<object>();
+const isSpared = (error: unknown): boolean => error instanceof Error && (spared.has(error) || isSpared(error.cause));
 /** Loads a picture, or a file with further pieces. */
 async function fetchFile(address: string, signal: AbortSignal, { kind }: Pick<FigureFetchInfo, 'kind'>): Promise<Blob> {
   if (performance.now() < (missing.get(address) ?? -Infinity)) throw new Error('the site does not have it');
@@ -304,11 +317,21 @@ export class Figures {
     this.#choosable = new Set([...choices?.options.values() ?? []].flatMap(({ values, layers }) => [...values.values()].flatMap(({ shape }) => (shape === undefined ? [] : [shape, ...layers.map(({ ending }) => shape + ending)]))));
     this.#open = (size, body, file, more) => {
       // What nobody goes without. The rest is only worn.
-      const plain = new Set(['hair', ...outfits.outfits[body]!.flatMap((outfit) => Object.keys(outfit)), ...file.bodies[body]?.wears ?? []]);
+      const own = new Set(ownPieces(choices, body).map(({ shape }) => shape));
+      const plain = new Set([...own, ...clothesFor(outfits, body).flatMap((outfit) => Object.keys(outfit)), ...file.bodies[body]?.wears ?? []]);
       const isWorn = ({ shapes }: FigureFetchInfo) => shapes.length > 0 && !shapes.some((shape) => plain.has(shape));
+      const load: typeof fetchSheet = async (address, signal, info) => {
+        try {
+          return await fetchSheet(address, signal, info);
+        } catch (error) {
+          // The file also has what shows under a hat, or a style with the same pictures. What else nobody goes without does not count.
+          if (error instanceof Error && info.shapes.some((shape) => own.has(shape)) && !info.shapes.some((shape) => plain.has(shape) && !own.has(shape))) spared.add(error);
+          throw error;
+        }
+      };
       return new FigureLibrary(renderer, file, {
         ...more, base, outline: OUTLINE,
-        fetchSheet: (address, signal, info) => (isWorn(info) ? this.#insist(() => fetchSheet(address, AbortSignal.any([signal, AbortSignal.timeout(this.#patience)]), info), signal, `${more.firstId} ${address}`, info.shapes.map((shape) => `${size} ${body} ${shape}`)) : fetchSheet(address, signal, info)),
+        fetchSheet: (address, signal, info) => (isWorn(info) ? this.#insist(() => fetchSheet(address, AbortSignal.any([signal, AbortSignal.timeout(this.#patience)]), info), signal, `${more.firstId} ${address}`, info.shapes.map((shape) => `${size} ${body} ${shape}`)) : load(address, signal, info)),
       });
     };
   }
@@ -366,7 +389,7 @@ export class Figures {
       library = this.#open(size, body, this.#files.get(body)![size] as FileParts, {
         firstId: this.#first(SIZES.indexOf(size), body), maximumBytes: this.#bytes,
         onError: (error) => {
-          wardrobe.failed = !wardrobe.stands;
+          if (!isSpared(error)) wardrobe.failed = !wardrobe.stands;
           console.warn(`pictures of a ${body}:`, error);
         },
       });
@@ -427,7 +450,7 @@ export class Figures {
   look(body: Body, name: string, chosen?: Chosen): Look {
     const key = `${body} ${name}`;
     let plain = this.#names.get(key);
-    if (!plain) this.#names.set(key, (plain = lookOf(this.#outfits, body, name)));
+    if (!plain) this.#names.set(key, (plain = lookOf(this.#outfits, body, name, this.#choices)));
     if (!chosen || !this.#choices) return plain;
     const known = this.#of(body);
     const made = this.#made.get(chosen);
