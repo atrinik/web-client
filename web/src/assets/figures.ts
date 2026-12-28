@@ -419,7 +419,7 @@ export class Figures {
           console.warn(`pictures of a ${body}:`, error);
         },
       });
-      const first = library.figure(inFile(this.#anyOf(body)));
+      const first = library.figure(inFile(this.#anyOf(body, this.#files.get(body)![size] as FileParts)));
       if (!first) throw new Error(`no body of a ${body}`);
       const wardrobe: Wardrobe = { library, places: known[size].places, runs: library.actions.includes('run'), fights: library.actions.includes('strike'), first, stands: false, ran: false, failed: false, complete: false };
       this.#wardrobes[size].set(body, wardrobe);
@@ -457,8 +457,11 @@ export class Figures {
   /** The look of whoever always has the same one. */
   fixed(animation: string): Look | undefined { return this.#fixed.get(animation)?.look; }
 
-  /** Somebody with this body. */
-  #anyOf(body: Body): Look { return [...this.#fixed.values()].find(({ look }) => look.body === body)?.look ?? this.look(body, ''); }
+  /** Somebody with this body; if the files have several, one of those that they have. */
+  #anyOf(body: Body, { bodies }: FileParts): Look {
+    const all = [...this.#fixed.values()].filter(({ look }) => look.body === body);
+    return (all.find(({ look }) => Object.hasOwn(bodies, look.variant ?? body)) ?? all[0])?.look ?? this.look(body, '');
+  }
 
   /** The body that shows somebody; nothing for whoever is none of the new people. */
   body(animation: string, chosen?: Chosen): Body | undefined {
@@ -599,7 +602,9 @@ export class Figures {
     if (!wardrobe.library) return { figure: NOBODY, wardrobe, look, size };
     // The library would show something else for what it does not know, such as a sword for a whip.
     const parts = look.parts?.filter(({ shape }) => wardrobe.places.has(shape)) ?? [];
-    return { figure: wardrobe.library.figure(inFile({ ...look, parts }), last?.wardrobe === wardrobe ? last.figure as Figure : undefined)!, wardrobe, look, size };
+    // The list of children may be of another release than the files, and name a body that they do not have. Whoever has that shows the old picture.
+    const figure = wardrobe.library.figure(inFile({ ...look, parts }), last?.wardrobe === wardrobe ? last.figure as Figure : undefined);
+    return { figure: figure ?? NOBODY, wardrobe, look, size };
   }
 
   /**
@@ -615,7 +620,8 @@ export class Figures {
     // As long as the other files are not there, nobody knows what is worn.
     if (!this.#of(look.body)) return undefined;
     const parts = look.parts?.filter(({ shape }) => stock.places.has(shape)) ?? [];
-    return { figure: stock.library.figure(inFile({ ...look, parts }), last?.size === size && last.look.body === look.body ? last.figure : undefined)!, pictures: stock.pictures, look, size };
+    const figure = stock.library.figure(inFile({ ...look, parts }), last?.size === size && last.look.body === look.body ? last.figure : undefined);
+    return figure && { figure, pictures: stock.pictures, look, size };
   }
 
   #chair(size: Size, body: Body): Chair {
@@ -635,7 +641,7 @@ export class Figures {
       const file = await this.#sitting(size, body) as FileParts;
       if (this.#ended) return;
       const library = this.#open(size, body, file, { firstId: this.#first(SIZES.length + SIZES.indexOf(size), body), maximumBytes: Math.min(this.#bytes, SEAT_BYTES), onError: (error) => console.warn(`pictures of a ${body} who sits:`, error) });
-      if (!library.figure(inFile(this.#anyOf(body)))) {
+      if (!library.figure(inFile(this.#anyOf(body, file)))) {
         library.destroy();
         throw new Error(`no body of a ${body}`);
       }

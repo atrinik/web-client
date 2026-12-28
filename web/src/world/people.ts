@@ -487,7 +487,10 @@ export class People {
 
   #strip(person: Person, clock: number, passed: number): FigureStrip | undefined {
     // A blow that has begun is finished. Whoever is fast walks until the pictures to run are there: the last one may face another way.
-    const action = (person.strikes || clock < person.until) && (person.before ?? person.worn).wardrobe.fights ? 'strike' : person.stood >= STOP_MS ? 'idle' : person.runs && (person.before ?? person.worn).wardrobe.ran ? 'run' : 'walk';
+    // Somebody may just have become a child, and the library refuses what the files do not have.
+    const { worn: { wardrobe }, before } = person;
+    const fights = (!wardrobe.library || wardrobe.fights) && (before?.wardrobe ?? wardrobe).fights;
+    const action = fights && (person.strikes || clock < person.until) ? 'strike' : person.stood >= STOP_MS ? 'idle' : person.runs && (person.before ?? person.worn).wardrobe.ran ? 'run' : 'walk';
     const strip = person.tries.length === 0 ? person.worn.figure.strip(action, person.facing) : undefined;
     if (strip && person.before) Object.assign(person, { before: undefined, spare: undefined });
     return this.#meanwhile(person, strip ?? person.before?.figure.strip(action, person.facing), action, passed);

@@ -49,7 +49,12 @@ try {
   for (const body of bodies) if (!builds.has(body)) throw new Error(`nothing about ${body} in bodies.json`);
   readLooks(JSON.parse(readFileSync(join(out, 'looks.json'), 'utf8')));
   readChoices(JSON.parse(readFileSync(join(out, 'choices.json'), 'utf8')), bodies);
-  readFixed(JSON.parse(readFileSync(join(out, 'people.json'), 'utf8')), JSON.parse(readFileSync(join(out, 'outfits.json'), 'utf8')), builds);
+  const fixed = readFixed(JSON.parse(readFileSync(join(out, 'people.json'), 'utf8')), JSON.parse(readFileSync(join(out, 'outfits.json'), 'utf8')), builds);
+  for (const [animation, { look }] of fixed) for (const size of ['', '.half', '.sit', '.sit.half']) {
+    const file = JSON.parse(readFileSync(join(out, `${look.body}${size}.json`), 'utf8'));
+    const has = { ...file.shapes, ...file.parts };
+    if (!Object.hasOwn(file.bodies, look.variant) || look.parts.some(({ shape }) => !Object.hasOwn(has, shape))) throw new Error(`${look.body}${size} lacks something of ${animation}`);
+  }
 
   const textsOf = (folder) => ['COPYING', 'credits.md'].map((file) => `==== figures/${file} ====\n\n${readFileSync(join(folder, file), 'utf8').trim()}\n`).join('\n');
   const told = (title, { version }, folder) => credit(join(art, 'credits.txt'), title, `Credits and licences, from content release ${version}\nhttps://github.com/atrinik/content\n\n${textsOf(folder)}`);

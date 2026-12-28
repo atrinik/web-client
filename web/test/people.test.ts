@@ -2097,3 +2097,31 @@ test('a child sits down in its only way, and stays so for as long as it sits', a
   for (let i = 0; i < 20; i += 1) { scene.frame(roy, { passed: 50 }); await pause(); }
   assert.ok(libraryOf(scene.people()[0]!) <= 4 * 2);
 });
+
+test('an adult who becomes a child in the middle of a blow does not end the game', async () => {
+  for (const flags of [STRIKES, 0]) {
+    const scene = start(undefined, YOUNG);
+    const as = (animation: string, flags: number) => [other(1, somebody(animation, { name: 'Roy', flags })), other(2, somebody('childf1', { name: 'Maria' }), 3, 3)];
+    scene.show(place());
+    await scene.settle(as('human_female', 0));
+    for (let i = 0; i < 6; i += 1) { scene.frame(as('human_female', STRIKES)); await pause(); }
+    for (let i = 0; i < 60; i += 1) { scene.frame(as('childm2', flags)); await pause(); }
+    assert.deepEqual(coloursOf(scene, 2), [2, 257, 258, 259, 21]);
+  }
+});
+
+for (const wrong of ['childm2', 'childf1'] as const) test(`a child with a body that the files do not have shows the old picture, on the feet and sitting, and the others are not harmed: ${wrong}`, async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  const fixed = new Map(YOUNG.fixed);
+  const { look } = fixed.get(wrong)!;
+  fixed.set(wrong, { look: { ...look, variant: 'child_gown' } });
+  const scene = start(undefined, { ...YOUNG, fixed });
+  scene.show(place());
+  const [bad, good] = wrong === 'childm2' ? [2, 3] : [3, 2];
+  const shows = (column: number, is: (object: Any) => boolean) => is(scene.people().find(({ tile }) => tile[0] === column)!);
+  for (const seats of [undefined, new Map([[1, sitting(40)], [2, sitting(40)]])]) {
+    scene.own.seats = seats;
+    for (let i = 0; i < 60; i += 1) { scene.frame(KIDS(), { passed: 100 }); await pause(); }
+    assert.deepEqual([shows(bad, isOld), shows(good, isNew)], [true, true]);
+  }
+});
