@@ -107,7 +107,7 @@ export class Tides {
       if (!tile) this.#forget(its, key);
       if (same(cell, before)) continue;
       // What it had belongs to that kind and that floor.
-      if (before?.is === 'water') this.#drop(level, key);
+      if (before?.is === 'water') this.#drop(level, key, true);
       if (cell) its.cells.set(key, cell);
       else its.cells.delete(key);
       if (cell?.is !== 'water') its.far.delete(key);
@@ -251,9 +251,9 @@ export class Tides {
   }
 
   /** Gives the painting of a tile back and shows it as open water, as the number of the painting is gone then. */
-  #drop(level: number, key: number): void {
+  #drop(level: number, key: number, isOld = false): void {
     this.#give(this.#at(level), key);
-    this.#plain(level, key);
+    this.#plain(level, key, isOld);
   }
 
   #cell(tile: Tile): Cell | undefined {
@@ -345,21 +345,23 @@ export class Tides {
   }
 
   /** Shows a tile as open water. */
-  #plain(level: number, key: number): void {
+  #plain(level: number, key: number, isOld = false): void {
     const its = this.#at(level);
     const cell = its.cells.get(key);
-    if (cell?.is === 'water') this.#show(level, key, { picture: this.#waters.open(cell.kind, this.#depth(its, key, cell)), kind: cell.kind, surface: cell.surface });
+    if (cell?.is === 'water') this.#show(level, key, { picture: this.#waters.open(cell.kind, this.#depth(its, key, cell)), kind: cell.kind, surface: cell.surface }, isOld);
   }
 
-  #show(level: number, key: number, next: Omit<Shown, 'apart'> & { readonly apart?: number }): Shown {
+  /** Shows water on its tile. If what is known of the tile is `isOld`, it may have another floor already, which stays as it is. */
+  #show(level: number, key: number, next: Omit<Shown, 'apart'> & { readonly apart?: number }, isOld = false): Shown {
     const its = this.#at(level);
     const before = its.shown.get(key);
     const shown: Shown = { ...next, apart: next.apart ?? before?.apart ?? STILL };
     its.shown.set(key, shown);
     const cell = its.cells.get(key);
-    if (before && cell?.is === 'water' && (before.picture !== shown.picture || before.kind !== shown.kind || before.apart !== shown.apart)) {
+    if (before && cell?.is === 'water') {
       const id = this.#site.id(level, key, cell.surface * SUB_LAYERS + LayerKind.FLOOR);
-      if (id !== undefined && this.#world.get(id)?.picture === before.picture) this.#world.update(id, { picture: shown.picture, water: STILLER[shown.kind][shown.apart]! });
+      const [floor, water] = [id === undefined ? undefined : this.#world.get(id), STILLER[shown.kind][shown.apart]!];
+      if (floor && (!isOld || floor.picture === before.picture) && (floor.picture !== shown.picture || floor.water !== water)) this.#world.update(id!, { picture: shown.picture, water });
     }
     return shown;
   }

@@ -111,7 +111,7 @@ async function map(rows: readonly string[], { fine = true, missing = (_: string)
   waters.fine = fine;
   let id = 1000;
   const land = { floor: (name: string) => (/^sand|^grass/.test(name) ? { soil: name.slice(0, -2), turned: false } : undefined) } as Land;
-  const it = new Tides(world as unknown as World, waters, land, { next: () => (id += 1), name: ({ face }: MapObject) => NAMES[face - 1]!, isEmpty: () => false, id: (_, key) => key + 1 });
+  const it = new Tides(world as unknown as World, waters, land, { next: () => (id += 1), name: ({ face }: MapObject) => NAMES[face - 1]!, isEmpty: () => false, id: (_, key, layer) => { const id = key + 1 + (layer === LayerKind.FLOOR ? 0 : 1e8); return world.objects.has(id) ? id : undefined; } });
   /** Every picture that the world shows is there when it is drawn. */
   const isWhole = () => { for (const each of world.objects.values()) assert.ok(shown.has(each['picture']), `no picture ${each['picture']}`); };
   const pass = async (shows: (level: number, key: number) => boolean = () => true, view = 'a', levels: readonly number[] = [0]) => {
@@ -126,9 +126,12 @@ async function map(rows: readonly string[], { fine = true, missing = (_: string)
   /** Draws tiles as the scene does. */
   const draw = (keys: Iterable<number>) => {
     for (const key of keys) {
-      const floor = it.floor(0, key, tiles.get(key)!.objects.get(LayerKind.FLOOR)!);
-      if (floor) world.put({ id: key + 1, tile: [0, 0], anchor: 'ground', ...floor });
-      else world.remove(key + 1);
+      for (const layer of [LayerKind.FLOOR, LayerKind.FLOOR + 7]) {
+        const [object, id] = [tiles.get(key)!.objects.get(layer), key + 1 + (layer === LayerKind.FLOOR ? 0 : 1e8)];
+        const floor = object && it.floor(0, key, object);
+        if (floor) world.put({ id, tile: [0, 0], anchor: 'ground', ...floor });
+        else world.remove(id);
+      }
     }
   };
   /** Puts other tiles on the map. */
@@ -319,4 +322,31 @@ test('a shore whose picture is on its way counts as pending until it shows', asy
   assert.ok(late.waters.pending > 0, 'its picture is there, but the shore does not show');
   await late.pass();
   assert.equal(late.waters.pending, 0);
+});
+
+for (const [what, first, then] of [['the lowest goes', [0, 7], [7]], ['another comes below', [7], [0, 7]]] as const) {
+  test(`the shore is painted on the lowest water of a tile, also when ${what}`, async () => {
+    const { it, world, tiles, draw, pass, waters, faceOf } = await map(SEA.map((row) => `s${row}`));
+    const key = tileKey(1, 2);
+    const put = async (layers: readonly number[]) => {
+      tiles.set(key, { ...tiles.get(key)!, local: [0, 0], objects: new Map(layers.map((layer) => [layer, { layer, face: faceOf('~'), flags: 0 }])) });
+      draw([key]);
+      it.mark(0, tiles, [key]);
+      await pass();
+    };
+    const plain = [1, 2, 3].map((depth) => waters.open('lively', depth as 1 | 2 | 3));
+    await put(first);
+    await put(then);
+    const picture = world.objects.get(key + 1 + (then[0] === 0 ? 0 : 1e8))!['picture'];
+    assert.ok(!plain.includes(picture), 'plain water beside land');
+  });
+}
+
+test('a tile that is no longer water keeps the floor that the scene has given it', async () => {
+  const { it, world, tiles } = await map(SEA.map((row) => `s${row}`));
+  const [key, sand] = [tileKey(1, 2), tiles.get(tileKey(0, 2))!];
+  tiles.set(key, sand);
+  world.put({ id: key + 1, tile: [1, 2], anchor: 'ground', picture: 77 });
+  it.mark(0, tiles, [key]);
+  assert.equal(world.objects.get(key + 1)!['picture'], 77);
 });
