@@ -1591,11 +1591,14 @@ test('whoever has a body without files shows the old picture at once', async (co
   assert.deepEqual([libraries(scene.people()), scene.figures.opened, asked], [{ 0: 'old', 1: 1 }, true, ['woman']]);
 });
 
-/** A dwarf man whose ears, here a shield, are in a file of their own. `clothes` are those of the man, or a piece of a list of his own. */
+/** A dwarf man whose ears, here a shield, are in a file of their own, with those for under a hat. `clothes` are those of the man, or a piece of a list of his own. */
 function withEars(clothes = 'man'): FigureFiles {
   const list = structuredClone(DWARVES.choices) as any;
   list.peoples.find(({ name }: { name: string }) => name === 'dwarf').bodies[0].own = [{ option: 4, shape: 'hair' }, { option: 10, shape: 'shield' }];
-  const of = (size: 'fine' | 'half') => ({ ...BODY_FILES.man[size] as object, bodies: { dwarf_man: (BODY_FILES.man[size] as any).bodies.man } });
+  const of = (size: 'fine' | 'half') => {
+    const file = BODY_FILES.man[size] as any;
+    return { ...file, bodies: { dwarf_man: file.bodies.man }, places: [...file.places, { name: 'shield_low' }], shapes: { ...file.shapes, shield: { ...file.shapes.shield, instead: 'shield_low' }, shield_low: { ...file.shapes.shield, place: 'shield_low' } } };
+  };
   return { ...SPLIT, builds: likeMen('dwarf_man'), outfits: { ...OUTFITS, bodies: { dwarf_man: { outfits: clothes === 'man' ? 'man' : [{ [clothes]: ['dye3'] }] } } }, bodies: bodiesOf({ dwarf_man: splitBoth({ fine: of('fine'), half: of('half') }) }), choices: readChoices(list, ['dwarf_man']) };
 }
 const DWARF = () => ({ '0,0': somebody('dwarf_male', { name: 'Borin' }) });

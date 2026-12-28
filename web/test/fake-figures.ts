@@ -68,10 +68,11 @@ export function split(whole: object): object {
   };
   const isPlain = (name: string) => SHAPES.includes(name);
   const { pixels, frame, feet } = rest;
-  const parts = Object.keys(shapes).filter((name) => !isPlain(name)).map((name) => {
+  const parts = Object.keys(shapes).filter((name) => !isPlain(name) && !name.endsWith('_low')).map((name) => {
+    const names = [name, `${name}_low`].filter((each) => shapes[each]);
     const file = `part.${PARTS.size}.${name}.json`;
-    PARTS.set(file, { format: 'tilewright.figure-part/1', pixels, frame, feet, ...only([name]) });
-    return [name, { file, shapes: { [name]: shapes[name]!.place } }];
+    PARTS.set(file, { format: 'tilewright.figure-part/1', pixels, frame, feet, ...only(names) });
+    return [name, { file, shapes: Object.fromEntries(names.map((each) => [each, shapes[each]!.place])) }];
   });
   return { ...rest, ...only(Object.keys(shapes).filter(isPlain)), parts: Object.fromEntries(parts) };
 }

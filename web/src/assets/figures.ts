@@ -324,7 +324,8 @@ export class Figures {
         try {
           return await fetchSheet(address, signal, info);
         } catch (error) {
-          if (error instanceof Error && info.shapes.length > 0 && info.shapes.every((shape) => own.has(shape))) spared.add(error);
+          // The file also has what shows under a hat, or a style with the same pictures. What else nobody goes without does not count.
+          if (error instanceof Error && info.shapes.some((shape) => own.has(shape)) && !info.shapes.some((shape) => plain.has(shape) && !own.has(shape))) spared.add(error);
           throw error;
         }
       };
