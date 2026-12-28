@@ -1328,7 +1328,7 @@ export class Scene implements Drawn {
     return nearest ?? (picture ? { fall: 'picture', above: 0 } : undefined);
   }
 
-  /** Draws all walls and roofs anew, for their pictures now have another size. */
+  /** Draws all walls, roofs and rock anew: their pictures have another size, or there may be room for them now. */
   #renew(): void {
     this.#buildings.renew();
     for (const each of [...this.#roofed.values(), ...this.#rocky.values()]) delete each.around;

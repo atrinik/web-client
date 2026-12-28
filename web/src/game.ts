@@ -221,9 +221,9 @@ export class Game implements WorldView {
       clearColor: [0, 0, 0, 1], stretch: STRETCH, cutAtFloors: true,
     });
     const arrived = () => { this.#artReady = true; };
-    const store = this.#store = new Store({ upload: (id, pixels) => renderer.uploadTexture({ id, ...pixels }), remove: (texture) => { renderer.removeTexture(texture); } }, () => {
+    const store = this.#store = new Store({ upload: (id, pixels) => renderer.uploadTexture({ id, ...pixels }) }, () => {
       this.#art?.retry();
-      // Walls and roofs are made anew for it.
+      // Walls, roofs and rock are made anew for it.
       if (this.#materials) this.#materials.version += 1;
       this.#artReady = true;
     });
@@ -254,7 +254,7 @@ export class Game implements WorldView {
       return decode(await response.blob());
     }, arrived);
     materials.fine = this.#zoom > 1;
-    const mason = new Mason(upload, kinds, materials);
+    const mason = new Mason(upload, kinds, materials, store.grey);
     if (figures?.looks) this.#partsOf = ({ slot, face }) => partsOf(figures.looks!, slot, faces[face]?.name ?? '');
     this.#scene = new Scene(this.#world, art, animations, this.#source.cover, mason, this.#dressing(renderer, (id, pixels) => store.clear(id, pixels), figures));
     if (land) this.#scene.soils = this.#soils = new Soils(land, {
