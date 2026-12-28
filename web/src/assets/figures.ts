@@ -5,6 +5,7 @@ import { TILE_HEIGHT } from '../world/grid.ts';
 import { Bodies } from './bodies.ts';
 import { readBuilds, type Build, type Sits } from './builds.ts';
 import { bodyFor, chosenLook, ownPieces, readChoices, type Choices, type Chosen } from './choices.ts';
+import { readFixed, type Fixed } from './fixed.ts';
 import { piecesOf, readLooks, type Gear, type Looks } from './looks.ts';
 
 const FIGURES = 'figures/';
@@ -47,7 +48,11 @@ const MOST_LOOKS = 1000;
 const OUTLINE = { shade: 165 } as const;
 
 /** What somebody looks like, whoever says so: the body with its dye, and what is on it. Compared as an object, so keep it while nothing changes. */
-export interface Look extends LookInput { readonly body: Body }
+export interface Look extends LookInput {
+  readonly body: Body;
+  /** Which of the bodies in the files it is, if they have several: such a look is always the same, whatever somebody is called, wears or has chosen. */
+  readonly variant?: string;
+}
 
 type Outfit = Readonly<Record<string, readonly string[]>>;
 /** The lists from which a name picks, as `docs/FIGURES.md` of `atrinik/content` tells. */
@@ -55,7 +60,7 @@ export interface Outfits {
   readonly version: number;
   readonly dyes: Readonly<Record<string, string>>;
   readonly hair: Readonly<Record<string, string>>;
-  readonly skins: readonly { readonly colour: string; readonly hair: readonly string[] }[];
+  readonly skins: readonly { readonly name?: string; readonly colour: string; readonly hair: readonly string[] }[];
   readonly outfits: Readonly<Record<Body, readonly Outfit[]>>;
   /** More bodies: with a list of their own, or with the name of a body whose list fits. Older pages would draw them wrongly if they were among those above. */
   readonly bodies?: Readonly<Record<Body, { readonly outfits: string | readonly Outfit[] }>>;
@@ -76,6 +81,8 @@ export interface FigureFiles {
   readonly looks?: Looks;
   /** What people can choose for their looks; missing if the page cannot tell, and then everybody looks as their name says. */
   readonly choices?: Choices;
+  /** Those who always look the same, by their animations. */
+  readonly fixed?: ReadonlyMap<string, Fixed>;
   /** Loads the file for a body that sits. Nobody asks before somebody does. */
   readonly sitting?: (size: Size, body: Body) => Promise<unknown>;
   /** Where the pictures are. */
@@ -94,19 +101,21 @@ export async function figureFiles(page: string, limit = FILES_MS): Promise<Figur
   // Without this list people only wear their plain clothes.
   const wearing = load('looks').then(readLooks).catch((error: unknown) => void console.warn('nobody shows what they wear:', error));
   const listed = load('choices').catch((error: unknown) => void console.warn('nobody shows a chosen look:', error));
+  const told = load('people').catch((error: unknown) => void console.warn('no children in new pictures:', error));
   try {
     const [outfits, builds] = await Promise.all([load('outfits') as Promise<Outfits>, load('bodies').then(readBuilds)]);
     if (outfits.version !== 1) throw new Error(`outfits of version ${outfits.version}`);
     // Nobody can have a body without clothes for it, or one of an unknown height.
     const names = [...new Set([...Object.keys(outfits.outfits), ...Object.keys(outfits.bodies ?? {})])].filter((body) => NAME.test(body) && builds.has(body) && clothesFor(outfits, body).length > 0);
-    const bodies = new Bodies(names, async (body) => {
+    const fixed = fixedIn(await told, outfits, builds);
+    const bodies = new Bodies([...new Set([...names, ...[...fixed.values()].map(({ look }) => look.body)])], async (body) => {
       const signal = AbortSignal.timeout(limit);
       const [fine, half] = await Promise.all([load(body, signal), load(`${body}.half`, signal)]);
       return { fine, half };
     });
     const [looks, list] = [await wearing, await listed];
     const choices = list === undefined ? undefined : choicesIn(list, names);
-    return { bodies, builds, outfits, base, ...(looks && { looks }), ...(choices && { choices }), sitting: (size, body) => load(`${body}.sit${size === 'half' ? '.half' : ''}`, AbortSignal.timeout(limit)) };
+    return { bodies, builds, outfits, fixed, base, ...(looks && { looks }), ...(choices && { choices }), sitting: (size, body) => load(`${body}.sit${size === 'half' ? '.half' : ''}`, AbortSignal.timeout(limit)) };
   } catch (error) {
     console.warn('no new pictures of people:', error);
     return undefined;
@@ -119,6 +128,15 @@ function choicesIn(list: unknown, names: readonly Body[]): Choices | undefined {
   } catch (error) {
     console.warn('nobody shows a chosen look:', error);
     return undefined;
+  }
+}
+
+function fixedIn(list: unknown, outfits: Outfits, builds: ReadonlyMap<Body, Build>): ReadonlyMap<string, Fixed> {
+  try {
+    return list === undefined ? new Map() : new Map([...readFixed(list, outfits, builds)].filter(([, { look }]) => NAME.test(look.body)));
+  } catch (error) {
+    console.warn('no children in new pictures:', error);
+    return new Map();
   }
 }
 
@@ -246,6 +264,9 @@ async function fetchFile(address: string, signal: AbortSignal, { kind }: Pick<Fi
   return blob;
 }
 
+/** A look by the names in the files. */
+const inFile = ({ variant, ...look }: Look): LookInput => (variant === undefined ? look : { ...look, body: variant });
+
 /** What people do that has pictures of its own; those to walk come with those to stand. */
 const DEEDS = ['idle', 'run', 'strike'] as const;
 export interface Trying { readonly action: string; readonly figure: Worn['figure'] }
@@ -285,6 +306,7 @@ export class Figures {
   #ended = false;
   readonly #names = new Map<string, Look>();
   readonly #choices: Choices | undefined;
+  readonly #fixed: ReadonlyMap<string, Fixed>;
   /** The body of each animation, and what was found for each choice, so that nothing is looked up twice. */
   readonly #bodies = new Map<string, Body | undefined>();
   readonly #found = new WeakMap<Chosen, { readonly animation: string; readonly body: Body | undefined }>();
@@ -303,12 +325,13 @@ export class Figures {
   /** The pictures to stand and walk were there for the body of everybody in sight, or could not be loaded. The game waits for that before it begins, and sets this if that takes too long. */
   opened = false;
 
-  constructor(renderer: TilewrightRenderer, upload: (id: number, pixels: Pixels) => TextureHandle, { bodies, builds, outfits, base, looks, choices, sitting }: FigureFiles, options: FigureOptions = {}) {
+  constructor(renderer: TilewrightRenderer, upload: (id: number, pixels: Pixels) => TextureHandle, { bodies, builds, outfits, base, looks, choices, fixed = new Map(), sitting }: FigureFiles, options: FigureOptions = {}) {
     [this.#files, this.#upload] = [bodies, upload];
     this.#builds = builds;
     this.#outfits = outfits;
     this.#looks = looks;
     this.#choices = choices;
+    this.#fixed = fixed;
     this.#again = options.again ?? AGAIN_MS;
     this.#patience = options.patience ?? SHEET_MS;
     const fetchSheet = options.fetchSheet ?? fetchFile;
@@ -317,7 +340,8 @@ export class Figures {
     this.#choosable = new Set([...choices?.options.values() ?? []].flatMap(({ values, layers }) => [...values.values()].flatMap(({ shape }) => (shape === undefined ? [] : [shape, ...layers.map(({ ending }) => shape + ending)]))));
     this.#open = (size, body, file, more) => {
       // What nobody goes without. The rest is only worn.
-      const own = new Set(ownPieces(choices, body).map(({ shape }) => shape));
+      const always = [...fixed.values()].filter(({ look }) => look.body === body).flatMap(({ look }) => look.parts!.map(({ shape }) => shape));
+      const own = new Set(always.length > 0 ? always : ownPieces(choices, body).map(({ shape }) => shape));
       const plain = new Set([...own, ...clothesFor(outfits, body).flatMap((outfit) => Object.keys(outfit)), ...file.bodies[body]?.wears ?? []]);
       const isWorn = ({ shapes }: FigureFetchInfo) => shapes.length > 0 && !shapes.some((shape) => plain.has(shape));
       const load: typeof fetchSheet = async (address, signal, info) => {
@@ -393,7 +417,7 @@ export class Figures {
           console.warn(`pictures of a ${body}:`, error);
         },
       });
-      const first = library.figure(this.look(body, ''));
+      const first = library.figure(inFile(this.#anyOf(body)));
       if (!first) throw new Error(`no body of a ${body}`);
       const wardrobe: Wardrobe = { library, places: known[size].places, runs: library.actions.includes('run'), first, stands: false, ran: false, failed: false, complete: false };
       this.#wardrobes[size].set(body, wardrobe);
@@ -424,9 +448,15 @@ export class Figures {
   get wears(): boolean { return this.#looks !== undefined; }
 
   #bodyOf(animation: string, chosen?: Chosen): Body | undefined {
-    const body = bodyOf(animation, chosen, this.#choices);
+    const body = this.fixed(animation)?.body ?? bodyOf(animation, chosen, this.#choices);
     return body !== undefined && this.#files.names.includes(body) ? body : undefined;
   }
+
+  /** The look of whoever always has the same one. */
+  fixed(animation: string): Look | undefined { return this.#fixed.get(animation)?.look; }
+
+  /** Somebody with this body. */
+  #anyOf(body: Body): Look { return [...this.#fixed.values()].find(({ look }) => look.body === body)?.look ?? this.look(body, ''); }
 
   /** The body that shows somebody; nothing for whoever is none of the new people. */
   body(animation: string, chosen?: Chosen): Body | undefined {
@@ -502,7 +532,7 @@ export class Figures {
    * whose pictures cannot be loaded for now counts as not worn.
    */
   dressed(size: Size, plain: Look, gear: Gear, shoots: boolean): Look {
-    const places = this.#looks && this.#of(plain.body)?.[size].places;
+    const places = this.#looks && plain.variant === undefined ? this.#of(plain.body)?.[size].places : undefined;
     if (!this.#looks || !places) return plain;
     const pieces = piecesOf(this.#looks, plain.body, gear, (shape) => (this.#isLost(size, plain.body, shape) ? undefined : places.get(shape)), shoots);
     if (pieces.length === 0) return plain;
@@ -544,6 +574,9 @@ export class Figures {
     }
   }
 
+  /** How far the steps of a body go, as a share of those of an adult. */
+  step(body: Body): number { return this.#builds.get(body)!.step; }
+
   /** How a body sits that somebody has. */
   sits(body: Body): Sits { return this.#builds.get(body)!.sits; }
 
@@ -564,7 +597,7 @@ export class Figures {
     if (!wardrobe.library) return { figure: NOBODY, wardrobe, look, size };
     // The library would show something else for what it does not know, such as a sword for a whip.
     const parts = look.parts?.filter(({ shape }) => wardrobe.places.has(shape)) ?? [];
-    return { figure: wardrobe.library.figure({ ...look, parts }, last?.wardrobe === wardrobe ? last.figure as Figure : undefined)!, wardrobe, look, size };
+    return { figure: wardrobe.library.figure(inFile({ ...look, parts }), last?.wardrobe === wardrobe ? last.figure as Figure : undefined)!, wardrobe, look, size };
   }
 
   /**
@@ -580,7 +613,7 @@ export class Figures {
     // As long as the other files are not there, nobody knows what is worn.
     if (!this.#of(look.body)) return undefined;
     const parts = look.parts?.filter(({ shape }) => stock.places.has(shape)) ?? [];
-    return { figure: stock.library.figure({ ...look, parts }, last?.size === size && last.look.body === look.body ? last.figure : undefined)!, pictures: stock.pictures, look, size };
+    return { figure: stock.library.figure(inFile({ ...look, parts }), last?.size === size && last.look.body === look.body ? last.figure : undefined)!, pictures: stock.pictures, look, size };
   }
 
   #chair(size: Size, body: Body): Chair {
@@ -600,7 +633,7 @@ export class Figures {
       const file = await this.#sitting(size, body) as FileParts;
       if (this.#ended) return;
       const library = this.#open(size, body, file, { firstId: this.#first(SIZES.length + SIZES.indexOf(size), body), maximumBytes: Math.min(this.#bytes, SEAT_BYTES), onError: (error) => console.warn(`pictures of a ${body} who sits:`, error) });
-      if (!library.figure(this.look(body, ''))) {
+      if (!library.figure(inFile(this.#anyOf(body)))) {
         library.destroy();
         throw new Error(`no body of a ${body}`);
       }

@@ -5,11 +5,12 @@
 //
 // With a path the files of the release before are left out.
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readBuilds } from '../src/assets/builds.ts';
 import { readChoices } from '../src/assets/choices.ts';
+import { readFixed } from '../src/assets/fixed.ts';
 import { readLooks } from '../src/assets/looks.ts';
 import { credit } from './credits.mjs';
 import { bodiesIn, copyFigures } from './figure-files.mjs';
@@ -40,11 +41,15 @@ try {
   if (before) copyFigures(before, out, { older: true });
   const bodies = bodiesIn(from);
   for (const list of ['outfits.json', 'bodies.json', 'looks.json', 'choices.json']) cpSync(join(from, list), join(out, list));
+  // Releases without children have no such list, and the page always asks for it.
+  if (existsSync(join(from, 'people.json'))) cpSync(join(from, 'people.json'), join(out, 'people.json'));
+  else writeFileSync(join(out, 'people.json'), '{"version":1,"people":{}}\n');
   // The page would show nobody at all, nobody's gear, or nobody's chosen look, with a list that it cannot read.
   const builds = readBuilds(JSON.parse(readFileSync(join(out, 'bodies.json'), 'utf8')));
   for (const body of bodies) if (!builds.has(body)) throw new Error(`nothing about ${body} in bodies.json`);
   readLooks(JSON.parse(readFileSync(join(out, 'looks.json'), 'utf8')));
   readChoices(JSON.parse(readFileSync(join(out, 'choices.json'), 'utf8')), bodies);
+  readFixed(JSON.parse(readFileSync(join(out, 'people.json'), 'utf8')), JSON.parse(readFileSync(join(out, 'outfits.json'), 'utf8')), builds);
 
   const textsOf = (folder) => ['COPYING', 'credits.md'].map((file) => `==== figures/${file} ====\n\n${readFileSync(join(folder, file), 'utf8').trim()}\n`).join('\n');
   const told = (title, { version }, folder) => credit(join(art, 'credits.txt'), title, `Credits and licences, from content release ${version}\nhttps://github.com/atrinik/content\n\n${textsOf(folder)}`);

@@ -45,6 +45,11 @@ export class Pack {
       this.#animations.set(name, entries.length);
       entries.push({ name, facings, faces: frames.map((frame) => numbers.get(frame) ?? PLAIN) });
     }
+    // The world has some who are newer than the art. As long as their figure is not there, they show the picture that the world names.
+    for (const [name, { image }] of figures?.fixed ?? []) if (image !== undefined && !this.#animations.has(name)) {
+      this.#animations.set(name, entries.length);
+      entries.push({ name, facings: 1, faces: [numbers.get(image) ?? PLAIN] });
+    }
     this.library = new Library(FILES, faces, entries, index, load, kinds, figures);
   }
 
