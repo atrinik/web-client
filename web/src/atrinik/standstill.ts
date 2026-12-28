@@ -18,6 +18,8 @@ export class Standstill {
   /** It has stopped for something wanted, which was to begin then. */
   #stopped: { readonly since: number; readonly at: number } | undefined;
   #until = -Infinity;
+  /** It stands for a spell until then, whatever it does meanwhile. */
+  #spell = -Infinity;
   /** How long it drew for the last shot; nothing for what is not drawn. */
   #drawMs = 0;
   #isDrawn = false;
@@ -35,12 +37,12 @@ export class Standstill {
     this.#until = now + LETS_GO_MS;
   }
 
-  casts(now: number): void { this.#until = now + CASTS_MS; }
+  casts(now: number): void { this.#spell = now + CASTS_MS; }
 
   /** Whether it stands now, with so many steps under way that the server has not answered. */
   holds(now: number, steps: number): boolean {
     // The last one takes the place of one that waits, but the server may have begun with that before it heard of it.
-    return this.wanted().some((wanted) => this.#waits(wanted, now, steps)) || now < this.#until;
+    return this.wanted().some((wanted) => this.#waits(wanted, now, steps)) || now < Math.max(this.#until, this.#spell);
   }
 
   /**
@@ -58,7 +60,7 @@ export class Standstill {
   }
 
   ends(): void {
-    this.#until = -Infinity;
+    this.#until = this.#spell = -Infinity;
     this.#isDrawn = false;
   }
 }
