@@ -7,6 +7,7 @@ import { repeated, whole } from '../src/assets/pieces.ts';
 import { Shelf } from '../src/assets/shelf.ts';
 import { bunch, overgrown } from '../src/assets/grown.ts';
 import { edgeAs, Soils } from '../src/assets/soils.ts';
+import { NoRoom } from '../src/assets/store.ts';
 import { LAND, Land } from '../src/world/land.ts';
 import { LayerKind, tileKey, type MapObject, type MapState, type Tile } from '../src/world/map.ts';
 import { grow, placeOf, WAYS, wayOf } from '../src/world/plants.ts';
@@ -45,7 +46,7 @@ function store(missing: readonly string[] = [], isFull = (_: Pixels): boolean =>
   const soils = new Soils(new Land(LIST), {
     file: async (name) => { asked.push(name); return missing.includes(name) ? Promise.reject(new Error('gone')) : name as never; },
     decode: async (png) => pixelsOf(png as never),
-    upload: (id, pixels) => { if (isFull(pixels)) throw new Error('the texture store is full'); uploads.push(pixels); return { id } as never; },
+    upload: (id, pixels) => { if (isFull(pixels)) throw new NoRoom('full'); uploads.push(pixels); return { id } as never; },
     set: (number, picture) => shown.set(number, picture), remove: (texture) => { gone.push(texture.id); },
   });
   return { soils, shown, uploads, asked, gone };
@@ -274,6 +275,51 @@ test('textures of all ground stay small, and those that nothing shows any more a
   assert.ok(all < 90 * 1024 * 1024, `${all}`);
 });
 
+test('large pictures of ground that is nowhere in the world are given back, the longest unneeded first, and come again', async () => {
+  const kinds = Array.from({ length: 40 }, (_, at) => `kind${at}`);
+  const list = { ...LIST, soils: Object.fromEntries(kinds.map((kind, at) => [kind, soil(at * 2 + 1)])), floors: Object.fromEntries(kinds.map((kind) => [`${kind}.1`, { kind }])) };
+  const [live, shown] = [new Map<number, number>(), new Map<number, any>()];
+  const soils = new Soils(new Land(list), {
+    file: async (name) => name as never, decode: async (png) => pixelsOf(png as never),
+    upload: (id, { width, height }) => { live.set(id, width * height * 4); return { id } as never; },
+    set: (number, picture) => shown.set(number, picture), remove: ({ id }) => assert.ok(live.delete(id), 'it was there'),
+  });
+  const bytes = () => [...live.values()].reduce((sum, each) => sum + each, 0);
+  const isLarge = (number: number) => shown.get(number).tile[0] === 96;
+  const show = async (at: number) => {
+    const number = soils.floor(soils.land.floor(`kind${at}.1`)!);
+    await settle();
+    soils.frame();
+    soils.drawn();
+    return number;
+  };
+  const numbers: number[] = [];
+  for (let at = 0; at < kinds.length; at += 1) numbers.push(await show(at));
+  assert.ok(numbers.every(isLarge) && bytes() > 40 * 1024 * 1024);
+  const now = performance.now() + 10_000;
+  assert.ok(soils.isCrowded(now));
+  // All were needed a moment ago.
+  soils.keep(numbers, now);
+  soils.keep([], now + 1000);
+  assert.ok(numbers.every(isLarge));
+  soils.keep(numbers.slice(0, 5), now + 8000);
+  soils.frame();
+  assert.ok(numbers.slice(0, 5).every(isLarge), 'the world has these');
+  assert.ok(numbers.some((number) => !isLarge(number)));
+  for (const { texture } of shown.values()) assert.ok(live.has(texture.id), 'what shows is there');
+  soils.drawn();
+  for (const { texture } of shown.values()) assert.ok(live.has(texture.id), 'what shows stays');
+  assert.ok(bytes() <= 24.5 * 1024 * 1024, `${bytes()}`);
+  const gone = numbers.findIndex((number) => !isLarge(number));
+  assert.equal(await show(gone), numbers[gone]);
+  assert.ok(isLarge(numbers[gone]!), 'it is there again');
+  soils.fine = false;
+  soils.frame();
+  soils.fine = true;
+  soils.frame();
+  for (const { texture } of shown.values()) assert.ok(live.has(texture.id), 'nothing given back is asked for');
+});
+
 test('a sheet that is smaller than what the list says is not used', async () => {
   const list = { ...LIST, things: { ...LIST.things, tuft: { lies: false, variants: [[[10, 0, 8, 8, 4, 6], [0, 0, 4, 4, 2, 3]]] } } };
   const soils = new Soils(new Land(list), { file: async (name) => name as never, decode: async (png) => pixelsOf(png as never), upload: (id) => ({ id }) as never, set: () => {}, remove: () => {} });
@@ -339,6 +385,22 @@ async function turf(tiles: Record<string, Tile>, fine = true, up = 0, isFull?: (
   const on = (x: number, y: number) => [...world.objects.values()].filter((each) => each['tile'][0] === x && each['tile'][1] === y);
   return { it, world, draw, on, shown, uploads, soils, filled };
 }
+
+test('all ground that the world has is among what is kept', async () => {
+  const { it, world, soils, shown } = await turf({
+    '0,0': tile(object(FLOOR, face('meadow.1'))), '1,0': tile(object(FLOOR, face('across.1'))), '2,0': tile(object(FLOOR, face('bridge.1'))),
+    '1,1': tile(object(FLOOR, face('across.1')), object(FLOOR_MASK, face('grassd_m1.101'))), '4,4': tile(object(FLOOR, face('dry.1'))), '5,4': tile(object(FLOOR, face('crop.1'))),
+  });
+  let kept: Iterable<number> = [];
+  soils.isCrowded = () => true;
+  soils.keep = (numbers) => { kept = numbers; };
+  it.frame();
+  const textures = new Set([...kept].map((number) => shown.get(number).texture.id));
+  const has = [...world.objects.values()].flatMap((each) => each['picture'] ?? []);
+  assert.ok(has.length > 0, 'edges and what is below a bridge');
+  for (const name of ['meadow.1', 'across.1', 'bridge.1', 'dry.1', 'crop.1']) has.push(it.picture(object(FLOOR, face(name))));
+  for (const number of has) assert.ok(textures.has(shown.get(number).texture.id), `${number}`);
+});
 
 test('ground and plants without room for their pictures cost only these, and come once there is room', async (t) => {
   const warned = t.mock.method(console, 'warn', () => {});

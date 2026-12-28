@@ -5,6 +5,7 @@ import { edgeFrame, edges, EDGES } from './edges.ts';
 import { bunch, overgrown, type Bunches } from './grown.ts';
 import { repeated } from './pieces.ts';
 import { Shelf, type Place } from './shelf.ts';
+import { NoRoom } from './store.ts';
 
 /** The sizes of all pictures by the pixels that they have for one of the world. */
 const DETAIL = [2, 1] as const;
@@ -19,6 +20,10 @@ const PAINT_MS = 5;
 const TOGETHER_MS = 250;
 /** After how long pictures that found no room are tried again. */
 const ROOM_MS = 10_000;
+/** Above so many bytes, textures of ground that is nowhere in the world are given back, down to the second number. */
+const [MOST, LEFT] = [32 * 1024 * 1024, 24 * 1024 * 1024] as const;
+/** How often it is looked for them, and how long nobody needed them before they go. */
+const [LOOK_MS, REST_MS] = [2000, 5000] as const;
 /** A file that did not come is asked for again after so long, and so many times in all. */
 const [AGAIN_MS, TRIES] = [30_000, 4] as const;
 /** The most bytes of a picture, a little less than what the renderer takes. */
@@ -79,10 +84,53 @@ export class Soils {
   #again = 0;
   /** What shows instead of a picture without a texture. */
   #spare: GroundPictureInput | undefined;
+  /** When the world last had something of those shelves that may go: the large pictures of a soil, and old floors. What grows and all small pictures stay. */
+  readonly #neededAt = new Map<Shelf, number>();
+  #lookedAt = -Infinity;
+  /** Numbers whose pictures were given back. */
+  readonly #asleep = new Set<number>();
   /** Textures that others have replaced since the last picture of the world. */
   readonly #old: TextureHandle[] = [];
 
   constructor(land: Land, source: Source) { [this.land, this.#source] = [land, source]; }
+
+  /** The bytes of all textures here. */
+  get bytes(): number { return [...this.#shelves.values()].reduce((sum, shelf) => sum + shelf.bytes, 0); }
+
+  /** Whether it is time to `keep` only what the world needs. */
+  isCrowded(now = performance.now()): boolean { return now - this.#lookedAt >= LOOK_MS && this.bytes > LEFT; }
+
+  /**
+   * Gives back textures if there are too many: those whose pictures are not among these numbers, which are all that the world has, the longest
+   * unneeded ones first. Whoever asks for such a number again brings its picture back.
+   */
+  keep(numbers: Iterable<number>, now = performance.now()): void {
+    this.#lookedAt = now;
+    for (const number of numbers) {
+      const shelf = this.#shown[number - 1]?.place.shelf;
+      if (shelf && this.#neededAt.has(shelf)) this.#neededAt.set(shelf, now);
+    }
+    let { bytes } = this;
+    if (bytes <= MOST) return;
+    for (const [shelf, neededAt] of [...this.#neededAt].sort(([, one], [, other]) => one - other)) {
+      if (bytes <= LEFT || now - neededAt < REST_MS) break;
+      bytes -= shelf.bytes;
+      this.#drop(shelf);
+    }
+  }
+
+  #drop(shelf: Shelf): void {
+    if (shelf.bytes > 0) this.#old.push(shelf.texture);
+    for (const set of [this.#needed, this.#refused, this.#neededAt]) set.delete(shelf);
+    for (const [key, each] of this.#shelves) if (each === shelf) this.#shelves.delete(key);
+    for (const [key, place] of this.#places) if (place.shelf === shelf) this.#places.delete(key);
+    this.#shown.forEach(({ place }, at) => {
+      if (place.shelf !== shelf || this.#asleep.has(at + 1)) return;
+      this.#asleep.add(at + 1);
+      this.#changed.delete(at + 1);
+      this.#source.set(at + 1, this.#instead());
+    });
+  }
 
   /** How many are on their way or to be painted. */
   get pending(): number { return this.#loading + this.#queue.size; }
@@ -120,6 +168,9 @@ export class Soils {
   old(face: number, pixels: Pixels): number {
     return this.#number(`old ${face}`, () => ({ place: this.#place(`old ${face}`, OLD_FLOORS, 1, () => repeated(pixels, OLD)), detail: 1 }));
   }
+
+  /** The number of an old floor, if it was asked for before. */
+  known(face: number): number | undefined { return this.#numbers.get(`old ${face}`); }
 
   /** The same for an edge of ground on a tile; `way` says which corners of that it covers. */
   edge({ soil, tint }: Floor, way: number, x: number, y: number): number {
@@ -178,7 +229,8 @@ export class Soils {
       renewed.add(shelf);
       this.#needed.delete(shelf);
     } catch (error) {
-      // Such as a full store. The game goes on without these pictures.
+      if (!(error instanceof NoRoom)) throw error;
+      // The game goes on without these pictures.
       this.#refused.add(shelf);
       this.#again = since + ROOM_MS;
       console.warn('no room for pictures of ground:', error);
@@ -220,7 +272,14 @@ export class Soils {
 
   #number(key: string, make: () => Shown): number {
     const known = this.#numbers.get(key);
-    if (known !== undefined) return known;
+    if (known !== undefined) {
+      if (this.#asleep.delete(known)) {
+        this.#shown[known - 1] = make();
+        this.#need(this.#shown[known - 1]!.place);
+        this.#changed.add(known);
+      }
+      return known;
+    }
     const number = this.#makes.push(make);
     this.#numbers.set(key, number);
     const shown = make();
@@ -232,6 +291,7 @@ export class Soils {
 
   #renew(): void {
     this.#makes.forEach((make, at) => {
+      if (this.#asleep.has(at + 1)) return;
       const [now, before] = [make(), this.#shown[at]!];
       if (now.place === before.place) return;
       this.#shown[at] = now;
@@ -276,7 +336,11 @@ export class Soils {
     let shelf: Shelf | undefined;
     while (!(shelf = this.#shelves.get(`${size} ${kind} ${at}`))?.fits(pixels)) {
       if (shelf) at += 1;
-      else this.#shelves.set(`${size} ${kind} ${at}`, new Shelf(SHELF, (all) => this.#source.upload(this.#textures++, all), group === OLD_FLOORS ? OLD_BYTES : undefined));
+      else {
+        const made = new Shelf(SHELF, (all) => this.#source.upload(this.#textures++, all), group === OLD_FLOORS ? OLD_BYTES : undefined);
+        this.#shelves.set(`${size} ${kind} ${at}`, made);
+        if (kind !== '' && kind !== 'things') this.#neededAt.set(made, performance.now());
+      }
     }
     const place = shelf!.add(pixels);
     this.#places.set(key, place);

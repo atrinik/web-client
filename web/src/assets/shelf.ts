@@ -20,6 +20,7 @@ export class Shelf {
   #y = 0;
   #below = 0;
   #texture: TextureHandle | undefined;
+  #bytes = 0;
 
   /** `most` is how many bytes it takes at most. */
   constructor(width: number, upload: (pixels: Pixels) => TextureHandle, most = MOST) { [this.#width, this.#upload, this.#most] = [width, upload, most]; }
@@ -46,6 +47,9 @@ export class Shelf {
 
   get texture(): TextureHandle { return this.#texture!; }
 
+  /** How many bytes its texture has. */
+  get bytes(): number { return this.#bytes; }
+
   /** Makes a texture with all pictures. If there is no room for it, this throws, and the one before stays. Gives the one before, which nothing needs any more once the new one shows. */
   renew(): TextureHandle | undefined {
     const old = this.#texture;
@@ -57,6 +61,7 @@ export class Shelf {
       }
     }
     this.#texture = this.#upload({ width, height: this.#below, rgba });
+    this.#bytes = rgba.length;
     for (const { place } of this.#held) this.#shown.add(place);
     return old;
   }
