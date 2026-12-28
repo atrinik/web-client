@@ -38,3 +38,18 @@ test('parts and pictures are named by their content, and those of the release be
     rmSync(folder, { recursive: true });
   }
 });
+
+test('creatures have no files of somebody who sits', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'figure-files-'));
+  try {
+    const from = release(join(folder, 'from'), 'body', 'braid');
+    mkdirSync(join(from, 'rat'));
+    writeFileSync(join(from, 'creatures.json'), JSON.stringify({ figures: { rat: {} } }));
+    for (const size of ['', '.half']) writeFileSync(join(from, `rat/rat${size}.figure.json`), JSON.stringify({ sheets: [{ color: 'rat.png' }] }));
+    writeFileSync(join(from, 'rat/rat.png'), 'rat');
+    copyFigures(from, join(folder, 'out'));
+    assert.deepEqual(readdirSync(join(folder, 'out')).filter((name) => /^(man|rat)/.test(name)).sort(), ['man.half.json', 'man.json', 'man.sit.half.json', 'man.sit.json', 'rat.half.json', 'rat.json']);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+});

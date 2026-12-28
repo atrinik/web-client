@@ -329,7 +329,7 @@ export class Scene implements Drawn {
   }
 
   /** The faces that show one after the other. */
-  #framesOf({ animated, face }: MapObject): readonly number[] { return animated ? framesOf(this.#animations[face], animated.direction, animated.flags) : [face]; }
+  #framesOf({ animated, face, remains }: MapObject): readonly number[] { return remains !== undefined ? [remains] : animated ? framesOf(this.#animations[face], animated.direction, animated.flags) : [face]; }
 
   /** The pictures of a creature, as far as they are there; one that stands in for them if they are put together for each frame. */
   #picturesOf(object: MapObject): readonly (Sprite | undefined)[] {
@@ -408,8 +408,9 @@ export class Scene implements Drawn {
   }
 
   *living(): Generator<Placed> {
-    for (const { id, figure } of this.#figures.values()) {
-      const placed = figure.canBeAttacked && this.#placed.get(id);
+    // Whoever lies dead can be opened, but whoever still fights comes first.
+    for (const isAlive of [true, false]) for (const { id, figure } of this.#figures.values()) {
+      const placed = (isAlive ? figure.canBeAttacked : figure.object.remains !== undefined) && this.#placed.get(id);
       if (placed) yield placed;
     }
   }
@@ -890,6 +891,8 @@ export class Scene implements Drawn {
       if (flies !== undefined && this.#stage?.isOn && this.#spell(object)?.kind === 'flies') continue;
       const tile: readonly [number, number] = [Math.round(x), Math.round(y)];
       const [at, known] = [tileKey(...tile), this.#figures.get(key)];
+      // Without pictures of that whoever dies is gone at once.
+      if (object.falls && object.remains === undefined && !(known && this.#people?.falls(known.id))) continue;
       const isKnown = this.#shown(level)?.has(at);
       // Where nothing is known, nobody can appear. Whoever walks there stays as high as they were.
       if (isKnown === undefined || (!known && !isKnown)) continue;

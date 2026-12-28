@@ -86,6 +86,8 @@ interface Person {
   /** When they last struck, and when they last shot. */
   struck: number;
   shot: number;
+  /** When they were last hit. */
+  hit: number;
   /** Missing for whoever stands. */
   sitting: Sitting | undefined;
 }
@@ -102,6 +104,8 @@ export interface Shown extends Spot {
   /** When they last struck, and when they last shot. */
   readonly struck: number;
   readonly shot: number;
+  /** When they were last hit. */
+  readonly hit: number;
 }
 
 export const isSameLook = (a: Look, b: Look): boolean => a.name === b.name && a.image === b.image && a.animation === b.animation && a.isCreature === b.isCreature && a.gear === b.gear;
@@ -132,6 +136,9 @@ export class Others {
   /** The server says something about this tick. */
   heard(tick: number, now: number): void { this.#clock.heard(tick, now); }
 
+  /** A key for somebody that the server does not count among these. */
+  key(): number { return this.#keys += 1; }
+
   /** Nobody is known any more. */
   clear(): void { this.#people.clear(); }
 
@@ -142,7 +149,7 @@ export class Others {
     const look: Look = { name, image, animation, isCreature: kind === Thing_Kind.CREATURE, ...(gear && { gear }) };
     const being = { name, isCreature: look.isCreature, canBeAttacked, canTalk, danger, health: healthPercent };
     if (known) [known.look, known.being, known.sitting] = [isSameLook(known.look, look) ? known.look : look, being, sitting];
-    else this.#people.set(id, { look, being, paces: [0, 0], samples: [], glide: STILL, drawn: -Infinity, walked: -Infinity, struck: -Infinity, shot: -Infinity, sitting });
+    else this.#people.set(id, { look, being, paces: [0, 0], samples: [], glide: STILL, drawn: -Infinity, walked: -Infinity, struck: -Infinity, shot: -Infinity, hit: -Infinity, sitting });
     this.move(tick, { id, position, facing }, now, true);
   }
 
@@ -203,6 +210,11 @@ export class Others {
     if (person) person.shot = now;
   }
 
+  isHit(id: number, now: number): void {
+    const person = this.#people.get(id);
+    if (person) person.hit = now;
+  }
+
   strikes(id: number, now: number): void {
     const person = this.#people.get(id);
     if (person) person.struck = now;
@@ -241,14 +253,17 @@ export class Others {
   }
 
   /** Everybody as they are to be drawn now. */
-  shown(now: number): Shown[] {
+  shown(now: number): Shown[] { return [...this.#people.keys()].map((id) => this.show(id, now)!); }
+
+  /** Somebody as they are to be drawn now. */
+  show(id: number, now: number): Shown | undefined {
+    const person = this.#people.get(id);
+    if (!person) return undefined;
     const at = this.#clock.at(now);
-    return [...this.#people].map(([id, person]) => {
-      const { level, x, y, facing, key, moving } = this.#between(person, at);
-      const left = this.#left(person, now);
-      person.drawn = now;
-      if (moving) person.walked = at;
-      return { id, key, level, x: x + person.glide.x * left, y: y + person.glide.y * left, facing, look: person.look, struck: person.struck, shot: person.shot, moving: moving || (left > 0 && !person.look.isCreature) || at - person.walked < LINGER };
-    });
+    const { level, x, y, facing, key, moving } = this.#between(person, at);
+    const left = this.#left(person, now);
+    person.drawn = now;
+    if (moving) person.walked = at;
+    return { id, key, level, x: x + person.glide.x * left, y: y + person.glide.y * left, facing, look: person.look, struck: person.struck, shot: person.shot, hit: person.hit, moving: moving || (left > 0 && !person.look.isCreature) || at - person.walked < LINGER };
   }
 }

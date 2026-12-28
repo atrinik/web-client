@@ -85,7 +85,7 @@ test('a change takes as long as it has pictures', () => {
 });
 
 test('whoever knows one way to sit stays in it', () => {
-  const only = YOUNG.builds.get('child')!.sits;
+  const only = YOUNG.builds.get('child')!.sits!;
   const has = (action: string) => ({ sit_2: 8, rest_2: 4 })[action];
   for (const after of [0, 1000, 100_000]) assert.deepEqual([poseAt(only, posture('Roy', after), has).is, restAt(only, posture('Roy', after), has)[0]], [2, 'rest_2']);
 });
