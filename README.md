@@ -169,8 +169,8 @@ a minute, also with `firefox` or `webkit`, which
 `npx playwright-core install firefox webkit` gets; on Linux WebKit may need more
 system libraries. All three can run at once.
 
-`npm run e2e:effects -- chromium` casts spells at a kobold on a local Classic server and expects each to show as an effect, then a condition,
-and nothing of them when effects are off. It needs a server that gives operator commands, and takes pictures and a film.
+`npm run e2e:effects -- chromium` casts spells at a kobold on a local Classic server and expects each to show as an effect, and then a condition.
+It needs a server that gives operator commands, and takes pictures and a film.
 
 `npm run e2e:phone -- chromium` plays with the fingers on a small screen, upright
 and on its side: it holds to walk, taps, pinches, writes and opens every window.

@@ -126,7 +126,7 @@ export const DWARVES = {
 export const THELRA_FILE = {
   ...CHOICES_FILE,
   options: [
-    ...CHOICES_FILE.options,
+    ...CHOICES_FILE.options.map((option) => (option.number === 3 ? { ...option, values: [...option.values, { number: 3, name: 'white', colour: '#e4e1da' }] } : option)),
     { number: 10, name: 'ears', kind: 'shape', coloured_by: 2, also_coloured_by: [3], values: [{ number: 1, name: 'upright', shape: 'ears_upright' }, { number: 2, name: 'broad', shape: 'ears_broad', areas: 1 }] },
     { number: 11, name: 'horns', kind: 'shape', coloured_by: 12, values: [{ number: 1, name: 'small', shape: 'horn_small' }] },
     { number: 12, name: 'horn_colour', kind: 'colour', free_colours: false, usual: 1, values: [{ number: 1, name: 'bone', colour: '#c9b590' }, { number: 2, name: 'dark', colour: '#4a4038' }] },

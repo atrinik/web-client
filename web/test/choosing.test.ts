@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { effect, signal } from '@preact/signals';
 import { readChoices } from '../src/assets/choices.ts';
 import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
-import type { FigureFiles, Look } from '../src/assets/figures.ts';
+import { lookOf, type FigureFiles, type Look } from '../src/assets/figures.ts';
 import type { Gear } from '../src/assets/looks.ts';
 import { Choosing, grouped, type Choice, type Offer, type Sitter } from '../src/play/choosing.ts';
 import { bodiesOf, BODY_FILES, CHOICES_FILE, DWARVES, FILES, LAYERS_FILE, THELRA_FILE } from './fake-figures.ts';
@@ -338,15 +338,23 @@ test('nobody pays for streaks or tips in the colour of the hair, but shadows sho
   assert.equal(under.isDifferent, false, 'what lies over them does not make them show');
 });
 
-test('fur, horns and tails offer their colours only while they show', () => {
+/** A Thelra with a list that may be changed, whose files have everything in it. */
+function thelra(change: (options: any[]) => void = () => {}) {
+  const file = structuredClone(THELRA_FILE);
+  change(file.options);
   const of = (body: 'man' | 'woman') => (size: 'fine' | 'half') => {
     const file = BODY_FILES[body][size] as { shapes: Record<string, object> };
     return { ...file, shapes: { ...file.shapes, ...Object.fromEntries(['ears_upright', 'ears_broad', 'horn_small', 'tail'].map((name) => [name, { ...file.shapes['hair']!, areas: [name] }])) } };
   };
   const both = (body: 'man' | 'woman') => ({ fine: of(body)('fine'), half: of(body)('half') });
-  const pictures: FigureFiles = { ...FILES, bodies: bodiesOf({ man: both('man'), woman: both('woman') }), choices: readChoices(THELRA_FILE, ['man', 'woman']) };
-  const offer: Offer = { people: 4, options: [{ option: 2, values: [1, 2] }, { option: 3, values: [1, 2] }, { option: 4, values: [1, 0] }, { option: 10, values: [1, 2] }, { option: 11, values: [0, 1] }, { option: 12, values: [1, 2] }, { option: 13, values: [0, 1] }, { option: 14, values: [0, 1, 2, 3] }, { option: 15, values: [3, 1, 2] }] };
-  const { looks, names, one } = choosing({ pictures, offer, sitter: { animation: 'thelra_male' } });
+  const pictures: FigureFiles = { ...FILES, bodies: bodiesOf({ man: both('man'), woman: both('woman') }), choices: readChoices(file, ['man', 'woman']) };
+  const offer: Offer = { people: 4, options: [{ option: 2, values: [1, 2] }, { option: 3, values: [1, 2, 3] }, { option: 4, values: [1, 0] }, { option: 10, values: [1, 2] }, { option: 11, values: [0, 1] }, { option: 12, values: [1, 2] }, { option: 13, values: [0, 1] }, { option: 14, values: [0, 1, 2, 3] }, { option: 15, values: [3, 1, 2] }] };
+  return choosing({ pictures, offer, sitter: { animation: 'thelra_male' } });
+}
+const groups = (looks: Choosing) => grouped(looks.choices).map((group) => group.map(({ name }) => name));
+
+test('fur, horns and tails offer their colours only while they show', () => {
+  const { looks, names, one } = thelra();
   assert.deepEqual(names(), ['Skin', 'Hair colour', 'Hair style', 'Ears', 'Horns', 'Tail']);
   assert.deepEqual([one('Ears').now?.name, one('Horns').now?.name, one('Tail').now?.name], ['Upright', 'None', 'None']);
   looks.pick(4, 0);
@@ -357,13 +365,27 @@ test('fur, horns and tails offer their colours only while they show', () => {
   looks.pick(13, 1);
   assert.deepEqual([one('Tail colour').now, one('Tail tip').now?.name, one('Tail tip').isChosen], [{ number: 0, name: 'Like the hair', color: '#c4203a' }, 'White', true]);
   assert.equal(one('Hair colour').now?.name, 'Crimson', 'the tail follows it');
-  assert.deepEqual(grouped(looks.choices).slice(-2).map((group) => group.map(({ name }) => name)), [['Tail'], ['Tail colour', 'Tail tip']], 'its colours are beside it, and not with those of the hair');
+  assert.deepEqual(groups(looks).slice(-2), [['Tail'], ['Tail colour', 'Tail tip']], 'its colours are beside it, and not with those of the hair');
   looks.pick(14, 1);
   assert.deepEqual([one('Tail colour').now?.name, names().includes('Hair colour')], ['Raven', false]);
   looks.pick(11, 1);
   assert.deepEqual([one('Horn colour').now?.name, one('Horn colour').isChosen], ['Bone', true]);
   looks.pick(12, 2);
   assert.equal(one('Horn colour').now?.name, 'Dark');
+});
+
+test('the colours of a piece that shares one of them stay with those of the hair', () => {
+  const { looks } = thelra((options) => (options.find(({ number }) => number === 13).coloured_by = 3));
+  looks.pick(13, 1);
+  assert.deepEqual(groups(looks).filter((group) => group.includes('Tail tip')), [['Hair colour', 'Tail tip']]);
+});
+
+test('a colour that follows another one shows what the figure has: the usual one, or that of the skin', () => {
+  for (const [follows, name, color] of [[15, 'Like the tail tip', '#e4e1da'], [2, 'Like the skin', undefined]] as const) {
+    const { looks, one } = thelra((options) => (options.find(({ number }) => number === 14).follows = follows));
+    looks.pick(13, 1);
+    assert.deepEqual(one('Tail colour').now, { number: 0, name, color: color ?? `#${(lookOf(FILES.outfits, 'man', 'Mira').dyes![0] as number).toString(16).padStart(6, '0')}` });
+  }
 });
 
 test('nobody pays for the usual colour, or for one that an ear without fur cannot show', () => {

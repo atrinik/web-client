@@ -1,5 +1,5 @@
 import { batch, computed, signal, type ReadonlySignal } from '@preact/signals';
-import { bodyFor, chosenLook, coloursOf, deciding, FREE_COLOUR, hairOf, isColour, layersOf, optionOf, shapesOf, valueOf, withValues, type Choices, type Chosen, type Option } from '../assets/choices.ts';
+import { bodyFor, chosenLook, coloursOf, deciding, FREE_COLOUR, hairOf, isColour, layersOf, optionOf, shapesOf, sourceOf, valueOf, withValues, type Choices, type Chosen, type Option } from '../assets/choices.ts';
 import { lookOf, picturesOf, placesOf, type FigureFiles, type Look } from '../assets/figures.ts';
 import type { Gear } from '../assets/looks.ts';
 import type { Model } from './dyeing.ts';
@@ -296,13 +296,14 @@ export class Choosing {
   }
 
   /** The colour of an option: the one that was chosen, or else the one that the name gives. */
-  #colour({ options }: Choices, number: number, pairs: readonly number[]): number | undefined {
+  #colour(choices: Choices, number: number, pairs: readonly number[]): number | undefined {
     const value = valueOf({ pairs }, number);
     if (value !== undefined && value >= FREE_COLOUR) return value - FREE_COLOUR;
-    const colour = options.get(number)?.values.get(value ?? 0)?.colour;
-    if (colour !== undefined) return colour;
+    const source = choices.options.get(number)?.values.get(value ?? 0)?.colour ?? sourceOf(choices, number);
+    if (typeof source === 'number') return source;
     const look = this.#look([]);
-    return look && (hairOf(this.#files()?.choices, look) ?? undefined);
+    const its = look && (source === 'skin' ? look.dyes?.[0] : hairOf(choices, look));
+    return typeof its === 'number' ? its : undefined;
   }
 
   /** The value that the figure shows for an option, if the list has it. */

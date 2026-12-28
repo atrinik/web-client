@@ -66,6 +66,13 @@ test('ears have fur in the colour of the hair, and horns and the tip of a tail h
   assert.deepEqual([thelra(11, 1)['horn_small'], thelra(11, 1, 3, 2, 12, 2)['horn_small'], thelra(11, 1, 12, 99)['horn_small']], [[0xc9b590], [0x4a4038], [0xc9b590]]);
   assert.deepEqual([thelra(13, 1)['tail'], thelra(13, 1, 3, 2)['tail'], thelra(13, 1, 3, 2, 14, 1, 15, 1)['tail']], [[byName, 0xe4e1da], [0xc4203a, 0xe4e1da], [0x1c1f2b, 0x1c1f2b]]);
   assert.deepEqual(thelra(13, 1, 14, 0, 15, 0x0100_0000)['tail'], [byName, 0]);
+
+  const file = structuredClone(THELRA_FILE);
+  for (const body of file.peoples[0]!.bodies) body.own = [{ option: 10, shape: 'ears_upright' }, { option: 13, shape: 'tail' }];
+  const bald = readChoices(file, ['man', 'woman']);
+  const own = lookOf(OUTFITS, 'man', 'Mira', bald);
+  assert.deepEqual(own.parts!.slice(0, 2), [{ shape: 'ears_upright', dyes: [skin, byName] }, { shape: 'tail', dyes: [byName, 0xe4e1da] }], 'a tail of its own');
+  assert.deepEqual(chosenLook(bald, own, { people: 4, pairs: [4, 1] }, () => true).parts![0], { shape: 'hair_long', dyes: [byName] }, 'the fur tells the colour of the hair');
 });
 
 test('a second colour and a usual one are refused where they make no sense', () => {

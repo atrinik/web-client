@@ -151,7 +151,7 @@ export function coloursOf({ colouredBy, alsoColouredBy, values }: Option, shape:
 
 /** The colour that an area has as long as nothing was chosen: that of the skin or the hair, which the name gives, or always the same one. */
 export type Source = 'skin' | 'hair' | number;
-function sourceOf(choices: Choices, option: number): Source {
+export function sourceOf(choices: Choices, option: number): Source {
   const { options } = choices;
   const root = rootOf(options, option)!;
   const its = options.get(root);
