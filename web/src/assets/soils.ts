@@ -111,7 +111,7 @@ export class Soils {
 
   /** The same for a floor that keeps its old picture, which is that of one tile. */
   old(face: number, pixels: Pixels): number {
-    return this.#number(`old ${face}`, () => ({ place: this.#place(`old ${face}`, 'old', 1, () => repeated(pixels, OLD)), detail: 1 }));
+    return this.#number(`old ${face}`, () => ({ place: this.#place(`old ${face}`, OLD_FLOORS, 1, () => repeated(pixels, OLD)), detail: 1 }));
   }
 
   /** The same for an edge of ground on a tile; `way` says which corners of that it covers. */
@@ -247,12 +247,12 @@ export class Soils {
     const known = this.#places.get(key);
     if (known) return known;
     const pixels = make();
-    const kind = size === 1 ? '' : group;
+    const kind = size === 1 && group !== OLD_FLOORS ? '' : group;
     let at = 0;
     let shelf: Shelf | undefined;
     while (!(shelf = this.#shelves.get(`${size} ${kind} ${at}`))?.fits(pixels)) {
       if (shelf) at += 1;
-      else this.#shelves.set(`${size} ${kind} ${at}`, new Shelf(SHELF, (all) => this.#source.upload(this.#textures++, all)));
+      else this.#shelves.set(`${size} ${kind} ${at}`, new Shelf(SHELF, (all) => this.#source.upload(this.#textures++, all), group === OLD_FLOORS ? OLD_BYTES : undefined));
     }
     const place = shelf!.add(pixels);
     this.#places.set(key, place);
@@ -310,6 +310,8 @@ export class Soils {
 
 /** The picture of an old floor has so many tiles each way. The renderer draws a tile in parts where its picture begins anew, and with a single one that is everywhere. */
 const OLD = 4;
+/** They come one by one, and all of their shelf is uploaded for each: so it is a small one of their own. */
+const [OLD_FLOORS, OLD_BYTES] = ['old floors', 2 * 1024 * 1024] as const;
 
 /** One tile in a colour. */
 const plain = (color: readonly number[]): Pixels => ({ width: WIDE, height: HIGH, rgba: Uint8ClampedArray.from({ length: WIDE * HIGH * 4 }, (_, at) => color[at % 4]!) });

@@ -149,6 +149,17 @@ test('an old floor is drawn from a picture of several tiles', () => {
   assert.deepEqual([shown.get(number).tile, shown.get(number).frame.width, shown.get(number).frame.height], [[48, 24], 192, 96]);
 });
 
+test('many old floors never upload more than a small texture at once', () => {
+  const { soils, shown, uploads } = store();
+  const numbers = Array.from({ length: 45 }, (_, at) => {
+    const number = soils.old(at, colour(48, 24, [at, 0, 255, 255]));
+    soils.frame();
+    return number;
+  });
+  assert.ok(Math.max(...uploads.map(({ rgba }) => rgba.length)) <= 2 * 1024 * 1024);
+  assert.equal(new Set(numbers.map((number) => shown.get(number).texture.id)).size, 2);
+});
+
 test('a shelf puts pictures beside and below each other, and has another texture after that', () => {
   const uploads: Pixels[] = [];
   const shelf = new Shelf(100, (pixels) => { uploads.push(pixels); return { id: uploads.length } as never; });

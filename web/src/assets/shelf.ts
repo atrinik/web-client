@@ -11,6 +11,7 @@ export interface Place { readonly shelf: Shelf; readonly x: number; readonly y: 
 export class Shelf {
   readonly #upload: (pixels: Pixels) => TextureHandle;
   readonly #width: number;
+  readonly #most: number;
   readonly #held: { readonly pixels: Pixels; readonly place: Place }[] = [];
   /** The pictures in the texture. */
   readonly #shown = new Set<Place>();
@@ -20,12 +21,13 @@ export class Shelf {
   #below = 0;
   #texture: TextureHandle | undefined;
 
-  constructor(width: number, upload: (pixels: Pixels) => TextureHandle) { [this.#width, this.#upload] = [width, upload]; }
+  /** `most` is how many bytes it takes at most. */
+  constructor(width: number, upload: (pixels: Pixels) => TextureHandle, most = MOST) { [this.#width, this.#upload, this.#most] = [width, upload, most]; }
 
   /** Whether a picture has room. The first one always has. */
   fits({ width, height }: { readonly width: number; readonly height: number }): boolean {
     const top = this.#x + width > this.#width ? this.#below : this.#y;
-    return this.#held.length === 0 || (width <= this.#width && Math.max(this.#below, top + height) * this.#width * 4 <= MOST);
+    return this.#held.length === 0 || (width <= this.#width && Math.max(this.#below, top + height) * this.#width * 4 <= this.#most);
   }
 
   add(pixels: Pixels): Place {
