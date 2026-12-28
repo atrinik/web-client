@@ -305,7 +305,7 @@ test('a bunch shows the plants that the ground shows at its tile', () => {
 
 const object = (layer: number, face: number, more: Partial<MapObject> = {}): MapObject => ({ layer, face, flags: 0, ...more });
 const { FLOOR, FLOOR_MASK, ITEM, WALL } = LayerKind;
-const NAMES = ['', ...FLOORS, 'water.1', 'grassd_m1.101', 'grassd_m3.101', 'sand_dm1.101', 'grass_thick_m2.101', 'grass_thick_m8.101', 'bridge.1', 'rail.1'];
+const NAMES = ['', ...FLOORS, 'water.1', 'grassd_m1.101', 'grassd_m3.101', 'sand_dm1.101', 'sand_dm9.101', 'grassd_m8.101', 'grass_thick_m2.101', 'grass_thick_m8.101', 'bridge.1', 'rail.1'];
 const face = (name: string) => NAMES.indexOf(name);
 const tile = (...objects: MapObject[]): Tile => ({
   height: 0, fog: false, light: [], local: [0], occluder: { bits: 0, sides: 0, down: 0 }, objects: new Map(objects.map((each) => [each.layer, each])),
@@ -458,6 +458,35 @@ test('the old edges of sand go round a path of gravel, in its own picture', asyn
   assert.deepEqual(far, near);
   assert.equal(sandy!.length, 1);
   assert.notDeepEqual(sandy, near);
+});
+
+test('a path of one tile keeps its middle between edges of both sides', async () => {
+  // As the maps have it: gravel lies over the grass on the left, and grass over the gravel on the right.
+  const [lawn, path] = [object(FLOOR, face('lawn.1')), object(FLOOR, face('path.1'))];
+  const [sand, grass] = [object(FLOOR_MASK, face('sand_dm9.101')), object(FLOOR_MASK, face('grassd_m8.101'))];
+  const rows = [-2, -1, 0, 1, 2];
+  const lane = (at: number, mixed: boolean) => Object.fromEntries(rows.flatMap((y) => [
+    [`${at - 1},${y}`, mixed ? tile(lawn, sand) : tile(lawn)], [`${at},${y}`, tile(path, grass)], [`${at + 1},${y}`, tile(lawn)], [`${at - 2},${y}`, tile(lawn)],
+  ]));
+  const { on } = await turf({ ...lane(0, true), ...lane(8, false) });
+  // Eight tiles farther an edge has the same picture, if it covers the same corners.
+  const edge = (x: number) => on(x, 0).find((each) => each['rank'] === FLOOR_MASK)!['picture'];
+  assert.notEqual(edge(0), edge(8), 'only one side is covered, not all of the path');
+  assert.equal(on(-1, 0).filter((each) => each['rank'] === FLOOR_MASK).length, 1, 'and gravel reaches out on the other');
+});
+
+test('an edge takes its soil from farther away if that is not beside it, also when that comes later', async () => {
+  const [lawn, sand] = [object(FLOOR, face('lawn.1')), object(FLOOR_MASK, face('sand_dm9.101'))];
+  const edge = (on: readonly any[]) => on.find((each) => each['rank'] === FLOOR_MASK)?.['picture'];
+  const alone = { '0,-1': tile(lawn, sand), '0,0': tile(lawn, sand), '0,1': tile(lawn, sand) };
+  const { on, draw } = await turf(alone);
+  const guess = edge(on(0, 0));
+  assert.equal(typeof guess, 'number');
+  draw({ '3,0': tile(object(FLOOR, face('path.1'))) });
+  const gravel = edge(on(0, 0));
+  assert.notEqual(gravel, guess);
+  draw({ '3,0': tile(lawn) });
+  assert.equal(edge(on(0, 0)), guess);
 });
 
 test('an edge over its own soil hides nothing', async () => {
