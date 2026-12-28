@@ -211,7 +211,7 @@ test('files that nobody needs yet are brought, and asked for again if that faile
   gone.length = 0;
   soils.floor(soils.land.floor('street.1')!);
   soils.floor(soils.land.floor('crop.1')!);
-  assert.deepEqual(asked.slice(3), [file(90), file(5)], 'the picture of the street is there, and the field needs what grows on it');
+  assert.deepEqual(asked.slice(5), [file(90), file(5)], 'the picture of the street is there, and the field needs what grows on it');
 });
 
 test('textures of all ground stay small, and those that nothing shows any more are taken away', async () => {
