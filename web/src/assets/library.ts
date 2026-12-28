@@ -108,18 +108,19 @@ export class Library {
     return framesOf(entry, entry && entry.facings > 1 ? facing : 0, 0)[0];
   }
 
-  /** A face for the page; undefined while it is on its way or if there is none. */
-  picture(face: number): Picture | undefined {
-    if (this.#pictures.has(face)) {
-      const known = this.#pictures.get(face);
+  /** A face for the page, or one of the new pictures of items at half its size; undefined while it is on its way or if there is none. */
+  picture(face: number, small = false): Picture | undefined {
+    const key = small ? -face : face;
+    if (this.#pictures.has(key)) {
+      const known = this.#pictures.get(key);
       if (known === undefined) void this.#arrived.value;
       return known;
     }
     const entry = this.faces[face];
     if (entry === undefined) return undefined;
-    const { item } = entry;
-    const packed = item ? [0, 0, 0, 0, item.full.width, item.full.height] as const : packedPlace(this.index, entry);
-    const file = item ? ITEMS + item.full.file : packed && this.index.atlases[packed[1]] && ART + this.index.atlases[packed[1]]!.file;
+    const item = small ? entry.item?.half : entry.item?.full;
+    const packed = item ? [0, 0, 0, 0, item.width, item.height] as const : packedPlace(this.index, entry);
+    const file = item ? ITEMS + item.file : packed && this.index.atlases[packed[1]] && ART + this.index.atlases[packed[1]]!.file;
     const atlas = packed && file !== undefined ? this.#atlas(file) : undefined;
     // There is no server to ask for these.
     if (item && atlas!.gone) return undefined;
@@ -129,7 +130,7 @@ export class Library {
         return undefined;
       }
       const picture = { url: atlas.url, x: packed[2], y: packed[3], width: packed[4], height: packed[5] };
-      this.#pictures.set(face, picture);
+      this.#pictures.set(key, picture);
       return picture;
     }
     this.#pictures.set(face, undefined);

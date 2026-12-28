@@ -54,6 +54,7 @@ small, .quiet { color: var(--quiet); font-size: 0.86em; }
 .choices .character small { grid-column: 2; align-self: start; }
 .icon { display: grid; grid-template: 100% / 100%; place-items: center; overflow: hidden; }
 .icon i { flex: none; image-rendering: pixelated; }
+.icon i.smooth { image-rendering: auto; }
 .about { display: grid; grid-template-columns: 96px 1fr; gap: 1rem; align-items: center; }
 .failing { padding: 0.5rem 0.95rem; color: var(--loud); }
 .entrance .failing { padding-inline: 0; background: none; }
