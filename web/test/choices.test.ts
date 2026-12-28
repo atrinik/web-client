@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bodyFor, chosenLook, readChoices, valueOf, withValues } from '../src/assets/choices.ts';
+import { bodyFor, chosenLook, ownPieces, readChoices, valueOf, withValues } from '../src/assets/choices.ts';
 import { lookOf } from '../src/assets/figures.ts';
-import { CHOICES_FILE, LAYERS_FILE, OUTFITS } from './fake-figures.ts';
+import { CHOICES_FILE, DWARVES, LAYERS_FILE, OUTFITS } from './fake-figures.ts';
 
 const CHOICES = readChoices(CHOICES_FILE, ['man', 'woman']);
 const PLAIN = lookOf(OUTFITS, 'man', 'Mira');
@@ -37,6 +37,30 @@ test('a beard has the colour of the hair, also of hair that is not there, until 
   assert.deepEqual([beard(3, 2, 8, 1, 9, 1), hair(look([3, 2, 8, 1, 9, 1]))!.dyes], [[0x1c1f2b], [0xc4203a]]);
   assert.deepEqual(beard(3, 2, 8, 1, 9, 99), [0xc4203a], 'a colour that is not known counts as not chosen');
   assert.equal(beard(8, 0), undefined);
+});
+
+test('a body has its own ears, hair and beard, in the colours of the name', () => {
+  const choices = readChoices(DWARVES.choices, ['man', 'woman', 'dwarf_man']);
+  const plain = lookOf(DWARVES.outfits, 'dwarf_man', 'Mira', choices);
+  const [skin, byName] = [PLAIN.dyes, hair(PLAIN)!.dyes];
+  assert.deepEqual(plain, { body: 'dwarf_man', dyes: skin, parts: [{ shape: 'hair_long', dyes: byName }, { shape: 'beard_full', dyes: byName }, { shape: 'ears_round', dyes: skin }, ...PLAIN.parts!.slice(1)] }, 'with the clothes that a man of this name has');
+  const dwarf = (...pairs: number[]) => chosenLook(choices, plain, { people: 3, pairs }, () => true);
+  assert.equal(dwarf(), plain);
+  assert.deepEqual(dwarf(2, 1, 3, 2).parts!.slice(0, 3), [{ shape: 'hair_long', dyes: [0xc4203a] }, { shape: 'beard_full', dyes: [0xc4203a] }, { shape: 'ears_round', dyes: [0xf8dfd0] }]);
+  assert.deepEqual(dwarf(4, 0, 8, 0, 10, 2).parts!.slice(0, 2), [{ shape: 'ears_leaf', dyes: skin }, PLAIN.parts![1]], 'ears keep the colour of the skin, whatever else is gone');
+  assert.deepEqual(dwarf(4, 0, 8, 0).parts!.length, PLAIN.parts!.length);
+  assert.deepEqual([ownPieces(choices, 'man'), ownPieces(undefined, 'man'), ownPieces(choices, 'ogre_man')], [[{ shape: 'hair', colour: 'hair' }], [{ shape: 'hair', colour: 'hair' }], []]);
+  assert.equal(JSON.stringify(lookOf(DWARVES.outfits, 'man', 'Mira', choices)), JSON.stringify(PLAIN), 'a man looks as he did');
+});
+
+test('two peoples can have the same body with other ears', () => {
+  const file = structuredClone(DWARVES.choices) as any;
+  file.peoples.push({ number: 7, name: 'elf', bodies: [{ body: 1, figure: 'dwarf_man', own: [{ option: 4, shape: 'hair_long' }, { option: 10, shape: 'ears_leaf' }] }], animations: [{ animation: 'elf_male', body: 1 }] });
+  const choices = readChoices(file, ['man', 'woman', 'dwarf_man']);
+  const plain = lookOf(DWARVES.outfits, 'dwarf_man', 'Mira', choices);
+  const { parts } = chosenLook(choices, plain, { people: 7, pairs: [] }, () => true);
+  assert.deepEqual(parts!.slice(0, 2), [{ shape: 'hair_long', dyes: hair(PLAIN)!.dyes }, { shape: 'ears_leaf', dyes: PLAIN.dyes }]);
+  assert.equal(parts!.length, PLAIN.parts!.length + 1, 'and nothing of what the others have');
 });
 
 test('with a people that the page does not know the values still count', () => {

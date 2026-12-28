@@ -171,7 +171,7 @@ function Face({ library, character, pictures: { view, isOut } }: { library: Libr
   return <span class="likeness" aria-hidden="true">{view && <Portrait play={{ view }} model={model} facing={FRONT} />}</span>;
 }
 
-function Create({ app, pictures: { view }, done }: { app: App; pictures: Pictures; done?: () => void }) {
+function Create({ app, pictures: { view, isOut }, done }: { app: App; pictures: Pictures; done?: () => void }) {
   const first = useFirst<HTMLInputElement>();
   const { races = [], hint, offers } = app.making.value ?? {};
   const chosen = useSignal({ race: 0, form: 0 });
@@ -190,25 +190,27 @@ function Create({ app, pictures: { view }, done }: { app: App; pictures: Picture
   }), [app]);
   const { choices, then } = looks;
   const canChoose = choices.length > 0;
+  // Some have new pictures before there is anything to choose.
+  const isNew = canChoose || (offers !== undefined && then !== undefined && !isOut && !library?.figures?.bodies.isMissing(then.body));
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
     if (form) app.create(String(new FormData(event.currentTarget as HTMLFormElement).get('name') ?? '').trim(), form.archetype, looks.pairs);
   };
   return (
-    <form onSubmit={submit} class={canChoose ? 'making' : ''}>
+    <form onSubmit={submit} class={isNew ? 'making' : ''}>
       <h2>New character</h2>
       <div class="row" role="group" aria-label="Race">
         {races.map(({ name }, at) => (
           <button type="button" key={name} aria-pressed={at === chosen.value.race} onClick={() => (chosen.value = { ...chosen.value, race: at })}>{name}</button>
         ))}
       </div>
-      {race && canChoose && (
+      {race && isNew && (
         <div class="mirror sitter">
           <figure><div>{then && view && <Portrait play={{ view }} model={then} facing={facing.value} seen={looks.seen} />}</div></figure>
           <Turn facing={facing}><Hat hat={looks.hat} /></Turn>
         </div>
       )}
-      {race && !canChoose && (
+      {race && !isNew && (
         <div class="about">
           <Icon library={library} face={form && library?.number(form.face)} size={96} />
           {race.description && <p class="quiet">{race.description}</p>}
@@ -232,7 +234,7 @@ function Create({ app, pictures: { view }, done }: { app: App; pictures: Picture
         </div>
       )}
       {race && looks.isComing && <p class="quiet">The pictures to choose a look by are on their way.</p>}
-      {race && offers && !canChoose && !looks.isComing && <p class="quiet">{offers.some(({ people }) => people === race.people) ? 'The pictures to choose a look by are not there. Load the page again to choose one.' : `You cannot choose a look for this people yet. That comes with their new pictures.`}</p>}
+      {race && offers && !canChoose && !looks.isComing && <p class="quiet">{offers.some(({ people }) => people === race.people) ? 'The pictures to choose a look by are not there. Load the page again to choose one.' : 'You cannot choose a look for this people yet. That comes once all their new pictures are there.'}</p>}
       <Problem app={app} />
       <div class="row spread">
         {done ? <button type="button" onClick={done}>Back</button> : <button type="button" onClick={() => app.leave()}>Log out</button>}
