@@ -70,7 +70,7 @@ export class Kinds {
   readonly #sides: Fields;
   readonly #found = new Map<string, Kind | undefined>();
 
-  /** The files of the materials that the page has. */
+  /** The files of the materials that the page has and is to use. */
   readonly pictures: Pictures;
 
   /** `pictures` may go by the names of the materials that walls, blocks and roofs are made of. */
@@ -117,7 +117,8 @@ export class Kinds {
         if (kind && kind.shape !== 'slope' && !kind.planned) for (const each of [kind.material, kind.cap]) if (each !== 'own' && each !== 'none') made.add(each);
       }
     }
-    this.pictures = typeof pictures === 'function' ? pictures([...made]) : pictures;
+    // Pictures can come before the content wants them to be seen.
+    this.pictures = Object.fromEntries(Object.entries(typeof pictures === 'function' ? pictures([...made]) : pictures).filter(([name]) => this.#materials.get(name)?.planned !== true));
   }
 
   /** What a face shows, or nothing if that stays a picture. */

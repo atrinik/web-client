@@ -38,13 +38,13 @@ try {
   const from = join(directory, 'materials');
   cpSync(join(from, 'kinds.json'), join(out, 'kinds.json'));
   const table = JSON.parse(readFileSync(join(from, 'kinds.json'), 'utf8'));
-  // A material that another one has mixed in is not drawn yet either.
+  // A material that another one has mixed in is not drawn yet, and one that is `planned` has its files before it is to be seen.
   const worn = new Set(Object.values(table.materials).map((material) => material.worn));
   const materials = {};
   let bytes = 0;
   for (const file of readdirSync(from).filter((each) => each.endsWith('.json')).sort()) {
     const { name: material, kind, files } = JSON.parse(readFileSync(join(from, file), 'utf8'));
-    if (!DRAWN.includes(kind) || worn.has(material) || !table.materials[material]) continue;
+    if (!DRAWN.includes(kind) || worn.has(material) || !table.materials[material] || table.materials[material].planned) continue;
     // The full picture and the half one, under names that change with them.
     materials[material] = [1, 0.5].map((scale) => {
       const [picture, about] = Object.entries(files).find(([, { use, scale: own }]) => use === 'color' && own === scale) ?? [];
