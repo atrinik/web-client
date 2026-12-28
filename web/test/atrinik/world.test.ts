@@ -763,10 +763,10 @@ test('whoever draws, shoots or casts stands, and then walks on', () => {
   };
   walk(200);
   assert.equal(walks(150), true);
-  let wanted: Wanted | undefined;
+  let wanted: readonly Wanted[] = [];
   world.still.wanted = () => wanted;
-  const asks = (pause = 0, shoots = true) => { wanted = { since: around.now, recovered: around.now + pause, shoots }; };
-  const answered = () => { wanted = undefined; };
+  const asks = (pause = 0, shoots = true) => { wanted = [{ since: around.now, recovered: around.now + pause, shoots }]; };
+  const answered = () => { wanted = []; };
   asks();
   assert.equal(walks(200), false, 'from the moment the player wants it');
   act(Act_Kind.DRAW, 8);

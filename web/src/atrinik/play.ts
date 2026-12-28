@@ -188,7 +188,7 @@ export class Play implements AnyPlay {
         }, get enemy() { return fight.enemy; }, get facing() { return world.facing; }, get mana() { return state.mana.now; }, get skills() { return state.skills; },
         carried: (id) => things.get(id), worn: (slot) => things.worn(slot), face: (image) => this.#pack.value?.icon(image), refuse: (text) => things.refuse(text),
       });
-      world.still.wanted = () => this.hands?.wanted;
+      world.still.wanted = () => this.hands?.wanted ?? [];
       this.cooldown = this.hands.cooldown;
     }
     if (sit) {

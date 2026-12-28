@@ -140,10 +140,9 @@ export class Hands implements Shooting, QuickSlots, Crafts {
   }
   get #isBusy(): boolean { return this.#reach.now() < this.#recovered; }
 
-  /** The last shot or spell that the server has not answered. */
-  get wanted(): Wanted | undefined {
-    const last = [...this.#asked.values()].at(-1);
-    return last && { since: last.since, recovered: this.#recovered, shoots: last.action.case === 'shoot' };
+  /** The shots and spells that the server has not answered, the oldest first. */
+  get wanted(): readonly Wanted[] {
+    return [...this.#asked.values()].map(({ since, action }) => ({ since, recovered: this.#recovered, shoots: action.case === 'shoot' }));
   }
 
   /** At the enemy that the player has chosen, or else ahead. Whom a spell helps is settled by the server: the target if it is a player, and else the caster. */

@@ -4,10 +4,10 @@ import { Standstill, type Wanted } from '../../src/atrinik/standstill.ts';
 
 /** `asks` says what is wanted from then on. */
 function standstill() {
-  let wanted: Wanted | undefined;
+  let wanted: readonly Wanted[] = [];
   const still = new Standstill();
   still.wanted = () => wanted;
-  return { still, asks: (since: number, recovered: number, shoots: boolean) => { wanted = { since, recovered, shoots }; } };
+  return { still, asks: (since: number, recovered: number, shoots: boolean, ...more: Wanted[]) => { wanted = [{ since, recovered, shoots }, ...more]; } };
 }
 
 test('the character stops earlier for a shot that waits, the more steps are under way', () => {
@@ -46,4 +46,16 @@ test('what is wanted just before the last arrow flies has its own turn', () => {
   still.shoots(400);
   asks(390, 2400, true);
   assert.deepEqual([still.holds(690, 0), still.holds(700, 0), still.holds(1700, 0), still.holds(1900, 0)], [true, false, false, true]);
+});
+
+test('a spell that is to take the place of a shot does not hide that the bow may be drawn already', () => {
+  const { still, asks } = standstill();
+  still.draws(8, 0);
+  still.shoots(0);
+  asks(1000, 3000, true);
+  assert.deepEqual([still.holds(2490, 0), still.holds(2500, 0)], [false, true]);
+  asks(1000, 3000, true, { since: 2510, recovered: 3000, shoots: false });
+  assert.equal(still.holds(2520, 0), true);
+  asks(2510, 3000, false);
+  assert.deepEqual([still.holds(2600, 0), still.holds(2900, 0)], [false, true], 'the server had not begun, and says so');
 });

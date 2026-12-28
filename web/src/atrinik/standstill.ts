@@ -14,7 +14,7 @@ export interface Wanted { readonly since: number; readonly recovered: number; re
  */
 export class Standstill {
   /** What the player wants to shoot or cast, as long as the server has not answered. */
-  wanted: () => Wanted | undefined = () => undefined;
+  wanted: () => readonly Wanted[] = () => [];
   /** It has stopped for something wanted, which was to begin then. */
   #stopped: { readonly since: number; readonly at: number } | undefined;
   #until = -Infinity;
@@ -39,17 +39,15 @@ export class Standstill {
 
   /** Whether it stands now, with so many steps under way that the server has not answered. */
   holds(now: number, steps: number): boolean {
-    return this.#waits(now, steps) || now < this.#until;
+    // The last one takes the place of one that waits, but the server may have begun with that before it heard of it.
+    return this.wanted().some((wanted) => this.#waits(wanted, now, steps)) || now < this.#until;
   }
 
   /**
    * The server begins with what is wanted as soon as the character has recovered, and with drawing a bow so much before. That may turn out to be later than it seemed:
    * what is wanted just before the last arrow flies has to wait for the next turn.
    */
-  #waits(now: number, steps: number): boolean {
-    const wanted = this.wanted();
-    if (!wanted) return false;
-    const { since, recovered, shoots } = wanted;
+  #waits({ since, recovered, shoots }: Wanted, now: number, steps: number): boolean {
     const at = Math.max(since, recovered - (shoots ? this.#drawMs : 0));
     if (now >= at + ANSWER_MS) return false;
     // The steps are answered meanwhile, and it does not go on because of that.
