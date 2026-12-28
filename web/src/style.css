@@ -292,7 +292,7 @@ body:has(.update.playing) .companions { margin-top: 7rem; max-height: 5.5rem; }
 .around .self canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
 /* A finger on a figure scrolls the window. */
 :is(.around, .mirror) canvas { touch-action: auto; }
-.around .turn { justify-content: center; margin-top: 6px; }
+.around .turn { flex-wrap: nowrap; gap: 0.3rem; justify-content: center; margin-top: 6px; }
 .around .turn button { min-width: 2.75rem; min-height: 2.4rem; font-size: 1.1rem; }
 .pages { display: grid; grid-template-columns: 3fr 2fr; gap: 4px; margin-bottom: 0.6rem; }
 .pages button { padding: 0.35rem 0.4rem; }

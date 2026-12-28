@@ -51,6 +51,8 @@ try {
   await page.getByRole('button', { name: 'New account' }).click();
   for (const [field, value] of Object.entries({ account: `items ${letters}`, password, again: password, invite: readFileSync(inviteFile, 'utf8').trim() })) await secret(page, field, value);
   await page.getByRole('button', { name: 'Create account' }).click();
+  // Of the peoples that have figures.
+  await page.getByRole('button', { name: 'Human', exact: true }).click();
   await page.getByLabel('Character name').fill(`Items ${letters}`);
   await page.getByRole('button', { name: 'Create character' }).click();
   const inWorld = () => page.waitForFunction(() => window.atrinik?.game?.scene?.state !== undefined && window.atrinik.app.stage.value === 'game' && !window.atrinik.app.lost.value && window.atrinik.app.play.value!.loading.value === '');
@@ -198,7 +200,9 @@ try {
     }
     throw new Error('no new picture of the character');
   };
-  const front = await drawn('');
+  // What was just put on may still be on its way.
+  let front = await drawn('');
+  for (let before = ''; before !== front; await page.waitForTimeout(700)) [before, front] = [front, await figure()];
   await inventory.getByRole('button', { name: 'Turn left' }).click();
   await drawn(front);
   await inventory.getByRole('button', { name: 'Clothes and weapons' }).click();

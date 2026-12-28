@@ -29,7 +29,7 @@ function Self({ play, library, figure: { who, animation }, facing }: Around & { 
   const { view } = play;
   return (
     <>
-      {/* The old pictures count from 1 for none. */}
+      {/* The old pictures count one higher: 1 is no direction. */}
       <Icon library={library} face={animation === undefined ? undefined : library?.still(animation, facing + 1)} size={160} />
       {view?.knows?.(who) && <Likeness view={view} who={who} facing={facing} />}
     </>
