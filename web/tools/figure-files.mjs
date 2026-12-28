@@ -1,10 +1,16 @@
 // The files of people as the site serves them.
 import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 /** The bodies that a release has. */
 export const bodiesIn = (from) => readdirSync(from, { withFileTypes: true }).filter((each) => each.isDirectory()).map(({ name }) => name);
+
+/** Those of creatures, which have no files of somebody who sits. */
+export function creaturesIn(from) {
+  const list = join(from, 'creatures.json');
+  return existsSync(list) ? Object.keys(JSON.parse(readFileSync(list, 'utf8')).figures) : [];
+}
 
 /**
  * Copies the figure files of a release with their parts and pictures. Those two are named by their content, so that browsers may keep them for good,
@@ -23,7 +29,8 @@ export function copyFigures(from, out, { older = false } = {}) {
     for (const sheet of file.sheets) for (const kind of ['color', 'guide', 'relief']) if (sheet[kind] !== undefined) sheet[kind] = put(readFileSync(join(dirname(path), sheet[kind])), '.png');
     return file;
   };
-  for (const body of bodiesIn(from)) for (const size of ['', '.half', '.sit', '.sit.half']) {
+  const creatures = creaturesIn(from);
+  for (const body of bodiesIn(from)) for (const size of creatures.includes(body) ? ['', '.half'] : ['', '.half', '.sit', '.sit.half']) {
     const path = join(from, body, `${body}${size}.figure.json`);
     const figure = read(path);
     for (const part of Object.values(figure.parts ?? {})) part.file = put(JSON.stringify(read(join(dirname(path), part.file))), '.part.json');

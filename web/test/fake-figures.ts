@@ -3,7 +3,10 @@ import { PNG } from 'pngjs';
 import { TilewrightError, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
 import { Figures, type FigureFiles, type Outfits } from '../src/assets/figures.ts';
 import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
-import { readBuilds, type Build } from '../src/assets/builds.ts';
+import { readAdults } from '../src/assets/adults.ts';
+import { readBuilds, type Person } from '../src/assets/builds.ts';
+import { readChoices } from '../src/assets/choices.ts';
+import { readCreatures } from '../src/assets/creatures.ts';
 import { readFixed } from '../src/assets/fixed.ts';
 import { readLooks } from '../src/assets/looks.ts';
 
@@ -15,6 +18,8 @@ const WORN = {
 };
 /** The actions with the number of their pictures, and the sheet they are on. */
 const ACTIONS = { idle: [4, 'move'], walk: [8, 'move'], run: [12, 'run'], strike: [8, 'fight'] } as const;
+/** Those that only some files have here: how many pictures it takes to be hit, and to fall. */
+export const [HURTS, FALLS] = [3, 5];
 /** The same of those who sit: all on one sheet. */
 const SITTING_ACTIONS = {
   man: { sit_1: 8, sit_1_3: 3, sit_2: 8, turn_1_3: 4, turn_3_2: 6, rest_1: 4, rest_2: 4, rest_3: 4, sit: 8, rest: 4 },
@@ -26,8 +31,9 @@ export const WOMAN_SITS: Readonly<Record<string, number>> = SITTING_ACTIONS.woma
 export const [FEET_AT, WIDTH] = [40, 14];
 
 /** A figure file with a small box for each piece. Like the real ones, it has one sheet for what everybody needs, one for fights and, in the newer ones, one to run; and the same for each thing that is only worn. */
-function file(body: string, pixels: number, runs: boolean, sits?: Readonly<Record<string, number>>, fights = true) {
-  const actions: (readonly [string, readonly [count: number, sheet: string]])[] = sits ? Object.entries(sits).map(([action, count]) => [action, [count, 'sit']]) : Object.entries(ACTIONS).filter(([action]) => (runs || action !== 'run') && (fights || action !== 'strike'));
+function file(body: string, pixels: number, runs: boolean, sits?: Readonly<Record<string, number>>, fights = true, falls = false) {
+  const deeds: typeof ACTIONS | Readonly<Record<string, readonly [number, string]>> = falls ? { ...ACTIONS, hurt: [HURTS, 'fight'], fall: [FALLS, 'fight'] } : ACTIONS;
+  const actions: (readonly [string, readonly [count: number, sheet: string]])[] = sits ? Object.entries(sits).map(([action, count]) => [action, [count, 'sit']]) : Object.entries(deeds).filter(([action]) => (runs || action !== 'run') && (fights || action !== 'strike'));
   const sheets = sits ? ['sit'] : ['move', 'fight', ...(runs ? ['run'] : [])];
   const all = ['', ...Object.keys(WORN).map((name) => `${name}.`)].flatMap((owner) => sheets.map((name) => owner + name));
   /** Where the axe and the bow are, to the right of the feet and up, in half pixels of the world. Behind the body when somebody looks away; nowhere in the last picture of a blow. */
@@ -41,7 +47,7 @@ function file(body: string, pixels: number, runs: boolean, sits?: Readonly<Recor
   return {
     format: 'tilewright.figure/1', pixels, frame: [40, 50], feet: [20, FEET_AT],
     sheets: all.map((name) => ({ size: [10, 4], color: `${body}.${pixels}.${name}.png` })),
-    actions: Object.fromEntries(actions.map(([action, [count]]) => [action, { millis: Array.from({ length: count }, () => 100), mode: action === 'strike' ? 'once' : 'loop' }])),
+    actions: Object.fromEntries(actions.map(([action, [count]]) => [action, { millis: Array.from({ length: count }, () => 100), mode: ['strike', 'hurt', 'fall'].includes(action) ? 'once' : 'loop' }])),
     rest: sits ? 'rest' : 'idle', places: [...SHAPES.map((name) => ({ name, plain: name })), ...[...new Set(Object.values(WORN).map(({ place }) => place))].map((name) => ({ name }))],
     bodies: { [body]: { build: 'person', areas: ['leather'], art: art(0) } },
     shapes: Object.fromEntries([
@@ -121,6 +127,23 @@ export const DWARVES = {
     })),
   },
 };
+/** The lists with a people whose ears have fur, and who can have horns and a tail. They have the bodies of the others here. */
+export const THELRA_FILE = {
+  ...CHOICES_FILE,
+  options: [
+    ...CHOICES_FILE.options.map((option) => (option.number === 3 ? { ...option, values: [...option.values, { number: 3, name: 'white', colour: '#e4e1da' }] } : option)),
+    { number: 10, name: 'ears', kind: 'shape', coloured_by: 2, also_coloured_by: [3], values: [{ number: 1, name: 'upright', shape: 'ears_upright' }, { number: 2, name: 'broad', shape: 'ears_broad', areas: 1 }] },
+    { number: 11, name: 'horns', kind: 'shape', coloured_by: 12, values: [{ number: 1, name: 'small', shape: 'horn_small' }] },
+    { number: 12, name: 'horn_colour', kind: 'colour', free_colours: false, usual: 1, values: [{ number: 1, name: 'bone', colour: '#c9b590' }, { number: 2, name: 'dark', colour: '#4a4038' }] },
+    { number: 13, name: 'tail', kind: 'shape', coloured_by: 14, also_coloured_by: [15], values: [{ number: 1, name: 'long', shape: 'tail' }] },
+    { number: 14, name: 'tail_colour', kind: 'colour', free_colours: false, follows: 3, values: [{ number: 1, name: 'raven', colour: '#1c1f2b' }, { number: 2, name: 'crimson', colour: '#c4203a' }, { number: 3, name: 'white', colour: '#e4e1da' }] },
+    { number: 15, name: 'tail_tip', kind: 'colour', free_colours: false, usual: 3, values: [{ number: 1, name: 'raven', colour: '#1c1f2b' }, { number: 2, name: 'crimson', colour: '#c4203a' }, { number: 3, name: 'white', colour: '#e4e1da' }] },
+  ],
+  peoples: [{
+    number: 4, name: 'thelra', race: 'thelra', animations: [{ animation: 'thelra_male', body: 1 }, { animation: 'thelra_female', body: 2 }], offers: [],
+    bodies: ['man', 'woman'].map((figure, at) => ({ body: at + 1, figure, own: [{ option: 4, shape: 'hair' }, { option: 10, shape: 'ears_upright' }] })),
+  }],
+};
 /** The same with two styles, and the colours that lie over them. */
 export const LAYERS_FILE = {
   ...CHOICES_FILE,
@@ -152,7 +175,7 @@ export const BODIES_FILE = {
 };
 export const BUILDS = readBuilds(BODIES_FILE);
 /** Bodies that are built like the man. */
-export const likeMen = (...names: readonly string[]): ReadonlyMap<string, Build> => new Map([...BUILDS, ...names.map((name) => [name, BUILDS.get('man')!] as const)]);
+export const likeMen = (...names: readonly string[]): ReadonlyMap<string, Person> => new Map([...BUILDS, ...names.map((name) => [name, BUILDS.get('man')!] as const)]);
 /** The files of bodies that are all there already. */
 export const bodiesOf = (files: Readonly<Record<string, BodyFile>>) => new Bodies(Object.keys(files), () => Promise.reject(new Error('not in this test')), Object.entries(files));
 const both = (body: string, runs: boolean): BodyFile => ({ fine: file(body, 2, runs), half: file(body, 1, runs) });
@@ -198,6 +221,34 @@ export const YOUNG: FigureFiles = (() => {
     ...FILES, builds, outfits: NAMED_OUTFITS, fixed: readFixed(PEOPLE_FILE, NAMED_OUTFITS, builds), bodies: bodiesOf({ ...BODY_FILES, child: youngBoth('child'), teen: youngBoth('teen') }),
     sitting: async (size, body) => (body === 'child' || body === 'teen' ? youngFile(body, size === 'fine' ? 2 : 1, { sit_2: 8, rest_2: 4, sit: 8, rest: 4 }) : file(body, size === 'fine' ? 2 : 1, true, sittingOf(body))),
   };
+})();
+
+/** A rat with one body and no pieces. As in the real files, each of its deeds has its own times. */
+export const CREATURES_FILE = { version: 1, figures: { rat: { head: 19, walk: 0.4 } }, creatures: { rat_b: { figure: 'rat', colours: [[169, 107, 24], [36, 36, 36]] } } };
+export const RAT_ACTIONS = { idle: [600, 600], walk: [167, 167, 167, 167], strike: [190, 95, 95], hurt: [200, 100], fall: [270, 180, 90] } as const;
+export const RATS: FigureFiles = (() => {
+  const { builds, looks } = readCreatures(CREATURES_FILE);
+  const rat = (pixels: number, actions: Partial<typeof RAT_ACTIONS>) => ({
+    format: 'tilewright.figure/1', pixels, frame: [40, 50], feet: [20, FEET_AT], sheets: [{ size: [10, 4], color: `rat.${pixels}.png` }],
+    actions: Object.fromEntries(Object.entries(actions).map(([action, millis]) => [action, { millis, mode: action === 'idle' || action === 'walk' ? 'loop' : 'once' }])),
+    rest: 'idle', places: [], shapes: {},
+    bodies: { rat: { build: 'rat', areas: ['cloth', 'leather'], art: { frames: Object.fromEntries(Object.entries(actions).map(([action, millis]) => [action, Array.from({ length: 8 }, () => millis.map(() => [0, 0, 0, 10, 4, 15, 4]))])) } } },
+  });
+  return { ...SITTING, builds: new Map([...builds, ...BUILDS]), fixed: looks, bodies: bodiesOf({ ...BODY_FILES, rat: { fine: rat(2, RAT_ACTIONS), half: rat(1, RAT_ACTIONS) } }) };
+})();
+
+/** A guard and a hermit, who are dressed like players. */
+export const ADULTS_FILE = {
+  version: 1, people: {},
+  adults: {
+    guard: { image: 'man.1', figure: 'man', chosen: { skin: 'ivory', hair_style: 'gloves', hair_colour: 'crimson' }, wears: ['plate_mail', ['trousers', 'blue']], weapon: 'spear', ranged: ['bow', 'gold'] },
+    constructor: { figure: 'woman', chosen: { skin: 'dark_brown', hair_style: 'none', hair_colour: 'raven', beard: 'none' }, wears: [['shirt', 'linen', 'brown']] },
+  },
+};
+export const ADULTS: FigureFiles = (() => {
+  const fighter = (body: string): BodyFile => ({ fine: file(body, 2, true, undefined, true, true), half: file(body, 1, true, undefined, true, true) });
+  const choices = readChoices(CHOICES_FILE, ['man', 'woman']);
+  return { ...SITTING, choices, adults: readAdults(ADULTS_FILE, ['man', 'woman'], BUILDS, FILES.looks, choices), bodies: bodiesOf({ man: fighter('man'), woman: fighter('woman') }) };
 })();
 
 const png = new PNG({ width: 10, height: 4 });

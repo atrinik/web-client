@@ -25,6 +25,8 @@ const stands = ([x, y]: Direction): boolean => x === 0 && y === 0;
 
 /** Where a character is, in units on a level. */
 export interface Spot { readonly level: number; readonly x: number; readonly y: number }
+/** Which of the eight directions of the art a facing is, of which a turn has 256. */
+export const eighth = (facing: number): number => Math.round(facing / 32) % 8;
 export const spotOf = ({ level, x, y }: Position): Spot => ({ level, x, y });
 const same = (a: Spot, b: Spot): boolean => a.level === b.level && a.x === b.x && a.y === b.y;
 

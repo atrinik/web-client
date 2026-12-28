@@ -62,6 +62,8 @@ export class Pack {
   readonly #animations = new Map<string, number>();
   readonly #bags: Items['bags'];
   readonly #strikes = new Map<string, number>();
+  /** Whoever is drawn as a figure and can be fought: creatures, and grown people of the world. */
+  readonly #fighters: ReadonlySet<string>;
 
   constructor(art: ArtIndex, { release, animations: moving }: Animations, load?: ConstructorParameters<typeof Library>[4], kinds?: Kinds, figures?: FigureFiles, items: Items = NO_ITEMS, floors?: Land) {
     this.release = release;
@@ -80,10 +82,16 @@ export class Pack {
       entries.push({ name, facings, faces: frames.map((frame) => numbers.get(frame) ?? PLAIN) });
     }
     // The world has some who are newer than the art. As long as their figure is not there, they show the picture that the world names.
-    for (const [name, { image }] of figures?.fixed ?? []) if (image !== undefined && !this.#animations.has(name)) {
+    for (const [name, { image }] of [...figures?.fixed ?? [], ...figures?.adults ?? []]) if (image !== undefined && !this.#animations.has(name)) {
       this.#animations.set(name, entries.length);
       entries.push({ name, facings: 1, faces: [numbers.get(image) ?? PLAIN] });
     }
+    this.#fighters = new Set([
+      ...[...figures?.fixed ?? []].flatMap(([name, { look }]) => (figures!.builds.get(look.body)?.sits === undefined ? [name] : [])),
+      ...[...figures?.adults ?? []].flatMap(([name, { shows }]) => (shows ? [name] : [])),
+    ]);
+    // These have pictures of a strike, whatever the art has. The figure itself shows it to its end.
+    for (const name of this.#fighters) this.#strikes.set(name, 1);
     this.library = new Library(FILES, faces, entries, index, load, kinds, figures, floors);
   }
 
@@ -128,6 +136,9 @@ export class Pack {
     }
     return count;
   }
+
+  /** Whether it is a creature or a person of the world that is drawn as a figure, which has pictures of its death. */
+  falls(name: string): boolean { return this.#fighters.has(name); }
 
   /** The first picture of an animation for a direction, 1 to 9 as `framesOf` counts them, or the last one. */
   still(name: string, direction: number, last = false): number | undefined {
