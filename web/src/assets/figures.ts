@@ -32,6 +32,8 @@ export const FEET = TILE_HEIGHT / 2;
 const SHOES = 'boots';
 /** That for a bow, and those for what nobody holds together with one. */
 const [BOW, PUT_AWAY]: readonly [string, ReadonlySet<string>] = ['bow', new Set(['weapon', 'shield'])];
+/** The places of what is put away to cast a spell. */
+const ARMS: ReadonlySet<string> = new Set(['weapon', BOW]);
 /** The first texture of each library; it counts up from there. All else has lower numbers. */
 const FIRST = 1_000_000;
 /** What the finished pictures of everybody may take, and the sheets that they are made from. The renderer keeps 256 MiB of pictures at most, and the world needs the rest. */
@@ -698,6 +700,13 @@ export class Figures {
     const stock = this.#stock('shoot', size, look.body);
     const parts = look.parts.filter(({ shape }) => places.has(shape) && !PUT_AWAY.has(places.get(shape)!));
     return stock && parts.every(({ shape }) => stock.places.has(shape)) ? this.#in(stock, size, look, parts, last) : undefined;
+  }
+
+  /** The same look without anything to fight with; that itself if there is nothing. */
+  unarmed(size: Size, look: Look): Look {
+    const places = this.#of(look.body)?.[size].places;
+    const parts = look.parts?.filter(({ shape }) => !ARMS.has(places?.get(shape) ?? ''));
+    return !parts || parts.length === look.parts!.length ? look : this.#same({ ...look, parts });
   }
 
   /** What there is of a body for that. Asking loads it. */

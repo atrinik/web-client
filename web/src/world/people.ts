@@ -123,6 +123,8 @@ interface Person {
   until: number;
   seat: Seat | undefined;
   archer: Archer | undefined;
+  /** The same things with an empty hand, to cast a spell, and what it was made from. */
+  free: { readonly from: Look; readonly worn: Worn } | undefined;
   /** For how long they have been waiting for a picture since those of their body are there, and for how long for these. */
   waited: number;
   absent: number;
@@ -152,7 +154,7 @@ export class People {
   #shoots = false;
   #known: { readonly of: readonly unknown[]; readonly look: Look; readonly other: Look } | undefined;
   /** Nobody in the world: it asks for the pictures of the own character's spells, until they are there. */
-  #spells: { readonly look: Look; readonly size: Size; worn: Worn | undefined } | undefined;
+  #spells: { readonly look: Look; readonly size: Size; readonly facing: number; worn: Worn | undefined } | undefined;
   /** Its look with the bow in the hand, or without: the pictures of that are loaded before it shoots. */
   #other: { readonly look: Look; readonly size: Size; tries: readonly Trying[]; archer?: Archer | undefined } | undefined;
   #tried = 0;
@@ -205,7 +207,7 @@ export class People {
       const look = isOwn || !now.gear ? plain : this.#figures.dressed(size, plain, now.gear, now.shoots);
       person = {
         ...now, plain, look, size, worn: this.#figures.wear(size, look), before: undefined, spare: undefined, late: 0, known: undefined, changing: 0, tries: [], x: NaN, y: NaN, way: 0, step: (input.id * 0.618) % 1, stood: Infinity,
-        pace: 0, moved: 0, come: 0, runs: false, jumps: false, deed: undefined, cast: 0, upright: 0, wants: 'idle', until: 0, seat: undefined, archer: undefined, waited: 0, absent: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(plain),
+        pace: 0, moved: 0, come: 0, runs: false, jumps: false, deed: undefined, cast: 0, upright: 0, wants: 'idle', until: 0, seat: undefined, archer: undefined, free: undefined, waited: 0, absent: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(plain),
       };
       // It goes on with what it had on, also if it was just changing.
       if (own) Object.assign(person, { look: own.look, size: own.size, tries: own.tries, worn: this.#again(own.worn), before: own.before && this.#again(own.before), seat: own.seat, waited: own.waited, absent: own.absent });
@@ -255,6 +257,7 @@ export class People {
     const person = this.#all.get(id);
     if (!person || typeof person.shows !== 'object') return thing === 'bow' ? 'away' : undefined;
     const { shows: { points }, picture: { animation }, zoom: [wide, high] } = person;
+    if (person.shows.action === 'cast') return 'away';
     const [grips, tips] = [points.get(`${thing}.grip`), points.get(`${thing}.tip`)];
     if (!grips || !tips) return thing === 'bow' || points.has('bow.grip') ? 'away' : undefined;
     const { frames, phaseMillis = 0 } = animation!;
@@ -530,7 +533,7 @@ export class People {
     const aim = person.falls ? undefined : this.#aim(person, stands, goesOn);
     // Whoever is hit on the way walks on, or they would slide.
     if (!stands && person.deed === 'hurt') person.deed = undefined;
-    if (person === this.#own && person.casts !== undefined && can('casts')) this.#learn(person);
+    if (person === this.#own && stands && person.casts !== undefined && can('casts')) this.#learn(person);
     // Each spell shows once. Whoever has no pictures for it strikes.
     const isSpell = can('casts') && !!person.casts;
     const casts = goesOn('cast') || (isSpell && person.strikes && person.casts !== person.cast);
@@ -541,7 +544,10 @@ export class People {
       person.upright = PATIENCE_MS;
       return undefined;
     }
-    const strip = person.tries.length === 0 ? person.worn.figure.strip(action, person.facing) : undefined;
+    const free = action === 'cast' && !person.before ? this.#free(person) : undefined;
+    let strip = person.tries.length === 0 ? (free ?? person.worn).figure.strip(action, person.facing) : undefined;
+    // Nothing else is shown with an empty hand.
+    if (free && strip?.action !== action) strip = person.worn.figure.strip(stands ? 'idle' : 'walk', person.facing);
     if (strip && person.before) Object.assign(person, { before: undefined, spare: undefined });
     const shown = this.#meanwhile(person, strip ?? person.before?.figure.strip(action, person.facing), action, passed);
     // In a full store the pictures of the fall may never come.
@@ -556,9 +562,17 @@ export class People {
     return worn && { worn, ahead, shows: false, late: 0 };
   }
 
+  /** Somebody in what they wear, but for what is in the hand to fight with. */
+  #free(person: Person): Worn {
+    const { look: from, size } = person.worn;
+    if (person.free?.from !== from || person.free.worn.size !== size) person.free = { from, worn: this.#figures.wear(size, this.#figures.unarmed(size, from)) };
+    return person.free.worn;
+  }
+
   /** Has the pictures to cast a spell there before the own character does. */
-  #learn({ worn: { look, size }, facing }: Person): void {
-    if (this.#spells?.look !== look || this.#spells.size !== size) this.#spells = { look, size, worn: this.#figures.wear(size, look) };
+  #learn({ worn: { look: armed, size }, facing }: Person): void {
+    const look = this.#figures.unarmed(size, armed);
+    if (this.#spells?.look !== look || this.#spells.size !== size || this.#spells.facing !== facing) this.#spells = { look, size, facing, worn: this.#figures.wear(size, look) };
     if (this.#spells.worn?.figure.strip('cast', facing)?.action === 'cast') this.#spells.worn = undefined;
   }
 

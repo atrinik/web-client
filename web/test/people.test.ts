@@ -2497,13 +2497,13 @@ test('a window shows a grown person of the world as the world does, whatever the
 });
 
 /** What somebody shows in so many frames of 10 ms: how many pictures it has, each time that changes. */
-async function caster(files: typeof FILES, body = 'human_male') {
+async function caster(files: typeof FILES, wears?: Gear) {
   const scene = start(undefined, files);
   scene.show(place(INGO()));
   const go = async (count: number, more: Partial<MapObject> = {}, flags = 0) => {
     const all: number[] = [];
     for (let i = 0; i < count; i += 1) {
-      scene.frame([other(1, somebody(body, { name: 'Ingo', animated: { speed: 1, direction: 3, flags, state: 0 }, ...more }))], { passed: 10 });
+      scene.frame([other(1, somebody('human_male', { name: 'Ingo', animated: { speed: 1, direction: 3, flags, state: 0 }, ...(wears && { gear: wears }), ...more }))], { passed: 10 });
       const { animation } = scene.people().find(({ tile, alpha }: Any) => tile[0] !== 0 && alpha !== 0)!;
       if (all.at(-1) !== animation.frames.length) all.push(animation.frames.length);
       await pause();
@@ -2545,4 +2545,20 @@ test('the own character has the pictures for its first spell there as soon as it
     return people().map(({ animation }: Any) => animation.frames.length);
   };
   assert.deepEqual([await cast(0), await cast()], [[CASTS], [4]]);
+});
+
+test('whoever casts has nothing to fight with in the hand, but keeps the shield', async () => {
+  const seen = async (...worn: Parameters<typeof gearOf>) => {
+    const { go, people, composed } = await caster(CASTING, gearOf(...worn));
+    const layers = () => composed.find(({ id }: Any) => id === people().find(({ tile, alpha }: Any) => tile[0] !== 0 && alpha !== 0)!['animation'].frames[0].texture.id)!.layers.length;
+    const before = layers();
+    await go(40, { casts: 1 }, STRIKES);
+    await go(80);
+    const shows = await go(20, { casts: 2 }, STRIKES);
+    const during = layers();
+    await go(80);
+    return [shows[0], before - during, before - layers()];
+  };
+  assert.deepEqual(await seen(['weapon', 'axe.1']), [CASTS, 1, 0]);
+  assert.deepEqual(await seen(['shield', 'buckler.1']), [CASTS, 0, 0]);
 });
