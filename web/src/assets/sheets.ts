@@ -1,14 +1,18 @@
-import type { TextureHandle } from '@seraphinastudios/tilewright-render';
+import type { GroundPictureInput, TextureHandle } from '@seraphinastudios/tilewright-render';
 import type { Outline, Pixels, Sprite } from './art.ts';
+import { lay } from './lying.ts';
 import { outline, points } from './outline.ts';
 import type { Instead, Kind, Objects } from '../world/objects.ts';
 
-/** The textures of the sheets begin here, and those of outlines. */
-const [FIRST, LINES] = [750_000, 751_000] as const;
+/** The textures of the sheets begin here, those of outlines, and those of what lies. */
+const [FIRST, LINES, PARTS] = [750_000, 751_000, 752_000] as const;
+/** The pictures of ground of what lies begin here. The world has 65,536, and `Soils` counts from 1. */
+const GROUND = 60_000;
 
 export interface SheetSource {
   load(file: string): Promise<Pixels>;
   upload(id: number, pixels: Pixels): TextureHandle;
+  set(number: number, picture: GroundPictureInput): void;
 }
 interface Sheet { readonly full: TextureHandle; readonly half: TextureHandle; readonly pixels: Pixels }
 
@@ -20,6 +24,8 @@ export class Sheets {
   readonly #sheets = new Map<number, Sheet | 'loading' | 'missing'>();
   readonly #sprites = new Map<string, Sprite>();
   readonly #outlines = new Map<string, Outline>();
+  /** What lies, by its kind, version and detail: the number of its picture of ground, and what of it stands. */
+  readonly #laid = new Map<string, { readonly picture: number; readonly above?: Sprite | undefined }>();
   /** How many sheets are on their way. */
   pending = 0;
 
@@ -48,6 +54,9 @@ export class Sheets {
     return sprite;
   }
 
+  /** How something shows that people walk on, once its sheet is there. */
+  laid(kind: Kind, variant: number, detail: number): { readonly picture: number; readonly above?: Sprite | undefined } | undefined { return this.#laid.get(`${kind.name} ${variant} ${detail}`); }
+
   /** The outline of the smaller size, whose pixels are as large as the world's. */
   outline(kind: Kind, variant: number): Outline | undefined {
     const key = `${kind.name} ${variant}`;
@@ -74,6 +83,15 @@ export class Sheets {
     this.#sheets.set(number, 'loading');
     this.pending += 1;
     Promise.all(this.list.sheets[number]!.map((file) => this.#source.load(file))).then(([full, half]) => {
+      const lying = this.list.lying(number);
+      ([[full!, 2], [half!, 1]] as const).forEach(([pixels, detail], size) => {
+        const cuttings = lying.map(([kind, variant]) => kind.variants[variant]![size]!);
+        lay(pixels, cuttings, detail, (all) => this.#source.upload(PARTS + 2 * number + size, all)).forEach(({ ground, above }, at) => {
+          const [picture, [kind, variant]] = [GROUND + this.#laid.size, lying[at]!];
+          this.#source.set(picture, ground);
+          this.#laid.set(`${kind.name} ${variant} ${detail}`, { picture, above });
+        });
+      });
       this.#sheets.set(number, { full: this.#source.upload(FIRST + 2 * number, full!), half: this.#source.upload(FIRST + 2 * number + 1, half!), pixels: half! });
     }).catch((error: unknown) => {
       this.#sheets.set(number, 'missing');

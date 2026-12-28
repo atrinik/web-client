@@ -257,7 +257,7 @@ export class Game implements WorldView {
         const response = await fetch(file);
         if (!response.ok) throw new Error(`no picture ${file}`);
         return decode(await response.blob());
-      }, upload,
+      }, upload, set: (number, picture) => this.#world?.setGroundPicture(number, picture),
     }, arrived);
     if (land) this.#scene.soils = this.#soils = new Soils(land, {
       file: async (name) => {

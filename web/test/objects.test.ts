@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { World } from '@seraphinastudios/tilewright-render';
+import type { GroundPictureInput, World } from '@seraphinastudios/tilewright-render';
 import { FakeWorld } from './fake-world.ts';
 import { mason, MATERIALS } from './kinds-table.ts';
 import type { AnimationEntry } from '../src/assets/animations.ts';
 import type { Pixels } from '../src/assets/art.ts';
+import { aboveOf, groundOf } from '../src/assets/lying.ts';
 import { Sheets } from '../src/assets/sheets.ts';
 import { Cover } from '../src/world/cover.ts';
 import { tileKey, type MapObject, type MapState } from '../src/world/map.ts';
@@ -19,15 +20,15 @@ const LIST = {
   schema: OBJECTS, sheets: [[FILE(1), FILE(2)], [FILE(3), FILE(4)]],
   kinds: {
     chair: kind(0), table: kind(40), candle: kind(80), 'candle-low': kind(120), planks: kind(160, { lies: true }), fern: { sheet: 0, lies: false, variants: [at(200), at(240), at(280)] },
-    'torch-1': kind(320), 'torch-2': kind(360), door: kind(400), bow: kind(0, { sheet: 1 }),
+    'torch-1': kind(320), 'torch-2': { sheet: 0, lies: false, variants: [[[360, 0, 40, 60, 24, 56], [180, 0, 20, 30, 12, 28]]] }, door: kind(400), bow: kind(0, { sheet: 1 }),
   },
   pictures: {
     'chair.101': { kind: 'chair' }, 'table.101': { kind: 'table', lowers: 8 }, 'candle.101': { kind: 'candle', raised: 'candle-low' }, 'bridge.101': { kind: 'planks' }, 'fern.101': { kind: 'fern' },
-    'torch.111': { kind: 'torch-1' }, 'torch.112': { kind: 'torch-2' }, 'door_wood1.111': { kind: 'door' }, 'bow.101': { kind: 'bow' },
+    'torch_wall.111': { kind: 'torch-1' }, 'torch_wall.112': { kind: 'torch-2' }, 'door_wood1.111': { kind: 'door' }, 'bow.101': { kind: 'bow' },
   },
   nothing: ['bow.102'],
 };
-const NAMES = ['', 'floor.101', 'chair.101', 'table.101', 'candle.101', 'bridge.101', 'fern.101', 'torch.111', 'torch.112', 'torch.113', 'door_wood1.111', 'bow.101', 'bow.102', 'apple.101', 'picture1.151', 'wall_stone4.d.111'];
+const NAMES = ['', 'floor.101', 'chair.101', 'table.101', 'candle.101', 'bridge.101', 'fern.101', 'torch_wall.111', 'torch_wall.112', 'torch_wall.113', 'door_wood1.111', 'bow.101', 'bow.102', 'apple.101', 'picture1.151', 'wall_stone4.d.111'];
 const face = (name: string): number => {
   assert.ok(NAMES.includes(name), name);
   return NAMES.indexOf(name);
@@ -43,7 +44,9 @@ function start({ missing = (_: string): boolean => false, animations = [] as Ani
     get: (number: number) => ({ texture: { id: number }, frame: { x: 0, y: 0, width: 48, height: number === 1 ? 23 : 60 } }),
     loading: () => false, outline: () => undefined, pieces: () => undefined, name: (number: number) => NAMES[number]!,
   };
-  const walls = mason(Object.create(MATERIALS, { fine: { value: fine } }));
+  let near = fine;
+  const pictures = new Map<number, GroundPictureInput>();
+  const walls = mason(Object.create(MATERIALS, { fine: { get: () => near } }));
   const scene = new Scene(world as unknown as World, art as never, animations, new Cover(undefined), walls);
   const asked: string[] = [];
   const sheets = new Sheets(new Objects(LIST), {
@@ -56,22 +59,30 @@ function start({ missing = (_: string): boolean => false, animations = [] as Ani
       uploads.set(id, pixels);
       return { id } as never;
     },
+    set: (number, picture) => { pictures.set(number, picture); },
   }, () => {});
   scene.sheets = sheets;
-  const show = (things: Record<string, readonly Put[]>, more: Partial<MapState> = {}, heights: Record<string, number> = {}) => {
+  /** The same thing stays the same object, as in the game. */
+  const made = new Map<Put, MapObject>();
+  const objectOf = (put: Put): MapObject => {
+    const [layer, name, rest] = put;
+    if (!made.has(put)) made.set(put, { layer, face: name === 'flame' ? 0 : face(name), flags: 0, ...rest });
+    return made.get(put)!;
+  };
+  const show = (things: Record<string, readonly Put[]>, more: Partial<MapState> = {}, heights: Record<string, number> = {}, reset = true) => {
     const tiles = new Map<number, any>();
     for (let x = 0; x < 5; x += 1) for (let y = 0; y < 5; y += 1) {
       const all: readonly Put[] = [[FLOOR, 'floor.101', { height: heights[`${x},${y}`] ?? 0 }], ...things[`${x},${y}`] ?? []];
       tiles.set(tileKey(x, y), {
         height: 0, fog: false, light: [0, 0, 0, 0, 0, 0, 0], local: [0], occluder: { bits: 0, sides: 0, down: 0 },
-        objects: new Map(all.map(([layer, name, rest]) => [layer, { layer, face: name === 'flame' ? 0 : face(name), flags: 0, ...rest }])),
+        objects: new Map(all.map((put) => [put[0], objectOf(put)])),
       });
     }
     const state = {
       generation: 1, info: { name: '', music: '', weather: '', region: '', regionId: '', path: '' }, width: 5, height: 5, player: { x: 2, y: 2, level: 0, subLayer: 0 }, position: [2, 2],
       levels: new Map([[0, tiles]]), ...more,
     } as MapState;
-    scene.apply({ state, reset: true, changed: new Map([[0, new Set(tiles.keys())]]), hits: [] }, new Set(), 0);
+    scene.apply({ state, reset, changed: new Map([[0, new Set(tiles.keys())]]), hits: [] }, new Set(), 0);
     world.submit();
   };
   /** Shows things once their pictures are there. */
@@ -86,7 +97,7 @@ function start({ missing = (_: string): boolean => false, animations = [] as Ani
   const old = (name: string): any[] => [...world.objects.values()].filter((each) => each['texture']?.id === face(name));
   const drawn = (x: number, texture = fine ? 750_000 : 750_001): any[] => [...world.objects.values()]
     .filter((each) => { const { texture: its, frame } = each['faces']?.[0] ?? each['animation']?.frames[0] ?? each; return its?.id === texture && frame?.x === x; });
-  return { world, scene, sheets, show, settled, old, drawn, asked, uploads };
+  return { pictures, zoom: (to: boolean) => { near = to; }, world, scene, sheets, show, settled, old, drawn, asked, uploads };
 }
 
 test('a list of things is checked as a whole', () => {
@@ -94,7 +105,7 @@ test('a list of things is checked as a whole', () => {
   assert.deepEqual([list.get('table.101')?.kind.name, list.get('table.101')?.lowers, list.get('apple.101'), list.isNothing('bow.102'), list.sheets[0]![0]], ['table', 8, undefined, true, `x/${FILE(1)}`]);
   for (const wrong of [
     undefined, { ...LIST, schema: 'other' }, { ...LIST, sheets: undefined }, { ...LIST, sheets: [['../up.png', FILE(2)]] }, { ...LIST, kinds: { chair: kind(0, { sheet: 7 }) } }, { ...LIST, kinds: { chair: kind(0, { variants: [] }) } },
-    { ...LIST, kinds: { chair: kind(0, { variants: [[at(0)[0]]] }) } }, { ...LIST, pictures: { 'chair.101': { kind: 'stool' } } }, { ...LIST, pictures: { 'table.101': { kind: 'table', lowers: -8 } } }, { ...LIST, nothing: undefined },
+    { ...LIST, kinds: { chair: kind(0, { variants: [[at(0)[0]]] }) } }, { ...LIST, pictures: { 'chair.101': { kind: 'stool' } } }, { ...LIST, pictures: { 'table.101': { kind: 'table', lowers: -8 } } }, { ...LIST, pictures: { 'table.101': { kind: 'table', lowers: 2.5 } } }, { ...LIST, nothing: undefined },
   ]) assert.throws(() => new Objects(wrong), /the list/);
 });
 
@@ -143,6 +154,16 @@ test('a thing waits for its sheet, and keeps the old picture if that is not ther
   assert.deepEqual([old('bow.101').length, old('bow.102').length], [1, 1], 'the old bow is whole');
 });
 
+test('something keeps its old picture on the ground too if only that for a table is missing', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const list = new Objects({ ...LIST, pictures: { 'candle.101': { kind: 'candle', raised: 'bow' } } });
+  const sheets = new Sheets(list, { load: async (file) => { if (file === FILE(3)) throw new Error('gone'); return { width: 480, height: 60, rgba: new Uint8ClampedArray(480 * 60 * 4) }; }, upload: (id) => ({ id }) as never, set: () => {} }, () => {});
+  assert.ok(sheets.instead('candle.101'));
+  sheets.rest();
+  await settle();
+  assert.equal(sheets.instead('candle.101'), undefined);
+});
+
 test('what the new bow of a ship shows already has no picture of its own', async () => {
   const { settled, drawn, old } = start();
   await settled({ '3,1': [[ITEM, 'bow.101']], '3,2': [[ITEM, 'bow.102']] });
@@ -172,40 +193,87 @@ test('what stands on a new table comes down with its top, and what hangs on the 
   assert.deepEqual(heights, { '1,1': 17, '1,3': 0, '3,3': 25 });
   assert.deepEqual(old('picture1.151').map((each) => each.z), [30], 'the painting over the table in world_2_69');
   assert.deepEqual([drawn(60).map((each) => [each.tile.join(), each.z]), drawn(40).map((each) => each.tile.join())], [[['3,1', 17]], ['3,3']], 'a candle on a table is a short one');
-  assert.deepEqual(['picture1.151', 'wall_shelf.101', 'torch.111', 'flag_red.101', 'lantern2_magic.101', 'lantern1.101', 'candle.101'].map(isOnTable), [false, false, false, false, false, true, true]);
+  assert.deepEqual(['picture1.151', 'wall_shelf.101', 'torch_wall.111', 'flag_red.101', 'lantern2_magic.101', 'lantern1.101', 'candle.101', 'torch_lit1.101'].map(isOnTable), [false, false, false, false, false, true, true, true]);
 });
 
-test('planks lie below everybody, and are in the light of their own tile', async () => {
+/** A sheet with one picture of 60 by 50 pixels whose foot is at 30, 30: planks all over it, and so more than a tile. */
+const PLANKS = { width: 60, height: 50, rgba: new Uint8ClampedArray(60 * 50 * 4).map((_, at) => [Math.floor(at / 4) % 60, Math.floor(at / 240), 7, 255][at % 4]!) };
+
+test('what lies is cut into its tile, which every tile shows whole, and what reaches over it', () => {
+  const cutting = [0, 0, 60, 50, 30, 30] as const;
+  const [ground, above] = [groundOf(PLANKS, cutting, 1), aboveOf(PLANKS, cutting, 1)!];
+  const pixel = ({ width, rgba }: Pixels, x: number, y: number) => [...rgba.slice((y * width + x) * 4, (y * width + x) * 4 + 2)];
+  assert.deepEqual([ground.width, ground.height], [48, 24]);
+  // The middle of a tile that begins at the corner of the picture, and that of one that begins in its middle.
+  assert.deepEqual([pixel(ground, 0, 12), pixel(ground, 47, 11), pixel(ground, 24, 0), pixel(ground, 23, 23)], [[30, 30], [29, 29], [30, 30], [29, 29]]);
+  assert.deepEqual([pixel(ground, 0, 0), pixel(ground, 22, 12)], [[30, 18], [52, 30]], 'the corners of the tile');
+  const opaque = (x: number, y: number) => above.rgba[(y * 60 + x) * 4 + 3] === 255;
+  assert.deepEqual([opaque(30, 30), opaque(40, 33), opaque(30, 5), opaque(5, 27), opaque(30, 42), opaque(30, 47)], [false, false, true, true, false, true], 'without the front of the planks');
+  // No pixel is lost between the two.
+  for (let y = 18; y < 29; y += 1) for (let x = 6; x < 54; x += 1) if (Math.abs(x + 0.5 - 30) / 24 + Math.abs(y + 0.5 - 30) / 12 > 1) assert.ok(opaque(x, y), `${x} ${y}`);
+  const small = { ...PLANKS, rgba: PLANKS.rgba.slice() };
+  for (let at = 0; at < 3000; at += 1) if (Math.abs((at % 60) + 0.5 - 30) / 24 + Math.abs(Math.floor(at / 60) + 0.5 - 30) / 12 > 1) small.rgba[at * 4 + 3] = 0;
+  assert.equal(aboveOf(small, cutting, 1), undefined, 'a hole has nothing beyond its tile');
+});
+
+test('planks are ground of their own tile, and only their rail stands', async () => {
+  for (const fine of [false, true]) {
+    const { settled, show, world, scene, pictures } = start({ fine });
+    await settled({ '2,3': [[ITEM, 'bridge.101']] }, {}, { '1,3': 30, '2,3': 12 });
+    const parts = [...world.objects.values()].filter((each) => each['tile'].join() === '2,3' && scene.find(each['id'])?.object.face === face('bridge.101')) as any[];
+    const [ground, rail] = [parts.find(({ anchor }) => anchor === 'ground'), parts.find(({ anchor }) => anchor === 'standing')];
+    assert.equal(parts.length, 2);
+    assert.deepEqual([ground.rank, pictures.get(ground.picture)?.tile, ground.frame, ground.texture], [1, fine ? [96, 48] : [48, 24], undefined, undefined]);
+    assert.deepEqual([rail.rank, rail.z, rail.scale, rail.pivot], [ITEM, 0, fine ? [0.5, 0.5] : [1, 1], fine ? [20, 80] : [10, 40]]);
+    show({}, {}, { '1,3': 30, '2,3': 12 }, false);
+    assert.ok(![...world.objects.keys()].some((id) => id === ground.id || id === rail.id), 'both go together');
+  }
+});
+
+test('planks above their floor or beside their place stand', async () => {
   const { settled, drawn } = start();
-  await settled({ '2,3': [[ITEM, 'bridge.101']], '0,0': [[ITEM, 'bridge.101']] });
-  const planks = (tile: string) => drawn(80).find((each) => each.tile.join() === tile);
-  const { faces: [its], rank } = planks('1,3');
-  assert.deepEqual([rank, its.lightTile], [1, [1, 0]]);
-  // On the screen it is where it would stand: 10 pixels to the left of the middle and 28 above it, and as large.
-  const screen = its.corners.map(([x, y]: number[]) => [(x! - y!) * 24, (x! + y!) * 12]);
-  const middle = [24, 24];
-  assert.deepEqual(screen.map(([x, y]: number[]) => [Math.round(x! - middle[0]!), Math.round(y! - middle[1]!)]), [[-10, -28], [10, -28], [10, 2], [-10, 2]]);
-  assert.deepEqual(planks('0,0').faces[0].lightTile, [0, 0], 'where nothing is known behind it, it is on its own');
+  await settled({ '2,3': [[ITEM, 'bridge.101', { height: 20 }]], '1,1': [[ITEM, 'bridge.101', { align: 5 }]] });
+  assert.deepEqual(drawn(80).map((each) => [each.tile.join(), each.anchor, each.z]).sort(), [['1,1', 'standing', 0], ['2,3', 'standing', 20]]);
 });
 
-test('a hole lies a little lower than its floor, also where the ground behind it is higher', async () => {
-  for (const behind of [0, 12]) {
-    const { settled, drawn } = start();
-    await settled({ '2,3': [[ITEM, 'bridge.101', { height: -6 }]] }, {}, { '1,3': behind });
-    const [{ tile, faces: [its], z }] = drawn(80) as any;
-    assert.deepEqual([tile, z, Math.round(Math.max(...its.corners.map(([x, y]: number[]) => (x! + y!) * 12)) - 24)], [[1, 3], 0 - behind, 2 + 6]);
+test('things take the other size when the view comes nearer', async () => {
+  const { settled, drawn, zoom, scene, world } = start();
+  await settled({ '1,1': [[ITEM, 'chair.101']] });
+  zoom(true);
+  scene.refresh(1);
+  world.submit();
+  assert.deepEqual([drawn(0).length, drawn(0, 750_000).length], [0, 1]);
+});
+
+test('what is on a table follows when a new table comes or goes, and one table on another does not', async () => {
+  const { settled, old, show, drawn } = start();
+  const apple = [ITEM + 7, 'apple.101', { height: 25 }] as const;
+  await settled({ '1,1': [apple], '3,1': [[ITEM, 'table.101'], [ITEM + 7, 'table.101', { height: 25 }]] });
+  assert.deepEqual([old('apple.101')[0]!.z, Math.max(...drawn(20).map((each) => each.z))], [25, 25]);
+  show({ '1,1': [[ITEM, 'table.101'], apple] }, {}, {}, false);
+  assert.equal(old('apple.101')[0]!.z, 17);
+  show({ '1,1': [apple] }, {}, {}, false);
+  assert.equal(old('apple.101')[0]!.z, 25);
+});
+
+test('what is sunk is cut off at its floor in both sizes', async () => {
+  for (const fine of [false, true]) {
+    const { settled, drawn } = start({ fine });
+    await settled({ '1,1': [[ITEM, 'chair.101', { height: -20 }]] });
+    const [{ z, frame, pivot }] = drawn(0) as any;
+    assert.deepEqual([z, frame.height, pivot[1]], fine ? [0, 40, 40] : [0, 20, 20]);
   }
 });
 
 test('a torch burns with new pictures if there is one for each of the old', async () => {
   const burn = (...frames: string[]): AnimationEntry => ({ name: 'burn', facings: 1, faces: frames.map(face) });
   const flame = (which: number): Put => [EFFECT, 'flame', { face: which, animated: { speed: 2, direction: 0, flags: 0, state: 0 } }];
-  const { settled, drawn, world } = start({ animations: [burn(), burn('torch.111', 'torch.112'), burn('torch.111', 'torch.113')] });
+  const { settled, drawn, world } = start({ animations: [burn(), burn('torch_wall.111', 'torch_wall.112'), burn('torch_wall.111', 'torch_wall.113')] });
   await settled({ '1,1': [flame(1)], '3,1': [flame(2)] });
   const [torch] = drawn(160);
-  assert.deepEqual([torch.tile, torch.animation.frames.map((each: any) => [each.texture.id, each.frame.x, each.pivot[0]])], [[1, 1], [[750_001, 160, 10], [750_001, 180, 10]]]);
+  assert.deepEqual([torch.tile, torch.animation.frames.map((each: any) => [each.texture.id, each.frame.x, each.pivot[0]])], [[1, 1], [[750_001, 160, 10], [750_001, 180, 12]]]);
   const other: any = [...world.objects.values()].find((each) => each['tile'][0] === 3 && each['animation']);
-  assert.deepEqual(other.animation.frames.map((each: any) => each.texture.id), [face('torch.111'), face('torch.113')]);
+  assert.deepEqual(other.animation.frames.map((each: any) => each.texture.id), [face('torch_wall.111'), face('torch_wall.113')]);
 });
 
 test('people never get a picture of a thing', async () => {

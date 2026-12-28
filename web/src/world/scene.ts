@@ -1468,7 +1468,7 @@ export class Scene implements Drawn {
     if (object.face === 0) return; // Another part carries the picture.
     // An empty picture that marks a floor nobody sees. What stands below would end at it.
     if (this.#isEmpty(object) || this.#turf?.takes(tile, object)) return;
-    if (this.#sheets?.list.isNothing(this.#art.name(object.face))) {
+    if (!object.animated && this.#sheets?.list.isNothing(this.#art.name(object.face))) {
       // Until all sheets are there, nobody knows whether the old one stays.
       this.#sheets.rest();
       if (this.#sheets.pending > 0) this.#wait(level, key);
@@ -1511,8 +1511,9 @@ export class Scene implements Drawn {
     if (known) loose.delete(who!);
     const id = known?.id ?? this.#next++;
     const looks = ready && this.#input(level, surface, x, y, z, object, frames, shown, footprint, key, id, box, foot);
-    const input = looks && renewed?.lies && looks.texture && !looks.rotation && !looks.glow ? this.#laid(looks, level, x, y) : looks;
-    if (input && input.anchor === 'ground' && this.#art.loading(object.face)) this.#wait(level, key);
+    const lain = looks && renewed?.lies && z === 0 && looks.texture && !footprint && !object.align && !object.off && !object.zoom && !looks.rotation && !looks.glow ? this.#lain(looks, renewed.first) : undefined;
+    const input = lain ? lain[0] : looks;
+    if (input && !lain && input.anchor === 'ground' && this.#art.loading(object.face)) this.#wait(level, key);
     const whole = input && living ? this.#dressed(input, object, who === 'self') : input;
     const pieces = whole && shape && this.#split(whole, object, first, shape);
     if (pieces === 'loading') {
@@ -1547,7 +1548,12 @@ export class Scene implements Drawn {
       this.#placed.set(upper, placed);
       this.#upper.set(id, [upper]);
     }
-    const parapet = drawn && kind === LayerKind.WALL && !shape && !object.double && this.#parapet(drawn, level, tile, key, this.#next);
+    if (lain?.[1]) {
+      this.#world.put(lain[1]);
+      this.#placed.set(lain[1].id, placed);
+      this.#upper.set(id, [lain[1].id]);
+    }
+    const parapet = drawn && !lain && kind === LayerKind.WALL && !shape && !object.double && this.#parapet(drawn, level, tile, key, this.#next);
     if (parapet) {
       this.#next += 1;
       this.#world.put(parapet);
@@ -1559,23 +1565,15 @@ export class Scene implements Drawn {
   }
 
   /**
-   * What people walk on, such as planks or the edge of a hole. Tilewright draws standing art after whoever is on the tiles behind it, and would
-   * cut off their feet. So it is on such a tile, but lies and has its light where it belongs. As ground it could not have fine pictures.
+   * What people walk on, such as planks or the edge of a hole: ground, and whatever of it reaches over its tile, such as a rail, as an object of its own.
+   * Whole, it would cut off the feet of whoever is on the tiles behind it. What is higher or lower than its floor, or beside its place, stands all the same.
    */
-  #laid({ texture, frame, pivot, scale: [wide, high] = [1, 1], ...input }: WorldObjectInput, level: number, x: number, y: number): WorldObjectInput {
-    const { surface = 0, z = 0 } = input;
-    const known = this.#state!.levels.get(level);
-    const [dx, dy] = ([[1, 0], [0, 1]] as const).find(([right, left]) => known?.has(tileKey(x - right, y - left))) ?? [0, 0];
-    const floor = (column: number, row: number) => this.#floor(level, surface, tileKey(column, row)) ?? 0;
-    const corner = (across: number, down: number) => {
-      // From the front corner of its tile. What is a little below its floor would end there, so it lies further to the front.
-      const [right, low] = [((across * frame!.width - pivot![0]) * wide) / TILE_WIDTH, ((down * frame!.height - pivot![1]) * high - Math.min(0, z)) / TILE_HEIGHT];
-      return [dx + 1 + low + right, dy + 1 + low - right, 0] as const;
-    };
-    return {
-      ...input, tile: [x - dx, y - dy], rank: LayerKind.FLOOR_MASK, subLayer: (input.subLayer ?? 0) + (input.rank === LayerKind.FLOOR ? 0 : 1), z: Math.max(0, z) + floor(x, y) - floor(x - dx, y - dy),
-      faces: [{ texture: texture!, frame: frame!, corners: [corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)], uvs: [[0, 0], [1, 0], [1, 1], [0, 1]], lightTile: [dx, dy] }],
-    };
+  #lain({ id, level = 0, surface = 0, tile, rank, subLayer = 0, alpha, emissive, ...rest }: WorldObjectInput, { kind, variant }: New): readonly [ground: WorldObjectInput, above?: WorldObjectInput] | undefined {
+    const parts = this.#sheets!.laid(kind, variant, this.#mason.materials?.fine ? 2 : 1);
+    if (!parts || this.#floor(level, surface, tileKey(...tile as [number, number])) === undefined) return undefined;
+    const [both, { above }] = [{ level, surface, tile, ...(alpha !== undefined && { alpha }), ...(emissive && { emissive }) }, parts];
+    const ground: WorldObjectInput = { ...both, id, anchor: 'ground', picture: parts.picture, rank: LayerKind.FLOOR_MASK, subLayer: subLayer + (rank === LayerKind.FLOOR ? 0 : 1) };
+    return above ? [ground, { ...rest, ...both, id: this.#next++, rank: rank!, subLayer, texture: above.texture, frame: above.frame }] : [ground];
   }
 
   /** Draws a tile again once its art has arrived. */
@@ -1640,7 +1638,7 @@ export class Scene implements Drawn {
   #cut(input: WorldObjectInput, level: number, x: number, y: number, isNew: boolean): WorldObjectInput | undefined {
     const { z = 0, surface = 0, animation, glow, scale: [, high] = [1, 1] } = input;
     const floor = this.#floor(level, surface, tileKey(x, y));
-    if (z >= 0 || floor === undefined || input.anchor !== 'standing' || input.faces || input.footprint || (input.scale && !isNew) || input.rotation) return input;
+    if (z >= 0 || floor === undefined || input.anchor !== 'standing' || input.footprint || (input.scale && !isNew) || input.rotation) return input;
     if ([[1, 0], [0, 1], [1, 1]].some(([dx, dy]) => (this.#floor(level, surface, tileKey(x + dx!, y + dy!)) ?? -Infinity) < floor)) return input;
     const cut = (picture: Pick<WorldObjectInput, 'frame' | 'pivot'>) => {
       const [{ height, ...rest }, [right, down]] = [picture.frame!, picture.pivot!];

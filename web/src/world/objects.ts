@@ -31,6 +31,7 @@ export class Objects {
   readonly sheets: readonly Sizes[];
   readonly #pictures = new Map<string, Instead>();
   readonly #nothing: ReadonlySet<string>;
+  readonly #lying: readonly Kind[];
 
   constructor(list: unknown, folder = '') {
     const wrong = (what: string): never => { throw new Error(`the list of objects is wrong: ${what}`); };
@@ -49,13 +50,16 @@ export class Objects {
     for (const [name, value] of Object.entries(fieldsOf(pictures, 'pictures'))) {
       const { kind, raised, lowers = 0 } = fieldsOf(value, name);
       const of = (each: unknown) => known.get(String(each)) ?? wrong(`${name} is ${String(each)}`);
-      this.#pictures.set(name, { kind: of(kind), ...(raised !== undefined && { raised: of(raised) }), lowers: numbersOf([lowers], 1, 0, 64, name)[0]! });
+      this.#pictures.set(name, { kind: of(kind), ...(raised !== undefined && { raised: of(raised) }), lowers: Number.isInteger(lowers) ? numbersOf([lowers], 1, 0, 64, name)[0]! : wrong(name) });
     }
+    this.#lying = [...known.values()].filter(({ lies }) => lies);
     this.#nothing = new Set(Array.isArray(nothing) ? nothing.map(String) : wrong('nothing'));
   }
 
   /** What stands for an old picture, or nothing if that stays. */
   get(name: string): Instead | undefined { return this.#pictures.get(name); }
+  /** All versions of what lies in a sheet. */
+  lying(sheet: number): (readonly [Kind, variant: number])[] { return this.#lying.filter((kind) => kind.sheet === sheet).flatMap((kind) => kind.variants.map((_, variant) => [kind, variant] as const)); }
   /** Whether an old picture is part of something whose new one is complete without it. */
   isNothing(name: string): boolean { return this.#nothing.has(name); }
 }
@@ -73,7 +77,7 @@ export async function objects(folder = MATERIALS, limit = LIST_MS): Promise<Obje
 }
 
 /** What hangs on a wall, even if there is a table before it. */
-const HANGS = /wall|^(?:picture|lantern2?_magic|flag|torch)/;
+const HANGS = /wall|^(?:picture|painting|clock|mirror_big|magic_mirror|sign_|lantern2?_magic|flag)/;
 /** Whether something above the ground may stand on a table of its tile. */
 export const isOnTable = (name: string): boolean => !HANGS.test(name);
 
