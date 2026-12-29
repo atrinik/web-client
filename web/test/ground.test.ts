@@ -37,9 +37,11 @@ test('the game has ground make room for others, stops its art when it is left or
   assert.match(game.slice(game.indexOf('new Art('), game.indexOf('this.#art = art')), /\bsignal: ends\.signal\b/);
   // Nothing that belongs to a lost device reaches the next one.
   assert.match(game, /\bset: \(number, picture\) => world\.setGroundPicture\(number, picture\)/);
+  // Windows that open while it is dark get their pictures later.
+  assert.match(game, /\breturn this\.#wears \? \(\.\.\.asked\) => this\.#poses\.add\(\.\.\.asked\) : undefined;/);
   const clear = game.slice(game.indexOf('  #clear(): void {'), game.indexOf('get #opacity()'));
   assert.match(clear, /\bthis\.#ends\?\.abort\(\);/);
-  for (const each of ['renderer', 'world', 'scene', 'store', 'art', 'materials', 'soils', 'figures']) assert.match(clear, new RegExp(`this\\.#${each} = `), each);
+  for (const each of ['renderer', 'world', 'scene', 'store', 'art', 'materials', 'soils', 'figures', 'finds', 'skies']) assert.match(clear, new RegExp(`this\\.#${each} = `), each);
   assert.match(game, /\bscene\.refresh\(performance\.now\(\), this\.#drawn && this\.#veil\.dark < 1\)/);
 });
 
