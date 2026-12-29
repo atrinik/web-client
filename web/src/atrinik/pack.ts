@@ -31,6 +31,27 @@ export function shorter(name: string): string | undefined {
   return start && start + (end ?? '');
 }
 
+const WATER = /^(?:water_(?:lt|md|dk)\d*|lake|water_still)(?=\.|$)/;
+/**
+ * Adds a name for each kind of water and each shade of grass to pictures and animations that come without. They show the same picture, but the
+ * page has to know that it is another place.
+ */
+export function placed(index: ArtIndex, animations: Animations['animations'], floors?: Land): readonly [ArtIndex, Animations['animations']] {
+  const more = <T>(all: Readonly<Record<string, T>>, wordsOf: (name: string) => readonly string[], of: (value: T, word: string) => T = (value) => value): Record<string, T> => {
+    const out = { ...all };
+    for (const [name, value] of Object.entries(all)) for (const word of wordsOf(name)) {
+      const [, start, end] = /^([^.]+)(.*)$/.exec(name) ?? [];
+      const other = `${start}_${word}${end}`;
+      if (!Object.hasOwn(all, other)) out[other] = of(value, word);
+    }
+    return out;
+  };
+  const wordsOf = (name: string) => (WATER.test(name) ? ['calm', 'dark'] : floors?.floor(name)?.soil === 'grass' && !/_(?:mid|dull)\./.test(name) ? ['mid', 'dull'] : []);
+  const frame = (name: string, word: string) => (WATER.test(name) ? name.replace(/(?=\.)/, `_${word}`) : name);
+  return [{ ...index, faces: more(index.faces, wordsOf) }, more(animations, (name) => (WATER.test(name) ? ['calm', 'dark'] : []),
+    ([facings, ...frames], word) => [facings, ...frames.map((each) => frame(each, word))])];
+}
+
 /** The pictures that came with the page. The server only names them. */
 export class Pack {
   readonly library: Library;
@@ -44,9 +65,10 @@ export class Pack {
   /** Whoever is drawn as a figure and can be fought: creatures, and grown people of the world. */
   readonly #fighters: ReadonlySet<string>;
 
-  constructor(index: ArtIndex, { release, animations }: Animations, load?: ConstructorParameters<typeof Library>[4], kinds?: Kinds, figures?: FigureFiles, items: Items = NO_ITEMS, floors?: Land) {
+  constructor(art: ArtIndex, { release, animations: moving }: Animations, load?: ConstructorParameters<typeof Library>[4], kinds?: Kinds, figures?: FigureFiles, items: Items = NO_ITEMS, floors?: Land) {
     this.release = release;
     this.#bags = items.bags;
+    const [index, animations] = placed(art, moving, floors);
     const faces: FaceEntry[] = [
       { name: '', size: 0, crc: 0 }, ...[BLOCK, SLAB].map((png) => ({ name: 'missing', size: png.length, crc: assetCrc(png) })),
       ...Object.entries(index.faces).map(([name, [crc]]) => ({ name, size: 0, crc })),

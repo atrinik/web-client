@@ -1,8 +1,9 @@
 import type { GroundPictureInput, TextureHandle } from '@seraphinastudios/tilewright-render';
-import type { Floor, Land, Sizes } from '../world/land.ts';
+import type { Floor, Land, Sizes, Three } from '../world/land.ts';
+import { STEPS } from '../world/shades.ts';
 import type { Pixels } from './art.ts';
 import { edgeFrame, edges, EDGES } from './edges.ts';
-import { bunch, overgrown, type Bunches } from './grown.ts';
+import { bunch, grassOf, kept, overgrown, type Bunches } from './grown.ts';
 import { repeated } from './pieces.ts';
 import { Shelf, type Place } from './shelf.ts';
 import { NoRoom } from './store.ts';
@@ -19,7 +20,7 @@ const PAINT_MS = 5;
 /** What was painted shows after so long at the latest. */
 const TOGETHER_MS = 250;
 /** After how long pictures that found no room are tried again. */
-const ROOM_MS = 10_000;
+export const ROOM_MS = 10_000;
 /** Above so many bytes, textures of ground that is nowhere in the world are given back, down to the second number. */
 const [MOST, LEFT] = [32 * 1024 * 1024, 24 * 1024 * 1024] as const;
 /** How often it is looked for them, and how long nobody needed them before they go. */
@@ -27,7 +28,7 @@ const [LOOK_MS, REST_MS] = [2000, 5000] as const;
 /** For so long at least no ground may have shown a texture that is given back to make room for others: who changes the zoom may change it back. */
 const UNSEEN_MS = 2000;
 /** A file that did not come is asked for again after so long, and so many times in all. */
-const [AGAIN_MS, TRIES] = [30_000, 4] as const;
+export const [AGAIN_MS, TRIES] = [30_000, 4] as const;
 /** The most bytes of a picture, a little less than what the renderer takes. */
 const LARGEST = 15 * 1024 * 1024;
 /** The numbers of the textures begin here. */
@@ -204,9 +205,10 @@ export class Soils {
   /** The numbers that `floor` gave for a floor so far. */
   of(floor: Floor): Iterable<number> { return this.#floors.get(nameOf(floor)) ?? []; }
 
-  /** The number of the ground picture for a floor. */
-  floor(floor: Floor): number {
-    const { soil, tint, turned, grows } = floor;
+  /** The number of the ground picture for a floor; `shade` is that of grass, up to `STEPS`. */
+  floor(floor: Floor, shade = 0): number {
+    const { soil, turned, grows } = floor;
+    const tint = tinted(floor.tint, shade);
     const crop = grows === undefined ? undefined : this.land.crops.get(grows)!;
     const covers = crop !== undefined && crop.way !== 'chance';
     const look: Look = { ...(tint && { tint }), ...(turned && { mirrored: true }) };
@@ -215,14 +217,27 @@ export class Soils {
       if (crop) this.#there(this.land.sheet);
       const size = this.#there(this.land.soils.get(soil)!.files);
       if (size === undefined) return this.#plain(soil, look);
-      const own = covers ? this.#best(`${soil} ${tint} ${turned} with ${grows}`, soil, (each) => this.#has(this.land.soils.get(soil)!.files[each]) && this.#has(this.land.sheet[each]),
+      const own = covers ? this.#best(`${soil} ${floor.tint} ${turned} with ${grows}`, soil, (each) => this.#has(this.land.soils.get(soil)!.files[each]) && this.#has(this.land.sheet[each]),
         (each) => overgrown(this.land, crop!, floor, this.#pixels(soil, each), this.#sheet(each), DETAIL[each])) : undefined;
-      if (own) return { place: own.place, detail: DETAIL[own.size] };
+      if (own) return { ...(shade > 0 && { tint: shadeOf(shade) }), place: own.place, detail: DETAIL[own.size] };
       return { ...look, place: this.#place(soil, soil, size, () => this.#pixels(soil, size)), detail: DETAIL[size] };
     });
     const name = nameOf(floor);
     this.#floors.set(name, (this.#floors.get(name) ?? new Set()).add(number));
     return number;
+  }
+
+  /** The same for what covers a floor and is no grass, such as blossoms, which have no shade; nothing if there is nothing like that. */
+  kept(floor: Floor): number | undefined {
+    const crop = floor.grows === undefined ? undefined : this.land.crops.get(floor.grows)!;
+    if (!crop || crop.way === 'chance' || crop.mix.every(([thing]) => grassOf(thing) === 'all')) return undefined;
+    return this.#number(`${floor.soil} ${floor.turned} without ${floor.grows}`, () => {
+      const { files } = this.land.soils.get(floor.soil)!;
+      this.#there(this.land.sheet);
+      const own = this.#best(`${floor.soil} ${floor.turned} without ${floor.grows}`, floor.soil, (each) => this.#has(files[each]) && this.#has(this.land.sheet[each]),
+        (each) => overgrown(this.land, crop, floor, this.#pixels(floor.soil, each), kept(this.land, this.#sheet(each), DETAIL[each]), DETAIL[each], true));
+      return own ? { place: own.place, over: true, detail: DETAIL[own.size] } : { place: this.#place('nothing', PLAIN, 1, () => plain([0, 0, 0, 0])), over: true, detail: 1 };
+    });
   }
 
   /** The same for a floor that keeps its old picture, which is that of one tile. */
@@ -234,7 +249,8 @@ export class Soils {
   known(face: number): number | undefined { return this.#numbers.get(`old ${face}`); }
 
   /** The same for an edge of ground on a tile; `way` says which corners of that it covers. */
-  edge({ soil, tint }: Floor, way: number, x: number, y: number): number {
+  edge({ soil, tint: own }: Floor, way: number, x: number, y: number, shade = 0): number {
+    const tint = tinted(own, shade);
     return this.#number(`${soil} ${tint} edge ${way} ${edgeFrame(x, y, 1).x}`, () => {
       const { files } = this.land.soils.get(soil)!;
       this.#there(files);
@@ -250,18 +266,18 @@ export class Soils {
     return size === undefined ? undefined : DETAIL[size];
   }
 
-  /** The sheet with the single things. */
-  things(detail: 1 | 2): Place {
+  /** The sheet with the single things, or with what of them is no grass. */
+  things(detail: 1 | 2, isKept = false): Place {
     const size = DETAIL.indexOf(detail) as Size;
-    return this.#plant(this.#place('things', 'things', size, () => this.#sheet(size)));
+    return this.#plant(isKept ? this.#place('things without grass', 'things', size, () => kept(this.land, this.#sheet(size), detail)) : this.#place('things', 'things', size, () => this.#sheet(size)));
   }
 
   /** All that covers a tile, by its ways, and where its picture is. */
-  bunches(grows: string, turned: boolean, detail: 1 | 2): { readonly place: Place; readonly bunches: Bunches } {
-    const key = `${grows} ${turned} ${detail}`;
+  bunches(grows: string, turned: boolean, detail: 1 | 2, isKept = false): { readonly place: Place; readonly bunches: Bunches } {
+    const key = `${grows} ${turned} ${detail} ${isKept}`;
     const size = DETAIL.indexOf(detail) as Size;
     const place = this.#place(`bunches ${key}`, 'things', size, () => {
-      const made = bunch(this.land, this.land.crops.get(grows)!, turned, this.#sheet(size), detail);
+      const made = bunch(this.land, this.land.crops.get(grows)!, turned, isKept ? kept(this.land, this.#sheet(size), detail) : this.#sheet(size), detail);
       this.#bunches.set(key, made.bunches);
       return made.pixels;
     });
@@ -312,6 +328,14 @@ export class Soils {
     if (this.#changed.size > 0) this.#look(since);
     this.#changed.clear();
     return renewed;
+  }
+
+  /** The picture of a soil for others who paint with it, nothing until it is there, and null if it did not come. */
+  pixels(soil: string, detail: 1 | 2): Pixels | null | undefined {
+    const file = this.land.soils.get(soil)?.files[DETAIL.indexOf(detail) as Size];
+    if (file === undefined) return null;
+    this.#ask(file);
+    return this.#has(file) ? this.#files.get(file) as Pixels : this.#isMissing(file) ? null : undefined;
   }
 
   /** After a picture of the world: what it no longer shows can go. */
@@ -473,6 +497,10 @@ export class Soils {
   }
 }
 
+/** What makes fresh grass dull. */
+const DULL = [1 / 1.12, 1 / 1.38, 1 / 1.1] as const;
+export const shadeOf = (shade: number): Three => DULL.map((factor) => 1 + (factor - 1) * shade / STEPS) as unknown as Three;
+export const tinted = (tint: Three | undefined, shade: number): Three | undefined => (shade === 0 ? tint : shadeOf(shade).map((factor, at) => factor * (tint?.[at] ?? 1)) as unknown as Three);
 /** The picture of an old floor has so many tiles each way. The renderer draws a tile in parts where its picture begins anew, and with a single one that is everywhere. */
 const OLD = 4;
 /** Single colours, which any size may show for a while. They are apart, so that they never hold on to a texture of the other size. */

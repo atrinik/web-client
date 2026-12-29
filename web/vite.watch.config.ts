@@ -6,6 +6,7 @@ export default defineConfig({
   publicDir: false,
   // The files find each other wherever they are served from.
   base: './',
+  worker: { rolldownOptions: { output: { entryFileNames: '[name]-[hash].js' } } },
   build: {
     target: 'es2023', outDir: 'dist-watch', assetsInlineLimit: 0, modulePreload: false,
     rolldownOptions: {

@@ -58,6 +58,7 @@ test('a list of ground is checked as a whole', () => {
   assert.deepEqual(land.floor('across.1'), { soil: 'paving', turned: true });
   assert.deepEqual(land.floor('dry.1'), { soil: 'grass', turned: false, tint: [1.2, 1, 1] });
   assert.equal(land.floor('water.1'), undefined);
+  assert.equal(land.water, undefined, 'without pictures of water the page shows the old ones');
   assert.equal(land.floor('constructor'), undefined);
   assert.equal(land.soils.get('grass')!.files[0], `materials/${file(1)}`);
   for (const wrong of [
@@ -358,7 +359,7 @@ test('a bunch shows the plants that the ground shows at its tile', () => {
 
 const object = (layer: number, face: number, more: Partial<MapObject> = {}): MapObject => ({ layer, face, flags: 0, ...more });
 const { FLOOR, FLOOR_MASK, ITEM, WALL } = LayerKind;
-const NAMES = ['', ...FLOORS, 'water.1', 'grassd_m1.101', 'grassd_m3.101', 'sand_dm1.101', 'sand_dm9.101', 'grassd_m8.101', 'grassd_m12.101', 'sand_dm13.101', 'sand_dm17.101', 'grass_leafm5.101', 'grass_thick_m1.101', 'grass_thick_m2.101', 'grass_thick_m8.101', 'bridge.1', 'rail.1'];
+const NAMES = ['', ...FLOORS, 'water.1', 'grassd_m1.101', 'grassd_m3.101', 'sand_dm1.101', 'sand_dm9.101', 'grassd_m8.101', 'grassd_m12.101', 'sand_dm13.101', 'sand_dm17.101', 'grass_leafm5.101', 'grass_thick_m1.101', 'grass_thick_m2.101', 'grass_thick_m8.101', 'bridge.1', 'rail.1', 'stony_dull.1', 'reed.1'];
 const face = (name: string) => NAMES.indexOf(name);
 const tile = (...objects: MapObject[]): Tile => ({
   height: 0, fog: false, light: [], local: [0], occluder: { bits: 0, sides: 0, down: 0 }, objects: new Map(objects.map((each) => [each.layer, each])),
@@ -373,7 +374,7 @@ async function turf(tiles: Record<string, Tile>, fine = true, up = 0, isFull?: (
   let id = 0;
   let state: MapState;
   const site: Site = {
-    get state() { return state; }, screen: [480, 270], up, next: () => (id += 1), name: (each) => NAMES[each]!, shows: () => true, isEmpty: () => false,
+    get state() { return state; }, screen: [480, 270], up, next: () => (id += 1), id: () => undefined, name: (each) => NAMES[each]!, shows: () => true, isEmpty: () => false,
     whole: (each) => (filled.has(NAMES[each]!) ? colour(48, 24, [0, 0, 255, 255]) : undefined),
     floor: (level, surface, key) => state.levels.get(level)?.get(key)?.objects.get(surface * 7)?.height ?? (state.levels.get(level)?.get(key)?.objects.has(surface * 7) ? 0 : undefined),
   };
@@ -398,7 +399,7 @@ test('all ground that the world has is among what is kept', async () => {
     '0,0': tile(object(FLOOR, face('meadow.1'))), '1,0': tile(object(FLOOR, face('across.1'))), '2,0': tile(object(FLOOR, face('bridge.1'))),
     '1,1': tile(object(FLOOR, face('across.1')), object(FLOOR_MASK, face('grassd_m1.101'))), '4,4': tile(object(FLOOR, face('dry.1'))), '5,4': tile(object(FLOOR, face('crop.1'))), '7,7': tile(object(FLOOR, face('desert.1'))),
   });
-  const has = ['meadow.1', 'across.1', 'bridge.1', 'dry.1', 'crop.1'].map((name) => it.picture(object(FLOOR, face(name)))!);
+  const has = ['meadow.1', 'across.1', 'bridge.1', 'dry.1', 'crop.1'].map((name) => it.picture(object(FLOOR, face(name)), 0, tileKey(0, 0))!);
   it.frame();
   let kept: Iterable<number> = [];
   soils.isCrowded = () => true;
@@ -417,7 +418,7 @@ test('ground and plants without room for their pictures cost only these, and com
   let [full, now] = [true, 1000];
   t.mock.method(performance, 'now', () => now);
   const { it, on, shown } = await turf({ '0,0': tile(object(FLOOR, face('lawn.1'))), '1,0': tile(object(FLOOR, face('grass_thick1.101')), object(FLOOR_MASK, face('grass_thick_m1.101'))) }, true, 0, ({ width, height }) => full && width * height > 48 * 24);
-  const lawn = it.picture(object(FLOOR, face('lawn.1')))!;
+  const lawn = it.picture(object(FLOOR, face('lawn.1')), 0, tileKey(0, 0))!;
   it.frame();
   await settle();
   it.frame();
@@ -703,7 +704,7 @@ test('the ground itself shows what covers it, near and far', async () => {
   for (const fine of [true, false]) {
     const { on, it, shown } = await turf({ '0,0': tile(object(FLOOR, face('meadow.1'))) }, fine);
     assert.deepEqual(on(0, 0), []);
-    const [meadow, lawn] = ['meadow.1', 'lawn.1'].map((name) => it.picture(object(FLOOR, face(name)))!) as [number, number];
+    const [meadow, lawn] = ['meadow.1', 'lawn.1'].map((name) => it.picture(object(FLOOR, face(name)), 0, tileKey(0, 0))!) as [number, number];
     await settle();
     it.frame();
     assert.deepEqual([shown.get(meadow).frame.width, shown.get(lawn).frame.width], fine ? [768, 768] : [384, 384]);
@@ -958,10 +959,19 @@ test('the ground below an old floor goes once its picture fills the tile', async
 
 test('floors that keep their pictures fill their tiles, and those with more to see have ground below them', async () => {
   const { on, it } = await turf({ '0,0': tile(object(FLOOR, face('lawn.1'))), '1,0': tile(object(FLOOR, face('rail.1'))), '0,1': tile(object(FLOOR, face('water.1'))) });
-  assert.equal(typeof it.picture(object(FLOOR, face('water.1'))), 'number');
-  assert.equal(it.picture(object(FLOOR, face('rail.1'))), undefined);
+  assert.equal(typeof it.picture(object(FLOOR, face('water.1')), 0, tileKey(0, 0)), 'number');
+  assert.equal(it.picture(object(FLOOR, face('rail.1')), 0, tileKey(0, 0)), undefined);
   assert.deepEqual(on(0, 1), []);
-  assert.deepEqual(on(1, 0).map((each) => [each['picture'], each['subLayer']]), [[it.picture(object(FLOOR, face('lawn.1'))), -1]]);
+  assert.deepEqual(on(1, 0).map((each) => [each['picture'], each['subLayer']]), [[it.picture(object(FLOOR, face('lawn.1')), 0, tileKey(0, 0)), -1]]);
+});
+
+test('stones on dull grass keep their colours, also below something that lies there', async () => {
+  const { on } = await turf({ '0,0': tile(object(FLOOR, face('stony_dull.1'))), '3,0': tile(object(FLOOR, face('stony_dull.1')), object(FLOOR_MASK, face('reed.1'))) });
+  const [open, below] = [on(0, 0), on(3, 0)].map((all) => all.map((each) => each['picture']));
+  assert.equal(open!.length, 1);
+  assert.deepEqual(below, open);
+  const fresh = await turf({ '0,0': tile(object(FLOOR, face('stony.1')), object(FLOOR_MASK, face('reed.1'))) });
+  assert.deepEqual(fresh.on(0, 0), []);
 });
 
 test('what grows far from the screen is not there, and comes when somebody walks to it', async () => {

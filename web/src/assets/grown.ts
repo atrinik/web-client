@@ -19,6 +19,23 @@ export type Bunches = readonly (readonly (Cutting | undefined)[])[];
 
 const wrap = (value: number, end: number) => ((value % end) + end) % end;
 
+/** What of a thing is grass, and has the shade of that: all of it, its green parts, or nothing. */
+export const grassOf = (thing: string): 'all' | 'part' | 'none' => (thing.startsWith('tuft') ? 'all' : thing.startsWith('flower') ? 'part' : 'none');
+
+/** The sheet of single things without all that is grass. */
+export function kept(land: Land, sheet: Pixels, detail: 1 | 2): Pixels {
+  const rgba = sheet.rgba.slice();
+  for (const [thing, { variants }] of land.things) if (grassOf(thing) !== 'none') for (const sizes of variants) {
+    const [left, top, wide, high] = sizes[detail === 2 ? 0 : 1];
+    for (let y = top; y < top + high; y += 1) for (let x = left; x < left + wide; x += 1) {
+      const at = (y * sheet.width + x) * 4;
+      const [r, g, b] = [rgba[at]!, rgba[at + 1]!, rgba[at + 2]!];
+      if (grassOf(thing) === 'all' || (g > r * 1.08 && g > b * 1.2)) rgba[at + 3] = 0;
+    }
+  }
+  return { ...sheet, rgba };
+}
+
 /** Puts a part of a picture over another one. What reaches over a side of that comes in at the other one. */
 function lay({ width, height, rgba }: Pixels, from: Pixels, [left, top, wide, high]: Cutting, x: number, y: number, shows: (x: number, y: number) => number = () => 1): void {
   for (let row = 0; row < high; row += 1) for (let column = 0; column < wide; column += 1) {
@@ -55,11 +72,11 @@ export function bunch(land: Land, crop: Crop, turned: boolean, sheet: Pixels, de
   return { pixels, bunches };
 }
 
-/** Draws the ground with all that covers its tiles into one picture: many things by themselves are slow. */
-export function overgrown(land: Land, crop: Crop, { tint = [1, 1, 1], turned }: Floor, soil: Pixels, sheet: Pixels, detail: 1 | 2): Pixels {
+/** Draws the ground with all that covers its tiles into one picture: many things by themselves are slow. `isBare` leaves the ground out. */
+export function overgrown(land: Land, crop: Crop, { tint = [1, 1, 1], turned }: Floor, soil: Pixels, sheet: Pixels, detail: 1 | 2, isBare = false): Pixels {
   const { width, height } = soil;
   const pixels = { width, height, rgba: new Uint8ClampedArray(width * height * 4) };
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+  if (!isBare) for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
     const [from, to] = [(y * width + (turned ? width - 1 - x : x)) * 4, (y * width + x) * 4];
     for (let c = 0; c < 4; c += 1) pixels.rgba[to + c] = soil.rgba[from + c]! * (tint[c] ?? 1);
   }

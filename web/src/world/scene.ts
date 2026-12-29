@@ -4,6 +4,7 @@ import type { Outline, Pieces, Pixels, Sprite } from '../assets/art.ts';
 import type { Figures } from '../assets/figures.ts';
 import type { Gear } from '../assets/looks.ts';
 import type { Soils } from '../assets/soils.ts';
+import type { Waters } from '../assets/waters.ts';
 import { cornerOf, type Part } from '../assets/pieces.ts';
 import { EDGE } from '../assets/outline.ts';
 import { Buildings } from './buildings.ts';
@@ -33,6 +34,7 @@ import { Quarry, rockOf, type Rock } from './rocks.ts';
 import { People } from './people.ts';
 import { pivotOf } from './pivot.ts';
 import { Turf } from './turf.ts';
+import { Tides } from './water.ts';
 import { hang, heightOf, isDoor, isPlain, isShut, type Mason, type Piece } from './walls.ts';
 import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Off, type Tile } from './map.ts';
 
@@ -507,18 +509,25 @@ export class Scene implements Drawn {
   set stage(stage: Stage) { this.#stage = stage; }
   /** The new ground and what grows on it. Without it, floors are pictures. */
   #turf: Turf | undefined;
-  set soils(soils: Soils) {
+  #tides: Tides | undefined;
+  /** Where rain falls on water; nothing if there is none. */
+  set rains(rains: Tides['rains']) { if (this.#tides) this.#tides.rains = rains; }
+  ground(soils: Soils, waters?: Waters): void {
     const scene = this;
+    this.#tides = waters && new Tides(this.#world, waters, soils.land, {
+      next: () => this.#next++, isEmpty: (object) => this.#isEmpty(object), id: (level, key, layer) => this.#tiles.get(level)?.get(key)?.get(layer),
+      name: ({ face, animated }) => this.#art.name(animated ? framesOf(this.#animations[face], animated.direction, animated.flags)[0] ?? 0 : face),
+    });
     this.#turf = new Turf(this.#world, soils, {
       get state() { return scene.#state; }, get screen() { return scene.screen; },
       next: () => this.#next++, name: (face) => this.#art.name(face), whole: (face) => this.#art.whole?.(face), shows: (level) => this.shows(level),
       get up() { return scene.#state ? scene.#height(scene.#state.player.level, scene.#state.player.x, scene.#state.player.y) + scene.#state.player.level * STOREY : 0; },
-      isEmpty: (object) => this.#isEmpty(object), floor: (level, surface, key) => this.#floor(level, surface, key),
-    });
+      isEmpty: (object) => this.#isEmpty(object), floor: (level, surface, key) => this.#floor(level, surface, key), id: (level, key, layer) => this.#tiles.get(level)?.get(key)?.get(layer),
+    }, this.#tides);
   }
   /** Makes what the new ground needs for the first picture, before anybody sees one. */
   prepare(limit: number): void {
-    this.#turf?.frame(limit);
+    this.#turf?.frame(0, limit);
     this.#turf?.drawn();
   }
   /** The world shows as it is now. */
@@ -695,7 +704,8 @@ export class Scene implements Drawn {
       for (const key of keys) set.add(key);
       dirty.set(level, set);
     };
-    for (const level of this.#tiles.keys()) if (!state.levels.has(level)) mark(level, this.#tiles.get(level)!.keys());
+    // Also what was hidden: the ground knows it.
+    if (!update.reset) for (const [level, tiles] of before?.levels ?? []) if (!state.levels.has(level)) mark(level, tiles.keys());
     for (const [level, tiles] of state.levels) {
       // Whole storeys that come into view are drawn from the player outwards, some in each frame.
       if (returns && level > player.level && this.shows(level) && (rises || !before.levels.has(level))) this.#coming.set(level, new Set(tiles.keys()));
@@ -1042,7 +1052,7 @@ export class Scene implements Drawn {
     }
     if (others) this.#others(others, now);
     this.#fades.frame(now, this.#isBehind);
-    this.#turf?.frame();
+    this.#turf?.frame(now);
     this.#world.setRoundFog(fogAround(center, state.width, state.whole));
     return center;
   }
@@ -1706,11 +1716,11 @@ export class Scene implements Drawn {
     };
     const shadow = { height: Math.min(60, Math.max(...shown.map(({ frame }) => frame.height)) * 0.9), radius: 0.22 * Math.max(...size) };
     if (living) this.#shadows.set(id, shadow);
-    const picture = flat ? this.#turf?.picture(object) : undefined;
+    const ground = flat ? this.#turf?.floor(object, level, key) : undefined;
     const least = Math.min(...shown.map(({ frame }) => Math.min(frame.width, frame.height)));
     return {
       id, level, surface, tile: [x, y], anchor: flat ? 'ground' : 'standing', rank: kind, subLayer: subLayer * 2,
-      ...(picture !== undefined ? { picture } : shown.length === 1 ? { texture: first.texture, frame: first.frame, pivot: pivot(first) } : {
+      ...(ground ? ground : shown.length === 1 ? { texture: first.texture, frame: first.frame, pivot: pivot(first) } : {
         animation: {
           frames: shown.map((sprite) => ({ texture: sprite.texture, frame: sprite.frame, pivot: pivot(sprite), millis: Math.max(1, object.animated!.speed) * TICK_MS })),
           ...(!living && { phaseMillis: (key * 7919) % 10_000 }),
@@ -1721,7 +1731,7 @@ export class Scene implements Drawn {
       ...(kind === LayerKind.EFFECT && { pickable: false }),
       // What stands below ends along the front edges of a tile, but the flat front of a tower ends before them, and it would show inside.
       ...(object.roof && !/^fwall_\w*d\./.test(this.#art.name(frames[0]!)) && { overhead: true }),
-      ...(flat && /^water_/.test(this.#art.name(frames[0]!)) && { water: WATER }),
+      ...(flat && !ground?.water && /^water_/.test(this.#art.name(frames[0]!)) && { water: WATER }),
       ...(!flat && {
         z, offset: [right + (object.align ?? 0), down],
         ...(footprint && { footprint }),

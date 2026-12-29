@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Pack, shorter } from '../../src/atrinik/pack.ts';
+import { Pack, placed, shorter } from '../../src/atrinik/pack.ts';
+import type { Land } from '../../src/world/land.ts';
 import { ADULTS, RATS, YOUNG } from '../fake-figures.ts';
 
 const pack = () => new Pack(
@@ -16,17 +17,30 @@ test('leaves out the last word of a name before the dot', () => {
 
 test('shows a new kind of something as the kind that it knows', () => {
   const it = pack();
-  assert.equal(nameOf(it, it.face('water_lt_calm.101', true)), 'water_lt.101');
-  assert.equal(it.animation('water_still_dark'), it.animation('water_still'));
-  assert.equal(nameOf(it, it.still('water_still_dark', 1)!), 'water_still.1');
+  assert.equal(nameOf(it, it.face('water_lt_icy.101', true)), 'water_lt.101');
+  assert.equal(it.animation('water_still_icy'), it.animation('water_still'));
+  assert.equal(nameOf(it, it.still('water_still_icy', 1)!), 'water_still.1');
   assert.deepEqual([...it.missing], []);
+});
+
+test('knows places of water and grass by their own names, with the same pictures', () => {
+  const at = [1, 0, 0, 0, 48, 23] as const;
+  const floors = { floor: (name: string) => (name === 'lawn.1' || name === 'lawn_mid.1' ? { soil: 'grass', turned: false } : undefined) } as Land;
+  const [index, animations] = placed({ schema: '', atlases: [], faces: { 'lake.101': at, 'water_dk2.101': at, 'lawn.1': at, 'gate.1': at, 'water_lt_m.121': at } }, { water_still: [1, 'lake.101', 'lake.101'], gate: [1, 'gate.1'] }, floors);
+  assert.deepEqual(Object.keys(index.faces).sort(), ['gate.1', 'lake.101', 'lake_calm.101', 'lake_dark.101', 'lawn.1', 'lawn_dull.1', 'lawn_mid.1', 'water_dk2.101', 'water_dk2_calm.101', 'water_dk2_dark.101', 'water_lt_m.121']);
+  assert.equal(index.faces['lake_calm.101'], at);
+  assert.deepEqual(animations['water_still_dark'], [1, 'lake_dark.101', 'lake_dark.101']);
+  assert.deepEqual(Object.keys(animations), ['water_still', 'gate', 'water_still_calm', 'water_still_dark']);
+  // Those of a newer art stay as they are.
+  const other = [2, 0, 0, 0, 48, 23] as const;
+  assert.equal(placed({ schema: '', atlases: [], faces: { 'lake.101': at, 'lake_calm.101': other } }, {})[0].faces['lake_calm.101'], other);
 });
 
 test('leaves out one word only, and never where the name is known', () => {
   const it = pack();
-  assert.equal(nameOf(it, it.face('water_lt_calm_deep.101', true)), 'missing');
-  assert.equal(it.animation('water_still_dark_deep'), undefined);
-  assert.deepEqual([...it.missing], ['water_lt_calm_deep.101']);
+  assert.equal(nameOf(it, it.face('water_lt_icy_deep.101', true)), 'missing');
+  assert.equal(it.animation('water_still_icy_deep'), undefined);
+  assert.deepEqual([...it.missing], ['water_lt_icy_deep.101']);
   assert.equal(nameOf(it, it.face('gate_1.111', false)), 'gate_1.111');
   assert.equal(it.animation('gate_1.111'), undefined, 'that is a picture');
 });
