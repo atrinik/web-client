@@ -26,10 +26,10 @@ const TOGETHER_MS = 80;
 const MOST = 24 * 1024 * 1024;
 
 type Detail = 1 | 2;
-interface Sheet { readonly detail: Detail; readonly pixels: Pixels; texture?: TextureHandle; used: number; readonly shown: Map<number, readonly [x: number, y: number]>; isNew: boolean }
+interface Sheet { readonly detail: Detail; readonly pixels: Pixels; texture?: TextureHandle; /** Places that nobody has. */ readonly free: number[]; /** The place of each number. */ readonly shown: Map<number, number>; isNew: boolean }
 /** A painted tile that some of the world shows. Its numbers stay the same in all sizes. */
 export interface Painting { readonly tile: Shore; readonly water: number; readonly land?: number; /** Whether it is there in any size. */ readonly isReady: boolean }
-interface Entry extends Painting { isReady: boolean; readonly key: string; uses: number; /** Whether a picture that it needs did not come. */ lacks: boolean; readonly asked: Set<Detail>; readonly on: Map<Detail, readonly Sheet[]> }
+interface Entry extends Painting { isReady: boolean; readonly key: string; uses: number; /** Whether a picture that it needs did not come. */ lacks: boolean; readonly asked: Set<Detail>; /** Where it is painted, both of its parts together. */ readonly on: Map<Detail, Sheet> }
 
 /** Gives the renderer the pictures of water. Tiles at a shore are painted in a worker, or here between pictures of the world if there is none. */
 export class Waters {
@@ -42,6 +42,7 @@ export class Waters {
   readonly #numbers = new Map<string, number>();
   /** The textures of open water, with all depths of a kind one below the other. */
   readonly #whole = new Map<string, TextureHandle>();
+  /** They show once all are there. */
   readonly #moments: TextureHandle[] = [];
   /** Whether the worker was asked for the waves. */
   #isWaving = false;
@@ -52,6 +53,8 @@ export class Waters {
   readonly #entries = new Map<string, Entry>();
   readonly #owners = new Map<number, Entry>();
   readonly #waiting = new Set<Entry>();
+  /** Those for which the sheets had no place. Each place that is given back lets one of them try again. */
+  readonly #left = new Set<Entry>();
   readonly #jobs = new Map<number, { readonly entry: Entry; readonly detail: Detail }>();
   /** What there is to paint here, as the worker does not work. */
   readonly #own: number[] = [];
@@ -69,8 +72,8 @@ export class Waters {
   /** Numbers of textures that are gone. A walk along a shore needs a new one with every step. */
   readonly #freeTextures: number[] = [];
   #job = 0;
-  /** Until when nothing large is uploaded, as there was no room. */
-  #refused = -Infinity;
+  /** Until when nothing of so many bytes or more is uploaded, as there was no room. */
+  #refused = { until: -Infinity, bytes: 0 };
   #detail: Detail = 2;
   #bytes = 0;
 
@@ -116,6 +119,7 @@ export class Waters {
     if (detail === this.#detail) return;
     this.#detail = detail;
     this.#waiting.clear();
+    this.#left.clear();
     for (const entry of this.#entries.values()) this.#want(entry);
   }
 
@@ -172,13 +176,26 @@ export class Waters {
     if (entry.uses > 0) return;
     this.#entries.delete(entry.key);
     this.#waiting.delete(entry);
-    for (const number of [entry.water, entry.land]) if (number !== undefined) {
+    this.#left.delete(entry);
+    const numbers = [entry.water, entry.land].filter((number) => number !== undefined);
+    for (const number of numbers) {
       this.#owners.delete(number);
-      for (const sheet of new Set([...entry.on.values()].flat())) sheet.shown.delete(number);
       if (entry.isReady) this.#gone.push(number);
       else this.#free.push(number);
     }
-    for (const sheet of new Set([...entry.on.values()].flat())) if (sheet.shown.size === 0 && this.#sheets.delete(sheet)) {
+    for (const sheet of entry.on.values()) {
+      // The texture has the old picture in these places until it is uploaded again, and then nothing shows that.
+      for (const number of numbers) if (sheet.shown.has(number)) {
+        sheet.free.push(sheet.shown.get(number)!);
+        sheet.shown.delete(number);
+        const [next] = this.#left;
+        if (next) {
+          this.#left.delete(next);
+          this.#want(next);
+        }
+      }
+      if (sheet.shown.size > 0) continue;
+      this.#sheets.delete(sheet);
       this.#bytes -= sheet.pixels.rgba.length;
       if (sheet.texture) this.#dying.push(sheet.texture);
     }
@@ -187,15 +204,18 @@ export class Waters {
   /** Before a picture of the world: gives it what is new. Tells whether paintings are ready that were not. */
   frame(clock: number, limit = 0): boolean {
     const since = performance.now();
-    for (let next = this.#arrived.shift(); next; next = performance.now() - since < limit ? this.#arrived.shift() : undefined) {
+    for (let next = this.#arrived[0]; next; next = performance.now() - since < limit ? this.#arrived[0] : undefined) {
       const texture = this.#large(next.pixels);
-      if (texture) this.#moments[next.at] = texture;
+      // It waits for room.
+      if (!texture) break;
+      this.#moments[next.at] = texture;
+      this.#arrived.shift();
     }
     for (const number of this.#open.keys()) this.#show(number, clock);
     this.#rain(clock);
     this.#order();
     this.#work(limit);
-    const isLate = since >= this.#refused && [...this.#sheets].some(({ isNew }) => isNew);
+    const isLate = [...this.#sheets].some(({ isNew, pixels }) => isNew && !this.#isFull(pixels.rgba.length));
     if ((this.#painted.length === 0 && !isLate) || (this.#jobs.size > 0 && since - this.#paintedAt < TOGETHER_MS)) return false;
     this.#paintedAt = since;
     this.#put();
@@ -219,14 +239,16 @@ export class Waters {
 
   #upload(pixels: Pixels): TextureHandle { return this.#source.upload(this.#freeTextures.pop() ?? this.#textures++, pixels); }
 
+  #isFull(bytes: number): boolean { return bytes >= this.#refused.bytes && performance.now() < this.#refused.until; }
+
   /** Without room for it there is none, and the water has another picture that is there. */
   #large(pixels: Pixels): TextureHandle | undefined {
-    if (performance.now() < this.#refused) return undefined;
+    if (this.#isFull(pixels.rgba.length)) return undefined;
     try {
       return this.#upload(pixels);
     } catch (error) {
       if (!(error instanceof NoRoom)) throw error;
-      this.#refused = performance.now() + ROOM_MS;
+      this.#refused = { until: performance.now() + ROOM_MS, bytes: pixels.rgba.length };
       console.warn('no room for a picture of water:', error);
       return undefined;
     }
@@ -257,7 +279,7 @@ export class Waters {
     // Between two moments there is nothing to do.
     if (shows === `${wanted} ${at}`) return;
     const other = wanted === 1 ? 2 : 1;
-    const moment = this.fine && kind === 'lively' ? this.#moments[at] : undefined;
+    const moment = this.fine && kind === 'lively' && this.#moments.length === MOMENTS ? this.#moments[at] : undefined;
     const [detail, texture, name] = moment ? [wanted, moment, `${wanted} ${at}`] as const
       : this.#wholeOf(kind, wanted) ? [wanted, this.#wholeOf(kind, wanted)!, kind === 'lively' && this.fine ? `${wanted} still` : `${wanted} ${at}`] as const
       : this.#whole.has(`${kind} ${other}`) ? [other, this.#whole.get(`${kind} ${other}`)!, 'other'] as const : [1, this.#plain, 'plain'] as const;
@@ -272,9 +294,8 @@ export class Waters {
     const name = `${kind} ${detail}`;
     let texture = this.#whole.get(name);
     if (!texture) {
-      if (performance.now() < this.#refused) return undefined;
       const all = DEPTHS.map((depth) => this.#water(kind, depth, detail));
-      if (!all.every((each) => each)) return undefined;
+      if (!all.every((each) => each) || this.#isFull(all[0]!.rgba.length * all.length)) return undefined;
       const { width, height } = all[0]!;
       const rgba = new Uint8ClampedArray(width * height * 4 * all.length);
       all.forEach((each, at) => rgba.set(each!.rgba, at * each!.rgba.length));
@@ -362,8 +383,14 @@ export class Waters {
   #put(): void {
     const changed = new Set<Entry>();
     for (const { entry, detail, water, land } of this.#painted.splice(0)) {
-      if (this.#entries.get(entry.key) !== entry || this.#bytes > MOST) continue;
-      entry.on.set(detail, [this.#add(detail, water, entry.water), ...(land && entry.land !== undefined ? [this.#add(detail, land, entry.land)] : [])]);
+      if (this.#entries.get(entry.key) !== entry) continue;
+      const sheet = this.#add(detail, [[entry.water, water], ...(land && entry.land !== undefined ? [[entry.land, land] as const] : [])]);
+      if (!sheet) {
+        entry.asked.delete(detail);
+        if (detail === this.#detail) this.#left.add(entry);
+        continue;
+      }
+      entry.on.set(detail, sheet);
       changed.add(entry);
     }
     for (const sheet of this.#sheets) if (sheet.isNew) {
@@ -380,29 +407,35 @@ export class Waters {
 
   /** Has a painting shown in the wanted size, or in the other one until that is there. */
   #turn(entry: Entry): void {
-    const detail = ([this.#detail, this.#detail === 1 ? 2 : 1] as const).find((each) => entry.on.get(each)?.every(({ isNew }) => !isNew));
+    const detail = ([this.#detail, this.#detail === 1 ? 2 : 1] as const).find((each) => entry.on.get(each)?.isNew === false);
     if (!detail) return;
     entry.isReady = true;
     const [width, height] = [WIDE * detail, HIGH * detail];
-    entry.on.get(detail)!.forEach((sheet, at) => {
-      const number = at === 0 ? entry.water : entry.land!;
-      const [x, y] = sheet.shown.get(number)!;
-      this.#source.set(number, { texture: sheet.texture!, frame: { x, y, width, height }, tile: [width, height] });
-    });
+    const sheet = entry.on.get(detail)!;
+    for (const number of [entry.water, entry.land]) {
+      const place = number === undefined ? undefined : sheet.shown.get(number);
+      if (place !== undefined) this.#source.set(number!, { texture: sheet.texture!, frame: { x: (place % ACROSS) * width, y: Math.floor(place / ACROSS) * height, width, height }, tile: [width, height] });
+    }
   }
 
-  #add(detail: Detail, { width, height, rgba }: Pixels, number: number): Sheet {
-    let sheet = [...this.#sheets].find((each) => each.detail === detail && each.used < ACROSS * ROWS[detail]);
+  /** Puts the parts of a painting into one sheet, so that they are uploaded together; nothing if there is no place. */
+  #add(detail: Detail, parts: readonly (readonly [number: number, pixels: Pixels])[]): Sheet | undefined {
+    const { width, height } = parts[0]![1];
+    // What comes together is in few sheets: those that are uploaded anyway are first, and then the emptiest ones.
+    let [sheet] = [...this.#sheets].filter((each) => each.detail === detail && each.free.length >= parts.length).sort((a, b) => Number(b.isNew) - Number(a.isNew) || b.free.length - a.free.length);
     if (!sheet) {
+      if (this.#bytes > MOST) return undefined;
       const size = { width: width * ACROSS, height: height * ROWS[detail] };
-      this.#sheets.add(sheet = { detail, pixels: { ...size, rgba: new Uint8ClampedArray(size.width * size.height * 4) }, used: 0, shown: new Map(), isNew: true });
+      this.#sheets.add(sheet = { detail, pixels: { ...size, rgba: new Uint8ClampedArray(size.width * size.height * 4) }, free: Array.from({ length: ACROSS * ROWS[detail] }, (_, at) => at).reverse(), shown: new Map(), isNew: true });
       this.#bytes += sheet.pixels.rgba.length;
     }
-    const [x, y] = [(sheet.used % ACROSS) * width, Math.floor(sheet.used / ACROSS) * height];
-    for (let row = 0; row < height; row += 1) sheet.pixels.rgba.set(rgba.subarray(row * width * 4, (row + 1) * width * 4), ((y + row) * sheet.pixels.width + x) * 4);
-    sheet.used += 1;
+    for (const [number, { rgba }] of parts) {
+      const place = sheet.free.pop()!;
+      const [x, y] = [(place % ACROSS) * width, Math.floor(place / ACROSS) * height];
+      for (let row = 0; row < height; row += 1) sheet.pixels.rgba.set(rgba.subarray(row * width * 4, (row + 1) * width * 4), ((y + row) * sheet.pixels.width + x) * 4);
+      sheet.shown.set(number, place);
+    }
     sheet.isNew = true;
-    sheet.shown.set(number, [x, y]);
     return sheet;
   }
 }

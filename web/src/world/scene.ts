@@ -704,7 +704,8 @@ export class Scene implements Drawn {
       for (const key of keys) set.add(key);
       dirty.set(level, set);
     };
-    for (const level of this.#tiles.keys()) if (!state.levels.has(level)) mark(level, this.#tiles.get(level)!.keys());
+    // Also what was hidden: the ground knows it.
+    if (!update.reset) for (const [level, tiles] of before?.levels ?? []) if (!state.levels.has(level)) mark(level, tiles.keys());
     for (const [level, tiles] of state.levels) {
       // Whole storeys that come into view are drawn from the player outwards, some in each frame.
       if (returns && level > player.level && this.shows(level) && (rises || !before.levels.has(level))) this.#coming.set(level, new Set(tiles.keys()));

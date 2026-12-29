@@ -107,7 +107,10 @@ export class Tides {
       if (!tile) this.#forget(its, key);
       if (same(cell, before)) continue;
       // What it had belongs to that kind and that floor.
-      if (before?.is === 'water') this.#drop(level, key, true);
+      if (before?.is === 'water') {
+        this.#drop(level, key, true);
+        this.#dry(its, [key]);
+      }
       if (cell) its.cells.set(key, cell);
       else its.cells.delete(key);
       if (cell?.is !== 'water') its.far.delete(key);
@@ -204,10 +207,7 @@ export class Tides {
       // The ground that reaches in would be below them.
       return cell?.is === 'water' && !its.shores.get(key)?.around.some(({ is }) => is === 'ground') && shows(level, key) && this.rains!(level, tileX(key), tileY(key));
     };
-    for (const [key, id] of its.rings) if (!isWet(key)) {
-      this.#world.remove(id);
-      its.rings.delete(key);
-    }
+    this.#dry(its, [...its.rings.keys()].filter((key) => !isWet(key)));
     for (const [key, cell] of its.cells) if (cell.is === 'water' && !its.rings.has(key) && isWet(key)) {
       const id = this.#site.next();
       its.rings.set(key, id);
@@ -215,9 +215,12 @@ export class Tides {
     }
   }
 
-  #dry(its: Water): void {
-    for (const id of its.rings.values()) this.#world.remove(id);
-    its.rings.clear();
+  /** Takes the rings of these tiles away. */
+  #dry({ rings }: Water, keys: Iterable<number> = [...rings.keys()]): void {
+    for (const key of keys) {
+      if (rings.has(key)) this.#world.remove(rings.get(key)!);
+      rings.delete(key);
+    }
   }
 
   #dirtyOf(level: number): Set<number> {

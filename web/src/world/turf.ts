@@ -362,7 +362,7 @@ export class Turf {
     }
     const grows = isBare ? undefined : floor?.grows;
     const tall = isBare ? undefined : this.#tall(floor, edges.filter(([surface]) => surface === top).map(([, name]) => name));
-    const work = grows || old.length > 0 || edges.length > 0 || free.length > 0 || isLived ? { surface: top, turned: floor?.turned === true, old, free, edges, isLived, ...(grows && { grows }), ...(tall && { tall }) } : NOTHING;
+    const work = floor?.grows !== undefined || old.length > 0 || edges.length > 0 || free.length > 0 || isLived ? { surface: top, turned: floor?.turned === true, old, free, edges, isLived, ...(grows && { grows }), ...(tall && { tall }) } : NOTHING;
     this.#works.set(tile, work);
     return work;
   }

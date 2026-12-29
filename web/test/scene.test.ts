@@ -17,7 +17,9 @@ import { fixed } from '../src/world/sky.ts';
 import { Stage } from '../src/world/magic/stage.ts';
 import type { At, Lasting, Magic } from '../src/world/magic/magic.ts';
 import { Weather } from '../src/world/magic/weather.ts';
+import { WATERS } from '../src/assets/shore.ts';
 import { Soils } from '../src/assets/soils.ts';
+import { Waters } from '../src/assets/waters.ts';
 import { LAND, Land } from '../src/world/land.ts';
 
 const object = (layer: number, face: number, more: Partial<MapObject> = {}): MapObject => ({ layer, face, flags: 0, ...more });
@@ -3099,4 +3101,47 @@ test('floors with new ground are drawn as that, and nothing where nobody can go'
   old.show(state(0, 0, { 0: { '0,1': tile([object(FLOOR, 3)]) } }));
   assert.equal(old.drawn(3).length, 1, 'without the list all floors stay');
   world.clear();
+});
+
+test('water of a level that went while it was hidden is forgotten, and what comes back smaller can be drawn', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const { world, scene, show } = start(new Set(), { 1: 'lawn.1', 2: 'water_lt.101', 3: 'slab.1' });
+  scene.screen = [960, 540];
+  const file = (number: number) => `${String(number).padStart(16, '0')}.png`;
+  // By its number each is of the large size or the small one.
+  const sizes = (number: number) => ({ files: [file(number), file(number + 1)], color: [1, 2, 3] });
+  const land = new Land({
+    schema: LAND, soils: { grass: sizes(1) }, sheet: [file(3), file(4)], floors: { 'lawn.1': { kind: 'grass' } }, crops: {}, things: {},
+    water: { kinds: Object.fromEntries(WATERS.map((kind) => [kind, [5, 5, 5].map(sizes)])), waves: file(7), rings: file(9) },
+  });
+  const source = {
+    file: async (name: string) => name as never, upload: (id: number) => ({ id }) as never, set: () => {}, unset: () => {}, remove: () => {},
+    decode: async (name: unknown) => { const detail = Number((name as string).slice(0, 16)) % 2 + 1; return { width: 384 * detail, height: 192 * detail, rgba: new Uint8ClampedArray(384 * 192 * 4 * detail * detail) }; },
+  };
+  const soils = new Soils(land, source);
+  const waters = new Waters(land.water!, { ...source, soil: (name, detail) => soils.pixels(name, detail) }, () => { throw new Error('none'); });
+  scene.ground(soils, waters);
+  const draw = async () => {
+    for (let at = 0; at < 60; at += 1) {
+      scene.frame(at * 20);
+      world.submit();
+      scene.drawn();
+      await new Promise((done) => setTimeout(done));
+    }
+  };
+  const area = (wide: number, floor: (y: number) => number): Tiles => Object.fromEntries(Array.from({ length: (2 * wide + 1) * 11 }, (_, at) => [at % (2 * wide + 1) - wide, Math.floor(at / (2 * wide + 1)) - 5] as const).map(([x, y]) => [`${x},${y}`, tile([object(FLOOR, floor(y))], { occluder: { bits: 2, sides: 0, down: 0 } })]));
+  const river = (wide: number) => area(wide, (y) => (y > 0 && y < 4 ? 2 : 1));
+  const shores = () => [...world.objects.values()].filter((each) => each['level'] === 0 && each['subLayer'] === 1).length;
+  show(state(0, 0, { 0: river(9) }));
+  await draw();
+  assert.ok(shores() >= 19 * 2);
+  const cellar = area(5, () => 3);
+  show(state(0, 0, { [-1]: cellar, 0: river(9) }, -1));
+  await draw();
+  assert.equal(shores(), 0, 'it is hidden');
+  show(state(0, 0, { [-1]: cellar }, -1));
+  await draw();
+  show(state(0, 0, { 0: river(5) }));
+  await draw();
+  assert.ok(shores() >= 11 * 2 && shores() < 19 * 2, `${shores()}`);
 });

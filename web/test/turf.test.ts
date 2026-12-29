@@ -359,7 +359,7 @@ test('a bunch shows the plants that the ground shows at its tile', () => {
 
 const object = (layer: number, face: number, more: Partial<MapObject> = {}): MapObject => ({ layer, face, flags: 0, ...more });
 const { FLOOR, FLOOR_MASK, ITEM, WALL } = LayerKind;
-const NAMES = ['', ...FLOORS, 'water.1', 'grassd_m1.101', 'grassd_m3.101', 'sand_dm1.101', 'sand_dm9.101', 'grassd_m8.101', 'grassd_m12.101', 'sand_dm13.101', 'sand_dm17.101', 'grass_leafm5.101', 'grass_thick_m1.101', 'grass_thick_m2.101', 'grass_thick_m8.101', 'bridge.1', 'rail.1'];
+const NAMES = ['', ...FLOORS, 'water.1', 'grassd_m1.101', 'grassd_m3.101', 'sand_dm1.101', 'sand_dm9.101', 'grassd_m8.101', 'grassd_m12.101', 'sand_dm13.101', 'sand_dm17.101', 'grass_leafm5.101', 'grass_thick_m1.101', 'grass_thick_m2.101', 'grass_thick_m8.101', 'bridge.1', 'rail.1', 'stony_dull.1', 'reed.1'];
 const face = (name: string) => NAMES.indexOf(name);
 const tile = (...objects: MapObject[]): Tile => ({
   height: 0, fog: false, light: [], local: [0], occluder: { bits: 0, sides: 0, down: 0 }, objects: new Map(objects.map((each) => [each.layer, each])),
@@ -963,6 +963,15 @@ test('floors that keep their pictures fill their tiles, and those with more to s
   assert.equal(it.picture(object(FLOOR, face('rail.1')), 0, tileKey(0, 0)), undefined);
   assert.deepEqual(on(0, 1), []);
   assert.deepEqual(on(1, 0).map((each) => [each['picture'], each['subLayer']]), [[it.picture(object(FLOOR, face('lawn.1')), 0, tileKey(0, 0)), -1]]);
+});
+
+test('stones on dull grass keep their colours, also below something that lies there', async () => {
+  const { on } = await turf({ '0,0': tile(object(FLOOR, face('stony_dull.1'))), '3,0': tile(object(FLOOR, face('stony_dull.1')), object(FLOOR_MASK, face('reed.1'))) });
+  const [open, below] = [on(0, 0), on(3, 0)].map((all) => all.map((each) => each['picture']));
+  assert.equal(open!.length, 1);
+  assert.deepEqual(below, open);
+  const fresh = await turf({ '0,0': tile(object(FLOOR, face('stony.1')), object(FLOOR_MASK, face('reed.1'))) });
+  assert.deepEqual(fresh.on(0, 0), []);
 });
 
 test('what grows far from the screen is not there, and comes when somebody walks to it', async () => {
