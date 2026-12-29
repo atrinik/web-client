@@ -30,8 +30,10 @@ export function copyFigures(from, out, { older = false } = {}) {
     return file;
   };
   const creatures = creaturesIn(from);
-  for (const body of bodiesIn(from)) for (const size of creatures.includes(body) ? ['', '.half'] : ['', '.half', '.sit', '.sit.half']) {
+  for (const body of bodiesIn(from)) for (const size of creatures.includes(body) ? ['', '.half'] : ['', '.half', '.sit', '.sit.half', '.shoot', '.shoot.half']) {
     const path = join(from, body, `${body}${size}.figure.json`);
+    // Not everybody can draw a bow.
+    if (size.startsWith('.shoot') && !existsSync(path)) continue;
     const figure = read(path);
     for (const part of Object.values(figure.parts ?? {})) part.file = put(JSON.stringify(read(join(dirname(path), part.file))), '.part.json');
     if (!older) writeFileSync(join(out, `${body}${size}.json`), JSON.stringify(figure));

@@ -28,6 +28,8 @@ export interface Reach {
   choose(id: number): void;
   /** The character turns there to shoot or cast. */
   turn(at: { readonly facing: number } | { readonly id: number }): void;
+  /** No arrow comes after all. */
+  lowers(): void;
   /** Where the character looks, as the server counts it. */
   readonly facing: number;
   readonly mana: number;
@@ -68,7 +70,7 @@ export class Hands implements Shooting, QuickSlots, Crafts {
   readonly #slots = signal<ReadonlyMap<number, QuickSlot>>(new Map());
   readonly #reach: Reach;
   /** The shot or spell without an answer. */
-  #asked: { readonly request: number; readonly action: Action } | undefined;
+  #asked: { readonly request: number; readonly action: Action; readonly since: number } | undefined;
   /** What goes into which slot, one after the other. */
   readonly #changes: Change[] = [];
   #changing: (Change & { readonly request: number }) | undefined;
@@ -114,6 +116,7 @@ export class Hands implements Shooting, QuickSlots, Crafts {
     const text = action ? shotRefusal(reason, action.case === 'cast' ? this.#spells.value.get(action.spell)?.name ?? 'this spell' : undefined)
       : this.#changing?.request === request ? 'That could not be put into the quick slot.' : '';
     if (!this.answered(request)) return false;
+    if (action?.case === 'shoot') this.#reach.lowers();
     if (text !== '') this.#reach.refuse(text);
     return true;
   }
@@ -122,6 +125,14 @@ export class Hands implements Shooting, QuickSlots, Crafts {
 
   get isReady(): boolean { return this.#reach.worn(Slot.RANGED) !== undefined; }
   shoot(at?: Pointed): void { this.#act({ case: 'shoot' }, at); }
+
+  get knowsSpells(): boolean { return this.#spells.value.size > 0; }
+  /** Since when the player wants to shoot or cast, if the server has not answered. A spell without the mana for it will be refused, and is only asked for to hear why; but the last point may have come back by then. */
+  get wanted(): number | undefined {
+    const { action, since } = this.#asked ?? {};
+    const spell = action?.case === 'cast' ? this.#spells.value.get(action.spell) : undefined;
+    return spell && spell.mana > this.#reach.mana + 1 ? undefined : since;
+  }
 
   /**
    * At what the player points at; or at the enemy that they have chosen, or else ahead. Whom a spell helps is settled by the server unless the player points at
@@ -148,7 +159,7 @@ export class Hands implements Shooting, QuickSlots, Crafts {
     if (at.case === 'direction') this.#reach.turn({ facing: at.value });
     else if (at.case === 'thing') this.#reach.turn({ id: at.value });
     else if (action.case === 'shoot' && enemy) this.#reach.turn(enemy);
-    this.#asked = { request: this.#reach.ask(action.case === 'cast' ? { case: 'cast', value: { spell: action.spell, at } } : { case: 'shoot', value: { at } }), action };
+    this.#asked = { request: this.#reach.ask(action.case === 'cast' ? { case: 'cast', value: { spell: action.spell, at } } : { case: 'shoot', value: { at } }), action, since: this.#reach.now() };
   }
 
   // Quick slots, which the page counts from 0.

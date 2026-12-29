@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { PNG } from 'pngjs';
 import { TilewrightError, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
 import { Figures, type FigureFiles, type Outfits } from '../src/assets/figures.ts';
+import type { Any } from './fake-world.ts';
 import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
 import { readAdults } from '../src/assets/adults.ts';
 import { readBuilds, type Person } from '../src/assets/builds.ts';
@@ -19,7 +20,7 @@ const WORN = {
 /** The actions with the number of their pictures, and the sheet they are on. */
 const ACTIONS = { idle: [4, 'move'], walk: [8, 'move'], run: [12, 'run'], strike: [8, 'fight'] } as const;
 /** Those that only some files have here: how many pictures it takes to be hit, and to fall. */
-export const [HURTS, FALLS] = [3, 5];
+export const [HURTS, FALLS, CASTS] = [3, 5, 6];
 /** The same of those who sit: all on one sheet. */
 const SITTING_ACTIONS = {
   man: { sit_1: 8, sit_1_3: 3, sit_2: 8, turn_1_3: 4, turn_3_2: 6, rest_1: 4, rest_2: 4, rest_3: 4, sit: 8, rest: 4 },
@@ -31,10 +32,10 @@ export const WOMAN_SITS: Readonly<Record<string, number>> = SITTING_ACTIONS.woma
 export const [FEET_AT, WIDTH] = [40, 14];
 
 /** A figure file with a small box for each piece. Like the real ones, it has one sheet for what everybody needs, one for fights and, in the newer ones, one to run; and the same for each thing that is only worn. */
-function file(body: string, pixels: number, runs: boolean, sits?: Readonly<Record<string, number>>, fights = true, falls = false) {
-  const deeds: typeof ACTIONS | Readonly<Record<string, readonly [number, string]>> = falls ? { ...ACTIONS, hurt: [HURTS, 'fight'], fall: [FALLS, 'fight'] } : ACTIONS;
+function file(body: string, pixels: number, runs: boolean, sits?: Readonly<Record<string, number>>, fights = true, falls = false, casts = false) {
+  const deeds: typeof ACTIONS | Readonly<Record<string, readonly [number, string]>> = casts ? { ...ACTIONS, cast: [CASTS, 'spell'] } : falls ? { ...ACTIONS, hurt: [HURTS, 'fight'], fall: [FALLS, 'fight'] } : ACTIONS;
   const actions: (readonly [string, readonly [count: number, sheet: string]])[] = sits ? Object.entries(sits).map(([action, count]) => [action, [count, 'sit']]) : Object.entries(deeds).filter(([action]) => (runs || action !== 'run') && (fights || action !== 'strike'));
-  const sheets = sits ? ['sit'] : ['move', 'fight', ...(runs ? ['run'] : [])];
+  const sheets = sits ? ['sit'] : ['move', 'fight', ...(runs ? ['run'] : []), ...(casts ? ['spell'] : [])];
   const all = ['', ...Object.keys(WORN).map((name) => `${name}.`)].flatMap((owner) => sheets.map((name) => owner + name));
   /** Where the axe and the bow are, to the right of the feet and up, in half pixels of the world. Behind the body when somebody looks away; nowhere in the last picture of a blow. */
   const held = ([x, y]: readonly [number, number]) => Object.fromEntries(actions.map(([action, [count]]) => [action, Array.from({ length: 8 }, (_, facing) =>
@@ -47,7 +48,7 @@ function file(body: string, pixels: number, runs: boolean, sits?: Readonly<Recor
   return {
     format: 'tilewright.figure/1', pixels, frame: [40, 50], feet: [20, FEET_AT],
     sheets: all.map((name) => ({ size: [10, 4], color: `${body}.${pixels}.${name}.png` })),
-    actions: Object.fromEntries(actions.map(([action, [count]]) => [action, { millis: Array.from({ length: count }, () => 100), mode: ['strike', 'hurt', 'fall'].includes(action) ? 'once' : 'loop' }])),
+    actions: Object.fromEntries(actions.map(([action, [count]]) => [action, { millis: Array.from({ length: count }, () => 100), mode: ['strike', 'hurt', 'fall', 'cast'].includes(action) ? 'once' : 'loop' }])),
     rest: sits ? 'rest' : 'idle', places: [...SHAPES.map((name) => ({ name, plain: name })), ...[...new Set(Object.values(WORN).map(({ place }) => place))].map((name) => ({ name }))],
     bodies: { [body]: { build: 'person', areas: ['leather'], art: art(0) } },
     shapes: Object.fromEntries([
@@ -187,6 +188,15 @@ const release = (runs: boolean): FigureFiles => ({
 export const [FILES, OLDER] = [release(true), release(false)];
 /** With files for those who sit. */
 export const SITTING: FigureFiles = { ...FILES, sitting: async (size, body) => file(body, size === 'fine' ? 2 : 1, true, sittingOf(body)) };
+/** What somebody with a bow does, with other numbers of pictures each. */
+export const BOW_ACTIONS = { idle: 4, walk: 8, draw: 5, shoot: 3, lower: 2 } as const;
+/** With files for those with a bow, which have no robe. */
+export const SHOOTING: FigureFiles = { ...FILES, shooting: async (size, body) => {
+  const { shapes: { robe: _, ...shapes }, actions, ...rest } = file(body, size === 'fine' ? 2 : 1, true, BOW_ACTIONS) as Any;
+  return { ...rest, rest: 'idle', shapes, actions: Object.fromEntries(Object.entries(actions).map(([name, action]) => [name, { ...action as object, mode: name === 'idle' || name === 'walk' ? 'loop' : 'once' }])) };
+} };
+/** The man also has pictures to cast a spell. */
+export const CASTING: FigureFiles = { ...FILES, bodies: bodiesOf({ ...BODY_FILES, man: { fine: file('man', 2, true, undefined, true, false, true), half: file('man', 1, true, undefined, true, false, true) } }) };
 /** With each worn thing in a file of its own. */
 export const SPLIT: FigureFiles = { ...FILES, bodies: bodiesOf({ man: splitBoth(BODY_FILES.man), woman: splitBoth(BODY_FILES.woman) }), sitting: async (size, body) => split(file(body, size === 'fine' ? 2 : 1, true, sittingOf(body))) };
 /** The same, but the small ones know only one pose. */

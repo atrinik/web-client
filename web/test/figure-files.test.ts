@@ -53,3 +53,17 @@ test('creatures have no files of somebody who sits', () => {
     rmSync(folder, { recursive: true });
   }
 });
+
+test('a body can have files to draw a bow, or none', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'figure-files-'));
+  try {
+    const from = release(join(folder, 'from'), 'body', 'braid');
+    for (const size of ['', '.half']) writeFileSync(join(from, `man/man.shoot${size}.figure.json`), JSON.stringify({ sheets: [{ color: 'bow.png' }] }));
+    writeFileSync(join(from, 'man/bow.png'), 'bow');
+    copyFigures(from, join(folder, 'out'));
+    const { sheets } = JSON.parse(readFileSync(join(folder, 'out/man.shoot.half.json'), 'utf8'));
+    assert.equal(readFileSync(join(folder, 'out', sheets[0].color), 'utf8'), 'bow');
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+});
