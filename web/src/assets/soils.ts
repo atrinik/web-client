@@ -24,6 +24,8 @@ const ROOM_MS = 10_000;
 const [MOST, LEFT] = [32 * 1024 * 1024, 24 * 1024 * 1024] as const;
 /** How often it is looked for them, and how long nobody needed them before they go. */
 const [LOOK_MS, REST_MS] = [2000, 5000] as const;
+/** For so long at least no ground may have shown a texture that is given back to make room for others: who changes the zoom may change it back. */
+const UNSEEN_MS = 2000;
 /** A file that did not come is asked for again after so long, and so many times in all. */
 const [AGAIN_MS, TRIES] = [30_000, 4] as const;
 /** The most bytes of a picture, a little less than what the renderer takes. */
@@ -94,6 +96,11 @@ export class Soils {
   /** When the world last had something of those shelves that may go: the large pictures of a soil, and old floors. What grows and all small pictures stay. */
   readonly #neededAt = new Map<Shelf, number>();
   #lookedAt = -Infinity;
+  /** The shelves that ground shows, and since when it does not show the others. */
+  #used = new Set<Shelf>();
+  readonly #unusedAt = new Map<Shelf, number>();
+  /** Shelves with plants, of which the world has some. */
+  readonly #planted = new Set<Shelf>();
   /** Numbers whose pictures were given back. */
   readonly #asleep = new Set<number>();
   /** Textures that others have replaced since the last picture of the world. */
@@ -129,9 +136,40 @@ export class Soils {
     }
   }
 
+  /**
+   * Gives back so many bytes at once, if it can, and tells how many: textures that no ground shows or waits for, the longest unseen ones first.
+   * These are of the size before a change of the zoom, as ground that was left behind keeps its number until `keep`.
+   */
+  relieve(bytes: number, now = performance.now()): number {
+    let given = 0;
+    const wanted = this.#wanted();
+    for (const [shelf, since] of this.#unusedAt) {
+      if (given >= bytes || now - since < UNSEEN_MS) break;
+      if (wanted.has(shelf)) continue;
+      given += shelf.bytes;
+      this.#drop(shelf);
+      // Nothing shows it, so it does not have to stay until the next picture of the world.
+      this.#source.remove(this.#old.pop()!);
+    }
+    return given;
+  }
+
+  /** The shelves of all that ground is to show, and of plants. */
+  #wanted(): Set<Shelf> {
+    return new Set([...this.#planted, ...this.#shown.filter((_, at) => !this.#asleep.has(at + 1)).map(({ place }) => place.shelf)]);
+  }
+
+  /** Notes what ground shows no longer. */
+  #look(now: number): void {
+    const used = new Set([...this.#seen.values()].map(({ place }) => place.shelf));
+    for (const shelf of this.#used) if (!used.has(shelf)) this.#unusedAt.set(shelf, now);
+    for (const shelf of used) this.#unusedAt.delete(shelf);
+    this.#used = used;
+  }
+
   #drop(shelf: Shelf): void {
     if (shelf.bytes > 0) this.#old.push(shelf.texture);
-    for (const set of [this.#needed, this.#refused, this.#neededAt]) set.delete(shelf);
+    for (const set of [this.#needed, this.#refused, this.#neededAt, this.#used, this.#unusedAt, this.#planted]) set.delete(shelf);
     for (const [key, each] of this.#shelves) if (each === shelf) this.#shelves.delete(key);
     for (const [key, place] of this.#places) if (place.shelf === shelf) this.#places.delete(key);
     for (const [number, { place }] of this.#seen) if (place.shelf === shelf) {
@@ -201,7 +239,7 @@ export class Soils {
       const { files } = this.land.soils.get(soil)!;
       this.#there(files);
       const own = this.#best(`edge ${way} of ${soil}`, soil, (each) => this.#has(files[each]), (each) => edges(this.#pixels(soil, each), DETAIL[each], soil === 'grass', way));
-      if (!own) return { place: this.#place('nothing', 'old', 1, () => plain([0, 0, 0, 0])), over: true, detail: 1 };
+      if (!own) return { place: this.#place('nothing', PLAIN, 1, () => plain([0, 0, 0, 0])), over: true, detail: 1 };
       return { over: true, ...(tint && { tint }), place: own.place, part: edgeFrame(x, y, DETAIL[own.size]), detail: DETAIL[own.size] };
     });
   }
@@ -215,7 +253,7 @@ export class Soils {
   /** The sheet with the single things. */
   things(detail: 1 | 2): Place {
     const size = DETAIL.indexOf(detail) as Size;
-    return this.#need(this.#place('things', 'things', size, () => this.#sheet(size)));
+    return this.#plant(this.#place('things', 'things', size, () => this.#sheet(size)));
   }
 
   /** All that covers a tile, by its ways, and where its picture is. */
@@ -227,7 +265,7 @@ export class Soils {
       this.#bunches.set(key, made.bunches);
       return made.pixels;
     });
-    return { place: this.#need(place), bunches: this.#bunches.get(key)! };
+    return { place: this.#plant(place), bunches: this.#bunches.get(key)! };
   }
 
   /** Before a picture of the world: gives it what is new, and paints for a time. Tells which shelves have another texture. */
@@ -254,7 +292,7 @@ export class Soils {
     } catch (error) {
       if (!(error instanceof NoRoom)) throw error;
       // The game goes on without these pictures.
-      if (this.#refused.size === 0) this.#again = since + ROOM_MS;
+      if (this.#refused.size === 0) this.#again = since + (this.#unusedAt.size > 0 ? UNSEEN_MS : ROOM_MS);
       this.#refused.add(shelf);
       console.warn('no room for pictures of ground:', error);
     }
@@ -271,6 +309,7 @@ export class Soils {
       const frame = part ? { ...part, x: place.x + part.x, y: place.y + part.y } : { x: place.x, y: place.y, width: place.width, height: place.height };
       this.#source.set(number, { ...look, texture: place.shelf.texture, frame, tile: [WIDE * detail, HIGH * detail] });
     }
+    if (this.#changed.size > 0) this.#look(since);
     this.#changed.clear();
     return renewed;
   }
@@ -328,6 +367,14 @@ export class Soils {
       this.#need(now.place);
       this.#changed.add(at + 1);
     });
+    // What had no room before the zoom changed is not to take it from others later: nothing would show it.
+    const wanted = this.#wanted();
+    for (const shelf of this.#needed) if (!wanted.has(shelf)) for (const set of [this.#needed, this.#refused]) set.delete(shelf);
+  }
+
+  #plant(place: Place): Place {
+    this.#planted.add(place.shelf);
+    return this.#need(place);
   }
 
   #need(place: Place): Place {
@@ -361,7 +408,7 @@ export class Soils {
     const known = this.#places.get(key);
     if (known) return known;
     const pixels = make();
-    const kind = size === 1 && group !== OLD_FLOORS ? '' : group;
+    const kind = size === 1 && group !== OLD_FLOORS && group !== PLAIN ? '' : group;
     let at = 0;
     let shelf: Shelf | undefined;
     while (!(shelf = this.#shelves.get(`${size} ${kind} ${at}`))?.fits(pixels)) {
@@ -369,7 +416,7 @@ export class Soils {
       else {
         const made = new Shelf(SHELF, (all) => this.#source.upload(this.#textures++, all), group === OLD_FLOORS ? OLD_BYTES : undefined);
         this.#shelves.set(`${size} ${kind} ${at}`, made);
-        if (kind !== '' && kind !== 'things') this.#neededAt.set(made, performance.now());
+        if (kind !== '' && kind !== 'things' && kind !== PLAIN) this.#neededAt.set(made, performance.now());
       }
     }
     const place = shelf!.add(pixels);
@@ -378,7 +425,7 @@ export class Soils {
   }
 
   #plain(soil: string, look: Look): Shown {
-    return { ...look, place: this.#place(`plain ${soil}`, 'old', 1, () => plain([...this.land.soils.get(soil)!.color, 255])), detail: 1 };
+    return { ...look, place: this.#place(`plain ${soil}`, PLAIN, 1, () => plain([...this.land.soils.get(soil)!.color, 255])), detail: 1 };
   }
 
   #pixels(soil: string, size: Size): Pixels { return this.#files.get(this.land.soils.get(soil)!.files[size]) as Pixels; }
@@ -428,6 +475,8 @@ export class Soils {
 
 /** The picture of an old floor has so many tiles each way. The renderer draws a tile in parts where its picture begins anew, and with a single one that is everywhere. */
 const OLD = 4;
+/** Single colours, which any size may show for a while. They are apart, so that they never hold on to a texture of the other size. */
+const PLAIN = 'plain';
 /** They come one by one, and all of their shelf is uploaded for each: so it is a small one of their own. */
 const [OLD_FLOORS, OLD_BYTES] = ['old floors', 2 * 1024 * 1024] as const;
 
