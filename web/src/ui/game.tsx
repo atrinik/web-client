@@ -89,15 +89,14 @@ function Announcement({ play }: { play: Play }) {
 function Actions({ play }: { play: Play }) {
   const { combat, shooting, resting } = play;
   const target = combat?.target.value;
-  const waits = shooting?.waits ?? false;
   if (!combat && !play.use) return null;
   return (
     <div class="actions panel" role="toolbar" aria-label="Actions">
-      {combat && <button aria-pressed={combat.fighting.value} title="Strike enemies beside you (C)" onClick={() => combat.fight(!combat.fighting.value)}>{combat.fighting.value ? 'Fighting' : 'Peaceful'}</button>}
+      {combat && <button class="fight" aria-pressed={combat.fighting.value} title="Strike enemies beside you (C)" onClick={() => combat.fight(!combat.fighting.value)}>{combat.fighting.value ? 'Fighting' : 'Peaceful'}</button>}
       {combat && <button title="Target the nearest enemy (X)" onClick={() => combat.next(false)}>Next enemy</button>}
       {play.greet && target && target.kind !== 'enemy' && target.canTalk !== false && <button title="Walk there and talk (T)" onClick={() => play.greet?.()}>Talk</button>}
       {combat && target && target.kind !== 'friend' && <button onClick={() => combat.attackTarget()}>Attack</button>}
-      {shooting?.isReady && <button class={waits ? 'waiting' : ''} title={waits ? `Shoots as soon as you can${shooting.cancel ? '. Press again to take it back' : ''}` : 'Shoot at the target (R)'} onClick={() => shooting.shoot()}>Shoot<Cooling play={play} /></button>}
+      {shooting?.isReady && <button title="Shoot at the target, or with R at the pointer" onClick={() => shooting.shoot()}>Shoot<Cooling play={play} /></button>}
       {play.use && <button title="Use what you stand on (F)" onClick={() => play.use?.()}>Use</button>}
       {resting && <button title={resting.sits.value ? 'Walking does the same (Z)' : 'Sit down, so that health and mana come back faster (Z)'} onClick={() => resting.toggle()}>{resting.sits.value ? 'Stand up' : 'Rest'}</button>}
     </div>
@@ -217,18 +216,17 @@ export function GameView({ app, play, version }: { app: App; play: Play; version
       else if (combat && key === 'x') combat.next(false);
       else if (combat && key === 'y') combat.next(true);
       else if (resting && key === 'z') resting.toggle();
-      else if (shooting && key === 'r') shooting.shoot();
+      else if (shooting && key === 'r') shooting.shoot(play.view?.pointed?.());
       else if (play.use && key === 'f') play.use();
       else if (play.greet && key === 't') play.greet();
       else if (play.takeAll && key === 'g') play.takeAll();
       else if (slots && digit !== undefined) {
         const number = Number(digit) - 1;
-        if (!event.shiftKey) slots.press(slots.row.value * QUICK_SLOTS + number);
+        if (!event.shiftKey) slots.press(slots.row.value * QUICK_SLOTS + number, play.view?.pointed?.());
         else if (number < QUICK_ROWS) slots.row.value = number;
       }
       else if (event.code === 'Escape') {
-        if (shooting?.cancel?.()) { /* That was all. */ }
-        else if (talk?.dialogue.value) talk.close();
+        if (talk?.dialogue.value) talk.close();
         else if (reading?.page.value || inventory?.page?.value || open.value === 'quests') closePage();
         else if (open.value) close();
         else if (play.dyeing?.open.value !== undefined) play.dyeing.close();

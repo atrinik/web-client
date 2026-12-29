@@ -12,7 +12,7 @@ test('a finger points along the tilted ground, and has to go well past a border 
   assert.deepEqual([towards(...at(27)), towards(...at(27), 0), towards(...at(30), 0), towards(...at(-27), 0), towards(...at(-30), 0), towards(...at(200), 3)], [1, 0, 1, 0, 7, 4]);
 });
 
-function start(context: TestContext, aims = false) {
+function start(context: TestContext, aims = false, isSomeone = false) {
   context.mock.timers.enable({ apis: ['setTimeout'] });
   const surface = new EventTarget();
   const page = new EventTarget();
@@ -23,6 +23,7 @@ function start(context: TestContext, aims = false) {
   const stop = new AbortController();
   fingers(surface as HTMLElement, {
     tap: (x, y) => did.push(['tap', x, y]), steer: (right, down) => did.push([right, down]), resize: (step) => did.push(step), middle: () => [200, 200],
+    someone: (x, y) => (isSomeone ? () => did.push(['choose', x, y]) : undefined),
     ...(aims && { aim: (right: number, down: number) => did.push(['aim', right, down]) }),
   }, stop.signal);
   const send = (type: string, x = 0, y = 0, pointerId = 1, pointerType = 'touch') => surface.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { clientX: x, clientY: y, pointerId, pointerType }));
@@ -110,4 +111,29 @@ test('where any direction counts, a finger tells its own', (context) => {
   send('pointermove', 210, 190);
   send('pointerup', 210, 190);
   assert.deepEqual(take(), [['aim', 100, 30], ['aim', 0, 0], ['aim', 0, 0]]);
+});
+
+test('a finger that stays on somebody chooses them; a tap and a slide do what they always do', (context) => {
+  const { send, take, tick } = start(context, false, true);
+  send('pointerdown', 300, 200);
+  tick(449);
+  assert.deepEqual(take(), []);
+  tick(1);
+  send('pointermove', 400, 200);
+  send('pointerup', 400, 200);
+  assert.deepEqual(take(), [['choose', 300, 200]], 'neither a walk nor a tap follows');
+  send('pointerdown', 300, 200);
+  tick(200);
+  send('pointerup', 300, 200);
+  assert.deepEqual(take(), [['tap', 300, 200]]);
+  send('pointerdown', 300, 200);
+  send('pointermove', 320, 200);
+  tick(1000);
+  send('pointerup', 320, 200);
+  assert.deepEqual(take(), [[1, 0], [0, 0]]);
+  // Two fingers still pinch.
+  send('pointerdown', 300, 200);
+  send('pointerdown', 340, 200, 2);
+  tick(1000);
+  assert.deepEqual(take(), []);
 });
