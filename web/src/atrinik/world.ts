@@ -11,7 +11,7 @@ import type { SkyTime } from '../world/sky.ts';
 import type { Sight as Reach } from '../world/mist.ts';
 import type { Figure, Flash, Live, WorldSource } from '../world/source.ts';
 import { Atlas, showsFrom, type Cell } from './atlas.ts';
-import { aimOf, drawing, looses, REST } from './bow.ts';
+import { aimOf, drawing, looses, REST, lowered } from './bow.ts';
 import { Climate } from './climate.ts';
 import { Flights } from './flights.ts';
 import { gearAfter, gearOf } from './gear.ts';
@@ -166,7 +166,7 @@ export class World implements WorldSource, Outside {
   #draws = REST;
   /** Whoever draws, shoots or casts does not walk meanwhile. */
   readonly still = new Standstill();
-  /** Where the player shot or cast last. */
+  /** Where the player wanted to shoot or cast last. A bow is only drawn after that. */
   #aimed: { readonly facing: number } | { readonly id: number } | undefined;
   #aims: MapObject['aims'];
   /** Since when the player's character sits; missing while it stands. */
@@ -516,6 +516,7 @@ export class World implements WorldSource, Outside {
   get sits(): boolean { return this.#sitting !== undefined; }
   #sits(tick: number, sitting: Sitting | undefined): void {
     if (this.#sitting && !sitting) this.#stood = tick;
+    if (sitting) this.lowers();
     this.#sitting = sitting;
     this.#knock();
   }
@@ -528,7 +529,29 @@ export class World implements WorldSource, Outside {
   }
 
   /** The character has died. It does not stand up at its safe place because of the hit, which was told of before. */
-  died(): void { this.#hurt = -1; }
+  died(): void {
+    this.#hurt = -1;
+    this.#draws = REST;
+    this.still.ends();
+  }
+
+  /** Nothing comes of drawing the bow. An arrow that has flown stays that. */
+  lowers(): void {
+    this.#draws = lowered(this.#draws);
+    this.still.lowers();
+  }
+
+  /** Where the player aimed last, as it is now. */
+  get #aim(): number | undefined { return this.#aimed && ('id' in this.#aimed ? this.#towards(this.#aimed.id) : this.#aimed.facing); }
+
+  /** Where that flies which the own character shot or cast just now, if anything does. The server does not say whose it is, but it begins where they are. */
+  #flies(acts: Fight['acts'], shots: Fight['shots']): number | undefined {
+    const far = (at: Omit<Spot, 'aboveGround'>, { level, x, y }: Spot) => (at.level === level ? Math.hypot(at.x - x, at.y - y) : Infinity);
+    const others = acts.flatMap(({ thing, kind }) => (thing !== this.#id && (kind === Act_Kind.SHOOT || kind === Act_Kind.CAST) ? this.#others.get(thing)?.at ?? [] : []));
+    const [own] = shots.flatMap(({ from, to }) => (from && to && (to.x !== from.x || to.y !== from.y) ? { from, to, far: far(from, this.walk.spot) } : []))
+      .filter(({ from, far: own }) => own <= UNITS_PER_TILE && others.every((other) => far(from, other) >= own)).sort((a, b) => a.far - b.far);
+    return own && facingOf(own.to.x - own.from.x, own.to.y - own.from.y);
+  }
 
   /** Shows what happened in a fight. Nothing else follows from it. */
   fight({ tick, hits, acts, shots }: Fight): void {
@@ -541,9 +564,12 @@ export class World implements WorldSource, Outside {
     }
     for (const { thing, kind, ticks } of acts) {
       // Whoever shoots looks where it goes, also on the way and however far that is. The server says so late, or not at all. It turns nobody for a spell that does not fly.
-      if (thing === this.#id && (kind === Act_Kind.DRAW || kind === Act_Kind.SHOOT || (kind === Act_Kind.CAST && shots.length > 0))) {
-        const facing = this.#aimed && ('id' in this.#aimed ? this.#towards(this.#aimed.id) : this.#aimed.facing);
-        if (facing !== undefined) this.#turn(facing, this.walk.moving);
+      const facing = thing !== this.#id ? undefined : kind === Act_Kind.DRAW ? this.#aim : kind === Act_Kind.SHOOT || kind === Act_Kind.CAST ? this.#flies(acts, shots) : undefined;
+      if (facing !== undefined) this.#turn(facing, this.walk.moving);
+      // Whatever else somebody does, no arrow comes any more.
+      if (kind === Act_Kind.STRIKE || kind === Act_Kind.CAST) {
+        if (thing === this.#id) this.lowers();
+        else this.#others.lowers(thing);
       }
       if (kind === Act_Kind.DRAW) {
         // Whoever draws a bow has it in the hand.

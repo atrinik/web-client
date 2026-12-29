@@ -28,6 +28,8 @@ export interface Reach {
   choose(id: number): void;
   /** The character turns there to shoot or cast. */
   turn(at: { readonly facing: number } | { readonly id: number }): void;
+  /** No arrow comes after all. */
+  lowers(): void;
   /** Where the character looks, as the server counts it. */
   readonly facing: number;
   readonly mana: number;
@@ -114,6 +116,7 @@ export class Hands implements Shooting, QuickSlots, Crafts {
     const text = action ? shotRefusal(reason, action.case === 'cast' ? this.#spells.value.get(action.spell)?.name ?? 'this spell' : undefined)
       : this.#changing?.request === request ? 'That could not be put into the quick slot.' : '';
     if (!this.answered(request)) return false;
+    if (action?.case === 'shoot') this.#reach.lowers();
     if (text !== '') this.#reach.refuse(text);
     return true;
   }

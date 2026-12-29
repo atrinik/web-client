@@ -13,6 +13,9 @@ export const drawing = (ticks: number, now: number): Drawing => ({ until: now + 
 /** Something flies. It is an arrow only if a bow was drawn for it. */
 export const looses = (drawing: Drawing, now: number): Drawing => (now < drawing.until ? { until: -Infinity, loosed: now } : drawing);
 
+/** Nothing comes of drawing it. */
+export const lowered = (drawing: Drawing): Drawing => (drawing.until > drawing.loosed ? REST : drawing);
+
 /**
  * What they do with the bow now. `struck` is when they last struck, as long as that shows: for whoever has no pictures with a bow a shot is a blow, and nobody
  * else may take it for one.

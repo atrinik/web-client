@@ -24,6 +24,10 @@ test('drawing, shooting and casting take their time, and end in another place', 
   assert.equal(ends(2600), 3000);
   still.shoots(3000);
   assert.equal(ends(3000), 3300);
+  still.casts(3300);
+  still.draws(4000);
+  still.lowers();
+  assert.equal(ends(3300), 3900, 'nothing came of drawing, but the spell goes on');
   still.draws(4000);
   still.casts(3500);
   still.ends();

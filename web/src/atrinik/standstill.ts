@@ -12,17 +12,20 @@ const ANSWER_MS = 500;
 export class Standstill {
   /** Since when the player wants to shoot or cast, as long as the server has not answered. */
   wanted: () => number | undefined = () => undefined;
+  /** It draws a bow until then at the latest, and then lets go of an arrow, or throws something, until then. */
+  #drawn = -Infinity;
   #until = -Infinity;
   /** It stands for a spell until then, whatever it does meanwhile. */
   #spell = -Infinity;
 
-  /** It draws a bow for an arrow, and stands until then at the latest. */
-  draws(until: number): void { this.#until = until; }
-  shoots(now: number): void { this.#until = now + LETS_GO_MS; }
+  draws(until: number): void { this.#drawn = until; }
+  /** Nothing comes of drawing. */
+  lowers(): void { this.#drawn = -Infinity; }
+  shoots(now: number): void { [this.#drawn, this.#until] = [-Infinity, now + LETS_GO_MS]; }
   casts(now: number): void { this.#spell = now + CASTS_MS; }
 
   /** Whether it draws, shoots or casts now. */
-  acts(now: number): boolean { return now < Math.max(this.#until, this.#spell); }
+  acts(now: number): boolean { return now < Math.max(this.#drawn, this.#until, this.#spell); }
 
   /** Whether it stands now. */
   holds(now: number): boolean {
@@ -30,5 +33,5 @@ export class Standstill {
     return (wanted !== undefined && now < wanted + ANSWER_MS) || this.acts(now);
   }
 
-  ends(): void { this.#until = this.#spell = -Infinity; }
+  ends(): void { this.#drawn = this.#until = this.#spell = -Infinity; }
 }

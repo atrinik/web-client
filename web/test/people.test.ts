@@ -1392,6 +1392,9 @@ test('nobody is ever without the plain clothes or something that covers as much,
         const shapes = shown.get(now.figure)!;
         const has = (names: readonly string[]) => names.some((name) => shapes.includes(name));
         assert.ok(has(whole) || (has(upper) && has(lower)), `${kind}, ${size}, without ${lacking.join() || 'nothing'}: ${shapes.join()}`);
+        assert.ok(!has(whole) || !has(['shirt', 'trousers']) || which & 8, `${kind}: ${shapes.join()}`);
+        const places = shapes.map((shape) => (BODY_FILES.man.fine as Any)['shapes'][shape].place);
+        assert.equal(new Set(places).size, places.length, `one thing at a place: ${shapes.join()}`);
         seen[kind] = (seen[kind] ?? 0) + 1;
       }
     }

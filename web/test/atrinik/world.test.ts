@@ -743,21 +743,46 @@ test('a bow is drawn until the arrow flies, or a little longer if none does', ()
   assert.deepEqual([after(600), after(100)], [both('draw'), both()], 'nothing came of it');
   acts(Act_Kind.SHOOT);
   assert.deepEqual(after(0), both(undefined, 2), 'something else was thrown');
+  after(1000);
+  for (const kind of [Act_Kind.STRIKE, Act_Kind.CAST]) {
+    acts(Act_Kind.DRAW, 8);
+    after(100);
+    acts(kind);
+    assert.deepEqual(after(0), both(undefined, 2), 'they do something else');
+    after(1000);
+  }
+  acts(Act_Kind.DRAW, 8);
+  world.see(sight({ tick: 10, sitting: [8, world.id].map((id) => ({ id, sitting: { from: 10, seated: 40 } })) }));
+  assert.deepEqual(after(0), both(), 'they sit down');
+  const own = (end: () => void) => {
+    acts(Act_Kind.DRAW, 8);
+    end();
+    return [after(0)[1], world.still.holds(around.now)];
+  };
+  assert.deepEqual(own(() => {}), [['draw', 0], true]);
+  assert.deepEqual(own(() => world.died()), [[undefined, 0], false], 'whoever dies wakes up without it');
+  assert.deepEqual(own(() => world.lowers()), [[undefined, 0], false], 'the shot was refused');
+  acts(Act_Kind.SHOOT);
+  world.lowers();
+  assert.equal(world.still.holds(around.now), true, 'an arrow that has flown has');
+  world.arrived(message<Arrived>({ case: 'arrived', value: { tick: 11, arrival: 2, plane: 'overworld', chunkTiles: SIZE, ownId: 7, walking: { radius: 0.3, speed: 0.34, maxClimb: 12, thingRadius: 358 }, self: { lastStep: 0, position: position(0, 10.5, 10.5) } } }));
+  assert.equal(world.still.holds(around.now), false, 'another place');
 });
 
 test('the player looks where they aimed when shooting or casting, also on the way and from afar', () => {
-  const shot = { from: position(0, 10.5, 10.5), to: position(0, 10.5, 4.5), ticks: 5 };
+  /** From so many tiles beside the player to so many below. */
+  const shot = [0, -6] as const;
   /** Where the player looks after an act that comes so long after setting out to the east, with an enemy far in the north. */
-  const looks = (kind: Act_Kind, after: number, { shots = [shot], at = { id: 8 } as Parameters<World['aims']>[0], foe = undefined as number | undefined } = {}) => {
+  const looks = (kind: Act_Kind, after: number, { shots = [shot] as readonly (readonly [number, number])[], at = { id: 8 } as Parameters<World['aims']>[0], foe = undefined as number | undefined, near = [] as number[] } = {}) => {
     const { world, around, walk } = yard([1, 0]);
     world.player = { ...world.player!, foe };
     walk(after);
     world.see(sight({ things: [{ ...wearer(8, { animation: 'guard' }), position: position(0, world.walk.spot.x / 1024, 4.5) }] }));
-    if (foe !== undefined) world.see(sight({ things: [{ ...wearer(foe, { animation: 'guard' }), position: position(0, world.walk.spot.x / 1024 + 1, 10.5) }] }));
+    if (foe !== undefined) world.see(sight({ things: [{ ...wearer(foe, { animation: 'guard' }), position: position(0, world.walk.spot.x / 1024 + (near.length > 0 ? 0.25 : 1), 10.5) }] }));
     assert.equal(world.facing, 64);
     world.aims(at);
     assert.equal(world.facing, 64, 'not while walking');
-    world.fight(message<Fight>({ case: 'fight', value: { tick: 3, acts: [{ thing: world.id, kind, ticks: 8 }], shots } }));
+    world.fight(message<Fight>({ case: 'fight', value: { tick: 3, acts: [{ thing: world.id, kind, ticks: 8 }, ...near.map((thing) => ({ thing, kind: Act_Kind.SHOOT, ticks: 0 }))], shots: shots.map(([aside, below]) => ({ from: position(0, world.walk.spot.x / 1024 + aside + near.length * 0.25, 10.5), to: position(0, world.walk.spot.x / 1024 + aside + near.length * 0.25, 10.5 + below), ticks: 5 })) } }));
     const seen = new Set<number>();
     for (let passed = 0; passed < 200; passed += 10) { walk(10); world.own(around.now); seen.add(world.facing); }
     return [...seen];
@@ -767,8 +792,14 @@ test('the player looks where they aimed when shooting or casting, also on the wa
     assert.ok(facings.length === 1 && facings[0] === 0, `act ${kind} after ${after}: ${facings.join()}`);
   }
   assert.deepEqual(looks(Act_Kind.CAST, 170, { shots: [] }), [64], 'a spell that does not fly');
+  const [south, away] = [[0, 6], [4, -6]] as const;
+  for (const kind of [Act_Kind.SHOOT, Act_Kind.CAST]) {
+    assert.deepEqual(looks(kind, 170, { shots: [away, south] }), [128], 'where it flies, wherever they aimed before, such as with a scroll');
+    assert.deepEqual(looks(kind, 170, { shots: [away] }), [64], 'what somebody else shot');
+    assert.deepEqual(looks(kind, 170, { shots: [south], foe: 9, near: [9] }), [64], 'also from beside them');
+  }
   assert.deepEqual(looks(Act_Kind.DRAW, 170, { at: { facing: 160 } }), [160]);
-  assert.deepEqual(looks(Act_Kind.SHOOT, 170, { at: { facing: 160 }, foe: 9 }), [160], 'whomever they strike else');
+  assert.deepEqual(looks(Act_Kind.DRAW, 170, { at: { facing: 160 }, foe: 9 }), [160], 'whomever they strike else');
   assert.deepEqual(looks(Act_Kind.DRAW, 170, { at: { id: 77 } }), [64], 'whoever is out of sight');
 });
 

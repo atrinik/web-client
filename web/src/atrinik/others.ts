@@ -1,7 +1,7 @@
 import { UNITS_PER_TILE } from '@seraphinastudios/tilewright-pack/walk';
 import { Thing_Kind, type Health, type Moved, type Thing } from '@atrinik/play-protocol';
 import type { Gear } from '../assets/looks.ts';
-import { drawing, looses, REST, type Drawing } from './bow.ts';
+import { drawing, looses, lowered, REST, type Drawing } from './bow.ts';
 import { gearAfter, gearOf, type News } from './gear.ts';
 import type { Sitting } from './rest.ts';
 import { spotOf, STEP_MS, type Spot } from './walk.ts';
@@ -200,7 +200,9 @@ export class Others {
   /** Somebody has begun to sit down, or has stood up. */
   sits(id: number, sitting: Sitting | undefined): void {
     const person = this.#people.get(id);
-    if (person) person.sitting = sitting;
+    if (!person) return;
+    person.sitting = sitting;
+    if (sitting) this.lowers(id);
   }
 
   /** Those who sit. */
@@ -219,6 +221,12 @@ export class Others {
   draws(id: number, ticks: number, now: number): void {
     const person = this.#people.get(id);
     if (person) [person.shot, person.draws] = [now, drawing(ticks, now)];
+  }
+
+  /** Nothing comes of drawing a bow. */
+  lowers(id: number): void {
+    const person = this.#people.get(id);
+    if (person) person.draws = lowered(person.draws);
   }
 
   isHit(id: number, now: number): void {
