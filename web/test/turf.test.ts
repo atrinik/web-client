@@ -564,20 +564,72 @@ test('ground of the size before a change of the zoom goes when something finds n
   assert.ok(count.uploads - uploads <= 6);
 });
 
-test('plants keep a texture that no ground shows any more', async (t) => {
-  const { soils, live, pass, floors } = crowded(t, 2 ** 26, file(90));
+test('ground that had no room before the zoom changed back takes none from others', async (t) => {
+  const { soils, live, shown, pass, floors } = crowded(t, 2 ** 20 + 4 * LARGE);
   soils.fine = false;
-  floors(0, 2);
-  assert.equal(soils.detail, undefined);
-  await pass(1000);
-  assert.equal(soils.detail, 1);
-  const { shelf } = soils.bunches('high', false, 1).place;
-  await pass(1000);
-  soils.fine = true;
+  const world = floors(0, 6);
   await pass(4000);
-  assert.equal(soils.detail, 1, 'the sheet of the other size is missing');
-  soils.relieve(2 ** 26);
-  assert.ok(live.has(shelf.texture.id));
+  soils.fine = true;
+  await pass(1500);
+  soils.fine = false;
+  await pass(1500);
+  const before = [...live.keys()];
+  await pass(30_000);
+  assert.ok(world.every((number) => shown.get(number).tile[0] === 48));
+  assert.deepEqual([...live.keys()], before, 'nothing more came');
+  soils.relieve(Infinity);
+  const shows = new Set([...shown.values()].map(({ texture }) => texture.id));
+  assert.deepEqual([...live.keys()].filter((id) => id >= 800_002 && !shows.has(id)), [], 'all that nobody sees can go');
+});
+
+test('ground never gives back a texture that it is about to show', async (t) => {
+  const { soils, live, shown, pass, floors } = crowded(t, 2 ** 20 + 8 * LARGE);
+  const world = floors(0, 3);
+  await pass(4000);
+  soils.fine = false;
+  await pass(4000);
+  const [small] = [shown.get(world[0]!).texture.id];
+  const large = [...live.keys()].filter((id) => id >= 800_002 && live.get(id) === LARGE && id !== small);
+  assert.equal(large.length, 3);
+  soils.fine = true;
+  soils.relieve(Infinity);
+  assert.ok(large.every((id) => live.has(id)));
+  soils.fine = false;
+  assert.equal(soils.relieve(1), LARGE, 'no more than is needed');
+});
+
+test('plants keep a texture that no ground shows any more', async (t) => {
+  for (const plant of ['bunches', 'things']) {
+    const { soils, live, pass, floors } = crowded(t, 2 ** 26, file(90));
+    soils.fine = false;
+    floors(0, 2);
+    assert.equal(soils.detail, undefined);
+    await pass(1000);
+    assert.equal(soils.detail, 1);
+    const { shelf } = plant === 'things' ? soils.things(1) : soils.bunches('high', false, 1).place;
+    await pass(1000);
+    soils.fine = true;
+    await pass(4000);
+    assert.equal(soils.detail, 1, 'the sheet of the other size is missing');
+    soils.relieve(2 ** 26);
+    assert.ok(live.has(shelf.texture.id), plant);
+    t.mock.restoreAll();
+    t.mock.timers.reset();
+  }
+});
+
+test('ground of the other size goes also while other ground comes into sight', async (t) => {
+  const { soils, live, pass, floors } = crowded(t, 2 ** 26);
+  floors(0, 3);
+  await pass(1000);
+  const large = [...live].flatMap(([id, bytes]) => (bytes === LARGE ? [id] : []));
+  soils.fine = false;
+  for (let at = 3; at < 8; at += 1) {
+    floors(at, at + 1);
+    await pass(600);
+  }
+  assert.equal(soils.relieve(LARGE), LARGE, 'no more than is needed');
+  assert.deepEqual([large.length, large.filter((id) => live.has(id)).length], [3, 2]);
 });
 
 test('a zoom that changes every second in a full store does not load the same again and again', async (t) => {
@@ -611,6 +663,29 @@ test('more ground without room does not put off the next try', async (t) => {
   soils.frame();
   [full, now] = [false, now + 2100];
   soils.frame();
+  assert.equal(shown.get(street).frame.width, 768);
+});
+
+test('as long as there is no room, ground is tried again every ten seconds and not in every frame', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  let [full, now, refused] = [true, 1000, 0];
+  t.mock.method(performance, 'now', () => now);
+  const { soils, shown } = store([], ({ width, height }) => {
+    if (!full || width * height <= 48 * 24) return false;
+    refused += 1;
+    return true;
+  });
+  const street = soils.floor(soils.land.floor('street.1')!);
+  await settle();
+  const tries: number[] = [];
+  for (const since = now; now < since + 45_000; now += 100) {
+    const before = refused;
+    soils.frame();
+    if (refused > before) tries.push(refused - before);
+  }
+  assert.deepEqual(tries, [1, 1, 1, 1, 1]);
+  full = false;
+  for (const since = now; now < since + 10_000; now += 100) soils.frame();
   assert.equal(shown.get(street).frame.width, 768);
 });
 

@@ -107,7 +107,7 @@ export class Art {
   readonly #outlines = new Map<number, Outline | undefined>();
   readonly #pieces = new Map<number, Pieces | 'loading' | 'missing'>();
   readonly #wholes = new Map<number, Pixels | 'loading' | 'missing'>();
-  /** The atlases in memory. Those that are missing stay here. */
+  /** The atlases in memory. Those that never came stay here. */
   readonly #atlases = new Map<number, Atlas>();
   /** The atlases whose colours are known. */
   readonly #colored = new Set<number>();
@@ -320,7 +320,8 @@ export class Art {
         return found;
       }));
       this.#atlases.set(number, atlas = { pixels, usedAt: 0 });
-      pixels.then(() => this.#leave(number), () => {});
+      // One that was there before is asked for again by the next face.
+      pixels.then(() => this.#leave(number), () => { if (this.#colored.has(number)) this.#atlases.delete(number); });
     }
     atlas.usedAt = performance.now();
     return atlas.pixels;
