@@ -35,10 +35,12 @@ export class Combat {
   readonly #health: () => number;
   /** The choice that the server has not answered yet. */
   #wanted: { id: number | undefined; at: number } | undefined;
-  /** Whether to strike, as last asked for and not yet answered. */
-  #asked: boolean | undefined;
-  /** Set while the striking is held back, with whom it was for and what to do when the server has stopped it. */
-  #held: { then: (() => void) | undefined; stopped: boolean; target: number | undefined } | undefined;
+  /** Whether to strike, as last asked for and not yet answered, and since when the server has said otherwise, as it does until it has heard of it. */
+  #asked: { readonly on: boolean; not?: number } | undefined;
+  /** Whether the player wants to strike. The server also starts it by itself when somebody hits the player. */
+  #wants = false;
+  /** Until then, one answer that there is no target means nothing: the target was put aside for a moment only. */
+  #aside = -Infinity;
   /** The one being walked after, and where it was when the way was last asked for. */
   #chased: { id: number; x: number; y: number; asked: number; seen: number; chosen: number; again: number; answered: boolean; arrive: ((someone: Someone) => void) | undefined; stood: string; since: number } | undefined;
 
@@ -54,26 +56,21 @@ export class Combat {
     const [color, name, level, id] = [reader.string(64), reader.string(), reader.u8(), reader.u32()];
     reader.i8(); // level of the map, relative to the player's
     const strikes = reader.u8() !== 0;
-    // To the player, a fight that is held back goes on.
-    if (!this.#held) this.fighting.value = strikes;
     reader.u8(); // whether friends count as enemies too
     const target = kind === undefined || kind === 'self' ? undefined : { id, kind, name, about: `Level ${level} · ${WORDS[kind]}`, color: /^[0-9a-f]{6}$/i.test(color) ? color : 'ffffff' };
-    this.target.value = target;
-    if (this.#wanted && target?.id === this.#wanted.id) this.#wanted = undefined;
-    if (strikes === this.#asked) this.#asked = undefined;
-    if (this.#held && !strikes) {
-      const { then } = this.#held;
-      this.#held.then = undefined;
-      this.#held.stopped = true;
-      then?.();
-    } else if (this.#held?.stopped) { // Whoever hits the player becomes the target, and the striking starts again.
-      const meant = this.#held.target;
-      const someone = target?.id === meant ? undefined : this.#find(meant);
-      if (someone) this.select(someone);
-      this.#held.stopped = false;
-      this.#strike(false);
-      if (someone) return;
+    if (target || performance.now() >= this.#aside) this.target.value = target;
+    else this.#aside = -Infinity;
+    if (this.#wanted && target?.id === this.#wanted.id) {
+      this.#wanted = undefined;
+      // The server may tell of the choice only.
+      if (target) this.#aside = -Infinity;
     }
+    // It is refused if the server goes on saying otherwise.
+    if (this.#asked && (strikes === this.#asked.on || performance.now() - (this.#asked.not ??= performance.now()) >= ANSWER_MS)) this.#asked = undefined;
+    if (!strikes && !this.#asked) this.#wants = false;
+    this.fighting.value = this.#wants;
+    // Being hit starts no fight.
+    if (strikes && !this.#wants && this.#asked?.on !== false) this.#strike(false);
     const chased = this.#chased;
     if (!chased || !target || chased.arrive) return; // Without a target, `moved` chooses it again.
     if (target.id === chased.id && target.kind !== 'friend') Object.assign(chased, { again: 0, answered: true });
@@ -87,21 +84,21 @@ export class Combat {
     return this.target.value?.id;
   }
 
-  /** Holds back the character from striking by itself, and tells when the server has stopped it. */
-  hold(then: () => void): void {
-    if (this.#held) return void (this.#held.then = then);
-    // The player may have ended the fight a moment ago.
-    if (!(this.#asked ?? this.fighting.value)) return then();
-    this.#held = { then, stopped: false, target: this.aim };
-    this.#strike(false);
-  }
+  /** Whether someone is the target for the server as well as for the player. */
+  isTarget(id: number): boolean { return id === this.aim && id === this.target.value?.id; }
 
-  /** Lets the character strike again. */
-  release(): void {
-    if (!this.#held) return;
-    this.#held = undefined;
-    this.#asked = true;
-    this.#strike(true);
+  /** Does something while there is no target, which comes back after it: the server handles all of this in order. */
+  aside(run: () => void): void {
+    const someone = this.#find(this.aim);
+    if (this.aim === undefined) return run();
+    this.#drop();
+    run();
+    if (!someone) return;
+    this.select(someone);
+    this.#aside = performance.now() + ANSWER_MS;
+    const wanted = this.#wanted;
+    // It may be out of reach by then, which the server says without a name.
+    if (wanted) setTimeout(() => { if (this.#wanted === wanted) this.target.value = undefined; }, ANSWER_MS);
   }
 
   #find(wanted: number | undefined): Someone | undefined {
@@ -110,6 +107,7 @@ export class Combat {
   }
 
   #strike(on: boolean): void {
+    this.#asked = { on };
     if (this.#session.phase === 'playing') this.#session.command(new PacketWriter(Send.COMBAT).u8(on ? 1 : 0).u8(0));
   }
 
@@ -119,7 +117,7 @@ export class Combat {
     const cell = state && cellOf(state, someone.x, someone.y);
     if (!cell || this.#session.phase !== 'playing') return;
     this.#wanted = { id: someone.id, at: performance.now() };
-    if (this.#held) this.#held.target = someone.id;
+    this.#aside = -Infinity;
     this.#session.command(new PacketWriter(Send.TARGET).u8(1).u8(cell[0]).u8(cell[1]).u8(someone.level - state.player.level).u32(someone.id));
   }
 
@@ -150,20 +148,42 @@ export class Combat {
   clear(): void {
     this.stop();
     this.#offers.clear();
+    this.#drop();
+  }
+
+  #drop(): void {
     this.#wanted = { id: undefined, at: performance.now() };
-    if (this.#held) this.#held.target = undefined;
+    this.#aside = -Infinity;
     if (this.#session.phase === 'playing') this.#session.command(new PacketWriter(Send.TARGET).u8(2));
   }
 
+  /** Makes someone the target, and walks after nobody. They may have moved since they were pointed at. */
+  choose(pointed: Someone): void {
+    // Those on other levels are only known as they were pointed at.
+    const someone = this.#find(pointed.id) ?? (pointed.level === this.#state()?.player.level ? undefined : pointed);
+    if (!someone) return;
+    this.stop();
+    this.select(someone);
+  }
+
+  /** The player goes on fighting after the connection was lost. */
+  resume({ fighting }: Combat): void { this.#wants = fighting.value; }
+
   fight(on: boolean): void {
-    if (on && this.#held) return; // It goes on by itself.
     if (!on) this.stop();
-    const held = this.#held;
-    this.#held = undefined;
-    this.#asked = on;
+    this.#mean(on);
+  }
+
+  /** Ends a fight until the player starts it again, and the walk after an enemy, but not the one to a friend. */
+  rest(): void {
+    if (this.#chased && !this.#chased.arrive) this.stop();
+    if (this.#asked?.on ?? this.fighting.value) this.#mean(false);
+  }
+
+  /** It shows at once, so that the next press or click goes by it and not by what the server has not heard of. */
+  #mean(on: boolean): void {
+    this.#wants = this.fighting.value = on;
     this.#strike(on);
-    // What waited for the striking to stop goes on when the player stopped it.
-    if (!on) held?.then?.();
   }
 
   /** Targets the nearest friend or anyone else; asked again, the next. */
@@ -172,8 +192,7 @@ export class Combat {
     if (!state) return;
     const found = this.#offers.next(around(state).filter((someone) => someone.friend === friend), friend, this.target.value?.id, now);
     if (!found) return;
-    this.stop();
-    this.select(found);
+    this.choose(found);
   }
 
   /** Whether the player is being walked after an enemy. */

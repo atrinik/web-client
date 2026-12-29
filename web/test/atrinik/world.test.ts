@@ -1,4 +1,3 @@
-import type { Wanted } from '../../src/atrinik/standstill.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Act_Kind, Condition, decodeServer, FigurePart_Magic, Hit_Result, type Fight, encodeServer, Slot, Thing_Body, Thing_Kind, Tile_Door, type Arrived, type Pieces as List, type Positions, type Sight, WeatherLine_Kind, type Calendar, type Lightning, type Weather } from '@atrinik/play-protocol';
@@ -746,15 +745,18 @@ test('a bow is drawn until the arrow flies, or a little longer if none does', ()
   assert.deepEqual(after(0), both(undefined, 2), 'something else was thrown');
 });
 
-test('the player looks at the chosen enemy when shooting or casting, also on the way and from afar', () => {
+test('the player looks where they aimed when shooting or casting, also on the way and from afar', () => {
   const shot = { from: position(0, 10.5, 10.5), to: position(0, 10.5, 4.5), ticks: 5 };
   /** Where the player looks after an act that comes so long after setting out to the east, with an enemy far in the north. */
-  const looks = (kind: Act_Kind, after: number, { shots = [shot], enemy = 8 } = {}) => {
+  const looks = (kind: Act_Kind, after: number, { shots = [shot], at = { id: 8 } as Parameters<World['aims']>[0], foe = undefined as number | undefined } = {}) => {
     const { world, around, walk } = yard([1, 0]);
-    world.player = { ...world.player!, enemy };
+    world.player = { ...world.player!, foe };
     walk(after);
     world.see(sight({ things: [{ ...wearer(8, { animation: 'guard' }), position: position(0, world.walk.spot.x / 1024, 4.5) }] }));
+    if (foe !== undefined) world.see(sight({ things: [{ ...wearer(foe, { animation: 'guard' }), position: position(0, world.walk.spot.x / 1024 + 1, 10.5) }] }));
     assert.equal(world.facing, 64);
+    world.aims(at);
+    assert.equal(world.facing, 64, 'not while walking');
     world.fight(message<Fight>({ case: 'fight', value: { tick: 3, acts: [{ thing: world.id, kind, ticks: 8 }], shots } }));
     const seen = new Set<number>();
     for (let passed = 0; passed < 200; passed += 10) { walk(10); world.own(around.now); seen.add(world.facing); }
@@ -765,7 +767,9 @@ test('the player looks at the chosen enemy when shooting or casting, also on the
     assert.ok(facings.length === 1 && facings[0] === 0, `act ${kind} after ${after}: ${facings.join()}`);
   }
   assert.deepEqual(looks(Act_Kind.CAST, 170, { shots: [] }), [64], 'a spell that does not fly');
-  assert.deepEqual(looks(Act_Kind.DRAW, 170, { enemy: 0 }), [64], 'without an enemy it flies ahead');
+  assert.deepEqual(looks(Act_Kind.DRAW, 170, { at: { facing: 160 } }), [160]);
+  assert.deepEqual(looks(Act_Kind.SHOOT, 170, { at: { facing: 160 }, foe: 9 }), [160], 'whomever they strike else');
+  assert.deepEqual(looks(Act_Kind.DRAW, 170, { at: { id: 77 } }), [64], 'whoever is out of sight');
 });
 
 test('whoever draws, shoots or casts stands, and then walks on', () => {
@@ -785,10 +789,10 @@ test('whoever draws, shoots or casts stands, and then walks on', () => {
   };
   walk(200);
   assert.equal(walks(150), true);
-  let wanted: readonly Wanted[] = [];
+  let wanted: number | undefined;
   world.still.wanted = () => wanted;
-  const asks = (pause = 0, shoots = true) => { wanted = [{ since: around.now, recovered: around.now + pause, shoots }]; };
-  const answered = () => { wanted = []; };
+  const asks = () => { wanted = around.now; };
+  const answered = () => { wanted = undefined; };
   asks();
   assert.equal(walks(200), false, 'from the moment the player wants it');
   act(Act_Kind.DRAW, 8);
@@ -802,21 +806,6 @@ test('whoever draws, shoots or casts stands, and then walks on', () => {
   assert.equal(walks(200), true, 'blows do not stop anybody');
   act(Act_Kind.CAST, 0, 99);
   assert.equal(walks(200), true, 'nor what others do');
-  asks(1000);
-  // It draws 400 ms before it has recovered, and stops 100 ms and the steps under way before that.
-  assert.deepEqual([walks(300), walks(150), walks(300)], [true, true, false], 'it walks while it recovers');
-  answered();
-  assert.equal(walks(200), true);
-  asks(1000, false);
-  assert.deepEqual([walks(700), walks(200), walks(200)], [true, true, false], 'nothing is drawn for a spell');
-  act(Act_Kind.CAST);
-  answered();
-  walks(300);
-  act(Act_Kind.SHOOT);
-  walks(300);
-  asks(1000);
-  assert.deepEqual([walks(700), walks(200)], [true, true], 'nor for what was thrown last');
-  answered();
   asks();
   assert.deepEqual([walks(490), walks(200)], [false, true], 'no answer came');
 });
@@ -1015,6 +1004,20 @@ test('whoever stands still looks where the last enemy was, and not where they wa
   Object.assign(world.player!, { foe: undefined });
   walk(200);
   assert.deepEqual([west, own()], [8, 8]);
+});
+
+test('whoever stands turns to where they shoot, unless they strike somebody', () => {
+  const { world, around } = yard([0, 0]);
+  const own = () => { world.own(around.now); world.fill(); return tile(world, 0, world.state!.player.x, world.state!.player.y)!.objects.get(LayerKind.LIVING)!.animated!.direction; };
+  const { x, y } = world.walk.spot;
+  world.see(comesTo(9, x / 1024 + 6, y / 1024));
+  const looks = [];
+  for (const at of [{ facing: 0 }, { id: 9 }, { id: 5 }]) { world.aims(at); looks.push(own()); }
+  assert.deepEqual(looks, [2, 4, 4], 'north, then east to somebody far away, and nowhere for nobody');
+  Object.assign(world.player!, { foe: 9 });
+  world.see(comesTo(9, x / 1024 + 1, y / 1024));
+  world.aims({ facing: 0 });
+  assert.equal(own(), 4);
 });
 
 test('health and names of those in sight are known, and a picture tells whose it is', () => {

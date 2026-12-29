@@ -44,7 +44,7 @@ const STAND_IN = 'human_male';
 /** For how many eighths of a second each picture of a player or a creature shows. The server does not say; nearly all creatures are drawn for this. */
 const [PLAYER_PACE, CREATURE_PACE] = [1, 4];
 /** The facing that leads along x and y. */
-const facingOf = (x: number, y: number): number => Math.round((Math.atan2(x, -y) / (2 * Math.PI)) * 256) & 255;
+export const facingOf = (x: number, y: number): number => Math.round((Math.atan2(x, -y) / (2 * Math.PI)) * 256) & 255;
 
 const EMPTY: Tile = { height: 0, fog: false, light: [0], local: [0], occluder: { bits: 0, sides: 0, down: 0 }, objects: new Map() };
 const hex = (bytes: Uint8Array): string => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -96,8 +96,6 @@ export interface Player {
   saw?(): void;
   /** A hit has made the character stand up. */
   knocked?(): void;
-  /** The enemy that the player has chosen, and shoots at. */
-  readonly enemy?: number | undefined;
   /** Whom the character strikes, if anybody. */
   readonly foe?: number | undefined;
   /** The own health, in percent. */
@@ -168,6 +166,8 @@ export class World implements WorldSource, Outside {
   #draws = REST;
   /** Whoever draws, shoots or casts does not walk meanwhile. */
   readonly still = new Standstill();
+  /** Where the player shot or cast last. */
+  #aimed: { readonly facing: number } | { readonly id: number } | undefined;
   #aims: MapObject['aims'];
   /** Since when the player's character sits; missing while it stands. */
   #sitting: Sitting | undefined;
@@ -228,7 +228,7 @@ export class World implements WorldSource, Outside {
       open: (doors) => this.#atlas.open(doors.values()),
     };
     this.walk = new Walk({
-      floor, want: (at) => (this.#dark || this.still.holds(link.now(), this.walk.behind) ? undefined : this.player?.want(at)), send: link.send,
+      floor, want: (at) => (this.#dark || this.still.holds(link.now()) ? undefined : this.player?.want(at)), send: link.send,
       locked: (level, { x, y }) => this.player?.locked(level, x, y),
       jumped: () => {
         this.#held ??= this.#drawn;
@@ -542,14 +542,14 @@ export class World implements WorldSource, Outside {
     for (const { thing, kind, ticks } of acts) {
       // Whoever shoots looks where it goes, also on the way and however far that is. The server says so late, or not at all. It turns nobody for a spell that does not fly.
       if (thing === this.#id && (kind === Act_Kind.DRAW || kind === Act_Kind.SHOOT || (kind === Act_Kind.CAST && shots.length > 0))) {
-        const facing = this.#towards(this.player?.enemy);
+        const facing = this.#aimed && ('id' in this.#aimed ? this.#towards(this.#aimed.id) : this.#aimed.facing);
         if (facing !== undefined) this.#turn(facing, this.walk.moving);
       }
       if (kind === Act_Kind.DRAW) {
         // Whoever draws a bow has it in the hand.
         if (thing === this.#id) {
           [this.shot, this.#draws] = [now, drawing(ticks, now)];
-          this.still.draws(ticks, this.#draws.until);
+          this.still.draws(this.#draws.until);
         }
         else this.#others.draws(thing, ticks, now);
         continue;
@@ -630,12 +630,19 @@ export class World implements WorldSource, Outside {
     return facingOf(at.x - x, at.y - y);
   }
 
+  /** The player shoots or casts in a direction, or at somebody. Whoever stands and strikes nobody turns there at once, and all others when it begins; the server does not say so. */
+  aims(at: { readonly facing: number } | { readonly id: number }): void {
+    this.#aimed = at;
+    const facing = 'id' in at ? this.#towards(at.id) : at.facing;
+    if (facing !== undefined && this.walk.idle && this.#toFoe === undefined) this.#turn(facing, false);
+  }
+
   /** Makes the steps that are due. */
   advance(now = this.#link.now()): void {
     if (this.#stopped) return;
     this.walk.advance(now);
     const [x, y] = this.walk.direction;
-    this.#turn(this.#toFoe ?? (this.walk.goes && !this.still.acts(now) ? facingOf(x, y) : this.#facing), this.walk.moving);
+    this.#turn(this.still.acts(now) ? this.#facing : this.#toFoe ?? (this.walk.goes ? facingOf(x, y) : this.#facing), this.walk.moving);
   }
 
   /** What a search for a way needs to know. */

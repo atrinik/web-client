@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
-import { TilewrightError, type World, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
+import { FigureLibrary, TilewrightError, type World, type TilewrightRenderer } from '@seraphinastudios/tilewright-render';
 import { ADULTS, ADULTS_FILE, BODIES_FILE, BODY_FILES, BOW_ACTIONS, BUILDS, CASTING, CASTS, CHOICES_FILE, COLOURS, DWARVES, FALLS, FEET_AT, FILES, HURTS, LOOKS_FILE, NAMED_OUTFITS, OLDER, OLD_AND_NEW, OUTFITS, PEOPLE_FILE, RATS, RAT_ACTIONS, SHOOTING, SITTING, SPLIT, WIDTH, WOMAN_SITS, YOUNG, YOUNG_BODIES_FILE, bodiesOf, fakeFigures, likeMen, splitBoth } from './fake-figures.ts';
 import { FakeWorld, type Any } from './fake-world.ts';
 import { Bodies, type BodyFile } from '../src/assets/bodies.ts';
@@ -1353,6 +1353,50 @@ test('nobody wears plain clothes with something that covers enough by itself', a
   assert.deepEqual([await go(30), seen().plain], [['', 'steel'], 0]);
   wear(['legs', 'chausses.101']);
   assert.deepEqual([(await go(30)).at(-1), seen().plain], ['iron', 1], 'and the shirt is back without it');
+});
+
+test('nobody is ever without the plain clothes or something that covers as much, however they stand, sit or shoot, and whatever the files lack', async (context) => {
+  const shown = new Map<unknown, readonly string[]>();
+  const { figure } = FigureLibrary.prototype;
+  context.mock.method(FigureLibrary.prototype, 'figure', function (this: FigureLibrary, look: Parameters<typeof figure>[0], before: Parameters<typeof figure>[1]) {
+    const made = figure.call(this, look, before);
+    shown.set(made, (look.parts ?? []).map(({ shape }) => shape));
+    return made;
+  });
+  const { man, woman } = BODIES_FILE.bodies;
+  // A dress covers enough by itself. The files of those who sit or shoot are of other releases, and lack some things.
+  const builds = readBuilds({ version: 1, bodies: { woman, man: { ...man, pieces: { robe: { whole: true }, plate: { whole: true } } } } });
+  const without = (load: FigureFiles['sitting'], ...names: string[]): FigureFiles['sitting'] => async (size, body) => {
+    const { shapes, ...rest } = await load!(size, body) as Any;
+    return { ...rest, shapes: Object.fromEntries(Object.entries(shapes).filter(([name]) => !names.includes(name))) };
+  };
+  const things = [['body', 'plate_mail.1'], ['legs', 'chausses.1'], ['body', 'robe_midnight.1'], ['body', 'coat.1'], ['ranged', 'bow.1'], ['cloak', 'cape.1']] as const;
+  const [upper, lower, whole] = [['shirt'], ['trousers', 'greaves'], ['robe', 'plate']];
+  const seen: Record<string, number> = {};
+  for (const lacking of [[], ['plate'], ['robe'], ['greaves'], ['plate', 'robe', 'greaves'], ['cloak']]) {
+    const store = fakeFigures(undefined, { ...SITTING, builds, sitting: without(SITTING.sitting, ...lacking), shooting: without(SHOOTING.shooting, ...lacking) } as FigureFiles);
+    const { figures } = store;
+    begun.push(store);
+    const plain = figures.look('man', 'Ingo');
+    for (const size of ['fine', 'half'] as const) {
+      figures.wear(size, plain);
+      figures.seat(size, plain);
+      figures.archer(size, figures.dressed(size, plain, gearOf(['ranged', 'bow.1']), true));
+      for (let i = 0; i < 20; i += 1) await pause();
+    }
+    for (let which = 0; which < 2 ** things.length; which += 1) for (const size of ['fine', 'half'] as const) {
+      const look = figures.dressed(size, plain, gearOf(...things.filter((_, at) => which & (1 << at))), true);
+      for (const [kind, now] of [['stands', figures.wear(size, look)], ['sits', figures.seat(size, look)], ['shoots', figures.archer(size, look)]] as const) {
+        assert.ok(now || kind === 'shoots', kind);
+        if (!now) continue;
+        const shapes = shown.get(now.figure)!;
+        const has = (names: readonly string[]) => names.some((name) => shapes.includes(name));
+        assert.ok(has(whole) || (has(upper) && has(lower)), `${kind}, ${size}, without ${lacking.join() || 'nothing'}: ${shapes.join()}`);
+        seen[kind] = (seen[kind] ?? 0) + 1;
+      }
+    }
+  }
+  assert.ok(seen['stands'] === 768 && seen['sits'] === 768 && seen['shoots']! > 100, JSON.stringify(seen));
 });
 
 test('whoever sits down goes there picture by picture, and stands up the same way', async () => {

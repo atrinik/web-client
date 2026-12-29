@@ -360,6 +360,8 @@ export class Figures {
   /** The body of each animation, and what was found for each choice, so that nothing is looked up twice. */
   readonly #bodies = new Map<string, Body | undefined>();
   readonly #found = new WeakMap<Chosen, { readonly animation: string; readonly body: Body | undefined }>();
+  /** What was under the things that somebody wears, by the look with them. Those of the same look are all decent in any of it. */
+  readonly #under = new WeakMap<Look, Look>();
   readonly #made = new WeakMap<Chosen, { readonly plain: Look; readonly version: number; readonly look: Look }>();
   /** The looks with something worn or chosen, so that equal ones are the same object. */
   readonly #dressed = new Map<string, Look>();
@@ -603,7 +605,9 @@ export class Figures {
     const taken = new Set(pieces.map(({ shape }) => places.get(shape)));
     const { whole } = this.#builds.get(plain.body)!;
     const clothes = pieces.some(({ shape }) => whole?.has(shape)) ? new Set(clothesFor(this.#outfits, plain.body).flatMap((outfit) => Object.keys(outfit))) : undefined;
-    return this.#same({ ...plain, parts: [...plain.parts!.filter(({ shape }) => !taken.has(places.get(shape)) && !clothes?.has(shape)), ...pieces] });
+    const look = this.#same({ ...plain, parts: [...plain.parts!.filter(({ shape }) => !taken.has(places.get(shape)) && !clothes?.has(shape)), ...pieces] });
+    this.#under.set(look, plain);
+    return look;
   }
 
   /** Loads a file for something worn, however often it takes. The library would leave the thing out meanwhile, and what was under it is gone. */
@@ -680,14 +684,20 @@ export class Figures {
 
   /**
    * The same look for somebody who sits; nothing while the files for that are not there. Asking loads them, so ask only for somebody who does. The pictures
-   * belong to another library, so `last` is what they sat in before, and not what they stood in.
+   * belong to another library, so `last` is what they sat in before, and not what they stood in. If something worn has no picture there, the plain clothes under it show.
    */
   seat(size: Size, look: Look, last?: Seated): Seated | undefined {
     if (this.isCreature(look.body)) return undefined;
     const stock = this.#stock('sit', size, look.body);
     // As long as the other files are not there, nobody knows what is worn.
     if (!stock || !this.#of(look.body)) return undefined;
-    return this.#in(stock, size, look, look.parts?.filter(({ shape }) => stock.places.has(shape)) ?? [], last);
+    const parts = look.parts?.filter(({ shape }) => stock.places.has(shape)) ?? [];
+    const [plain, { whole }] = [this.#under.get(look), this.#builds.get(look.body)!];
+    if (plain?.parts && parts.length < look.parts!.length && !parts.some(({ shape }) => whole?.has(shape))) {
+      const taken = new Set(parts.map(({ shape }) => stock.places.get(shape)));
+      parts.unshift(...plain.parts.filter(({ shape }) => stock.places.has(shape) && !taken.has(stock.places.get(shape))));
+    }
+    return this.#in(stock, size, look, parts, last);
   }
 
   /**

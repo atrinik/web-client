@@ -19,7 +19,7 @@ Everything else is shared: drawing, sky, light, sound, controls and windows.
 | `play/journal.ts` | `Journal`, the quests with their parts, and which of them have news |
 | `play/inventory.ts` | `Inventory`, what one carries, wears and can reach, and what can be done with it, as the windows show it |
 | `world/source.ts`, `world/map.ts` | `WorldSource`, what there is to draw |
-| `controls.ts` | `Moving`, what walks where the player pushes and clicks; with `aim`, a held mouse button or finger points in any direction |
+| `controls.ts` | `Moving`, what walks where the player pushes and clicks; with `aim`, a held mouse button or finger points in any direction; with `choose`, the right button or a held finger makes somebody the target |
 | `assets/files.ts` | `Files`, where pictures and lists come from |
 
 An entry in the list of servers (`net/directory.ts`) names its `protocol`.
@@ -56,9 +56,9 @@ marks it knows, drops the others and checks colours. A server has either `journa
 levels. `combat` has the target with its colour, its health and a few words about it; what a click on somebody means is the server's part's. An effect
 says itself whether it `isHarmful`. The numbers of a fight come as `hits` of a map update, for those between tiles with fractions. 
 
-**Shots, spells and quick slots.** `shooting` is what the button and the key to shoot do; with `cancel` a press that waits can be taken back.
+**Shots, spells and quick slots.** `shooting` is what the button and the key to shoot do. The keys pass on what the player points at (`pointed` of the view), and the buttons pass nothing.
 `crafts` are the spells, and skills, as the window shows them. `slots` are the quick slots, wherever they are kept: what is in one, what a press of it does,
-and what is put into it. `cooldown` is the time until the character can act again. Who sends a request early, and whom it is aimed at, is the server's part's.
+and what is put into it. `cooldown` is the time until the character can act again. Whom a request is aimed at is the server's part's. Nothing waits: a press that comes too early (`isEarly`) does nothing.
 
 **People.** Whoever has the animation of a human or a half-elf is put together from pieces, whichever server says so. `world/people.ts` gives them
 their pictures just before each frame. What they look like is a `Look` (`assets/figures.ts`): a body, the parts on it, and colours. It follows from
@@ -257,7 +257,7 @@ or a blow ends it at once. The next pictures are asked for two seconds before th
 
 **Things.** All that is carried comes after each arrival in the world, in parts that show together, and then what has changed. What is open is only
 what the server's messages say, in their order; a window that is closed goes at once, but the messages count until the
-answer. At most 8 of these requests wait, since the server allows 16 of all kinds: one each is for choosing a target, for sitting down and for talking, two are for trading and three for shots, spells and quick slots. Six of the 8 are for looking things up, which happens once for each thing that is
+answer. At most 9 of these requests wait, since the server allows 16 of all kinds: one each is for choosing a target, for sitting down and for talking, two are for trading, one for a shot or spell and one for quick slots. Six of the 9 are for looking things up, which happens once for each thing that is
 chosen. Its buttons wait for that for half a second at most, since the description would push them from under the pointer; after a change the last one stays until the new comes. A refusal shows for six seconds where the player looks, and stays among the messages. Of the things on a tile the server tells only the newest and
 how many others there are; opening it shows all. A click on a thing walks there and takes or opens it once it is
 within 1.5 tiles with nothing solid between and the server has answered the last step, since a request may overtake steps, and G takes all that is, opening each heap unseen for a moment. Chests and furniture are listed only

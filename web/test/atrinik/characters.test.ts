@@ -830,6 +830,34 @@ test('nothing that was under way makes a character stand up again that sits down
   assert.equal(moving.active, true);
 });
 
+test('keys shoot where the player points, and turn the character there', async (t) => {
+  const { app, server, enter, settle } = await atList(t, (one) => (one.features = [...one.features, Feature.ITEMS, Feature.FIGHTING]));
+  await enter();
+  const rat = (id: number, x: number) => ({ id, kind: Thing_Kind.CREATURE, name: 'rat', position: { level: 0, x, y: 512, aboveGround: 0 }, canBeAttacked: true, danger: Thing_Danger.GREEN, healthPercent: 100 });
+  server.line.say({ case: 'sight', value: { tick: 2, things: [rat(9, 5632), rat(8, 6656)] } } as never);
+  await settle();
+  const { combat, hands, moving, world } = app.play.value as unknown as Play;
+  server.instead = () => {};
+  const press = async (at?: object) => {
+    const from = server.asked.length;
+    hands!.shoot(at);
+    await settle();
+    const all = server.asked.slice(from).map(([what, value]) => [what, (value['at'] as { value?: unknown } | undefined)?.value ?? value['thing']]);
+    for (const [what, value] of server.asked.slice(from)) if (what === 'shoot') server.line.say({ case: 'done', value: { request: value['request'] } } as never);
+    await settle();
+    return all;
+  };
+  assert.deepEqual([await press({ towards: [200, 0] }), world.facing], [[['shoot', 32]], 32], 'right on the screen is north-east');
+  assert.deepEqual(await press({ who: world.id, towards: [0, -100] }), [['shoot', 224]], 'nobody shoots at themselves');
+  assert.deepEqual(await press({ who: 9 }), [['target', 9], ['shoot', undefined]], 'the server shoots at the target, which it is told of first');
+  combat!.attack(8);
+  await settle();
+  assert.deepEqual(await press({ who: 9 }), [['shoot', 9]], 'the fight that was asked for a moment ago stays');
+  assert.deepEqual([combat!.enemy?.id, combat!.chasing], [8, true]);
+  assert.equal(moving.isSomeone!({ who: 9 }), true);
+  assert.equal(moving.isSomeone!({ who: 77 }), false);
+});
+
 test('a step, an attack, a shot and another place each end the wish to sit down', async (t) => {
   const { app, server, enter, settle, pass } = await atList(t, (one) => (one.features = [...one.features, Feature.ITEMS, Feature.FIGHTING, Feature.RESTING]));
   await enter();

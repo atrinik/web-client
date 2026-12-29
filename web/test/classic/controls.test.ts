@@ -5,7 +5,7 @@ import type { MapObject, MapState } from '../../src/world/map.ts';
 import { Send } from '../../src/classic/protocol/commands.ts';
 import type { PacketWriter } from '../../src/classic/protocol/packet.ts';
 import type { Session } from '../../src/classic/session.ts';
-import { direction, Walker } from '../../src/classic/walker.ts';
+import { direction, pointedTo, Walker } from '../../src/classic/walker.ts';
 
 const state = (x = 100, y = 50, generation = 1): MapState => ({
   generation, info: { name: '', music: '', weather: '', region: '', regionId: '', path: '' }, width: 17, height: 17,
@@ -20,7 +20,7 @@ function start(context: TestContext) {
   let now = state();
   const stop = new AbortController();
   const calls: unknown[] = [];
-  const actions = { creature: ({ x, y }: { x: number; y: number }) => calls.push([x, y]), walk: () => calls.push('walk') };
+  const actions = { creature: ({ x, y }: { x: number; y: number }) => calls.push([x, y]), choose: ({ x, y }: { x: number; y: number }) => calls.push(['choose', x, y]), walk: () => calls.push('walk') };
   const walker = new Walker(session as unknown as Session, () => now, actions);
   const controls = new Controls(canvas as HTMLElement, walker, () => ({}), stop.signal, canvas);
   const key = (type: string, code: string, more = {}) => canvas.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { code, ...more }));
@@ -149,4 +149,21 @@ test('nothing goes out by itself once the game is over', (context) => {
   walker.stop();
   tick(1000);
   assert.deepEqual(take(), []);
+});
+
+test('somebody is chosen without a step, and nothing else is', (context) => {
+  const { walker, calls, take, session } = start(context);
+  const [rat, tree] = [placed(103, 50, { target: { id: 9, friend: false } }), placed(103, 50, {})];
+  assert.deepEqual([walker.isSomeone(rat), walker.isSomeone(tree), walker.isSomeone({})], [true, false, false]);
+  walker.choose(rat);
+  walker.choose(tree);
+  session.phase = 'closed';
+  walker.choose(rat);
+  assert.deepEqual([calls, take()], [[['choose', 103, 50]], []]);
+});
+
+test('the pointer means one of eight directions along the tilted ground', () => {
+  const to = (right: number, down: number) => pointedTo({ towards: [right, down] });
+  assert.deepEqual([to(0, -100), to(200, -100), to(200, 0), to(200, 100), to(0, 100), to(-200, 100), to(-200, 0), to(-200, -100)], [8, 1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(pointedTo({}), 0);
 });

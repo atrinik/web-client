@@ -1,4 +1,5 @@
 import type { Signal } from '@preact/signals';
+import type { Pointed } from '../controls.ts';
 
 /** Quick slots of a row, and rows. */
 export const QUICK_SLOTS = 8;
@@ -23,8 +24,6 @@ export interface Filled {
   readonly problem: string;
   /** Whether it has to wait until the player can act again. */
   readonly isAction: boolean;
-  /** A press waits for that now. */
-  readonly waits: boolean;
 }
 
 /** Slots for what the player needs at hand, counted from 0 through all rows. */
@@ -32,8 +31,8 @@ export interface QuickSlots {
   /** The row that shows, from 0. */
   readonly row: Signal<number>;
   in(slot: number): Filled | undefined;
-  /** Uses what is there. */
-  press(slot: number): void;
+  /** Uses what is there, at what the player points at if they do. */
+  press(slot: number, at?: Pointed): void;
   /** Puts something there. What was there goes to the slot that it came `from`. */
   put(slot: number, what: Quick, from?: number): void;
   empty(slot: number): void;
@@ -57,8 +56,6 @@ export interface Craft {
   readonly verb: string;
   /** Why it is not possible now, or nothing. */
   readonly problem: string;
-  /** A press waits until the player can act again. */
-  readonly waits: boolean;
   use(): void;
 }
 
@@ -73,10 +70,6 @@ export interface Crafts {
 export interface Shooting {
   /** Something is ready for it. */
   readonly isReady: boolean;
-  /** A press waits until the player can act again. */
-  readonly waits: boolean;
-  /** Shoots at the target, or ahead without one. */
-  shoot(): void;
-  /** Takes back whatever waits, on servers where that is possible. Returns whether there was anything. */
-  cancel?(): boolean;
+  /** Shoots at what the player points at, or else at the target, or else ahead. */
+  shoot(at?: Pointed): void;
 }

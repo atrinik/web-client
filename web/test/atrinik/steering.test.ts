@@ -16,7 +16,7 @@ function start(exits: readonly string[] = []) {
   const ground = (x: number, y: number) => ({ height: 0, solid: x === 8, radius: x === 3 && y === 6 ? 358 : 0 });
   const steering = new Steering({
     get spot() { return around.spot; }, get settled() { return around.settled; }, walkable: { walker, ground, groundNow: ground, speed: RULE.speed, climb: RULE.maxClimb, takesAlong: (x, y) => exits.includes(`${x} ${y}`), exits: 0 },
-    goal: ({ object }) => goals.get(object), meant: (who) => signs.get(who), changed: () => {}, use: () => did.push('use'), isLocked: ({ x, y }) => x === 8 && y === 6, stopped: ({ x, y }) => did.push(`stopped ${x} ${y}`),
+    goal: ({ object }) => goals.get(object), meant: (who) => signs.get(who), someone: ({ who }) => who, choose: (who) => did.push(`choose ${who}`), changed: () => {}, use: () => did.push('use'), isLocked: ({ x, y }) => x === 8 && y === 6, stopped: ({ x, y }) => did.push(`stopped ${x} ${y}`),
   });
   /** Walks until there is nowhere to go. */
   const walk = () => {
