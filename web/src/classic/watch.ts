@@ -73,6 +73,7 @@ export class Watch {
       hover() {}, filled() {}, zoomed() {},
       resize: (step) => this.resize(step),
       failed,
+      renewing: (isDark) => { this.#marks.style.visibility = isDark ? 'hidden' : ''; },
       drawn: () => this.#mark(),
     });
     this.element = this.#game.view;

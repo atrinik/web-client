@@ -278,3 +278,21 @@ test('somebody of the world looks as there: by name, choices, gear or their own 
   assert.equal(dressed.mock.callCount(), 0, 'gear never shows on a fixed look');
   assert.equal(looks({ name: 'Ingo', animation: 'guard' }), undefined);
 });
+
+test('after the renderer was lost everybody is drawn again with the next one, also where nothing seems to have changed', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const { rules, poses, canvas, draw } = sitting();
+  for (let i = 0; i < 2; i += 1) poses.add(canvas(), INGO, 4);
+  await draw(5);
+  assert.equal(rules.drawn, 2);
+  poses.renew();
+  await draw(5);
+  assert.equal(rules.drawn, 4);
+  // One that failed with the renderer that was lost.
+  [rules.fails, rules.version] = [true, 2];
+  await draw(2);
+  rules.fails = false;
+  poses.renew();
+  await draw(5);
+  assert.equal(rules.drawn, 6);
+});
