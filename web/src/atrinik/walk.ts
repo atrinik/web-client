@@ -318,7 +318,6 @@ export class Walk {
   /** The place that the character waits for may be here now. */
   look(): void { if (this.#blind && this.#walker) this.#replay(); }
 
-
   /** Where to draw the character: between its last two steps, or gliding back. */
   shown(now: number): Spot {
     const part = Math.max(0, Math.min(1, (now - this.#stepped) / STEP_MS));

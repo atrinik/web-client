@@ -6,8 +6,8 @@ const [LETS_GO_MS, CASTS_MS] = [6 * STEP_MS, 12 * STEP_MS];
 const ANSWER_MS = 500;
 
 /**
- * Whoever draws a bow, shoots, throws or casts stands still. The server begins as soon as it hears of it, and steps that are under way then count for nothing, so
- * the character stops when the player wants it. It goes on by itself when it is over, if the player still wants to go somewhere.
+ * Whoever draws a bow, shoots, throws or casts stands still. The server begins as soon as it hears of it. Steps made before count, and those after it lead nowhere,
+ * so the character stops when the player wants it. It goes on by itself when it is over, if the player still wants to go somewhere.
  */
 export class Standstill {
   /** Since when the player wants to shoot or cast, as long as the server has not answered. */

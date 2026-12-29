@@ -124,8 +124,12 @@ export class Hands implements Shooting, QuickSlots, Crafts {
   shoot(at?: Pointed): void { this.#act({ case: 'shoot' }, at); }
 
   get knowsSpells(): boolean { return this.#spells.value.size > 0; }
-  /** Since when the player wants to shoot or cast, if the server has not answered. */
-  get wanted(): number | undefined { return this.#asked?.since; }
+  /** Since when the player wants to shoot or cast, if the server has not answered. A spell without the mana for it will be refused, and is only asked for to hear why. */
+  get wanted(): number | undefined {
+    const { action, since } = this.#asked ?? {};
+    const spell = action?.case === 'cast' ? this.#spells.value.get(action.spell) : undefined;
+    return spell && this.#problem(spell) !== '' ? undefined : since;
+  }
 
   /**
    * At what the player points at; or at the enemy that they have chosen, or else ahead. Whom a spell helps is settled by the server unless the player points at

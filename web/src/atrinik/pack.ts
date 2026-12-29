@@ -6,6 +6,7 @@ import { Missing, type Files } from '../assets/files.ts';
 import { itemPictures, NO_ITEMS, type Items } from '../assets/items.ts';
 import { ART, artIndex, Library } from '../assets/library.ts';
 import { MATERIALS, wallKinds, type Kinds } from '../world/kinds.ts';
+import { land, type Land } from '../world/land.ts';
 import { BLOCK, SLAB } from './blocks.ts';
 
 /** The names of the art's animations, which only this part needs, and which release the art is from. `npm run pack-art` writes it. */
@@ -21,6 +22,15 @@ const NONE: Animations = { schema: 'atrinik-web-animations-v1', release: '', ani
 const FACES = [new Uint8Array(), BLOCK, SLAB];
 const [PLAIN, FLAT] = [1, 2] as const;
 
+/**
+ * A name without its last word, such as `water_lt.101` for `water_lt_calm.101`; nothing if it has one word only. New content may tell
+ * things apart that the page still shows alike.
+ */
+export function shorter(name: string): string | undefined {
+  const [, start, end] = /^(.+)_[^_.]+(\.[^.]*)?$/.exec(name) ?? [];
+  return start && start + (end ?? '');
+}
+
 /** The pictures that came with the page. The server only names them. */
 export class Pack {
   readonly library: Library;
@@ -34,7 +44,7 @@ export class Pack {
   /** Whoever is drawn as a figure and can be fought: creatures, and grown people of the world. */
   readonly #fighters: ReadonlySet<string>;
 
-  constructor(index: ArtIndex, { release, animations }: Animations, load?: ConstructorParameters<typeof Library>[4], kinds?: Kinds, figures?: FigureFiles, items: Items = NO_ITEMS) {
+  constructor(index: ArtIndex, { release, animations }: Animations, load?: ConstructorParameters<typeof Library>[4], kinds?: Kinds, figures?: FigureFiles, items: Items = NO_ITEMS, floors?: Land) {
     this.release = release;
     this.#bags = items.bags;
     const faces: FaceEntry[] = [
@@ -60,12 +70,13 @@ export class Pack {
     ]);
     // These have pictures of a strike, whatever the art has. The figure itself shows it to its end.
     for (const name of this.#fighters) this.#strikes.set(name, 1);
-    this.library = new Library(FILES, faces, entries, index, load, kinds, figures);
+    this.library = new Library(FILES, faces, entries, index, load, kinds, figures, floors);
   }
 
-  /** The number of a picture, or of a plain block; `flat` for what lies on the ground. */
+  /** The number of a picture, of the one with a word less in its name, or of a plain block; `flat` for what lies on the ground. */
   face(name: string, flat: boolean): number {
-    const known = name === '' ? undefined : this.library.number(name);
+    const less = shorter(name);
+    const known = name === '' ? undefined : this.library.number(name) ?? (less === undefined ? undefined : this.library.number(less));
     if (known !== undefined) return known;
     this.missing.add(name);
     return flat ? FLAT : PLAIN;
@@ -81,7 +92,13 @@ export class Pack {
   /** The number of what a window shows for a picture. */
   icon(name: string): number { return this.inBag(this.face(name, false)); }
 
-  animation(name: string): number | undefined { return this.#animations.get(name); }
+  /** The number of an animation; nothing if there is none, as for the name of a picture. */
+  animation(name: string): number | undefined {
+    const known = this.#animations.get(name);
+    if (known !== undefined || this.library.number(name) !== undefined) return known;
+    const less = shorter(name);
+    return less === undefined ? undefined : this.#animations.get(less);
+  }
 
   /** How many pictures of a strike an animation has for each direction; none if they are those of standing, as for many creatures. */
   strikes(name: string): number {
@@ -117,8 +134,8 @@ const FILES: Files = {
 const none = (what: string): never => { throw new Missing(`no ${what}`); };
 
 export async function loadPack(): Promise<Pack> {
-  const [index, animations, kinds, figures, items] = await Promise.all([artIndex(), animationsOf(), wallKinds(MATERIALS, true), figureFiles(location.href), itemPictures()]);
-  return new Pack(index, animations, undefined, kinds, figures, items);
+  const [index, animations, kinds, figures, items, floors] = await Promise.all([artIndex(), animationsOf(), wallKinds(MATERIALS, true), figureFiles(location.href), itemPictures(), land()]);
+  return new Pack(index, animations, undefined, kinds, figures, items, floors);
 }
 
 async function animationsOf(): Promise<Animations> {

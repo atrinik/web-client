@@ -88,6 +88,10 @@ test('what is wanted counts until it is answered', () => {
   assert.equal(hands.wanted, 1000);
   hands.denied(1, Reason.INTERRUPTED);
   assert.equal(hands.wanted, undefined);
+  cast(hands, 'Magic bullet');
+  assert.equal(hands.wanted, 1100);
+  around.mana = 0;
+  assert.equal(hands.wanted, undefined, 'nobody stands for what will be refused');
 });
 
 test('nothing waits: a press that comes too early does nothing, now or later', () => {
