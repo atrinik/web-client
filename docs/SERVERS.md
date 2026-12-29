@@ -68,6 +68,7 @@ pictures as looks need them. Until then a stranger shows nothing for half a seco
 another body goes on in the old one until the new one is there. The game waits for the bodies of those in sight before it begins (`expect`, since others come into the world only with the first frame). In a running game one body is opened in a frame, since that takes several milliseconds.
 A clothes list in `outfits.json` makes a body known. `bodies.json` says how high the head is and how it sits (`assets/builds.ts`), and a body that is missing there keeps the old pictures.
 It can also name the pieces that cover enough by themselves (`whole`): with one of them on, the page leaves out the plain clothes. `barefoot` says how much lower somebody without shoes sits. Underclothes show only while nothing is worn at body and legs.
+Files for those who sit (`BODY.sit.json`) or have a bow in the hand (`BODY.shoot.json`) come when the first of them is seen. Bodies without the second shoot as they strike. `aims` and `casts` of a `MapObject` say when somebody draws, lets go or casts; a source that does not know leaves them out.
 Whether somebody walks or runs follows from how fast they come on, not from what a server says.
 Some creatures are figures too, on both kinds of server: `creatures.json` names them by their animations, with their colours, the height of the head and how far a round of steps leads (`assets/creatures.ts`).
 Such a body has no pieces, never sits, and takes the times of its deeds from its file. It shows when it is hit (`hurts` of a `MapObject`) while it stands, and falls when it dies (`falls`). All others keep their old pictures.
@@ -143,6 +144,8 @@ It is offered only while developing, by an address given by hand ([README](../RE
 | `sight.ts` | The server's rule for what one sees |
 | `world.ts` | The `WorldSource`: which tiles show, dimmed or not, and where the player stands |
 | `walk.ts` | Makes the player's steps at once, by the server's rule, and goes on from what the server answers |
+| `standstill.ts` | When the own character stands because it draws, shoots, throws or casts, by the server's rule |
+| `bow.ts` | What somebody does with a bow, from what the server tells of a drawing and a shot |
 | `others.ts` | Everybody else, people and creatures: where they are drawn between the server's positions, and whether they walk |
 | `found.ts` | What lies or stands around to be taken or opened: where it is drawn, and what is within reach |
 | `belongings.ts` | The `Inventory`: what the character carries and has open, and what the player asks for |

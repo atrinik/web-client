@@ -20,7 +20,7 @@ function start(more: Init = {}) {
   const turned: unknown[] = [];
   const carried = new Map<number, { item: Item; thing: Thing }>();
   const hands = new Hands({
-    now: () => around.now, ask: (message) => asked.push(message), get enemy() { return around.enemy; }, means: () => ({ someone: around.someone, facing: around.pointed }), choose: (id) => chosen.push(id), turn: (at) => turned.push('id' in at ? `to ${at.id}` : at.facing), get facing() { return around.facing; }, get mana() { return around.mana; },
+    now: () => around.now, ask: (message) => asked.push(message), get enemy() { return around.enemy; }, means: () => ({ someone: around.someone, facing: around.pointed }), choose: (id) => chosen.push(id), turn: (at) => turned.push('id' in at ? `to ${at.id}` : at.facing), lowers: () => turned.push('lowers'), get facing() { return around.facing; }, get mana() { return around.mana; },
     skills: [{ id: 1, name: 'wizardry', image: '', level: 3, growth: { gained: 1, needed: 2 } }],
     carried: (id) => carried.get(id), worn: (place) => [...carried.values()].map(({ item }) => item).find(({ worn }) => worn === place),
     face: (image) => image.length, refuse: (text) => refused.push(text),
@@ -77,6 +77,24 @@ test('what the player points at comes before the target', () => {
   assert.deepEqual(turned.splice(0), [200, 'to 5', 'to 7', 'to 5', 'to 6', 200], 'the character turns there, but not to help itself');
   around.pointed = undefined;
   assert.deepEqual(act(undefined, () => hands.shoot({})), shot({ case: undefined }), 'right beside the character there is no direction');
+});
+
+test('what is wanted counts until it is answered', () => {
+  const { hands, around, turned } = start();
+  assert.equal(hands.wanted, undefined);
+  hands.shoot();
+  around.now += 100;
+  hands.shoot();
+  assert.equal(hands.wanted, 1000);
+  hands.denied(1, Reason.INTERRUPTED);
+  assert.equal(hands.wanted, undefined);
+  assert.equal(turned.pop(), 'lowers', 'a bow that was drawn for it');
+  cast(hands, 'Magic bullet');
+  assert.equal(hands.wanted, 1100);
+  around.mana = 4;
+  assert.equal(hands.wanted, 1100, 'the server may have the fifth already');
+  around.mana = 3;
+  assert.equal(hands.wanted, undefined, 'nobody stands for what will be refused');
 });
 
 test('nothing waits: a press that comes too early does nothing, now or later', () => {

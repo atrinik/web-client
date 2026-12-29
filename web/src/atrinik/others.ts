@@ -1,6 +1,7 @@
 import { UNITS_PER_TILE } from '@seraphinastudios/tilewright-pack/walk';
 import { Thing_Kind, type Health, type Moved, type Thing } from '@atrinik/play-protocol';
 import type { Gear } from '../assets/looks.ts';
+import { drawing, looses, lowered, REST, type Drawing } from './bow.ts';
 import { gearAfter, gearOf, type News } from './gear.ts';
 import type { Sitting } from './rest.ts';
 import { spotOf, STEP_MS, type Spot } from './walk.ts';
@@ -83,9 +84,12 @@ interface Person {
   /** When they were last drawn, and the tick of their last movement then. */
   drawn: number;
   walked: number;
-  /** When they last struck, and when they last shot. */
+  /** When they last struck, whether that was a spell, and when they last shot. */
   struck: number;
+  casts: boolean;
   shot: number;
+  /** When they last began to draw a bow, and until when the arrow has to fly, or nothing comes of it. */
+  draws: Drawing;
   /** When they were last hit. */
   hit: number;
   /** Missing for whoever stands. */
@@ -101,9 +105,11 @@ export interface Shown extends Spot {
   readonly key: number;
   readonly facing: number;
   readonly moving: boolean;
-  /** When they last struck, and when they last shot. */
+  /** When they last struck, whether that was a spell, and when they last shot. */
   readonly struck: number;
+  readonly casts: boolean;
   readonly shot: number;
+  readonly draws: Drawing;
   /** When they were last hit. */
   readonly hit: number;
 }
@@ -149,7 +155,7 @@ export class Others {
     const look: Look = { name, image, animation, isCreature: kind === Thing_Kind.CREATURE, ...(gear && { gear }) };
     const being = { name, isCreature: look.isCreature, canBeAttacked, canTalk, danger, health: healthPercent };
     if (known) [known.look, known.being, known.sitting] = [isSameLook(known.look, look) ? known.look : look, being, sitting];
-    else this.#people.set(id, { look, being, paces: [0, 0], samples: [], glide: STILL, drawn: -Infinity, walked: -Infinity, struck: -Infinity, shot: -Infinity, hit: -Infinity, sitting });
+    else this.#people.set(id, { look, being, paces: [0, 0], samples: [], glide: STILL, drawn: -Infinity, walked: -Infinity, struck: -Infinity, casts: false, shot: -Infinity, draws: REST, hit: -Infinity, sitting });
     this.move(tick, { id, position, facing }, now, true);
   }
 
@@ -194,7 +200,9 @@ export class Others {
   /** Somebody has begun to sit down, or has stood up. */
   sits(id: number, sitting: Sitting | undefined): void {
     const person = this.#people.get(id);
-    if (person) person.sitting = sitting;
+    if (!person) return;
+    person.sitting = sitting;
+    if (sitting) this.lowers(id);
   }
 
   /** Those who sit. */
@@ -207,7 +215,18 @@ export class Others {
 
   shoots(id: number, now: number): void {
     const person = this.#people.get(id);
-    if (person) person.shot = now;
+    if (person) [person.shot, person.draws] = [now, looses(person.draws, now)];
+  }
+
+  draws(id: number, ticks: number, now: number): void {
+    const person = this.#people.get(id);
+    if (person) [person.shot, person.draws] = [now, drawing(ticks, now)];
+  }
+
+  /** Nothing comes of drawing a bow. */
+  lowers(id: number): void {
+    const person = this.#people.get(id);
+    if (person) person.draws = lowered(person.draws);
   }
 
   isHit(id: number, now: number): void {
@@ -215,9 +234,9 @@ export class Others {
     if (person) person.hit = now;
   }
 
-  strikes(id: number, now: number): void {
+  strikes(id: number, now: number, casts = false): void {
     const person = this.#people.get(id);
-    if (person) person.struck = now;
+    if (person) [person.struck, person.casts] = [now, casts];
   }
 
   get(id: number): Being | undefined {
@@ -264,6 +283,6 @@ export class Others {
     const left = this.#left(person, now);
     person.drawn = now;
     if (moving) person.walked = at;
-    return { id, key, level, x: x + person.glide.x * left, y: y + person.glide.y * left, facing, look: person.look, struck: person.struck, shot: person.shot, hit: person.hit, moving: moving || (left > 0 && !person.look.isCreature) || at - person.walked < LINGER };
+    return { id, key, level, x: x + person.glide.x * left, y: y + person.glide.y * left, facing, look: person.look, struck: person.struck, casts: person.casts, shot: person.shot, draws: person.draws, hit: person.hit, moving: moving || (left > 0 && !person.look.isCreature) || at - person.walked < LINGER };
   }
 }

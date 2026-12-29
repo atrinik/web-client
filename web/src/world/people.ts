@@ -59,6 +59,16 @@ interface Seat {
   readonly course: Course;
 }
 
+/** Somebody with a bow in the hand, whose pictures for that are there. */
+interface Archer {
+  readonly worn: Seated;
+  /** Nobody in the world: it asks for the pictures to draw it, until they are there. */
+  ahead: Seated | undefined;
+  /** They show, and for how long the right one has not been there. */
+  shows: boolean;
+  late: number;
+}
+
 interface Person {
   name: string;
   /** What their name and their choices give them, and that with what they wear. */
@@ -81,6 +91,10 @@ interface Person {
   tries: readonly Trying[];
   facing: number;
   strikes: boolean;
+  aims: MapObject['aims'];
+  /** The spell that they cast, and the last one that has shown. */
+  casts: MapObject['casts'];
+  cast: number;
   hurts: boolean;
   falls: boolean;
   isOwn: boolean;
@@ -101,13 +115,16 @@ interface Person {
   /** They are elsewhere since the last frame, without a way that could be told. */
   jumps: boolean;
   /** What they do that is shown to its end, such as a strike, and when it ends. */
-  deed: 'strike' | 'hurt' | 'fall' | undefined;
+  deed: Deed | undefined;
   /** How long there has been no picture of the fall of one who is dead. */
   upright: number;
   /** What they are to show, which the last picture that there is may not be. */
   wants: string;
   until: number;
   seat: Seat | undefined;
+  archer: Archer | undefined;
+  /** The same things with an empty hand, to cast a spell, and what it was made from. */
+  free: { readonly from: Look; readonly worn: Worn } | undefined;
   /** For how long they have been waiting for a picture since those of their body are there, and for how long for these. */
   waited: number;
   absent: number;
@@ -136,8 +153,10 @@ export class People {
   #gear: Gear | undefined;
   #shoots = false;
   #known: { readonly of: readonly unknown[]; readonly look: Look; readonly other: Look } | undefined;
+  /** Nobody in the world: it asks for the pictures of the own character's spells, until they are there. */
+  #spells: { readonly look: Look; readonly size: Size; readonly facing: number; worn: Worn | undefined } | undefined;
   /** Its look with the bow in the hand, or without: the pictures of that are loaded before it shoots. */
-  #other: { readonly look: Look; readonly size: Size; tries: readonly Trying[] } | undefined;
+  #other: { readonly look: Look; readonly size: Size; tries: readonly Trying[]; archer?: Archer | undefined } | undefined;
   #tried = 0;
   /** The pictures of worn things that could be loaded in the last frame, by their version. */
   #version = 0;
@@ -179,7 +198,7 @@ export class People {
     const gear = fixed ? undefined : adult ? adult.gear : object.gear;
     const plain = fixed ?? this.#figures.look(body, name, gear?.chosen);
     const direction = object.animated!.direction;
-    const now = { name, facing: direction > 1 ? Math.min(8, direction - 1) : VIEWER, strikes: (object.animated!.flags & Flag.ATTACKING) !== 0, hurts: object.hurts ?? false, falls: object.falls ?? false, isOwn, zoom: input.scale ?? [1, 1], old, gear, shoots: object.shoots ?? false };
+    const now = { name, facing: direction > 1 ? Math.min(8, direction - 1) : VIEWER, strikes: (object.animated!.flags & Flag.ATTACKING) !== 0 && !object.aims, aims: object.aims, casts: object.casts, hurts: object.hurts ?? false, falls: object.falls ?? false, isOwn, zoom: input.scale ?? [1, 1], old, gear, shoots: object.shoots ?? false };
     const { texture: _, frame: __, pivot: ___, ...rest } = input;
     let person = this.#all.get(input.id);
     if (!person) {
@@ -188,7 +207,7 @@ export class People {
       const look = isOwn || !now.gear ? plain : this.#figures.dressed(size, plain, now.gear, now.shoots);
       person = {
         ...now, plain, look, size, worn: this.#figures.wear(size, look), before: undefined, spare: undefined, late: 0, known: undefined, changing: 0, tries: [], x: NaN, y: NaN, way: 0, step: (input.id * 0.618) % 1, stood: Infinity,
-        pace: 0, moved: 0, come: 0, runs: false, jumps: false, deed: undefined, upright: 0, wants: 'idle', until: 0, seat: undefined, waited: 0, absent: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(plain),
+        pace: 0, moved: 0, come: 0, runs: false, jumps: false, deed: undefined, cast: 0, upright: 0, wants: 'idle', until: 0, seat: undefined, archer: undefined, free: undefined, waited: 0, absent: 0, shows: 'nothing', moment: 0, again: false, picture: this.#nothing(plain),
       };
       // It goes on with what it had on, also if it was just changing.
       if (own) Object.assign(person, { look: own.look, size: own.size, tries: own.tries, worn: this.#again(own.worn), before: own.before && this.#again(own.before), seat: own.seat, waited: own.waited, absent: own.absent });
@@ -238,6 +257,7 @@ export class People {
     const person = this.#all.get(id);
     if (!person || typeof person.shows !== 'object') return thing === 'bow' ? 'away' : undefined;
     const { shows: { points }, picture: { animation }, zoom: [wide, high] } = person;
+    if (person.shows.action === 'cast') return 'away';
     const [grips, tips] = [points.get(`${thing}.grip`), points.get(`${thing}.tip`)];
     if (!grips || !tips) return thing === 'bow' || points.has('bow.grip') ? 'away' : undefined;
     const { frames, phaseMillis = 0 } = animation!;
@@ -370,7 +390,7 @@ export class People {
   #sit(person: Person, posture: Posture | undefined, clock: number, passed: number): { readonly strip: FigureStrip; readonly at: number } | undefined {
     const { look, size, facing } = person;
     // A step or a blow ends it at once: nobody slides over the ground half sitting. Nor does anybody get up to die.
-    if (person.strikes || person.falls || clock < person.until || person.stood < STOP_MS || (!posture && !person.seat)) return (person.seat = undefined);
+    if (person.strikes || person.aims || person.falls || clock < person.until || person.stood < STOP_MS || (!posture && !person.seat)) return (person.seat = undefined);
     // The other body has other ways.
     if (person.seat && person.seat.worn.look.body !== look.body) person.seat = undefined;
     let { seat } = person;
@@ -483,6 +503,9 @@ export class People {
     if (!other || other === look || !own.worn.wardrobe.library) return;
     if (this.#other?.look !== other || this.#other.size !== own.size) this.#other = { look: other, size: own.size, tries: this.#figures.tries(this.#figures.wear(own.size, other)) };
     this.#other.tries = rest(this.#other.tries);
+    if (this.#other.tries.length > 0) return;
+    const archer = this.#other.archer ??= this.#archer(own.size, other);
+    if (archer?.worn.figure.strip('idle', own.facing)) this.#prepare(archer, own.facing);
   }
 
   /** Works out how fast somebody is, and whether they run. A frame without any way says nothing yet: the next step may only not have come. */
@@ -504,24 +527,91 @@ export class People {
     // A blow that has begun is finished. Whoever is fast walks until the pictures to run are there: the last one may face another way.
     // Somebody may just have become a child, and the library refuses what the files do not have.
     const { worn: { wardrobe }, before } = person;
-    const can = (deed: 'fights' | 'hurts' | 'falls') => (!wardrobe.library || wardrobe[deed]) && (before?.wardrobe ?? wardrobe)[deed];
+    const can = (deed: 'fights' | 'casts' | 'hurts' | 'falls') => (!wardrobe.library || wardrobe[deed]) && (before?.wardrobe ?? wardrobe)[deed];
     const goesOn = (deed: Person['deed']) => person.deed === deed && clock < person.until;
     const stands = person.stood >= STOP_MS;
+    const aim = person.falls ? undefined : this.#aim(person, stands, goesOn);
+    // The files may be there, but not the pictures.
+    const hasBow = aim === 'shoot' && person.tries.length === 0 && person.archer?.worn.figure.strip('shoot', person.facing) !== undefined;
     // Whoever is hit on the way walks on, or they would slide.
     if (!stands && person.deed === 'hurt') person.deed = undefined;
-    const action = person.falls && can('falls') ? 'fall' : can('fights') && (person.strikes || goesOn('strike')) ? 'strike' : stands && can('hurts') && (person.hurts || goesOn('hurt')) ? 'hurt' : stands ? 'idle' : person.runs && (person.before ?? person.worn).wardrobe.ran ? 'run' : 'walk';
+    if (person === this.#own && stands && person.casts !== undefined && can('casts')) this.#learn(person);
+    // Each spell shows once. Whoever has no pictures for it strikes.
+    const isSpell = can('casts') && !!person.casts;
+    const casts = can('casts') && (goesOn('cast') || (isSpell && person.strikes && person.casts !== person.cast));
+    const action = person.falls && can('falls') ? 'fall' : casts ? 'cast' : can('fights') && ((person.strikes && !isSpell) || goesOn('strike') || (aim === 'shoot' && !hasBow)) ? 'strike' : stands && can('hurts') && (person.hurts || goesOn('hurt')) ? 'hurt' : stands ? 'idle' : person.runs && (person.before ?? person.worn).wardrobe.ran ? 'run' : 'walk';
     person.wants = action;
     // Nobody who is dead stands there.
     if (action !== 'fall' && person.falls && wardrobe.library) {
       person.upright = PATIENCE_MS;
       return undefined;
     }
-    const strip = person.tries.length === 0 ? person.worn.figure.strip(action, person.facing) : undefined;
+    const free = action === 'cast' && !person.before ? this.#free(person) : undefined;
+    let strip = person.tries.length === 0 ? (free ?? person.worn).figure.strip(action, person.facing) : undefined;
+    // Nothing else is shown with an empty hand.
+    if (free && strip?.action !== action) strip = person.worn.figure.strip(stands ? 'idle' : 'walk', person.facing);
     if (strip && person.before) Object.assign(person, { before: undefined, spare: undefined });
     const shown = this.#meanwhile(person, strip ?? person.before?.figure.strip(action, person.facing), action, passed);
     // In a full store the pictures of the fall may never come.
     person.upright = action !== 'fall' || shown?.action === 'fall' ? 0 : person.upright + passed;
+    if (person.archer && action !== 'cast' && (aim || action === 'idle' || action === 'walk')) return this.#bow(person, person.archer, aim ?? action, passed) ?? shown;
+    if (person.archer) person.archer.shows = false;
     return person.upright < PATIENCE_MS ? shown : undefined;
+  }
+
+  #archer(size: Size, look: Look, last?: Seated): Archer | undefined {
+    const [worn, ahead] = [this.#figures.archer(size, look, last), this.#figures.archer(size, look)];
+    return worn && { worn, ahead, shows: false, late: 0 };
+  }
+
+  /** Somebody in what they wear, but for what is in the hand to fight with. */
+  #free(person: Person): Worn {
+    const { look: from, size } = person.worn;
+    if (person.free?.from !== from || person.free.worn.size !== size) person.free = { from, worn: this.#figures.wear(size, this.#figures.unarmed(size, from)) };
+    return person.free.worn;
+  }
+
+  /** Has the pictures to cast a spell there before the own character does. */
+  #learn({ worn: { look: armed, size }, facing }: Person): void {
+    const look = this.#figures.unarmed(size, armed);
+    if (this.#spells?.look !== look || this.#spells.size !== size || this.#spells.facing !== facing) this.#spells = { look, size, facing, worn: this.#figures.wear(size, look) };
+    if (this.#spells.worn?.figure.strip('cast', facing)?.action === 'cast') this.#spells.worn = undefined;
+  }
+
+  /** Has the pictures to draw a bow there before somebody does. */
+  #prepare(archer: Archer, facing: number): void { if (archer.ahead?.figure.strip('draw', facing)?.action === 'draw') archer.ahead = undefined; }
+
+  /** What somebody does with their bow besides having it ready. The server says when they draw it and when the arrow flies; the rest follows. */
+  #aim(person: Person, stands: boolean, goesOn: (deed: Deed) => boolean): 'draw' | 'shoot' | 'lower' | undefined {
+    const { worn: { look, size }, aims } = person;
+    // One figure for the same things, and none for whoever has put the bow away.
+    if (person.archer?.worn.look !== look || person.archer.worn.size !== size) person.archer = this.#archer(size, look, person.archer?.worn);
+    if (person.deed === 'shoot' && aims !== 'shoot' && !goesOn('shoot')) person.deed = undefined;
+    if (aims === 'draw') return 'draw';
+    // The arrow has left, and this goes on to its end.
+    if (goesOn('shoot') || (aims === 'shoot' && person.deed !== 'shoot')) return 'shoot';
+    // Nothing came of it. Whoever walks goes on at once, or they would slide for longer.
+    if (person.deed === 'draw' && !aims) {
+      if (stands && person.archer) return 'lower';
+      person.deed = undefined;
+    }
+    return stands && goesOn('lower') ? 'lower' : undefined;
+  }
+
+  /** The picture of somebody with a bow in the hand; nothing as long as there is none, and then they show those that have always been there. */
+  #bow(person: Person, archer: Archer, action: string, passed: number): FigureStrip | undefined {
+    const { facing } = person;
+    const strip = person.tries.length === 0 ? archer.worn.figure.strip(action, facing) : undefined;
+    const isThere = strip?.action === action && strip.facing === facing;
+    archer.late = isThere ? 0 : archer.late + passed;
+    if (!strip || (!isThere && (!archer.shows || archer.late >= LATE_MS))) {
+      archer.shows = false;
+      return undefined;
+    }
+    archer.shows = true;
+    this.#prepare(archer, facing);
+    if (isThere) person.wants = action;
+    return strip;
   }
 
   /**
@@ -563,7 +653,10 @@ export class People {
       const isMeant = strip.action === person.wants;
       if (isMeant && strip.action === 'fall' && typeof person.shows !== 'object') [person.deed, person.until] = ['fall', clock];
       const isOver = clock >= person.until;
-      if (isMeant && (person.deed !== strip.action || (isOver && strip.action !== 'fall'))) [person.deed, person.until] = [strip.action, clock + lasts];
+      if (isMeant && (person.deed !== strip.action || (isOver && !STAYS.has(strip.action)))) {
+        [person.deed, person.until] = [strip.action, clock + lasts];
+        if (strip.action === 'cast') person.cast = person.casts ?? 0;
+      }
       else if (isOver || person.deed !== strip.action) only = count - 1;
       moment = only ?? person.until;
     }
@@ -606,7 +699,11 @@ export class People {
   }
 }
 
-const isDeed = (action: string): action is NonNullable<Person['deed']> => action === 'strike' || action === 'hurt' || action === 'fall';
+type Deed = 'strike' | 'cast' | 'hurt' | 'fall' | 'draw' | 'shoot' | 'lower';
+const DEEDS: ReadonlySet<string> = new Set<Deed>(['strike', 'cast', 'hurt', 'fall', 'draw', 'shoot', 'lower']);
+const isDeed = (action: string): action is Deed => DEEDS.has(action);
+/** Those that end in a picture which stays: whoever has fallen lies there, and whoever has drawn a bow holds it. */
+const STAYS: ReadonlySet<string> = new Set<Deed>(['fall', 'draw']);
 const sizeOf = (zoom: number): Size => (zoom <= 1 ? 'half' : 'fine');
 /** How far into a loop of this length its clock has to begin for a round to end at `end`. */
 const until = (end: number, length: number): number => (length - (end % length)) % length;

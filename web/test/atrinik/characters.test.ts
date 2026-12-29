@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { ItemGroup, ItemLook_Takes, ItemUse, WeatherCalled_Call, Slot, Feature, Goodbye_Reason, Line_Kind, Look_Gender, LoginRefused_Reason, Refused_Reason, Thing_Danger, Thing_Kind } from '@atrinik/play-protocol';
+import { Act_Kind, ItemGroup, ItemLook_Takes, ItemUse, WeatherCalled_Call, Slot, Feature, Goodbye_Reason, Line_Kind, Look_Gender, LoginRefused_Reason, Refused_Reason, Thing_Danger, Thing_Kind } from '@atrinik/play-protocol';
 import type { Play } from '../../src/atrinik/play.ts';
 import { refusal } from '../../src/atrinik/words.ts';
 import { change } from '../../src/settings.ts';
@@ -809,7 +809,8 @@ test('nothing that was under way makes a character stand up again that sits down
   combat!.fight(true);
   hands!.shoot();
   moving.push(1, -1);
-  await pass(300);
+  // Without an answer to the shot it soon goes on.
+  await pass(900);
   const before = server.asked.length;
   wait();
   resting!.toggle();
@@ -830,7 +831,7 @@ test('nothing that was under way makes a character stand up again that sits down
 });
 
 test('keys shoot where the player points, and turn the character there', async (t) => {
-  const { app, server, enter, settle } = await atList(t, (one) => (one.features = [...one.features, Feature.ITEMS, Feature.FIGHTING]));
+  const { app, server, around, enter, settle } = await atList(t, (one) => (one.features = [...one.features, Feature.ITEMS, Feature.FIGHTING]));
   await enter();
   const rat = (id: number, x: number) => ({ id, kind: Thing_Kind.CREATURE, name: 'rat', position: { level: 0, x, y: 512, aboveGround: 0 }, canBeAttacked: true, danger: Thing_Danger.GREEN, healthPercent: 100 });
   server.line.say({ case: 'sight', value: { tick: 2, things: [rat(9, 5632), rat(8, 6656)] } } as never);
@@ -853,6 +854,26 @@ test('keys shoot where the player points, and turn the character there', async (
   await settle();
   assert.deepEqual(await press({ who: 9 }), [['shoot', 9]], 'the fight that was asked for a moment ago stays');
   assert.deepEqual([combat!.enemy?.id, combat!.chasing], [8, true]);
+  // Whoever has shot stands until the server has said something, though the key is still held.
+  combat!.fight(false);
+  const stands = () => world.still.holds(around.now);
+  assert.equal(stands(), false);
+  hands!.shoot();
+  await settle();
+  assert.equal(stands(), true);
+  server.line.say({ case: 'done', value: { request: server.asked.findLast(([what]) => what === 'shoot')![1]['request'] } } as never);
+  await settle();
+  assert.equal(stands(), false);
+  hands!.shoot();
+  await settle();
+  server.line.say({ case: 'fight', value: { tick: 5, acts: [{ thing: world.id, kind: Act_Kind.DRAW, ticks: 8 }] } } as never);
+  server.refuse(server.asked.findLast(([what]) => what === 'shoot')![1]['request'] as number, Refused_Reason.GONE);
+  await settle();
+  assert.equal(stands(), false, 'no arrow comes');
+  assert.equal(world.knowsSpells(), false);
+  server.line.say({ case: 'own', value: { spells: [{ id: 1, name: 'magic bullet', description: '', image: 'bullet.1', mana: 5, aim: 1, tiles: 10 }] } } as never);
+  await settle();
+  assert.equal(world.knowsSpells(), true);
   assert.equal(moving.isSomeone!({ who: 9 }), true);
   assert.equal(moving.isSomeone!({ who: 77 }), false);
 });

@@ -718,6 +718,129 @@ test('others hold the bow for three seconds after a shot', () => {
   assert.equal(shoots(), false, 'a blow is none');
 });
 
+test('a bow is drawn until the arrow flies, or a little longer if none does', () => {
+  const { world, around } = yard([0, 0]);
+  around.now = 1000;
+  world.see(sight({ things: [wearer(8, { animation: 'guard' }), { ...wearer(world.id, { animation: 'guard' }), position: position(0, 10.5, 10.5) }] }));
+  const acts = (kind: Act_Kind, ticks = 0) => world.fight(message<Fight>({ case: 'fight', value: { tick: 3, acts: [8, 99, world.id].map((thing) => ({ thing, kind, ticks })) } }));
+  /** What each of the two does after so many milliseconds: with the bow, and whether that is in the hand or they strike. */
+  const after = (passed: number) => {
+    around.now += passed;
+    world.own(around.now);
+    world.fill();
+    const own = [...world.state!.levels.get(0)!.values()].map(({ objects }) => objects.get(LayerKind.LIVING)).find(Boolean);
+    return [world.others(around.now)[0]!.object, own].map((object) => [object?.aims, object?.animated!.flags]);
+  };
+  const both = (aims?: string, flags = 0) => [[aims, flags], [aims, flags]];
+  assert.deepEqual(after(0), both());
+  acts(Act_Kind.DRAW, 8);
+  assert.equal(world.others(around.now)[0]!.object.shoots, true);
+  assert.equal(world.shot, around.now, 'it is in the hand at once');
+  assert.deepEqual([after(0), after(400)], [both('draw'), both('draw')]);
+  acts(Act_Kind.SHOOT);
+  assert.deepEqual([after(0), after(800)], [both('shoot', 2), both()], 'whoever has no pictures of that strikes');
+  acts(Act_Kind.DRAW, 8);
+  assert.deepEqual([after(600), after(100)], [both('draw'), both()], 'nothing came of it');
+  acts(Act_Kind.SHOOT);
+  assert.deepEqual(after(0), both(undefined, 2), 'something else was thrown');
+  after(1000);
+  for (const kind of [Act_Kind.STRIKE, Act_Kind.CAST]) {
+    acts(Act_Kind.DRAW, 8);
+    after(100);
+    acts(kind);
+    assert.deepEqual(after(0), both(undefined, 2), 'they do something else');
+    after(1000);
+  }
+  acts(Act_Kind.DRAW, 8);
+  world.see(sight({ tick: 10, sitting: [8, world.id].map((id) => ({ id, sitting: { from: 10, seated: 40 } })) }));
+  assert.deepEqual(after(0), both(), 'they sit down');
+  const own = (end: () => void) => {
+    acts(Act_Kind.DRAW, 8);
+    end();
+    return [after(0)[1], world.still.holds(around.now)];
+  };
+  assert.deepEqual(own(() => {}), [['draw', 0], true]);
+  assert.deepEqual(own(() => world.died()), [[undefined, 0], false], 'whoever dies wakes up without it');
+  assert.deepEqual(own(() => world.lowers()), [[undefined, 0], false], 'the shot was refused');
+  acts(Act_Kind.SHOOT);
+  world.lowers();
+  assert.equal(world.still.holds(around.now), true, 'an arrow that has flown has');
+  world.arrived(message<Arrived>({ case: 'arrived', value: { tick: 11, arrival: 2, plane: 'overworld', chunkTiles: SIZE, ownId: 7, walking: { radius: 0.3, speed: 0.34, maxClimb: 12, thingRadius: 358 }, self: { lastStep: 0, position: position(0, 10.5, 10.5) } } }));
+  assert.equal(world.still.holds(around.now), false, 'another place');
+});
+
+test('the player looks where they aimed when shooting or casting, also on the way and from afar', () => {
+  /** From so many tiles beside the player to so many below. */
+  const shot = [0, -6] as const;
+  /** Where the player looks after an act that comes so long after setting out to the east, with an enemy far in the north. */
+  const looks = (kind: Act_Kind, after: number, { shots = [shot] as readonly (readonly [number, number])[], at = { id: 8 } as Parameters<World['aims']>[0], foe = undefined as number | undefined, near = [] as number[] } = {}) => {
+    const { world, around, walk } = yard([1, 0]);
+    world.player = { ...world.player!, foe };
+    walk(after);
+    world.see(sight({ things: [{ ...wearer(8, { animation: 'guard' }), position: position(0, world.walk.spot.x / 1024, 4.5) }] }));
+    if (foe !== undefined) world.see(sight({ things: [{ ...wearer(foe, { animation: 'guard' }), position: position(0, world.walk.spot.x / 1024 + (near.length > 0 ? 0.25 : 1), 10.5) }] }));
+    assert.equal(world.facing, 64);
+    world.aims(at);
+    assert.equal(world.facing, 64, 'not while walking');
+    world.fight(message<Fight>({ case: 'fight', value: { tick: 3, acts: [{ thing: world.id, kind, ticks: 8 }, ...near.map((thing) => ({ thing, kind: Act_Kind.SHOOT, ticks: 0 }))], shots: shots.map(([aside, below]) => ({ from: position(0, world.walk.spot.x / 1024 + aside + near.length * 0.25, 10.5), to: position(0, world.walk.spot.x / 1024 + aside + near.length * 0.25, 10.5 + below), ticks: 5 })) } }));
+    const seen = new Set<number>();
+    for (let passed = 0; passed < 200; passed += 10) { walk(10); world.own(around.now); seen.add(world.facing); }
+    return [...seen];
+  };
+  for (const after of [160, 170, 180, 190, 200]) for (const kind of [Act_Kind.DRAW, Act_Kind.SHOOT, Act_Kind.CAST]) {
+    const facings = looks(kind, after);
+    assert.ok(facings.length === 1 && facings[0] === 0, `act ${kind} after ${after}: ${facings.join()}`);
+  }
+  assert.deepEqual(looks(Act_Kind.CAST, 170, { shots: [] }), [64], 'a spell that does not fly');
+  const [south, away] = [[0, 6], [4, -6]] as const;
+  for (const kind of [Act_Kind.SHOOT, Act_Kind.CAST]) {
+    assert.deepEqual(looks(kind, 170, { shots: [away, south] }), [128], 'where it flies, wherever they aimed before, such as with a scroll');
+    assert.deepEqual(looks(kind, 170, { shots: [away] }), [64], 'what somebody else shot');
+    assert.deepEqual(looks(kind, 170, { shots: [south], foe: 9, near: [9] }), [64], 'also from beside them');
+  }
+  assert.deepEqual(looks(Act_Kind.DRAW, 170, { at: { facing: 160 } }), [160]);
+  assert.deepEqual(looks(Act_Kind.DRAW, 170, { at: { facing: 160 }, foe: 9 }), [160], 'whomever they strike else');
+  assert.deepEqual(looks(Act_Kind.DRAW, 170, { at: { id: 77 } }), [64], 'whoever is out of sight');
+});
+
+test('whoever draws, shoots or casts stands, and then walks on', () => {
+  const { world, around, walk } = yard([1, 0]);
+  const act = (kind: Act_Kind, ticks = 0, thing = world.id) => world.fight(message<Fight>({ case: 'fight', value: { tick: 3, acts: [{ thing, kind, ticks }] } }));
+  const agrees = () => world.positions(message<Positions>({ case: 'positions', value: { tick: 4, arrival: 1, sights: 0, self: { lastStep: world.walk.steps, position: position(0, 10.5, 10.5) } } }));
+  /** Whether it makes steps during so many milliseconds, but for one that has begun. */
+  const walks = (milliseconds: number) => {
+    walk(60);
+    agrees();
+    const { steps } = world.walk;
+    for (let passed = 60; passed < milliseconds; passed += 10) {
+      walk(10);
+      agrees();
+    }
+    return world.walk.steps > steps;
+  };
+  walk(200);
+  assert.equal(walks(150), true);
+  let wanted: number | undefined;
+  world.still.wanted = () => wanted;
+  const asks = () => { wanted = around.now; };
+  const answered = () => { wanted = undefined; };
+  asks();
+  assert.equal(walks(200), false, 'from the moment the player wants it');
+  act(Act_Kind.DRAW, 8);
+  assert.equal(walks(400), false);
+  act(Act_Kind.SHOOT);
+  answered();
+  assert.deepEqual([walks(290), walks(200)], [false, true], 'the key is still held');
+  act(Act_Kind.CAST);
+  assert.deepEqual([walks(590), walks(200)], [false, true], 'a spell takes longer');
+  act(Act_Kind.STRIKE);
+  assert.equal(walks(200), true, 'blows do not stop anybody');
+  act(Act_Kind.CAST, 0, 99);
+  assert.equal(walks(200), true, 'nor what others do');
+  asks();
+  assert.deepEqual([walks(490), walks(200)], [false, true], 'no answer came');
+});
+
 test('a sign shows who sits, also for whoever came later, and the clock of the page goes on by itself', () => {
   const { world, around } = yard([0, 0]);
   const signs = () => { world.others(around.now); return [...world.signs(around.now)].map(([who, { rests }]) => [who, rests]); };
@@ -1329,4 +1452,27 @@ test('a grown person of the world who is dressed like a player falls where they 
   assert.deepEqual(seen(), [true], 'for as long as the corpse is there');
   see(world, { tick: 1300, gone: [30] });
   assert.deepEqual(seen(), []);
+});
+
+test('a spell is told from a blow, for everybody, and each from the last', () => {
+  const { world, around } = yard([0, 0]);
+  around.now = 1000;
+  world.see(sight({ things: [wearer(8, { animation: 'guard' }), { ...wearer(world.id, { animation: 'guard' }), position: position(0, 10.5, 10.5) }] }));
+  const act = (kind: Act_Kind) => world.fight(message<Fight>({ case: 'fight', value: { tick: 3, acts: [8, world.id].map((thing) => ({ thing, kind })) } }));
+  const casts = () => {
+    world.own(around.now);
+    world.fill();
+    const own = [...world.state!.levels.get(0)!.values()].map(({ objects }) => objects.get(LayerKind.LIVING)).find(Boolean);
+    return [world.others(around.now)[0]!.object.casts, own?.casts];
+  };
+  assert.deepEqual(casts(), [undefined, undefined]);
+  world.knowsSpells = () => true;
+  act(Act_Kind.CAST);
+  assert.deepEqual(casts(), [1000, 1000]);
+  around.now += 100;
+  act(Act_Kind.CAST);
+  assert.deepEqual(casts(), [1100, 1100]);
+  around.now += 100;
+  act(Act_Kind.STRIKE);
+  assert.deepEqual(casts(), [undefined, 0], 'it knows spells');
 });
