@@ -60,6 +60,11 @@ export class Poses {
     return () => this.#sitters.delete(sitter);
   }
 
+  /** Everybody is drawn again with the next figures: the pictures of those before are gone. */
+  renew(): void {
+    for (const sitter of this.#sitters) for (const key of ['dressed', 'version', 'drawn', 'broken', 'painted', 'check'] as const) delete sitter[key];
+  }
+
   /**
    * Draws one of those who wait for it, by way of the canvas of the renderer, which shows something else next. Without one the picture is read back,
    * since WebGPU leaves a canvas empty that is not in the page. The renderer can do nothing else until the promise for that is settled.

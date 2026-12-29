@@ -9,6 +9,8 @@ import { ART, type Library } from './assets/library.ts';
 import { BOW_MS, partsOf, type Gear } from './assets/looks.ts';
 import { Controls, NEAR, type Moving, type Pointed, type Target } from './controls.ts';
 import { fingers } from './fingers.ts';
+import { Lasting } from './lasting.ts';
+import { isLoss } from './losses.ts';
 import type { WorldView } from './play/play.ts';
 import type { Worn } from './play/worn.ts';
 import { Poses } from './posing.ts';
@@ -64,6 +66,8 @@ export interface GameEvents {
   /** Takes the wheel and two fingers over: one step larger, 1, or smaller, -1. */
   resize?(step: 1 | -1): void;
   failed(reason: string): void;
+  /** The graphics device was lost, and the world is dark until everything is drawn with another; or it shows again. */
+  renewing?(isDark: boolean): void;
   /** Another frame begins; tells how the one before went. */
   framed?(frame: Frame): void;
   /** Lightning has struck, also while no flash shows. */
@@ -122,6 +126,8 @@ export class Game implements WorldView {
   #worn: readonly Worn[] | undefined;
   #gear: Gear | undefined;
   readonly #poses = new Poses();
+  /** Whether the figures that were there last are for windows too. */
+  #wears = false;
   /** Where the pointer is on the page, while it is on the world. */
   #pointer: readonly [number, number] | undefined;
   /** Something was drawn, so there is something to point at. */
@@ -137,6 +143,12 @@ export class Game implements WorldView {
   /** Milliseconds that the page worked for the world since the last frame began. */
   #worked = 0;
   readonly #abort = new AbortController();
+  /** Ends with the renderer. */
+  #ends: AbortController | undefined;
+  /** How it is drawn, or was until the device was lost. */
+  #backend: Backend | undefined;
+  /** The next frame. */
+  #next = 0;
 
   constructor(source: WorldSource, moving: Moving, options: GameOptions, events: GameEvents) {
     this.#source = source;
@@ -191,8 +203,9 @@ export class Game implements WorldView {
   get pending(): number { return (this.#art?.pending ?? 0) + (this.#materials?.pending ?? 0) + (this.#soils?.pending ?? 0) + (this.#scene?.pending ?? 0); }
   get running(): boolean { return this.#running; }
 
+  /** Also while everything is drawn anew after a loss: windows that open meanwhile get their pictures later. */
   get pose(): WorldView['pose'] {
-    return this.#figures?.wears ? (...asked) => this.#poses.add(...asked) : undefined;
+    return this.#wears ? (...asked) => this.#poses.add(...asked) : undefined;
   }
 
   get knows(): WorldView['knows'] { return this.#figures?.wears ? ({ animation, gear }) => this.#figures?.body(animation, gear?.chosen) !== undefined : undefined; }
@@ -209,14 +222,76 @@ export class Game implements WorldView {
     canvas.id = 'world';
     canvas.setAttribute('role', 'img');
     canvas.setAttribute('aria-label', this.#options.label ?? 'The game world. Walk with the arrow keys or W, A, S and D.');
+    canvas.style.opacity = this.#opacity;
     this.#surface.replaceChildren(canvas);
     return (this.canvas = canvas);
   }
 
-  /** Starts drawing with the server's art. */
+  /** Starts drawing with the server's art, once more if the device is lost meanwhile. */
   async start(loading: Promise<Library>): Promise<void> {
+    this.#loading = loading;
+    await this.#lasting.start();
+  }
+
+  #loading: Promise<Library> | undefined;
+  readonly #lasting = new Lasting((({ game }) => ({
+    get running() { return game.#running; },
+    get hasDevice() { return game.#renderer !== undefined; },
+    build: () => game.#build(game.#loading!),
+    clear: (error: unknown) => game.#darken(error),
+    broke: () => game.#broke(game.#backend),
+    wait: (milliseconds: number) => game.#wait(milliseconds),
+  }))({ game: this }));
+
+  /** That way to draw failed. */
+  #broke(backend: Backend | undefined): void {
+    if (backend) renderers.broke(backend);
+    slow.giveUp();
+  }
+
+  /** Forgets everything that was made with a lost device. */
+  #darken(error: unknown): void {
+    console.warn('there is no graphics device, so everything is drawn anew:', error);
+    this.#clear();
+    this.overlay.clear();
+    this.overlay.element.style.visibility = 'hidden';
+    this.#veil.dark = 1;
+    this.#shade();
+  }
+
+  async #wait(milliseconds: number): Promise<void> {
+    const { signal } = this.#abort;
+    /** Settles with an event, or when the game is left. */
+    const until = (begin: (done: () => void) => void) => new Promise<void>((done) => {
+      if (signal.aborted) return done();
+      signal.addEventListener('abort', () => done(), { once: true });
+      begin(done);
+    });
+    await until((done) => { setTimeout(done, milliseconds); });
+    while (document.hidden && this.#running) await until((done) => document.addEventListener('visibilitychange', done, { signal, once: true }));
+  }
+
+  /** Draws on with another device. */
+  async #renew(): Promise<void> {
+    this.#events.renewing?.(true);
+    try {
+      await this.#lasting.renew();
+      if (this.#running) this.#events.renewing?.(false);
+    } catch (error) {
+      if (this.#running) this.#fail(error);
+    }
+  }
+
+  #fail(error: unknown): void {
+    this.stop();
+    this.#events.failed(error instanceof Error ? error.message : 'drawing failed');
+    console.error(error);
+  }
+
+  async #build(loading: Promise<Library>): Promise<void> {
     // Nobody waits any longer for a world that was left, so that its renderer goes too.
-    const ready = this.#source.ready && Promise.race([this.#source.ready, new Promise<void>((done) => this.#abort.signal.addEventListener('abort', () => done()))]);
+    const { signal } = this.#abort;
+    const ready = this.#source.ready && Promise.race([this.#source.ready, new Promise<void>((done) => { signal.aborted ? done() : signal.addEventListener('abort', () => done(), { once: true }); })]);
     this.#smoothed = this.smooth;
     const creating = renderers.create(() => this.#fresh(), this.#options.backend, this.smooth);
     const [renderer, { client, faces, animations, index, colors, figures, kinds, land }] = await Promise.all([creating, loading, ready]).catch((error: unknown) => {
@@ -225,7 +300,9 @@ export class Game implements WorldView {
     });
     if (!this.#running) return renderer.destroy();
     this.#renderer = renderer;
-    this.#world = renderer.world({
+    this.#backend = renderer.backend;
+    const ends = this.#ends = new AbortController();
+    const world = this.#world = renderer.world({
       projection: { kind: 'isometric', tileWidth: TILE_WIDTH, tileHeight: TILE_HEIGHT },
       clearColor: [0, 0, 0, 1], stretch: STRETCH, cutAtFloors: true,
     });
@@ -255,7 +332,7 @@ export class Game implements WorldView {
       decode: (png) => decode(new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' })),
       upload,
       colors,
-      signal: this.#abort.signal,
+      signal: ends.signal,
     }, arrived);
     this.#art = art;
     const materials = this.#materials = new Materials(kinds?.pictures ?? {}, async (file) => {
@@ -273,10 +350,11 @@ export class Game implements WorldView {
         if (!response.ok) throw new Error(`no picture ${name}`);
         return response.blob();
       },
-      decode, upload, remove: (texture) => { renderer.removeTexture(texture); }, set: (number, picture) => this.#world?.setGroundPicture(number, picture),
+      decode, upload, remove: (texture) => { renderer.removeTexture(texture); }, set: (number, picture) => world.setGroundPicture(number, picture),
     });
-    if (this.#soils) this.#soils.fine = this.#zoom > 1;
-    store.relief = (bytes) => this.#soils?.relieve(bytes) ?? 0;
+    const soils = this.#soils;
+    if (soils) soils.fine = this.#zoom > 1;
+    store.relief = (bytes) => soils?.relieve(bytes) ?? 0;
     this.#finds = new Finds(this.#scene, ({ level, x, y, object }) => this.#source.fixed(level, x, y, object));
     this.#scene.time = this.time;
     if (this.#source.magic) this.#scene.stage = new Stage(this.#world, (file) => renderer.effect(file), this.#source.magic);
@@ -304,13 +382,16 @@ export class Game implements WorldView {
     if (this.#figures) this.#figures.opened = true;
     materials.rest();
     this.#soils?.rest();
-    requestAnimationFrame(this.#frame);
+    this.overlay.element.style.visibility = '';
+    this.#next = requestAnimationFrame(this.#frame);
   }
 
   /** The pictures of people, unless the page has none or this device cannot show them. */
   #dressing(renderer: TilewrightRenderer, upload: ConstructorParameters<typeof Figures>[1], files: FigureFiles | undefined): Figures | undefined {
     try {
-      return this.#figures = files && new Figures(renderer, upload, files);
+      this.#figures = files && new Figures(renderer, upload, files);
+      this.#wears = this.#figures?.wears ?? false;
+      return this.#figures;
     } catch (error) {
       console.warn('people keep their old pictures:', error);
       return undefined;
@@ -324,10 +405,26 @@ export class Game implements WorldView {
     this.#running = false;
     this.#abort.abort();
     this.#names.stop();
+    this.#clear();
+  }
+
+  /** Lets go of the renderer and everything made with it. */
+  #clear(): void {
+    cancelAnimationFrame(this.#next);
+    this.#ends?.abort();
     this.#store?.stop();
     this.#renderer?.destroy();
-    this.#renderer = undefined;
     this.#figures?.destroy();
+    this.#poses.renew();
+    this.#renderer = this.#world = this.#scene = this.#finds = this.#skies = this.#store = this.#art = this.#materials = this.#soils = this.#figures = undefined;
+    this.#drawn = this.#artReady = false;
+  }
+
+  get #opacity(): string { return this.#veil.dark === 0 ? '' : `${1 - this.#veil.dark}`; }
+
+  /** Shows the world as dark as it is to be. */
+  #shade(): void {
+    this.canvas.style.opacity = this.#mist.element.style.opacity = this.#names.element.style.opacity = this.#bars.element.style.opacity = this.#signs.element.style.opacity = this.#opacity;
   }
 
   /** Where sun and moon stand now. */
@@ -345,14 +442,14 @@ export class Game implements WorldView {
 
   readonly #frame = (now: number): void => {
     if (!this.#running) return;
-    requestAnimationFrame(this.#frame);
+    this.#next = requestAnimationFrame(this.#frame);
     const since = performance.now();
     const { dark } = this.#veil;
     const { pending } = this;
     this.#veil.frame(now, this.#source.hidden === true, pending);
     this.#events.framed?.({ now, own: this.#worked, away: !this.#drawn || this.#veil.dark > 0 || document.hidden, loading: pending > 0 });
     this.#worked = 0;
-    if (dark !== this.#veil.dark) this.canvas.style.opacity = this.#mist.element.style.opacity = this.#names.element.style.opacity = this.#bars.element.style.opacity = this.#signs.element.style.opacity = this.#veil.dark === 0 ? '' : `${1 - this.#veil.dark}`;
+    if (dark !== this.#veil.dark) this.#shade();
     const all = now - this.#filled > FILL_MS;
     if ((all || this.#source.rest) && this.#veil.fills) {
       const update = this.#source.fill(all);
@@ -438,13 +535,12 @@ export class Game implements WorldView {
       this.overlay.draw(performance.now(), (at) => this.#place(at, center), spot && { ...target, spot });
       this.#events.drawn?.();
     } catch (error) {
-      if (rendering) {
-        renderers.broke(renderer.backend);
-        slow.giveUp();
+      if (isLoss(error)) {
+        if (this.#lasting.lost(error)) return void this.#renew();
+      } else if (rendering) {
+        this.#broke(renderer.backend);
       }
-      this.stop();
-      this.#events.failed(error instanceof Error ? error.message : 'drawing failed');
-      console.error(error);
+      this.#fail(error);
     }
   }
 

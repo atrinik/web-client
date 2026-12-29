@@ -70,6 +70,10 @@ const surroundings: Surroundings = {
       filled: () => (play.map.value = play.world.state),
       zoomed: (zoom) => change({ zoom: zoom as Settings['zoom'] }),
       failed,
+      renewing: (isDark) => {
+        play.loading.value = isDark ? 'Loading the pictures again…' : '';
+        if (!isDark) tell();
+      },
       framed: (frame) => slow.frame(frame),
       struck: (flash) => sounds.thunder(flash),
       drawn: () => { if (game.smooth) jagged.value = !game.renderer!.smoothEdges; },
@@ -79,8 +83,8 @@ const surroundings: Surroundings = {
     game.effects = effects.value;
     game.weather = weather.value;
     const wanted = options().backend;
-    game.start(library).then(() => {
-      play.loading.value = '';
+    /** Says so if it is not drawn as was asked for. */
+    const tell = () => {
       const used = game.renderer?.backend;
       if (!wanted || !used || used === wanted || told === wanted) return;
       told = wanted;
@@ -89,6 +93,10 @@ const surroundings: Surroundings = {
       play.note(text);
       // The welcome of the server soon moves the messages on.
       play.announcement.value = { text, color: 'ffffff' };
+    };
+    game.start(library).then(() => {
+      play.loading.value = '';
+      tell();
     }, (error: unknown) => {
       // The connection tells why it was lost.
       if (play.closed || !game.running) return;
