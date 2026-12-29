@@ -11,8 +11,8 @@ import { join } from 'node:path';
 import { credit } from './credits.mjs';
 import { archiveOf } from './release.mjs';
 
-const VERSION = '1.107.0';
-const SHA256 = '29ebd78c8c1439c2555466852293d9ecb5d32487836175c14fa2be8187833564';
+const VERSION = '1.118.0';
+const SHA256 = 'df6a8e1a63a47f714217b49ed0f33185c00b884b9582f077f18e418ea541a518';
 const out = join(import.meta.dirname, '../public/items');
 
 const directory = mkdtempSync(join(tmpdir(), 'atrinik-items-'));
