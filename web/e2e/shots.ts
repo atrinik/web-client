@@ -187,19 +187,18 @@ try {
   await until(bo, 'the other one sees it', ({ flown }) => flown.includes('arrow'), 10);
   ok('a bow shoots ahead, and both see the arrow fly');
 
-  // One press is one shot, and an early one waits for its turn.
+  // One press is one shot, and an early one does nothing.
   await rested(ada);
   await ada.keyboard.press('r');
   await until(ada, 'the character is busy', ({ items, busy }) => items['arrow']!.count === 38 && busy !== undefined);
   await ada.keyboard.press('1');
   await ada.keyboard.press('1');
-  await slotOf(ada, /quick slot 1, waiting$/).waitFor({ timeout: 5000 });
-  await shot('Ada', 'waiting');
-  await until(ada, 'the one that waited', ({ items }) => items['arrow']!.count === 37);
   await rested(ada);
   await ada.waitForTimeout(700);
-  assert.equal((await state(ada)).items['arrow']!.count, 37, 'three presses, two of them for the same shot');
-  ok('an early press waits for its turn, and only once');
+  assert.equal((await state(ada)).items['arrow']!.count, 38, 'three presses, two of them too early');
+  await ada.keyboard.press('1');
+  await until(ada, 'the next shot', ({ items }) => items['arrow']!.count === 37);
+  ok('an early press does nothing, then or later');
 
   // It goes to the target.
   for (let tries = 0; (await state(ada)).slots[4]!.startsWith('2 scrolls'); tries += 1) {

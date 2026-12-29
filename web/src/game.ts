@@ -7,7 +7,7 @@ import { Store } from './assets/store.ts';
 import { decode, unpack } from './assets/pixels.ts';
 import { ART, type Library } from './assets/library.ts';
 import { BOW_MS, partsOf, type Gear } from './assets/looks.ts';
-import { Controls, type Moving, type Target } from './controls.ts';
+import { Controls, NEAR, type Moving, type Pointed, type Target } from './controls.ts';
 import { fingers } from './fingers.ts';
 import type { WorldView } from './play/play.ts';
 import type { Worn } from './play/worn.ts';
@@ -122,6 +122,8 @@ export class Game implements WorldView {
   #worn: readonly Worn[] | undefined;
   #gear: Gear | undefined;
   readonly #poses = new Poses();
+  /** Where the pointer is on the page, while it is on the world. */
+  #pointer: readonly [number, number] | undefined;
   /** Something was drawn, so there is something to point at. */
   #drawn = false;
   #zoom: number = 2;
@@ -156,6 +158,9 @@ export class Game implements WorldView {
     this.controls = new Controls(surface, moving, (x, y) => this.#target(x, y), this.#abort.signal, options.keys);
     surface.addEventListener('pointermove', (event) => { if (event.pointerType !== 'touch') events.hover(this.#hover(event)); }, { signal: this.#abort.signal });
     surface.addEventListener('pointerleave', () => events.hover(''), { signal: this.#abort.signal });
+    for (const type of ['pointerenter', 'pointermove', 'pointerdown', 'pointerleave'] as const) surface.addEventListener(type, ({ pointerType, clientX, clientY }) => {
+      this.#pointer = type === 'pointerleave' || pointerType === 'touch' ? undefined : [clientX, clientY];
+    }, { signal: this.#abort.signal });
     surface.addEventListener('wheel', (event) => {
       event.preventDefault();
       this.#resize(event.deltaY < 0 ? 1 : -1);
@@ -163,6 +168,10 @@ export class Game implements WorldView {
     fingers(surface, {
       tap: (x, y) => moving.click(this.#target(x, y)),
       steer: (right, down) => this.controls.steer(right, down),
+      someone: (x, y) => {
+        const target = this.#target(x, y);
+        return moving.isSomeone?.(target) ? () => moving.choose?.(target) : undefined;
+      },
       ...(moving.aim && { aim: (right: number, down: number) => moving.aim!(right, down) }),
       resize: (step) => this.#resize(step),
       middle: () => {
@@ -523,6 +532,14 @@ export class Game implements WorldView {
     const { left, top } = this.canvas.getBoundingClientRect();
     const who = this.#signs.at(clientX - left, clientY - top);
     return { ...this.pick(clientX, clientY), ...(who !== undefined && { who }) };
+  }
+
+  pointed(): Pointed | undefined {
+    if (!this.#pointer) return undefined;
+    const [x, y] = this.#pointer;
+    const { left, top, width, height } = this.canvas.getBoundingClientRect();
+    const towards = [x - left - width / 2, y - top - height / 2] as const;
+    return { ...this.#target(x, y), ...(Math.hypot(...towards) >= NEAR && { towards }) };
   }
 
   #hover(event: PointerEvent): string {

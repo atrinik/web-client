@@ -1,4 +1,5 @@
-import type { Moving, Target } from '../controls.ts';
+import type { Moving, Pointed, Target } from '../controls.ts';
+import { towards } from '../fingers.ts';
 import { cellOf, type MapState } from '../world/map.ts';
 import type { Placed } from '../world/scene.ts';
 import { Send } from './protocol/commands.ts';
@@ -17,10 +18,18 @@ export function direction(right: number, down: number): number {
   return DIRECTIONS[(Math.sign(down) + 1) as 0 | 1 | 2][(Math.sign(right) + 1) as 0 | 1 | 2];
 }
 
+/** The same for where the player points, in pixels from the character, or 0. */
+export function pointedTo({ towards: to }: Pointed): number {
+  const eighth = to && towards(...to);
+  return eighth === undefined ? 0 : direction(Math.round(Math.cos(eighth * Math.PI / 4)), Math.round(Math.sin(eighth * Math.PI / 4)));
+}
+
 /** What walking leaves to the rest of the game. */
 export interface Actions {
   /** A creature was clicked. */
   creature(placed: Placed): void;
+  /** The same, only to make it the target. */
+  choose(placed: Placed): void;
   /** The player goes somewhere by their own choice. */
   walk(): void;
 }
@@ -60,6 +69,12 @@ export class Walker implements Moving {
     if (x === player.x && y === player.y) return this.apply();
     this.#session.command(new PacketWriter(Send.MOVE_PATH).u8(at[0]).u8(at[1]));
     if (thing?.object.exit) this.#exit = { x, y, generation: state.generation, level };
+  }
+
+  isSomeone({ placed }: Target): boolean { return placed?.object.target !== undefined; }
+
+  choose({ placed }: Target): void {
+    if (placed?.object.target && this.#session.phase === 'playing') this.#actions.choose(placed);
   }
 
   /** Uses what the player stands on. */

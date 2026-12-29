@@ -283,15 +283,15 @@ test('no more requests wait than the server allows', () => {
   const { own, act, asked, notes, done } = start();
   for (let i = 0; i < 20; i += 1) act('breads', 'Eat');
   // Some are left for a target, sitting down, talking, trading, shots and quick slots.
-  assert.deepEqual([asked.length, notes.length], [8, 12]);
+  assert.deepEqual([asked.length, notes.length], [9, 11]);
   done(1);
   act('breads', 'Eat');
-  assert.equal(asked.length, 9);
-  for (let request = 2; request <= 9; request += 1) done(request);
+  assert.equal(asked.length, 10);
+  for (let request = 2; request <= 10; request += 1) done(request);
   own.lying.value = Array.from({ length: 30 }, (_, at) => lies(100 + at));
   own.takeAll();
-  assert.ok(asked.length - 9 <= 8);
-  assert.deepEqual([notes.length, notes.at(-1)], [13, 'That is a lot at once. Take all again for the rest.']);
+  assert.ok(asked.length - 10 <= 9);
+  assert.deepEqual([notes.length, notes.at(-1)], [12, 'That is a lot at once. Take all again for the rest.']);
 });
 
 test('details are asked for once, and again when the thing has changed', () => {
