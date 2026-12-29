@@ -67,7 +67,7 @@ export function CraftsWindow({ play, library, close }: Around<'crafts'> & { clos
           {craft.what && (
             <>
               <div class="row">
-                <button class="primary" onClick={() => craft.use()}>{craft.waits ? 'Waiting' : craft.verb}</button>
+                <button class="primary" onClick={() => craft.use()}>{craft.verb}</button>
                 {craft.problem && <small role="status">{capital(craft.problem)}</small>}
               </div>
               {has(play, 'slots') && <QuickChoice play={play} what={craft.what} />}
@@ -80,7 +80,7 @@ export function CraftsWindow({ play, library, close }: Around<'crafts'> & { clos
 }
 
 export function QuickBar({ play, library }: Around<'slots'>) {
-  const { slots, shooting } = play;
+  const { slots } = play;
   const row = slots.row.value;
   const turn = (by: number) => (slots.row.value = (row + by + QUICK_ROWS) % QUICK_ROWS);
   return (
@@ -88,11 +88,11 @@ export function QuickBar({ play, library }: Around<'slots'>) {
       {Array.from({ length: QUICK_SLOTS }, (_, at) => {
         const slot = row * QUICK_SLOTS + at;
         const filled = slots.in(slot);
-        const { what, called, waits, problem, verb } = filled ?? {};
+        const { what, called, problem, verb } = filled ?? {};
         return (
-          <button key={at} data-slot={slot} class={`${filled ? look(filled) : 'slot'}${waits ? ' waiting' : ''}${problem ? ' hindered' : ''}`} aria-disabled={!what}
-            title={filled ? `${called} (${at + 1}): ${waits ? `waits until you can act${shooting?.cancel ? '. Press again to take it back' : ''}` : problem || verb}` : `Quick slot ${at + 1}: drag something here, or choose it in a window`}
-            aria-label={filled ? `${called}, quick slot ${slot + 1}${waits ? ', waiting' : problem && `, ${problem}`}` : `Empty quick slot ${slot + 1}`}
+          <button key={at} data-slot={slot} class={`${filled ? look(filled) : 'slot'}${problem ? ' hindered' : ''}`} aria-disabled={!what}
+            title={filled ? `${called} (${at + 1}): ${problem || verb}` : `Quick slot ${at + 1}: drag something here, or choose it in a window`}
+            aria-label={filled ? `${called}, quick slot ${slot + 1}${problem && `, ${problem}`}` : `Empty quick slot ${slot + 1}`}
             onPointerDown={(event) => { if (filled) carry(event, slots, what, slot); }} onClick={() => slots.press(slot)}>
             {filled && <Icon library={library} face={filled.face} size={36} />}
             {filled?.isAction && <Cooling play={play} />}

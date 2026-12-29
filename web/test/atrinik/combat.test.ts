@@ -25,7 +25,7 @@ function start(...beings: Being[]) {
   });
   const steering: Steering = new Steering({
     get spot() { return around.spot; }, settled: true, walkable: { walker, ground, groundNow: ground, speed: RULE.speed, climb: RULE.maxClimb, takesAlong: () => false, exits: 0 },
-    goal: ({ id }) => combat.goal(id), meant: () => undefined, changed: () => {}, use: () => {}, isLocked: () => false, stopped: () => {},
+    goal: ({ id }) => combat.goal(id), meant: () => undefined, someone: ({ who }) => who, choose: (who) => combat.choose(who), changed: () => {}, use: () => {}, isLocked: () => false, stopped: () => {},
   });
   const put = (being: Being) => {
     people.set(being.id, being);
@@ -184,4 +184,25 @@ test('sitting down ends the attack at once, also one that waits to be sent', () 
   agree();
   combat.attack(6);
   assert.deepEqual(asked.at(-1), [6, true]);
+});
+
+test('somebody can be chosen without a step or a fight, and a fight goes on against them', () => {
+  const { combat, steering, asked, around } = start(rat(7, 6.5, 5.5), rat(8, 2.5, 8.5), rat(9, 2.5, 2.5, { canBeAttacked: false, canTalk: true }));
+  steering.choose({ who: 7 });
+  assert.deepEqual([asked.splice(0), combat.chasing, steering.want(around.spot)], [[[7, false]], false, undefined]);
+  combat.answered(1);
+  combat.targeted({ thing: 7, attacks: false });
+  steering.choose({ who: 7 });
+  steering.choose({});
+  assert.deepEqual(asked, [], 'nothing is new');
+  combat.attack(7);
+  asked.splice(0);
+  combat.answered(1);
+  combat.targeted({ thing: 7, attacks: true });
+  steering.choose({ who: 8 });
+  assert.deepEqual([asked.splice(0), combat.chasing], [[[8, true]], false]);
+  combat.answered(1);
+  combat.targeted({ thing: 8, attacks: true });
+  steering.choose({ who: 9 });
+  assert.deepEqual(asked, [[9, false]], 'but not against a friend');
 });

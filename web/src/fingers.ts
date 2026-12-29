@@ -2,6 +2,8 @@ import { TILE_HEIGHT, TILE_WIDTH } from './world/grid.ts';
 
 /** A finger that stays longer than this is there to walk, not to tap. */
 const TAP_MS = 250;
+/** On somebody it is there to choose them, but only after this. */
+const CHOOSE_MS = 450;
 /** One that goes further than this is, too. */
 const FAR = 12;
 /** So close to the character there is no direction. */
@@ -18,6 +20,8 @@ export interface Touched {
   steer(right: number, down: number): void;
   /** The same in any direction, in pixels, for a game that can. */
   readonly aim?: ((right: number, down: number) => void) | undefined;
+  /** What chooses whoever is there, if anybody is. They may have walked on by the time it is called. */
+  someone?(x: number, y: number): (() => void) | undefined;
   /** One size larger, 1, or smaller, -1. */
   resize(step: 1 | -1): void;
   /** Where the character stands on the page. */
@@ -38,7 +42,7 @@ export function fingers(surface: HTMLElement, touched: Touched, signal: AbortSig
   const down = new Map<number, readonly [number, number]>();
   let first: readonly [number, number] = [0, 0];
   let hold: ReturnType<typeof setTimeout> | undefined;
-  /** `over`: what is left of a pinch does nothing. */
+  /** `over`: what is left of a pinch, or after somebody was chosen, does nothing. */
   let doing: 'nothing' | 'waiting' | 'walking' | 'pinching' | 'over' = 'nothing';
   let eighth: number | undefined;
   let apart = 0;
@@ -80,7 +84,11 @@ export function fingers(surface: HTMLElement, touched: Touched, signal: AbortSig
     if (down.size === 1) {
       first = [clientX, clientY];
       doing = 'waiting';
-      hold = setTimeout(walk, TAP_MS);
+      const choose = touched.someone?.(clientX, clientY);
+      hold = choose ? setTimeout(() => {
+        doing = 'over';
+        choose();
+      }, CHOOSE_MS) : setTimeout(walk, TAP_MS);
       return;
     }
     halt();

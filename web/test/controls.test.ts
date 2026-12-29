@@ -29,3 +29,18 @@ test('keys and fingers push together, and a click tells what lies there', () => 
   send('keydown', { code: 'KeyW' });
   assert.deepEqual(told, [{ tile: [3, 4, 0] }]);
 });
+
+test('the right button only chooses, and the menu of the browser stays away where that is possible', () => {
+  for (const chooses of [true, false]) {
+    const canvas = new EventTarget();
+    const told: unknown[] = [];
+    const over = new AbortController();
+    new Controls(canvas as HTMLElement, { push: () => {}, click: () => told.push('click'), aim: () => told.push('aim'), ...(chooses && { choose: (target) => told.push(target) }) }, (x, y) => ({ tile: [x, y, 0] }), over.signal, canvas);
+    const send = (type: string, more: object) => canvas.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), more));
+    send('pointerdown', { button: 2, pointerType: 'mouse', clientX: 3, clientY: 4 });
+    send('pointerdown', { button: 1, pointerType: 'mouse', clientX: 3, clientY: 4 });
+    assert.equal(send('contextmenu', {}), !chooses);
+    assert.deepEqual(told, chooses ? [{ tile: [3, 4, 0] }] : []);
+    over.abort();
+  }
+});

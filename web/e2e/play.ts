@@ -344,7 +344,18 @@ try {
   await effects.getByRole('button', { name: 'slowness' }).waitFor({ state: 'detached', timeout: 15_000 });
   ok('effects come with their time and go, and a spell starts the cooldown');
 
-  // Two presses in a row: the second waits for the first, and can be taken back. The town allows no harmful magic.
+  // A key that shoots or casts names nobody and nothing that a click there would not.
+  for (const [x, y] of [[300, 200], [640, 150], [900, 260], [420, 420], [760, 330], [700, 500]] as const) {
+    await page.mouse.move(x, y);
+    const [pointed, clicked] = await page.evaluate(([x, y]) => {
+      const { game } = window.atrinik;
+      return [game.pointed()?.placed, game.pick(x, y).placed].map((one) => one && [one.id, one.level, one.x, one.y]);
+    }, [x, y] as const);
+    assert.deepEqual(pointed, clicked);
+  }
+  await page.getByRole('group', { name: 'Quick slots' }).hover();
+  assert.equal(await page.evaluate(() => window.atrinik.game.pointed()), undefined, 'over a window it is nowhere in the world');
+  // Of two presses in a row the second comes too early and does nothing. The town allows no harmful magic.
   await command(page, '/create spell_minor_healing');
   await page.keyboard.press('k');
   const spells = page.getByRole('region', { name: 'Skills and spells' });
@@ -367,18 +378,9 @@ try {
   const twice = await cast();
   await page.waitForTimeout(300); // Sooner would be a double tap.
   await page.keyboard.press('3');
-  await quick.getByRole('button', { name: 'minor healing, quick slot 3, waiting' }).waitFor();
-  await shot('waiting');
-  await page.waitForFunction((since) => (window.atrinik.app.play.value!.cooldown.value?.since ?? 0) > since, twice);
-  await heal.waitFor();
-  const third = await cast();
-  await page.waitForTimeout(300);
-  await page.keyboard.press('3');
-  await quick.getByRole('button', { name: /slot 3, waiting$/ }).waitFor();
-  await page.keyboard.press('Escape');
-  await heal.waitFor();
-  await page.waitForTimeout(1500);
-  assert.equal(await cast(), third, 'what was taken back is not cast');
+  await page.waitForFunction(() => { const { since, seconds } = window.atrinik.app.play.value!.cooldown.value!; return performance.now() > since + seconds * 1000 + 500; });
+  assert.equal(await cast(), twice, 'neither at once nor later');
+  assert.equal(await log.getByText('still recovering').count(), 0, 'and no word of it');
   // Another row and back, and into another slot.
   await page.keyboard.press('Shift+Digit2');
   await quick.getByRole('button', { name: 'Empty quick slot 9' }).waitFor();
@@ -394,8 +396,8 @@ try {
   await page.mouse.move(x5, y5, { steps: 4 });
   await page.mouse.up();
   await page.waitForTimeout(500);
-  assert.equal(await cast(), third, 'putting it back does not cast');
-  ok('a spell is dragged into a quick slot, and an early press waits or is taken back');
+  assert.equal(await cast(), twice, 'putting it back does not cast');
+  ok('a spell is dragged into a quick slot, and an early press does nothing');
 
   // A bank and a farmer's stall as they are in the game, not made for the test.
   const talk = async (whom: string) => {
@@ -471,9 +473,14 @@ try {
     await command(page, `/create ${kind}`);
     await command(page, `/tpto /shattered_islands/${open} ${x} ${y + 5}`);
     await page.waitForTimeout(500);
-    for (let shots = 6; shots > 0 && !(await pierced.isVisible()); shots--) {
-      await page.keyboard.press('x');
-      await page.waitForTimeout(350);
+    for (let shots = 10; shots > 0 && !(await pierced.isVisible()); shots--) {
+      // A right-click only chooses it, and the key shoots at whoever is under the pointer.
+      const at = await point(page, 'creature').catch(() => undefined);
+      if (!at) break;
+      await page.mouse.click(at.x, at.y, { button: 'right' });
+      // It may have walked on in the meantime.
+      if (!(await target.waitFor({ timeout: 1000 }).then(() => true, () => false))) continue;
+      assert.ok(await page.getByRole('button', { name: 'Peaceful' }).isVisible(), 'a right-click starts no fight');
       await page.keyboard.press('r');
       await page.waitForTimeout(900);
     }
