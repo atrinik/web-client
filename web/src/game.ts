@@ -2,11 +2,12 @@ import type { TilewrightRenderer, World } from '@seraphinastudios/tilewright-ren
 import { Art, type Pixels } from './assets/art.ts';
 import { Figures, type FigureFiles } from './assets/figures.ts';
 import { Materials } from './assets/materials.ts';
+import { Soils } from './assets/soils.ts';
 import { Store } from './assets/store.ts';
-import { decode } from './assets/pixels.ts';
+import { decode, unpack } from './assets/pixels.ts';
 import { ART, type Library } from './assets/library.ts';
 import { BOW_MS, partsOf, type Gear } from './assets/looks.ts';
-import { Controls, type Moving, type Target } from './controls.ts';
+import { Controls, NEAR, type Moving, type Pointed, type Target } from './controls.ts';
 import { fingers } from './fingers.ts';
 import { isBroken, isLoss, Losses } from './losses.ts';
 import type { WorldView } from './play/play.ts';
@@ -120,11 +121,14 @@ export class Game implements WorldView {
   #art: Art | undefined;
   #figures: Figures | undefined;
   #materials: Materials | undefined;
+  #soils: Soils | undefined;
   /** What worn things show, by the number of their picture. */
   #partsOf: ((worn: Worn) => Gear['parts']) | undefined;
   #worn: readonly Worn[] | undefined;
   #gear: Gear | undefined;
   readonly #poses = new Poses();
+  /** Where the pointer is on the page, while it is on the world. */
+  #pointer: readonly [number, number] | undefined;
   /** Something was drawn, so there is something to point at. */
   #drawn = false;
   #zoom: number = 2;
@@ -138,6 +142,8 @@ export class Game implements WorldView {
   /** Milliseconds that the page worked for the world since the last frame began. */
   #worked = 0;
   readonly #abort = new AbortController();
+  /** Ends with the renderer. */
+  #ends: AbortController | undefined;
   readonly #losses = new Losses();
   /** How it is drawn, or was until the device was lost. */
   #backend: Backend | undefined;
@@ -164,6 +170,9 @@ export class Game implements WorldView {
     this.controls = new Controls(surface, moving, (x, y) => this.#target(x, y), this.#abort.signal, options.keys);
     surface.addEventListener('pointermove', (event) => { if (event.pointerType !== 'touch') events.hover(this.#hover(event)); }, { signal: this.#abort.signal });
     surface.addEventListener('pointerleave', () => events.hover(''), { signal: this.#abort.signal });
+    for (const type of ['pointerenter', 'pointermove', 'pointerdown', 'pointerleave'] as const) surface.addEventListener(type, ({ pointerType, clientX, clientY }) => {
+      this.#pointer = type === 'pointerleave' || pointerType === 'touch' ? undefined : [clientX, clientY];
+    }, { signal: this.#abort.signal });
     surface.addEventListener('wheel', (event) => {
       event.preventDefault();
       this.#resize(event.deltaY < 0 ? 1 : -1);
@@ -171,6 +180,10 @@ export class Game implements WorldView {
     fingers(surface, {
       tap: (x, y) => moving.click(this.#target(x, y)),
       steer: (right, down) => this.controls.steer(right, down),
+      someone: (x, y) => {
+        const target = this.#target(x, y);
+        return moving.isSomeone?.(target) ? () => moving.choose?.(target) : undefined;
+      },
       ...(moving.aim && { aim: (right: number, down: number) => moving.aim!(right, down) }),
       resize: (step) => this.#resize(step),
       middle: () => {
@@ -187,7 +200,7 @@ export class Game implements WorldView {
   get zoom(): number { return this.#zoom; }
   set zoom(zoom: number) { this.#zoom = zoom; }
   /** How many pictures are on their way. */
-  get pending(): number { return (this.#art?.pending ?? 0) + (this.#materials?.pending ?? 0) + (this.#scene?.pending ?? 0); }
+  get pending(): number { return (this.#art?.pending ?? 0) + (this.#materials?.pending ?? 0) + (this.#soils?.pending ?? 0) + (this.#scene?.pending ?? 0); }
   get running(): boolean { return this.#running; }
 
   get pose(): WorldView['pose'] {
@@ -282,14 +295,15 @@ export class Game implements WorldView {
     const ready = this.#source.ready && Promise.race([this.#source.ready, new Promise<void>((done) => this.#abort.signal.addEventListener('abort', () => done()))]);
     this.#smoothed = this.smooth;
     const creating = renderers.create(() => this.#fresh(), this.#options.backend, this.smooth);
-    const [renderer, { client, faces, animations, index, colors, figures, kinds }] = await Promise.all([creating, loading, ready]).catch((error: unknown) => {
+    const [renderer, { client, faces, animations, index, colors, figures, kinds, land }] = await Promise.all([creating, loading, ready]).catch((error: unknown) => {
       void creating.then((unused) => unused.destroy(), () => {});
       throw error;
     });
     if (!this.#running) return renderer.destroy();
     this.#renderer = renderer;
     this.#backend = renderer.backend;
-    this.#world = renderer.world({
+    const ends = this.#ends = new AbortController();
+    const world = this.#world = renderer.world({
       projection: { kind: 'isometric', tileWidth: TILE_WIDTH, tileHeight: TILE_HEIGHT },
       clearColor: [0, 0, 0, 1], stretch: STRETCH, cutAtFloors: true,
     });
@@ -307,7 +321,7 @@ export class Game implements WorldView {
       return response.blob();
     };
     const art: Art = new Art(faces, index, {
-      atlas: async (file) => decode(await atlas(file)),
+      atlas: async (file) => unpack(await atlas(file)),
       // The browser has kept the file.
       cut: async (file, ...place) => decode(await atlas(file), place),
       face: (number) => client.face(number),
@@ -319,6 +333,7 @@ export class Game implements WorldView {
       decode: (png) => decode(new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' })),
       upload,
       colors,
+      signal: ends.signal,
     }, arrived);
     this.#art = art;
     const materials = this.#materials = new Materials(kinds?.pictures ?? {}, async (file) => {
@@ -330,6 +345,17 @@ export class Game implements WorldView {
     const mason = new Mason(upload, kinds, materials, store.grey);
     if (figures?.looks) this.#partsOf = ({ slot, face }) => partsOf(figures.looks!, slot, faces[face]?.name ?? '');
     this.#scene = new Scene(this.#world, art, animations, this.#source.cover, mason, this.#dressing(renderer, (id, pixels) => store.clear(id, pixels), figures));
+    if (land) this.#scene.soils = this.#soils = new Soils(land, {
+      file: async (name) => {
+        const response = await fetch(name);
+        if (!response.ok) throw new Error(`no picture ${name}`);
+        return response.blob();
+      },
+      decode, upload, remove: (texture) => { renderer.removeTexture(texture); }, set: (number, picture) => world.setGroundPicture(number, picture),
+    });
+    const soils = this.#soils;
+    if (soils) soils.fine = this.#zoom > 1;
+    store.relief = (bytes) => soils?.relieve(bytes) ?? 0;
     this.#finds = new Finds(this.#scene, ({ level, x, y, object }) => this.#source.fixed(level, x, y, object));
     this.#scene.time = this.time;
     if (this.#source.magic) this.#scene.stage = new Stage(this.#world, (file) => renderer.effect(file), this.#source.magic);
@@ -346,14 +372,17 @@ export class Game implements WorldView {
       // They come into the world with the first frame.
       this.#scene.expect(this.#source.others?.(performance.now()) ?? [], this.#zoom);
       this.#dress(performance.now());
+      this.#scene.screen = [this.canvas.clientWidth * devicePixelRatio / this.#zoom, this.canvas.clientHeight * devicePixelRatio / this.#zoom];
+      this.#scene.prepare(PICTURES_LOOK_MS);
       // Without a map nobody knows yet who is there.
-      if ((this.state || !this.#figures) && !this.#scene.dressing && (this.#source.ready ? this.pending : this.#scene.pending) === 0) break;
+      if ((this.state || !this.#figures) && !this.#scene.dressing && (this.#source.ready ? this.pending : this.#scene.pending + (this.#soils?.pending ?? 0)) === 0) break;
       await new Promise((done) => setTimeout(done, PICTURES_LOOK_MS));
     }
     if (!this.#running) return;
     // Whoever is still without a picture has the old one soon.
     if (this.#figures) this.#figures.opened = true;
     materials.rest();
+    this.#soils?.rest();
     this.overlay.element.style.visibility = '';
     this.#next = requestAnimationFrame(this.#frame);
   }
@@ -381,11 +410,12 @@ export class Game implements WorldView {
   /** Lets go of the renderer and everything made with it. */
   #clear(): void {
     cancelAnimationFrame(this.#next);
+    this.#ends?.abort();
     this.#store?.stop();
     this.#renderer?.destroy();
     this.#figures?.destroy();
     this.#poses.renew();
-    this.#renderer = this.#world = this.#scene = this.#finds = this.#skies = this.#store = this.#art = this.#materials = this.#figures = undefined;
+    this.#renderer = this.#world = this.#scene = this.#finds = this.#skies = this.#store = this.#art = this.#materials = this.#soils = this.#figures = undefined;
     this.#drawn = this.#artReady = false;
   }
 
@@ -459,9 +489,10 @@ export class Game implements WorldView {
       rendering = false;
       const { version } = this.#materials!;
       this.#materials!.fine = this.#zoom > 1;
+      if (this.#soils) this.#soils.fine = this.#zoom > 1;
       if (this.#artReady || this.#materials!.version !== version) {
         this.#artReady = false;
-        scene.refresh(performance.now());
+        scene.refresh(performance.now(), this.#drawn && this.#veil.dark < 1);
       }
       const own = this.#source.own?.(now, this.#veil.dark === 1);
       // After the step that this may bring, which a new sky waits for.
@@ -485,6 +516,7 @@ export class Game implements WorldView {
       renderer.submitWorld(world, { clockMillis: Math.floor(now) });
       renderer.render();
       rendering = false;
+      scene.drawn();
       this.#drawn = true;
       this.#center = center;
       if (now - this.#looked > LOOK_MS && this.#finds!.look(this.#screen(renderer, scene))) this.#looked = now;
@@ -596,6 +628,14 @@ export class Game implements WorldView {
     const { left, top } = this.canvas.getBoundingClientRect();
     const who = this.#signs.at(clientX - left, clientY - top);
     return { ...this.pick(clientX, clientY), ...(who !== undefined && { who }) };
+  }
+
+  pointed(): Pointed | undefined {
+    if (!this.#pointer) return undefined;
+    const [x, y] = this.#pointer;
+    const { left, top, width, height } = this.canvas.getBoundingClientRect();
+    const towards = [x - left - width / 2, y - top - height / 2] as const;
+    return { ...this.#target(x, y), ...(Math.hypot(...towards) >= NEAR && { towards }) };
   }
 
   #hover(event: PointerEvent): string {

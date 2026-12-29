@@ -8,6 +8,12 @@ const KEYS: Readonly<Record<string, readonly [number, number]>> = {
 /** What was clicked: a thing, the ground behind it, or both. `who` is whose sign it was, by the number that the game has for them. */
 export interface Target { readonly who?: number; readonly placed?: Placed; readonly tile?: readonly [number, number, number] }
 
+/** What a key means that is pressed while the pointer is there. */
+export interface Pointed extends Target {
+  /** Where that is on the screen, right and down in pixels from the character; missing right beside them. */
+  readonly towards?: readonly [number, number];
+}
+
 /** What walks for the player, in the way of their server. */
 export interface Moving {
   /** The player pushes to there on the screen, right and down, until the next push; twice 0 stops. The same again is nothing new. */
@@ -16,6 +22,10 @@ export interface Moving {
   click(target: Target): void;
   /** Walks to where this points on the screen, in pixels from the character, until it says otherwise; twice 0 stops. Without it only eight directions count. */
   aim?(right: number, down: number): void;
+  /** Makes whoever is there the target, without walking or a fight. */
+  choose?(target: Target): void;
+  /** Whether there is somebody to choose. */
+  isSomeone?(target: Target): boolean;
   /** The page is in the background, so nothing goes on. */
   rest?(): void;
 }
@@ -23,7 +33,7 @@ export interface Moving {
 /** A button of the mouse held for longer than this is there to walk, not to click. */
 const HOLD_MS = 250;
 /** So close to the character there is no direction. */
-const NEAR = 22;
+export const NEAR = 22;
 
 /** Whether keys typed here mean text and not the game. */
 export const takesKeys = (element: EventTarget | null): boolean =>
@@ -70,10 +80,14 @@ export class Controls {
     }, { signal });
     canvas.addEventListener('pointerdown', (event) => {
       // Fingers do more than that; see `fingers.ts`.
-      if (event.button !== 0 || event.pointerType === 'touch') return;
+      if (event.pointerType === 'touch') return;
+      if (event.button === 2) moving.choose?.(pick(event.clientX, event.clientY));
+      if (event.button !== 0) return;
       moving.click(pick(event.clientX, event.clientY));
       if (moving.aim) this.#hold(canvas, event, signal);
     }, { signal });
+    // The browser's menu would open over whoever was chosen.
+    if (moving.choose) canvas.addEventListener('contextmenu', (event) => event.preventDefault(), { signal });
   }
 
   /** Walks towards the pointer for as long as the button is held. */

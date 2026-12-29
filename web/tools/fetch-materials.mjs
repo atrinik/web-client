@@ -1,6 +1,6 @@
-// Gets the pictures of stone, wood and roofs, and the table that says what the
-// pictures of walls and roofs show, from a pinned content release. It also puts
-// their credits beside those of the other art.
+// Gets the pictures of stone, wood, roofs, ground and what grows on it, and the
+// tables that say what the old pictures of walls, roofs and floors show, from a
+// pinned content release. It also puts their credits beside those of the other art.
 //
 //   npm run fetch-materials [-- path/to/the/release.tar.gz]
 import { execFileSync } from 'node:child_process';
@@ -9,14 +9,15 @@ import { cpSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writ
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Kinds } from '../src/world/kinds.ts';
+import { LAND, Land } from '../src/world/land.ts';
 import { credit } from './credits.mjs';
 import { archiveOf } from './release.mjs';
 
-const VERSION = '1.65.0';
-const SHA256 = 'a41deb27ed751440fa62066380226815ef0baa1b34218fe41511140cb9de3986';
+const VERSION = '1.108.0';
+const SHA256 = '57e6042c0754be292e99f9b87947e5285011950e592109b2b15cb257f405d703';
 const name = `atrinik-content-${VERSION}-materials`;
 const out = join(import.meta.dirname, '../public/materials');
-/** What the page draws of it. Ground and rock are not yet. */
+/** What the page draws of it, besides the ground. Rock is not yet. */
 const DRAWN = ['wall', 'smooth', 'wood', 'cap', 'roof'];
 /** The width and height of the full pictures: of what lies on a wall or a roof, and of walls. */
 const sizeOf = (kind) => (['cap', 'roof'].includes(kind) ? [192, 224] : [384, 200]);
@@ -37,13 +38,13 @@ try {
   const from = join(directory, 'materials');
   cpSync(join(from, 'kinds.json'), join(out, 'kinds.json'));
   const table = JSON.parse(readFileSync(join(from, 'kinds.json'), 'utf8'));
-  // A material that another one has mixed in is not drawn yet either.
+  // A material that another one has mixed in is not drawn yet, and one that is `planned` has its files before it is to be seen.
   const worn = new Set(Object.values(table.materials).map((material) => material.worn));
   const materials = {};
   let bytes = 0;
   for (const file of readdirSync(from).filter((each) => each.endsWith('.json')).sort()) {
     const { name: material, kind, files } = JSON.parse(readFileSync(join(from, file), 'utf8'));
-    if (!DRAWN.includes(kind) || worn.has(material) || !table.materials[material]) continue;
+    if (!DRAWN.includes(kind) || worn.has(material) || !table.materials[material] || table.materials[material].planned) continue;
     // The full picture and the half one, under names that change with them.
     materials[material] = [1, 0.5].map((scale) => {
       const [picture, about] = Object.entries(files).find(([, { use, scale: own }]) => use === 'color' && own === scale) ?? [];
@@ -59,10 +60,40 @@ try {
   const missing = made.filter((each) => !Object.hasOwn(materials, each));
   if (missing.length > 0) throw new Error(`no pictures of ${missing.join(', ')}`);
   writeFileSync(join(out, 'index.json'), JSON.stringify({ schema: 'atrinik-web-materials-v1', release: VERSION, materials }));
+  // The ground, with all of its tables in one list.
+  const json = (file) => JSON.parse(readFileSync(join(from, file), 'utf8'));
+  const keep = (file, sha256, size) => {
+    const png = readFileSync(join(from, file));
+    if (sha256 && hashOf(png) !== sha256) throw new Error(`${file} is another picture`);
+    if (size.some((side, at) => png.readUInt32BE(16 + 4 * at) !== side)) throw new Error(`${file} has another size`);
+    const as = `${hashOf(png).slice(0, 16)}.png`;
+    writeFileSync(join(out, as), png);
+    bytes += png.length;
+    return as;
+  };
+  const [{ floors }, { sets, floors: grown }, { kinds: things, sheets }] = ['ground-kinds.json', 'thing-kinds.json', 'things/ground-things.json'].map(json);
+  // Some of the grass has its kind in one table and what grows there in the other.
+  for (const [floor, fields] of Object.entries(grown)) floors[floor] = { ...floors[floor], ...fields };
+  const soils = Object.fromEntries([...new Set(Object.values(floors).map(({ kind }) => kind))].sort().map((soil) => {
+    const { files, map_color: color } = json(`ground/${soil}.json`);
+    return [soil, {
+      files: [1, 0.5].map((scale) => {
+        const [file, { sha256 }] = Object.entries(files).find(([, { use, scale: own }]) => use === 'color' && own === scale);
+        return keep(`ground/${file}`, sha256, [768 * scale, 384 * scale]);
+      }),
+      color: [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)),
+    }];
+  }));
+  const ground = {
+    schema: LAND, release: VERSION, soils, floors, crops: sets, sheet: ['full', 'half'].map((size) => keep(`things/${sheets[size].color}`, undefined, sheets[size].size)),
+    things: Object.fromEntries(Object.entries(things).map(([thing, { lies, variants }]) => [thing, { lies, variants: variants.map(({ full, half }) => [full, half]) }])),
+  };
+  new Land(ground);
+  writeFileSync(join(out, 'ground.json'), JSON.stringify(ground));
   const read = (file) => readFileSync(join(from, file), 'utf8').trim();
   credit(join(import.meta.dirname, '../public/art/credits.txt'), 'Materials of walls and roofs',
-    `Credits and licences, from content release ${VERSION}\nhttps://github.com/atrinik/content\n\n==== COPYING ====\n\n${read('COPYING')}\n\n==== credits.md ====\n\n${read('credits.md')}`);
-  console.log(`${Object.keys(materials).length} materials, ${(bytes / 1024 / 1024).toFixed(2)} MB`);
+    `Credits and licences, from content release ${VERSION}\nhttps://github.com/atrinik/content\n\n==== COPYING ====\n\n${read('COPYING')}\n\n==== credits.md ====\n\n${read('credits.md')}\n\n==== ground/credits.md ====\n\n${read('ground/credits.md')}\n\n==== things/credits.md ====\n\n${read('things/credits.md')}`);
+  console.log(`${Object.keys(materials).length} materials, ${Object.keys(soils).length} kinds of ground, ${(bytes / 1024 / 1024).toFixed(2)} MB`);
 } finally {
   rmSync(directory, { recursive: true });
 }

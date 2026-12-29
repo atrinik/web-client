@@ -1,8 +1,9 @@
 import type { AnimationInput, World, WorldObjectInput } from '@seraphinastudios/tilewright-render';
 import { framesOf, type AnimationEntry } from '../assets/animations.ts';
-import type { Outline, Pieces, Sprite } from '../assets/art.ts';
+import type { Outline, Pieces, Pixels, Sprite } from '../assets/art.ts';
 import type { Figures } from '../assets/figures.ts';
 import type { Gear } from '../assets/looks.ts';
+import type { Soils } from '../assets/soils.ts';
 import { cornerOf, type Part } from '../assets/pieces.ts';
 import { EDGE } from '../assets/outline.ts';
 import { Buildings } from './buildings.ts';
@@ -31,6 +32,7 @@ import { heightOfRoof, isRoof, Roofer, roofOf, type Fall, type Roof } from './ro
 import { Quarry, rockOf, type Rock } from './rocks.ts';
 import { People } from './people.ts';
 import { pivotOf } from './pivot.ts';
+import { Turf } from './turf.ts';
 import { hang, heightOf, isDoor, isPlain, isShut, type Mason, type Piece } from './walls.ts';
 import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Off, type Tile } from './map.ts';
 
@@ -39,7 +41,7 @@ const TICK_MS = 125;
 const LAYER_KINDS = 7;
 /** The occluder bits of a floor and a roof. */
 const COVERS = 6;
-/** So many objects of storeys that come into view are drawn in a frame: more would not fit into one at the smallest zoom. */
+/** So many objects of storeys that come into view are drawn in a frame, and so many whose pictures have come: more would not fit into one at the smallest zoom. */
 const STOREYS = 80;
 /** They wait for a frame without new land or light, but no longer than this: with few frames there may be none. */
 const STOREYS_MS = 100;
@@ -87,11 +89,18 @@ const STEP = 4;
 export interface Sprites {
   get(face: number): Sprite | undefined;
   loading(face: number): boolean;
+  /** How many faces are on their way. Others that are loading have no room for now. */
+  readonly pending?: number;
   outline(face: number): Outline | undefined;
   name(face: number): string;
   /** A picture cut into one for each part of its tiles. */
   pieces(face: number, tiles: readonly [number, number], pivot: readonly [number, number], parts: readonly Part[]): Pieces | 'loading' | undefined;
+  /** The picture of a floor of one tile without gaps. */
+  whole?(face: number): Pixels | undefined;
 }
+
+/** The black floor where nobody can go. On the new ground there is nothing instead. */
+const BLOCKED = 'blocked.111';
 
 /** What a drawn object is, for clicking on it. */
 export interface Placed {
@@ -243,6 +252,10 @@ export class Scene implements Drawn {
   #figured = -Infinity;
   /** Tiles with art still on its way. */
   readonly #waiting = new Map<number, Set<number>>();
+  /** Those of them that are drawn anew in the next frames, as their art has arrived. */
+  readonly #due = new Map<number, Set<number>>();
+  /** Whether more has arrived since these were chosen. The others have their turn after them, so all of them do. */
+  #hasMore = false;
   /** What each tile was drawn on. */
   readonly #ground = new Map<number, Map<number, string>>();
   readonly #levels = new Set<number>();
@@ -375,7 +388,7 @@ export class Scene implements Drawn {
   get dressing(): boolean { return this.#people?.dressing ?? false; }
 
   /** How many pictures of people are on their way. */
-  get pending(): number { return this.#people?.pending ?? 0; }
+  get pending(): number { return (this.#people?.pending ?? 0) + this.#due.size + Number(this.#hasMore); }
 
   /** The names and the health of the figures and of the player, above their heads. */
   *labels(): Generator<Label> {
@@ -492,6 +505,24 @@ export class Scene implements Drawn {
   }
 
   set stage(stage: Stage) { this.#stage = stage; }
+  /** The new ground and what grows on it. Without it, floors are pictures. */
+  #turf: Turf | undefined;
+  set soils(soils: Soils) {
+    const scene = this;
+    this.#turf = new Turf(this.#world, soils, {
+      get state() { return scene.#state; }, get screen() { return scene.screen; },
+      next: () => this.#next++, name: (face) => this.#art.name(face), whole: (face) => this.#art.whole?.(face), shows: (level) => this.shows(level),
+      get up() { return scene.#state ? scene.#height(scene.#state.player.level, scene.#state.player.x, scene.#state.player.y) + scene.#state.player.level * STOREY : 0; },
+      isEmpty: (object) => this.#isEmpty(object), floor: (level, surface, key) => this.#floor(level, surface, key),
+    });
+  }
+  /** Makes what the new ground needs for the first picture, before anybody sees one. */
+  prepare(limit: number): void {
+    this.#turf?.frame(limit);
+    this.#turf?.drawn();
+  }
+  /** The world shows as it is now. */
+  drawn(): void { this.#turf?.drawn(); }
   /** What shows the weather, if the source has any. */
   set weather(weather: Weather) { this.#weather = weather; }
 
@@ -689,7 +720,7 @@ export class Scene implements Drawn {
     // A tab in the background draws no frames, but what went meanwhile is gone.
     this.#fades.frame(now, this.#isBehind);
     const ownBefore = this.#own?.object;
-    this.#draw(dirty, now, false, before === undefined || update.reset, this.#covers(update, before));
+    this.#draw(dirty, now, before === undefined || update.reset, this.#covers(update, before));
     for (const [key, { id, figure: { level } }] of this.#figures) if (!this.#shown(level)) {
       this.#remove(id);
       this.#placed.delete(id);
@@ -782,15 +813,12 @@ export class Scene implements Drawn {
     for (const { level, x, y, object } of this.#placed.values()) if (object.layer % LAYER_KINDS !== LayerKind.LIVING && this.#art.get(this.#framesOf(object)[0]!)?.fine) this.#wait(level, tileKey(x, y));
   }
 
-  /** Draws what was waiting for art that has arrived. */
-  refresh(now: number): void {
+  /** Draws what was waiting for art that has arrived. Where somebody sees it, that takes some frames. */
+  refresh(now: number, isSeen = false): void {
     if (this.#state === undefined) return;
     this.#fit();
-    if (this.#waiting.size > 0) {
-      const dirty = new Map([...this.#waiting].map(([level, keys]) => [level, new Set([...keys].filter((key) => !this.#coming.get(level)?.has(key)))]));
-      this.#waiting.clear();
-      this.#draw(dirty, now, true);
-    }
+    this.#hasMore ||= this.#waiting.size > 0;
+    if (!isSeen) while (this.pending > (this.#people?.pending ?? 0)) this.#catchUp(now, Infinity);
     const { version, lost } = this.#mason.materials ?? { version: 0, lost: 0 };
     if (version !== this.#look) {
       this.#look = version;
@@ -801,6 +829,53 @@ export class Scene implements Drawn {
       this.#lost = lost;
       this.#light();
     }
+  }
+
+  /** Whether a tile can be drawn with all that is on it. What found no room does not count, and neither whoever is there nor what covers the storey below waits for the rest. */
+  #isWhole(level: number, key: number): boolean {
+    if (level > this.#state!.player.level) return true;
+    const objects = [...this.#state!.levels.get(level)?.get(key)?.objects.values() ?? []];
+    return !this.#art.pending || objects.some(({ layer }) => layer % LAYER_KINDS === LayerKind.LIVING) || !objects.some((object) => this.#framesOf(object).some((face) => this.#art.loading(face)));
+  }
+
+  /** Draws some of the tiles anew whose art has arrived, the highest storey first, as it covers the others, and there the nearest: so many objects, or a few more. Until then they stay as they are. */
+  #catchUp(now: number, left: number): void {
+    if (this.#due.size === 0 && this.#hasMore) {
+      this.#hasMore = false;
+      for (const [level, keys] of this.#waiting) {
+        const due = new Set([...keys].filter((key) => this.#isWhole(level, key)));
+        for (const key of due) keys.delete(key);
+        if (due.size > 0) this.#due.set(level, due);
+        if (keys.size === 0) this.#waiting.delete(level);
+      }
+    }
+    if (this.#due.size === 0) return;
+    const { player, levels } = this.#state!;
+    const far = (key: number) => Math.max(Math.abs(tileX(key) - player.x), Math.abs(tileY(key) - player.y));
+    const dirty = new Map<number, Set<number>>();
+    for (const [level, key] of [...this.#due].flatMap(([level, keys]) => [...keys].map((key) => [level, key] as const)).sort(([above, a], [below, b]) => below - above || far(a) - far(b))) {
+      if (left <= 0) break;
+      if (this.#coming.get(level)?.has(key)) {
+        // It is drawn with its storey, but may be there already.
+        this.#caughtUp(level, key);
+        this.#wait(level, key);
+        continue;
+      }
+      left -= levels.get(level)?.get(key)?.objects.size ?? 0;
+      dirty.set(level, (dirty.get(level) ?? new Set<number>()).add(key));
+    }
+    this.#draw(dirty, now);
+  }
+
+  /** Takes a tile out of those that wait or are due, and tells whether it was one. */
+  #caughtUp(level: number, key: number): boolean {
+    let was = false;
+    for (const each of [this.#waiting, this.#due]) {
+      const keys = each.get(level);
+      if (keys?.delete(key)) was = true;
+      if (keys?.size === 0) each.delete(level);
+    }
+    return was;
   }
 
   /** Where the player is drawn, for a source that says so for each frame, and at which height. */
@@ -948,6 +1023,7 @@ export class Scene implements Drawn {
     const isFull = busy || this.#unlit > 0;
     if (this.#unlit > 0 && ((this.#unlit -= 1) === 0 || isAway)) this.#light();
     this.#arrive(now, isFull);
+    this.#catchUp(now, STOREYS);
     const at = live ? this.#follow(live, now) : own ? this.#at(own, now) : { x: x + dx, y: y + dy, height: this.#height(state.player.level, state.player.x, state.player.y) + state.player.level * STOREY };
     this.#lighting.frame(now, at.x + 0.5, at.y + 0.5);
     // The camera looks at the flat ground, so it climbs with the player.
@@ -966,12 +1042,14 @@ export class Scene implements Drawn {
     }
     if (others) this.#others(others, now);
     this.#fades.frame(now, this.#isBehind);
+    this.#turf?.frame();
     this.#world.setRoundFog(fogAround(center, state.width, state.whole));
     return center;
   }
 
   #clear(): void {
     this.#world.clear();
+    this.#turf?.clear();
     this.#stage?.clear();
     this.#shine.clear();
     this.#weather?.clear();
@@ -984,7 +1062,8 @@ export class Scene implements Drawn {
       if (level !== 0) this.#world.setLevel(level, null);
     }
     for (const [level, surfaces] of this.#surfaces) for (const surface of surfaces) this.#world.setSurface(level, surface, null);
-    for (const map of [this.#surfaces, this.#shadows, this.#tiles, this.#placed, this.#upper, this.#roofed, this.#rocky, this.#hung, this.#actors, this.#figures, this.#waiting, this.#ground, this.#lying, this.#revealed, this.#before, this.#large]) map.clear();
+    for (const map of [this.#surfaces, this.#shadows, this.#tiles, this.#placed, this.#upper, this.#roofed, this.#rocky, this.#hung, this.#actors, this.#figures, this.#waiting, this.#due, this.#ground, this.#lying, this.#revealed, this.#before, this.#large]) map.clear();
+    this.#hasMore = false;
     this.#buildings.clear();
     this.#mason.materials?.forget();
     this.#levels.clear();
@@ -1031,7 +1110,9 @@ export class Scene implements Drawn {
   }
 
   /** Whether an object is a floor with an empty picture. */
-  #isEmpty({ layer, face }: MapObject): boolean { return layer % LAYER_KINDS === LayerKind.FLOOR && /^trans\./.test(this.#art.name(face)); }
+  #isEmpty({ layer, face }: MapObject): boolean {
+    return layer % LAYER_KINDS === LayerKind.FLOOR && (/^trans\./.test(this.#art.name(face)) || (this.#turf !== undefined && this.#art.name(face) === BLOCKED));
+  }
 
   /** Whatever the height of a tile's objects depends on besides themselves. */
   #footing(level: number, key: number): string | undefined {
@@ -1132,8 +1213,8 @@ export class Scene implements Drawn {
     return found;
   }
 
-  /** `covers` are tiles where what covers the storey below came or went. */
-  #draw(changed: ReadonlyMap<number, ReadonlySet<number>>, now: number, again = false, atOnce = false, covers: ReadonlyMap<number, ReadonlySet<number>> = new Map()): void {
+  /** `covers` are tiles where what covers the storey below came or went. All of a tile that waits for art is drawn anew. */
+  #draw(changed: ReadonlyMap<number, ReadonlySet<number>>, now: number, atOnce = false, covers: ReadonlyMap<number, ReadonlySet<number>> = new Map()): void {
     const state = this.#state!;
     const lifted = this.#lifted(changed);
     const dirty = new Map([...changed].map(([level, keys]) => [level, new Set([...keys, ...lifted.get(level)!])]));
@@ -1151,6 +1232,7 @@ export class Scene implements Drawn {
       const drawn = this.#tiles.get(level);
       for (const key of keys) {
         const tile = tiles?.get(key);
+        const again = this.#caughtUp(level, key);
         const ground = this.#footing(level, key);
         const moved = this.#ground.get(level)?.get(key) !== ground;
         // Also a floor whose picture never came.
@@ -1197,6 +1279,7 @@ export class Scene implements Drawn {
       if (this.#actors.get(who) === actor) this.#actors.delete(who);
     }
     this.#join(joins, floors);
+    if (this.#turf) for (const [level, keys] of dirty) this.#turf.mark(level, keys);
     for (const level of dirty.keys()) {
       if (state.levels.has(level)) continue;
       this.#tiles.delete(level);
@@ -1385,7 +1468,7 @@ export class Scene implements Drawn {
   #put(level: number, key: number, tile: Tile, object: MapObject, loose: Loose, lost: Lost[], now: number, atOnce: boolean): void {
     if (object.face === 0) return; // Another part carries the picture.
     // An empty picture that marks a floor nobody sees. What stands below would end at it.
-    if (this.#isEmpty(object)) return;
+    if (this.#isEmpty(object) || this.#turf?.takes(tile, object)) return;
     if (this.#spell(object)) return;
     if (this.#build(level, key, tile, object)) return;
     const frames = object.animated
@@ -1415,6 +1498,7 @@ export class Scene implements Drawn {
     if (known) loose.delete(who!);
     const id = known?.id ?? this.#next++;
     const input = ready && this.#input(level, surface, x, y, z, object, frames, shown, footprint, key, id, box, foot);
+    if (input && input.anchor === 'ground' && this.#art.loading(object.face)) this.#wait(level, key);
     const whole = input && living ? this.#dressed(input, object, who === 'self') : input;
     const pieces = whole && shape && this.#split(whole, object, first, shape);
     if (pieces === 'loading') {
@@ -1622,10 +1706,11 @@ export class Scene implements Drawn {
     };
     const shadow = { height: Math.min(60, Math.max(...shown.map(({ frame }) => frame.height)) * 0.9), radius: 0.22 * Math.max(...size) };
     if (living) this.#shadows.set(id, shadow);
+    const picture = flat ? this.#turf?.picture(object) : undefined;
     const least = Math.min(...shown.map(({ frame }) => Math.min(frame.width, frame.height)));
     return {
       id, level, surface, tile: [x, y], anchor: flat ? 'ground' : 'standing', rank: kind, subLayer: subLayer * 2,
-      ...(shown.length === 1 ? { texture: first.texture, frame: first.frame, pivot: pivot(first) } : {
+      ...(picture !== undefined ? { picture } : shown.length === 1 ? { texture: first.texture, frame: first.frame, pivot: pivot(first) } : {
         animation: {
           frames: shown.map((sprite) => ({ texture: sprite.texture, frame: sprite.frame, pivot: pivot(sprite), millis: Math.max(1, object.animated!.speed) * TICK_MS })),
           ...(!living && { phaseMillis: (key * 7919) % 10_000 }),

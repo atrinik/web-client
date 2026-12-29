@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Kinds, picturesOf, wallKinds } from '../src/world/kinds.ts';
-import { KINDS, TABLE } from './kinds-table.ts';
+import { Materials } from '../src/assets/materials.ts';
+import { Mason, pieceOf, solidOf } from '../src/world/walls.ts';
+import { KINDS, PICTURES, TABLE } from './kinds-table.ts';
 // @ts-expect-error: a plain script of the build
 import { credit } from '../tools/credits.mjs';
 // @ts-expect-error: a plain script of the build
@@ -48,6 +50,19 @@ test('everything else stays a picture', () => {
   for (const name of ['', 'x', '.111', 'wall_stone4', 'wall_stone4.111', 'wall_stone4.d.121', 'wall_stone4.d.1111', 'wall_stone4.d.111x', 'xwall_stone4.d.111', 'wall_stone98.d.111', 'wall_broken.111', 'chimney.101', 'fwall_rock1.d.101', 'constructor.111', '__proto__.111', 'roof_thatch.121']) {
     assert.equal(KINDS.of(name), undefined, name);
   }
+});
+
+test('what is planned stays a picture although its files are there, until the table says otherwise', () => {
+  const files = { ...PICTURES, ice: ['ice.png', 'ice-half.png'] } as const;
+  const isMade = (table: object, given: ConstructorParameters<typeof Kinds>[1]) => {
+    const kinds = new Kinds(table, given);
+    const block = pieceOf(kinds.of('fwall_ice.101')) ?? solidOf(kinds.of('fwall_ice.101'));
+    return new Mason((id) => ({ id }) as never, kinds, new Materials(kinds.pictures, async () => { throw new Error('nobody asks'); }, () => {})).makes(block!.make);
+  };
+  const { planned: _, ...ice } = TABLE.materials.ice;
+  const ready = { ...TABLE, materials: { ...TABLE.materials, ice } };
+  assert.deepEqual([isMade(TABLE, files), isMade(TABLE, () => files), isMade(ready, files)], [false, false, true]);
+  assert.deepEqual(Object.keys(new Kinds(TABLE, files).pictures), Object.keys(PICTURES));
 });
 
 test('a shape or a word that is newer than this client stays a picture, and no field is in the way', () => {

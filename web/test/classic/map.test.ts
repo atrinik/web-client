@@ -44,8 +44,10 @@ const start = (all: Levels = { 0: tile(8, 8) }, options = {}) => {
   const map = new MapDecoder(17, 17);
   return { map, first: map.read(fresh(all, options)) };
 };
+/** The key of a tile by its place in the keyOf view, whose corner is tile (2, 2) of the map. */
+const keyOf = (x: number, y: number) => tileKey(x + 2, y + 2);
 const at = (update: MapUpdate | undefined, x: number, y: number, level = 0): Tile | undefined =>
-  update?.state.levels.get(level)?.get(tileKey(x, y));
+  update?.state.levels.get(level)?.get(keyOf(x, y));
 const faces = (found: Tile | undefined) => Object.fromEntries([...(found?.objects ?? [])].map(([layer, object]) => [layer, object.face]));
 
 test('tile keys go both ways', () => {
@@ -56,11 +58,11 @@ test('reads a new map', () => {
   const { first } = start({ 0: tile(8, 8, { 0: 7, 5: 9 }), 1: tile(3, 4) });
   assert.equal(first!.reset, true);
   assert.deepEqual(first!.state.info, { name: 'Town', music: 'song', weather: '', region: 'Region', regionId: 'r', path: '/town' });
-  assert.deepEqual(first!.state.player, { x: 8, y: 8, level: 0, subLayer: 0 });
+  assert.deepEqual(first!.state.player, { x: 10, y: 10, level: 0, subLayer: 0 });
   assert.deepEqual(first!.state.position, [10, 10]);
   assert.deepEqual(faces(at(first, 8, 8)), { 0: 7, 5: 9 });
   assert.deepEqual(faces(at(first, 3, 4, 1)), { 0: 7 });
-  assert.deepEqual([...first!.changed].map(([level, keys]) => [level, [...keys]]), [[0, [tileKey(8, 8)]], [1, [tileKey(3, 4)]]]);
+  assert.deepEqual([...first!.changed].map(([level, keys]) => [level, [...keys]]), [[0, [keyOf(8, 8)]], [1, [keyOf(3, 4)]]]);
 });
 
 test('knows the level of the open ground by the name of the map', () => {
@@ -91,7 +93,7 @@ test('reads every field of a tile and an object', () => {
     glow: { color: '00ff00', speed: 2 }, roof: true, door: true, exit: true, emitter: { radius: -3, flicker: false, color: [0, 0, 0] },
   });
   assert.deepEqual(found.objects.get(11)?.emitter, { radius: 6, flicker: true, color: [255, 128, 0] });
-  assert.deepEqual(first!.hits, [{ x: 2, y: 3, level: 0, subLayer: 0, kind: 'damage', value: 12 }, { x: 2, y: 3, level: 0, subLayer: 6, kind: 'kill', value: 0 }]);
+  assert.deepEqual(first!.hits, [{ x: 4, y: 5, level: 0, subLayer: 0, kind: 'damage', value: 12 }, { x: 4, y: 5, level: 0, subLayer: 6, kind: 'kill', value: 0 }]);
 });
 
 test('a delta changes only what it names, and never an earlier state', () => {
@@ -106,7 +108,7 @@ test('a delta changes only what it names, and never an earlier state', () => {
 test('walking keeps coordinates and remembers what leaves the view', () => {
   const { map } = start({ 0: tile(0, 8, { 0: 7, 4: 8, 5: 9 }).add(tile(8, 8)) });
   const next = map.read(same(11, 10, { 0: tile(16, 8, { 0: 70 }) }));
-  assert.equal(next!.state.player.x, 9);
+  assert.equal(next!.state.player.x, 11);
   assert.deepEqual(faces(at(next, 17, 8)), { 0: 70 });
   assert.deepEqual(faces(at(next, 0, 8)), { 0: 7, 4: 8 }, 'a creature is not remembered');
   assert.equal(at(next, 0, 8)!.fog, true);
@@ -115,7 +117,7 @@ test('walking keeps coordinates and remembers what leaves the view', () => {
   assert.equal(at(back, 0, 8)!.fog, false);
   const far = map.read(same(80, 10, { 0: bytes() }));
   assert.equal(at(far, 0, 8), undefined);
-  assert.ok(far!.changed.get(0)!.has(tileKey(0, 8)));
+  assert.ok(far!.changed.get(0)!.has(keyOf(0, 8)));
 });
 
 test('a lamp on a wall is remembered with it, one on a creature is not', () => {
@@ -137,11 +139,11 @@ test('a lamp on a wall is remembered with it, one on a creature is not', () => {
 test('a neighbouring map and another level keep the coordinates running', () => {
   const { map } = start({ 0: tile(8, 8), 1: tile(8, 8, { 0: 5 }) });
   const east = map.read(connected(2, [1, 0, 0], 0, 10, { 0: tile(8, 8, { 0: 50 }), 1: bytes() }));
-  assert.deepEqual([east!.reset, east!.state.player.x], [false, 9]);
+  assert.deepEqual([east!.reset, east!.state.player.x], [false, 11]);
   assert.deepEqual(faces(at(east, 9, 8)), { 0: 50 });
   assert.deepEqual(faces(at(east, 8, 8)), { 0: 7 });
   const walked = map.read(same(1, 10, { 0: bytes(), 1: bytes() }));
-  assert.equal(walked!.state.player.x, 10, 'positions count on the new map');
+  assert.equal(walked!.state.player.x, 12, 'positions count on the new map');
   const up = map.read(connected(9, [0, 0, 1], 1, 10, { 0: bytes(), [-1]: bytes() }));
   assert.equal(up!.state.player.level, 1);
   assert.deepEqual(faces(at(up, 8, 8, 1)), { 0: 5 });
@@ -149,6 +151,18 @@ test('a neighbouring map and another level keep the coordinates running', () => 
   const gone = map.read(same(1, 10, { 0: bytes() }));
   assert.deepEqual([...gone!.state.levels.keys()], [1]);
   assert.ok(gone!.changed.has(0));
+});
+
+test('the world counts from the first tile of the map where it begins, wherever somebody logs in', () => {
+  const place = ({ state: { player, position } }: MapUpdate) => [player.x - position[0], player.y - position[1]];
+  for (const at of [[10, 10], [0, 23], [5, 0]]) {
+    const { map, first } = start({ 0: tile(8, 8) }, { at });
+    assert.deepEqual(place(first!), [0, 0], `${at}`);
+    assert.deepEqual(place(map.read(same(at[0]! + 1, at[1]!, { 0: bytes() }))!), [0, 0], 'nor does it shift with a step');
+  }
+  const { map } = start({ 0: tile(8, 8) }, { at: [23, 10] });
+  assert.deepEqual(place(map.read(connected(2, [1, 0, 0], 0, 10, { 0: bytes() }))!), [24, 0], 'the next map goes on');
+  assert.deepEqual(place(map.read(fresh({ 0: tile(8, 8) }, { at: [3, 4] }))!), [0, 0], 'another map begins again');
 });
 
 test('clears', () => {

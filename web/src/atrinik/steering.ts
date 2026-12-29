@@ -1,6 +1,6 @@
 import { LayerKind, SUB_LAYERS } from '../world/map.ts';
 import { STOREY, TILE_HEIGHT, TILE_WIDTH } from '../world/grid.ts';
-import type { Moving, Target } from '../controls.ts';
+import type { Moving, Pointed, Target } from '../controls.ts';
 import { tileOf, towards, UNITS_PER_TILE, type Direction, type Spot, type TileXY } from './walk.ts';
 import type { Placed } from '../world/scene.ts';
 import { Way, type Walkable } from './way.ts';
@@ -42,11 +42,21 @@ export interface Wheel {
   goal(placed: Placed): Goal | undefined;
   /** What the sign above somebody can be clicked for. */
   meant(who: number): Goal | undefined;
+  /** Who is there, if anybody can be the target, and making them that. */
+  someone(target: Target): number | undefined;
+  choose(who: number): void;
   /** Whether a door there will not open. */
   isLocked(at: TileXY): boolean;
   /** The player went to something, but cannot get onto its tile. */
   stopped(at: TileXY): void;
 }
+
+const along = (right: number, down: number): { readonly x: number; readonly y: number } => {
+  const [across, along] = [right / TILE_WIDTH, down / TILE_HEIGHT];
+  return { x: across + along, y: along - across };
+};
+/** Where the player points, along the ground, unless it is right beside the character. */
+export const pointedTo = ({ towards: to }: Pointed): { readonly x: number; readonly y: number } | undefined => to && along(...to);
 
 /** Where the player wants to go: by keys, towards the pointer or a finger, or to a place that was clicked. */
 export class Steering implements Moving {
@@ -87,8 +97,7 @@ export class Steering implements Moving {
     const stops = right === 0 && down === 0;
     if (this.#muted.aims && !stops) return;
     this.#muted.aims = false;
-    const [across, along] = [right / TILE_WIDTH, down / TILE_HEIGHT];
-    this.#aimed = stops ? undefined : towards({ x: 0, y: 0 }, { x: across + along, y: along - across });
+    this.#aimed = stops ? undefined : towards({ x: 0, y: 0 }, along(right, down));
     this.#drop();
     this.#wheel.changed();
   }
@@ -108,6 +117,13 @@ export class Steering implements Moving {
     if (this.#goal !== goal) this.#drop();
     [this.#goal, this.#thing] = [goal, undefined];
     this.#wheel.changed();
+  }
+
+  isSomeone(target: Target): boolean { return this.#wheel.someone(target) !== undefined; }
+
+  choose(target: Target): void {
+    const who = this.#wheel.someone(target);
+    if (who !== undefined) this.#wheel.choose(who);
   }
 
   click({ who, placed, tile }: Target): void {

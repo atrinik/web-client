@@ -1,6 +1,6 @@
 import type { Look } from '../assets/figures.ts';
 import type { ReadonlySignal, Signal } from '@preact/signals';
-import type { Moving } from '../controls.ts';
+import type { Moving, Pointed } from '../controls.ts';
 import type { Message, Self } from '../server.ts';
 import type { Chart } from '../world/chart.ts';
 import type { Share } from '../world/magic/skies.ts';
@@ -35,6 +35,8 @@ export interface WorldView {
   readonly pose?: ((canvas: HTMLCanvasElement, model: Model | Somebody, facing: number, drawn?: (look: Look) => void) => () => void) | undefined;
   /** Whether there is a figure of somebody. */
   readonly knows?: ((who: Somebody) => boolean) | undefined;
+  /** What the pointer is on, unless it is somewhere else on the page or there is none. */
+  pointed?(): Pointed | undefined;
   stop(): void;
 }
 
@@ -79,6 +81,10 @@ export interface Resting {
 
 /** The last start of the time that every action shares, in the time of `performance.now()`. */
 export interface Cooldown { readonly since: number; readonly seconds: number }
+/** A press so much too early goes to the server all the same, since it takes a while to get there. The server knows whether it still is too early. */
+const EARLY_MS = 300;
+/** Whether a press is too early to do anything, where the server takes some already a while before the end. */
+export const isEarly = (cooldown: Cooldown | undefined, now: number, ahead = 0): boolean => cooldown !== undefined && now < cooldown.since + cooldown.seconds * 1000 - ahead - EARLY_MS;
 
 /** What the line for typing accepts. */
 export interface Typing {

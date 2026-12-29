@@ -1,4 +1,5 @@
 import type { Rules } from '../../assets/rules.ts';
+import type { Pointed } from '../../controls.ts';
 import { aim, called, facts, Flag, hindered, isUsable, price, Type, verb, type Item } from '../../play/items.ts';
 import type { Craft, Crafts as AnyCrafts, Filled, Quick, QuickSlots, Shooting as AnyShooting } from '../../play/quick.ts';
 import { progress, Stat, type Stats } from '../../play/stats.ts';
@@ -12,7 +13,7 @@ export interface Hands {
   readonly stats: () => Stats;
   readonly rules: Rules | undefined;
   /** Uses an item from a quick slot. */
-  quick(item: Item): void;
+  quick(item: Item, at?: Pointed): void;
   /** Whether that casts or shoots. */
   fires(item: Item): boolean;
   /** What is ready to shoot, or 0. */
@@ -28,20 +29,20 @@ export class Slots implements QuickSlots {
   get row(): QuickSlots['row'] { return this.#hands.items.row; }
 
   in(slot: number): Filled | undefined {
-    const { items, firing, stats } = this.#hands;
+    const { items, stats } = this.#hands;
     const item = items.inSlot(slot);
     if (!item) return undefined;
     const isAction = this.#hands.fires(item);
     return {
       what: itself(item), face: item.face, called: called(item), count: item.count,
       isUsed: (item.flags & Flag.WORN) !== 0, isBad: (item.flags & (Flag.CURSED | Flag.DAMNED | Flag.UNPAID)) !== 0,
-      verb: isAction && item.type !== Type.SKILL && item.type !== Type.SPELL ? 'Fire' : verb(item), problem: hindered(item, stats()), isAction, waits: firing.waiting.value === item.id,
+      verb: isAction && item.type !== Type.SKILL && item.type !== Type.SPELL ? 'Fire' : verb(item), problem: hindered(item, stats()), isAction,
     };
   }
 
-  press(slot: number): void {
+  press(slot: number, at?: Pointed): void {
     const item = this.#hands.items.inSlot(slot);
-    if (item) this.#hands.quick(item);
+    if (item) this.#hands.quick(item, at);
   }
 
   put(slot: number, { id }: Quick, from?: number): void { this.#hands.items.put(slot, id, from); }
@@ -67,7 +68,7 @@ export class Crafts implements AnyCrafts {
   }
 
   #craft(item: Item): Craft {
-    const { items, firing, rules } = this.#hands;
+    const { items, rules } = this.#hands;
     const [stats, isSpell] = [this.#hands.stats(), item.type === Type.SPELL];
     const { gained, needed } = progress(item.level, item.experience, rules?.levels ?? []);
     return {
@@ -76,7 +77,7 @@ export class Crafts implements AnyCrafts {
       about: isSpell && item.path !== 0 ? rules?.paths[31 - Math.clz32(item.path)] ?? '' : '',
       // The server keeps some skills at level 0, which cannot grow.
       growth: !isSpell && item.level > 0 && needed > 0 ? { gained, needed } : undefined,
-      facts: isSpell ? [aim(item)].filter(Boolean) : facts(item), verb: verb(item), problem: hindered(item, stats), waits: firing.waiting.value === item.id,
+      facts: isSpell ? [aim(item)].filter(Boolean) : facts(item), verb: verb(item), problem: hindered(item, stats),
       use: () => items.use(item),
     };
   }
@@ -87,12 +88,5 @@ export class Shooting implements AnyShooting {
   constructor(hands: Hands) { this.#hands = hands; }
 
   get isReady(): boolean { return this.#hands.ranged() !== 0 || (this.#hands.stats().get(Stat.AMMUNITION) ?? 0) !== 0; }
-  get waits(): boolean { return this.#hands.firing.waiting.value !== undefined && this.#hands.firing.waiting.value === this.#hands.ranged(); }
-  shoot(): void { this.#hands.firing.press(this.#hands.ranged()); }
-  cancel(): boolean {
-    const { firing } = this.#hands;
-    const waited = firing.waiting.value !== undefined;
-    if (waited) firing.cancel();
-    return waited;
-  }
+  shoot(at?: Pointed): void { this.#hands.firing.press(this.#hands.ranged(), at); }
 }

@@ -1,11 +1,12 @@
 import { signal } from '@preact/signals';
 import type { Rules } from '../../assets/rules.ts';
+import type { Pointed } from '../../controls.ts';
 import { Type, waits, type Item } from '../../play/items.ts';
 import { plain } from '../../play/markup.ts';
 import type { Cooldown, Line, Play as AnyPlay, WorldView } from '../../play/play.ts';
 import { Stat, type Stats } from '../../play/stats.ts';
 import type { Message, Self } from '../../server.ts';
-import { around } from '../../world/around.ts';
+import { around, type Someone } from '../../world/around.ts';
 import { Chart } from '../../world/chart.ts';
 import type { MapInfo, MapState } from '../../world/map.ts';
 import type { Placed } from '../../world/scene.ts';
@@ -14,7 +15,7 @@ import { Receive, Send } from '../protocol/commands.ts';
 import type { Packet } from '../protocol/framer.ts';
 import { PacketReader, PacketWriter } from '../protocol/packet.ts';
 import type { Session } from '../session.ts';
-import { Walker } from '../walker.ts';
+import { pointedTo, Walker } from '../walker.ts';
 import { Clock } from '../world/sky.ts';
 import { ClassicWorld } from '../world/world.ts';
 import { commandOf, tellTo } from './chat.ts';
@@ -45,6 +46,8 @@ const AMMUNITION = 13;
 const HASTE_MS = 400;
 /** How long the server may take to tell that something is ready. */
 const READY_MS = 1500;
+
+const someoneOf = ({ object: { target }, x, y, level }: Placed): Someone | undefined => target && { ...target, x, y, level };
 
 /** Everything the windows show about one character in the game. */
 export class Play implements AnyPlay {
@@ -104,19 +107,18 @@ export class Play implements AnyPlay {
     this.combat = new Combat(session, () => this.world.state, () => this.stats.value.get(Stat.TARGET_HEALTH) ?? 100);
     this.items = new Items(session, () => this.self.value?.id, (text) => this.note(text), (item) => this.firing.press(item.id));
     this.firing = new Firing({
-      fire: (id) => {
+      fire: (id, direction) => {
         if (session.phase !== 'playing') return;
-        session.command(new PacketWriter(Send.FIRE).u8(0).u32(id).u32(0));
+        session.command(new PacketWriter(Send.FIRE).u8(direction).u32(id).u32(0));
         // The server does not say that something was shot, so one that it refuses, such as without arrows, counts as well.
         if (id === this.ranged) this.world.shot = performance.now();
       },
-      hold: (held) => this.combat.hold(held), release: () => this.combat.release(),
-      spell: (id) => this.items.get(id)?.type === Type.SPELL,
-      cooldown: () => this.cooldown.value, target: () => this.combat.aim, now: () => performance.now(),
-      later: (run, ms) => { const timer = setTimeout(run, ms); return () => clearTimeout(timer); },
+      get: (id) => this.items.get(id), rest: () => this.combat.rest(), means: (at) => ({ someone: at.placed && someoneOf(at.placed), direction: pointedTo(at) }),
+      select: (someone) => { if (!this.combat.isTarget(someone.id)) this.combat.select(someone); }, isTarget: (someone) => this.combat.isTarget(someone.id), aside: (run) => this.combat.aside(run),
+      cooldown: () => this.cooldown.value, now: () => performance.now(),
     });
     const hands: Hands = {
-      items: this.items, firing: this.firing, rules, stats: () => this.stats.value, quick: (item) => this.quick(item), fires: (item) => this.fires(item), ranged: () => this.ranged,
+      items: this.items, firing: this.firing, rules, stats: () => this.stats.value, quick: (item, at) => this.quick(item, at), fires: (item) => this.fires(item), ranged: () => this.ranged,
     };
     [this.slots, this.crafts, this.shooting] = [new Slots(hands), new Crafts(hands), new Shooting(hands)];
     this.exploration = new Exploration(session);
@@ -126,7 +128,7 @@ export class Play implements AnyPlay {
     this.talk = new Talk(session, () => this.world.state, { say: (text) => this.say(text), note: (text) => this.note(text), help });
     this.reading = this.talk;
     this.notice = this.talk.notice;
-    this.moving = new Walker(session, () => this.world.state, { creature: (placed) => this.creature(placed), walk: () => this.combat.stop(false) });
+    this.moving = new Walker(session, () => this.world.state, { creature: (placed) => this.creature(placed), choose: (placed) => this.combat.choose(someoneOf(placed)!), walk: () => this.combat.stop(false) });
     const world = new ClassicWorld(session, () => this.clock.read(performance.now()), (state) => {
       this.entered(state.info);
       this.moving.moved(state);
@@ -141,8 +143,8 @@ export class Play implements AnyPlay {
   message(message: Message): void {
     if (message.text.trim() === '') return;
     if (message.kind === GAME) {
-      if (message.text === 'You are still recovering.' && this.firing.early()) return;
-      if (message.text === 'YOU HAVE DIED.') this.firing.cancel();
+      // A press that comes too early does nothing, and is no news.
+      if (message.text === 'You are still recovering.') return;
       this.items.told(message.text);
       this.party.told(message.text);
     }
@@ -153,7 +155,8 @@ export class Play implements AnyPlay {
   }
 
   /** Continues the messages and the party of the game before the connection was lost. */
-  resume({ lines: { value: lines }, party, items, music, chart }: Play): void {
+  resume({ lines: { value: lines }, party, items, music, chart, combat }: Play): void {
+    this.combat.resume(combat);
     this.chart = chart;
     chart.restart();
     this.music.value = music.value;
@@ -168,7 +171,7 @@ export class Play implements AnyPlay {
       case Receive.STATS: this.#stats(packet.body); this.dressing.moved(); return;
       case Receive.PLAYER_STATUS: this.effects.receive(packet.body, performance.now()); return;
       case Receive.PARTY: this.party.receive(packet.body); return;
-      case Receive.TARGET: this.combat.receive(packet.body); this.firing.aimed(); return;
+      case Receive.TARGET: this.combat.receive(packet.body); return;
       case Receive.ITEM: this.items.receive(packet.body); this.dressing.moved(); return;
       case Receive.ITEM_UPDATE: this.items.update(packet.body); this.dressing.moved(); return;
       case Receive.ITEM_DELETE: this.items.delete(packet.body); this.dressing.moved(); return;
@@ -244,13 +247,13 @@ export class Play implements AnyPlay {
     return item !== undefined;
   }
 
-  /** Uses what is in a quick slot. The first press makes a bow, rod or wand ready, and the next ones fire it. */
-  quick(item: Item): void {
+  /** Uses what is in a quick slot, at what the player points at. The first press makes a bow, rod or wand ready, and the next ones fire it. */
+  quick(item: Item, at?: Pointed): void {
     const now = performance.now();
     const readied = this.#readied?.id === item.id ? now - this.#readied.at : Infinity;
     if (readied < HASTE_MS) return;
     // Making ready what is about to be ready would put it away again.
-    if (this.fires(item) || (readied < READY_MS && item.type !== AMMUNITION)) return this.firing.press(item.id);
+    if (this.fires(item) || (readied < READY_MS && item.type !== AMMUNITION)) return this.firing.press(item.id, at);
     if (item.type === AMMUNITION || RANGED.includes(item.type)) this.#readied = { id: item.id, at: now };
     this.items.use(item);
   }
@@ -262,9 +265,9 @@ export class Play implements AnyPlay {
   get ranged(): number { return this.stats.value.get(Stat.RANGED_WEAPON) ?? 0; }
 
   /** Someone in the world was clicked. */
-  creature({ object, x, y, level }: Placed): void {
-    if (!object.target) return;
-    const someone = { ...object.target, x, y, level };
+  creature(placed: Placed): void {
+    const someone = someoneOf(placed);
+    if (!someone) return;
     if (someone.friend) this.combat.approach(someone, (one) => this.talk.greet(one));
     else this.combat.attack(someone);
   }
@@ -281,10 +284,8 @@ export class Play implements AnyPlay {
     let started: number | undefined;
     const stats = readStats(body, this.stats.value, (id, seconds) => { if (id === Stat.COOLDOWN) started = seconds; });
     this.stats.value = stats;
-    if ((stats.get(Stat.HEALTH) ?? 1) <= 0) this.firing.cancel();
     if (started === undefined) return;
     this.cooldown.value = started > 0 ? { since: performance.now(), seconds: started } : undefined;
-    this.firing.started();
   }
 
   #mapStats(body: Uint8Array): void {
@@ -305,7 +306,6 @@ export class Play implements AnyPlay {
   stop(): void {
     this.exploration.stop();
     this.dressing.stop();
-    this.firing.cancel();
     this.moving.stop();
     this.view?.stop();
   }

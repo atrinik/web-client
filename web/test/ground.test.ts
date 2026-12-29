@@ -31,6 +31,18 @@ test('the game has Tilewright bend the ground as the heights of things here expe
   assert.match(readFileSync(new URL('../src/game.ts', import.meta.url), 'utf8'), /\bstretch: STRETCH\b/);
 });
 
+test('the game has ground make room for others, stops its art when it is left or the device is lost, and catches up in portions where somebody sees it', () => {
+  const game = readFileSync(new URL('../src/game.ts', import.meta.url), 'utf8');
+  assert.match(game, /\bstore\.relief = \(bytes\) => soils\?\.relieve\(bytes\) \?\? 0;/);
+  assert.match(game.slice(game.indexOf('new Art('), game.indexOf('this.#art = art')), /\bsignal: ends\.signal\b/);
+  // Nothing that belongs to a lost device reaches the next one.
+  assert.match(game, /\bset: \(number, picture\) => world\.setGroundPicture\(number, picture\)/);
+  const clear = game.slice(game.indexOf('  #clear(): void {'), game.indexOf('get #opacity()'));
+  assert.match(clear, /\bthis\.#ends\?\.abort\(\);/);
+  for (const each of ['renderer', 'world', 'scene', 'store', 'art', 'materials', 'soils', 'figures']) assert.match(clear, new RegExp(`this\\.#${each} = `), each);
+  assert.match(game, /\bscene\.refresh\(performance\.now\(\), this\.#drawn && this\.#veil\.dark < 1\)/);
+});
+
 test('the game lets what stands end at the floor above it', () => {
   assert.match(readFileSync(new URL('../src/game.ts', import.meta.url), 'utf8'), /\bcutAtFloors: true\b/);
 });

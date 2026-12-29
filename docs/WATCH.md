@@ -55,6 +55,8 @@ as `application/json`, and the pictures of all stone, wood and roofs that it nam
 also of those that do not show: `NAME.png`, or `NAME-half.png` at the smallest zoom.
 Take the release whose pictures the page shows.
 
+The ground keeps the pictures of the server here; only the game itself draws it anew.
+
 Without `materials`, they are flat pictures, and nothing is asked for. They are also
 if the table or a picture cannot be read; the browser's console then says why. From another origin,
 the folder needs CORS headers.

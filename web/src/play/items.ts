@@ -91,7 +91,7 @@ export function sorted(items: readonly Item[]): Item[] {
 export const waits = ({ type }: Item): boolean => type === Type.SPELL || type === Type.SKILL;
 
 /** Whom or what a spell is cast at. */
-const Aim = { DIRECTION: 2, SELF: 4, FRIEND: 8, ENEMY: 16 } as const;
+export const Aim = { DIRECTION: 2, SELF: 4, FRIEND: 8, ENEMY: 16 } as const;
 /** Skills that work when they are used; the others work by themselves. */
 const USABLE = ['find traps', 'remove traps', 'construction'];
 export const isUsable = ({ type, name }: Item): boolean => type === Type.SPELL || (type === Type.SKILL && USABLE.includes(name));
