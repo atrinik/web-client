@@ -91,7 +91,9 @@ test('what is wanted counts until it is answered', () => {
   assert.equal(turned.pop(), 'lowers', 'a bow that was drawn for it');
   cast(hands, 'Magic bullet');
   assert.equal(hands.wanted, 1100);
-  around.mana = 0;
+  around.mana = 4;
+  assert.equal(hands.wanted, 1100, 'the server may have the fifth already');
+  around.mana = 3;
   assert.equal(hands.wanted, undefined, 'nobody stands for what will be refused');
 });
 
