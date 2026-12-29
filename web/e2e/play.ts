@@ -473,12 +473,13 @@ try {
     await command(page, `/create ${kind}`);
     await command(page, `/tpto /shattered_islands/${open} ${x} ${y + 5}`);
     await page.waitForTimeout(500);
-    for (let shots = 6; shots > 0 && !(await pierced.isVisible()); shots--) {
+    for (let shots = 10; shots > 0 && !(await pierced.isVisible()); shots--) {
       // A right-click only chooses it, and the key shoots at whoever is under the pointer.
       const at = await point(page, 'creature').catch(() => undefined);
       if (!at) break;
       await page.mouse.click(at.x, at.y, { button: 'right' });
-      await target.waitFor();
+      // It may have walked on in the meantime.
+      if (!(await target.waitFor({ timeout: 1000 }).then(() => true, () => false))) continue;
       assert.ok(await page.getByRole('button', { name: 'Peaceful' }).isVisible(), 'a right-click starts no fight');
       await page.keyboard.press('r');
       await page.waitForTimeout(900);
