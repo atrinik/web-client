@@ -9,6 +9,8 @@ const [GREY, CLEAR] = [500_000, 500_001] as const;
 const SIDE = 256;
 const filled = (color: number): Pixels => ({ width: SIDE, height: SIDE, rgba: new Uint8Array(new Uint32Array(SIDE * SIDE).fill(color).buffer) });
 
+const isFull = (error: unknown): boolean => (error as { code?: unknown }).code === 'limit-exceeded';
+
 /** The renderer has no room for a picture now. */
 export class NoRoom extends Error {}
 
@@ -19,6 +21,8 @@ export interface Shelter {
 /** Gives the renderer pictures. It holds 256 MiB of them, and one that finds no room must not end the game. */
 export class Store {
   readonly #renderer: Shelter;
+  /** Gives back so many bytes of pictures that nobody needs now, and tells how many it gave back. */
+  relief: ((bytes: number) => number) | undefined;
   readonly #again: () => void;
   readonly #wait: number;
   readonly #clear: TextureHandle;
@@ -41,8 +45,12 @@ export class Store {
   upload(id: number, pixels: Pixels): TextureHandle {
     try {
       return this.#renderer.upload(id, pixels);
-    } catch (error) {
-      if ((error as { code?: unknown }).code !== 'limit-exceeded') throw error;
+    } catch (first) {
+      let error = first;
+      if (isFull(error) && this.relief?.(pixels.rgba.length)) try {
+        return this.#renderer.upload(id, pixels);
+      } catch (second) { error = second; }
+      if (!isFull(error)) throw error;
       if (!this.#timer) {
         this.#times = Date.now() - this.#triedAt < 2 * this.#wait ? Math.min(TIMES, this.#times * 2) : 1;
         // Once, and not for each picture at each try.

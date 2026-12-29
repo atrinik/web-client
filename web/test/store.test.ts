@@ -85,17 +85,6 @@ test('other mistakes stay what they are', () => {
   assert.throws(() => store.upload(1, picture(4)), (error: Error) => !(error instanceof NoRoom) && error.message === 'other');
 });
 
-test('a face of an atlas without room comes by itself if there is room for that', async (t) => {
-  t.mock.method(console, 'warn', () => {});
-  const store = new Store(small(BOTH + 8000), () => {}, 1e6);
-  t.after(() => store.stop());
-  const index = { ...NO_ART, atlases: [{ file: 'x.png', width: 64, height: 64 }], faces: { 'b.101': [7, 0, 1, 2, 48, 23] as const } };
-  const art = new Art([{ name: 'b.101', size: 3, crc: 7 }], index as never, { atlas: async () => picture(64), face: async () => { throw new Error('nobody asks the server'); }, decode: async () => picture(1), upload: (id, pixels) => store.upload(id, pixels) }, () => {});
-  art.get(0);
-  await until(() => art.pending === 0, 'the face');
-  assert.deepEqual([art.get(0)?.frame.width, art.get(0)?.frame.x], [48, 0]);
-});
-
 test('a face without room is there later, and until then nothing takes it for lost', async (t) => {
   t.mock.method(console, 'warn', () => {});
   const renderer = small(BOTH);
@@ -105,7 +94,7 @@ test('a face without room is there later, and until then nothing takes it for lo
   let [asked, atlases] = [0, 0];
   const index = { ...NO_ART, atlases: [{ file: 'x.png', width: 64, height: 64 }], faces: { 'b.101': [assetCrc(png), 0, 1, 2, 48, 23] as const } };
   const art = new Art([{ name: 'a.101', size: 3, crc: assetCrc(png) }, { name: 'b.101', size: 3, crc: assetCrc(png) }], index as never, {
-    atlas: async () => { atlases += 1; return picture(64); }, face: async () => { asked += 1; return png; }, decode: async () => picture(48, 23), upload: (id, pixels) => store.upload(id, pixels),
+    atlas: async () => { atlases += 1; return () => picture(64); }, face: async () => { asked += 1; return png; }, decode: async () => picture(48, 23), upload: (id, pixels) => store.upload(id, pixels),
   }, () => {});
   for (const face of [0, 1]) art.get(face);
   assert.equal(art.outline(0), undefined);
@@ -121,10 +110,9 @@ test('a face without room is there later, and until then nothing takes it for lo
   art.retry();
   for (const face of [0, 1]) art.get(face);
   await until(() => art.pending === 0, 'the faces');
-  assert.ok(art.get(0));
-  assert.equal(art.get(1)?.frame.x, 1, 'from the atlas');
+  assert.ok(art.get(0) && art.get(1));
   assert.equal(pieces(), 'loading');
-  assert.equal(atlases, 1, 'its pixels were kept');
+  assert.equal(atlases, 1, 'its pixels were still there');
   art.outline(0);
   await until(() => art.outline(0) !== undefined, 'the outline');
 });
@@ -137,7 +125,7 @@ test('an item without room for its new picture has the older one, and is asked f
   const file = (side: number) => ({ file: `${side}`, width: side, height: side, foot: [side / 2, side] as const });
   const index = { ...NO_ART, atlases: [{ file: 'x.png', width: 64, height: 64 }], faces: { 'a.101': [7, 0, 0, 0, 20, 20], 'sword.101': [7, 0, 20, 0, 20, 20] } };
   const art = new Art([{ name: 'a.101', size: 3, crc: 7 }, { name: 'sword.101', size: 3, crc: 7, item: { full: file(100), half: file(50) } }] as never, index as never, {
-    atlas: async () => picture(64), item: async (name) => picture(Number(name.slice(name.lastIndexOf('/') + 1))), face: async () => { throw new Error('nobody asks the server'); }, decode: async () => picture(1), upload: (id, pixels) => store.upload(id, pixels),
+    atlas: async () => () => picture(64), item: async (name) => picture(Number(name.slice(name.lastIndexOf('/') + 1))), face: async () => { throw new Error('nobody asks the server'); }, decode: async () => picture(1), upload: (id, pixels) => store.upload(id, pixels),
   }, () => {});
   const get = async (face: number) => {
     art.get(face);

@@ -4,6 +4,7 @@ import { framesOf, parseAnimations } from '../src/assets/animations.ts';
 import { Art, NO_ART, parseFaces, type ArtIndex, type ArtSource } from '../src/assets/art.ts';
 import { Library } from '../src/assets/library.ts';
 import { cut } from '../src/assets/pieces.ts';
+import { until } from './until.ts';
 import { assetCrc } from '../src/assets/crc.ts';
 
 test('checksums start at one, unlike an ordinary CRC-32', () => {
@@ -37,28 +38,136 @@ function art(index: ArtIndex, png = Buffer.from('png')) {
   const [log, uploaded]: [string[], number[]] = [[], []];
   const pixels = { width: 48, height: 23, rgba: new Uint8Array(48 * 23 * 4) };
   const source: ArtSource = {
-    atlas: async (file) => (log.push(file), pixels),
+    atlas: async (file) => (log.push(file), () => pixels),
     face: async (number) => (log.push(`face ${number}`), png),
     decode: async () => pixels,
     upload: (id, { width, height }) => (uploaded.push(id), { id, revision: 1, width, height, digest: '' }) as never,
   };
   const faces = [{ name: 'bug.101', size: 3, crc: assetCrc(png) }, { name: 'a.101', size: 3, crc: assetCrc(png) }, { name: 'b.101', size: 3, crc: assetCrc(png) }];
   let ready = 0;
-  return { log, uploaded, find: new Art(faces, index, source, () => (ready += 1)), ready: () => ready };
+  return { log, uploaded, find: new Art(faces, index, source, () => (ready += 1), 10), ready: () => ready };
 }
 const packed = (crc: number): ArtIndex => ({
   ...NO_ART, atlases: [{ file: 'x.png', width: 64, height: 64 }], faces: { 'a.101': [crc, 0, 1, 2, 48, 23], 'b.101': [crc, 0, 9, 9, 48, 23] },
 });
 
-test('takes faces from the packed art, the second one at once', async () => {
-  const { find, log, ready } = art(packed(assetCrc(Buffer.from('png'))));
+test('cuts faces out of the packed art, each into a texture of its own', async () => {
+  const { find, log, ready, uploaded } = art(packed(assetCrc(Buffer.from('png'))));
   assert.equal(find.get(1), undefined);
   assert.equal(find.loading(1), true);
-  await settle();
+  await until(() => find.pending === 0, 'the face');
   assert.equal(ready(), 1);
-  assert.deepEqual(find.get(1)?.frame, { x: 1, y: 2, width: 48, height: 23 });
-  assert.deepEqual(find.get(2)?.frame, { x: 9, y: 9, width: 48, height: 23 });
-  assert.deepEqual(log, ['x.png']);
+  find.get(2);
+  await until(() => find.pending === 0, 'the face');
+  for (const face of [1, 2]) assert.deepEqual(find.get(face)?.frame, { x: 0, y: 0, width: 48, height: 23 });
+  assert.deepEqual([log, uploaded], [['x.png'], [1001, 1002]]);
+});
+
+test('a face has the pixels of its place in the atlas', async () => {
+  const [width, height] = [8, 4];
+  const rgba = Uint8Array.from({ length: width * height * 4 }, (_, at) => Math.floor(at / 4));
+  const seen: Uint8ClampedArray[] = [];
+  const find = new Art([{ name: 'a', size: 1, crc: 7 }], { ...NO_ART, atlases: [{ file: 'x.png', width, height }], faces: { a: [7, 0, 5, 1, 2, 3] } }, {
+    atlas: async () => () => ({ width, height, rgba }), face: () => Promise.reject(), decode: () => Promise.reject(), upload: (id, pixels) => (seen.push(pixels.rgba as Uint8ClampedArray), { id }) as never,
+  }, () => {}, 10);
+  find.get(0);
+  await until(() => find.pending === 0, 'the face');
+  assert.deepEqual([...seen[0]!].filter((_, at) => at % 4 === 0), [13, 14, 21, 22, 29, 30]);
+});
+
+test('many faces at once leave the world time in between, and one that fails does not stop the others', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const names = Array.from({ length: 120 }, (_, at) => `f.${at}`);
+  let [turns, uploads] = [0, 0];
+  const world = new AbortController();
+  const find = new Art(names.map((name) => ({ name, size: 1, crc: 7 })), { ...NO_ART, atlases: [{ file: 'x.png', width: 8, height: 8 }], faces: Object.fromEntries(names.map((name) => [name, [7, 0, 0, 0, 1, 1]])) }, {
+    atlas: async () => () => ({ width: 8, height: 8, rgba: new Uint8Array(256) }), face: () => Promise.reject(), decode: () => Promise.reject(),
+    upload: (id) => {
+      uploads += 1;
+      for (const since = performance.now(); performance.now() - since < 1;);
+      if (id === 1003) throw new Error('other');
+      return { id } as never;
+    },
+    signal: world.signal,
+  }, () => {}, 10);
+  names.slice(0, 60).forEach((_, face) => find.get(face));
+  let last = 0;
+  let most = 0;
+  const watch = setInterval(() => { turns += 1; most = Math.max(most, uploads - last); last = uploads; }, 0);
+  await until(() => find.pending === 0, 'the faces');
+  clearInterval(watch);
+  assert.ok(turns >= 5 && most < 30, `${turns} turns, at most ${most} faces in one`);
+  assert.deepEqual(names.slice(0, 60).filter((_, face) => !find.get(face)), ['f.3']);
+  for (let face = 60; face < 120; face += 1) find.get(face);
+  await until(() => uploads > 60, 'some more');
+  world.abort();
+  const before = uploads;
+  await new Promise((done) => { setTimeout(done, 30); });
+  assert.ok(before < 119);
+  assert.equal(uploads, before, 'no more when the world is left');
+});
+
+test('of many atlases only one or two are read before the world goes on', async () => {
+  const names = Array.from({ length: 12 }, (_, at) => `f.${at}`);
+  let [reads, last, most] = [0, 0, 0];
+  const find = new Art(names.map((name) => ({ name, size: 1, crc: 7 })), { ...NO_ART, atlases: names.map((file) => ({ file, width: 8, height: 8 })), faces: Object.fromEntries(names.map((name, at) => [name, [7, at, 0, 0, 1, 1]])) }, {
+    atlas: async () => () => {
+      reads += 1;
+      for (const since = performance.now(); performance.now() - since < 3;);
+      return { width: 8, height: 8, rgba: new Uint8Array(256) };
+    }, face: () => Promise.reject(), decode: () => Promise.reject(), upload: (id) => ({ id }) as never,
+  }, () => {}, 10);
+  names.forEach((_, face) => find.get(face));
+  const watch = setInterval(() => { [most, last] = [Math.max(most, reads - last), reads]; }, 0);
+  await until(() => find.pending === 0, 'the faces');
+  clearInterval(watch);
+  assert.ok(reads === 12 && most <= 4, `${most} at once`);
+});
+
+test('an atlas leaves the memory when nobody needs it, and comes back for another face', async () => {
+  let [loads, colors] = [0, 0];
+  const names = ['a', 'b', 'c'];
+  const find = new Art(names.map((name) => ({ name, size: 1, crc: 7 })), { ...NO_ART, atlases: [{ file: 'x.png', width: 8, height: 8 }], faces: Object.fromEntries(names.map((name) => [name, [7, 0, 0, 0, 1, 1]])) }, {
+    atlas: async () => { loads += 1; return () => ({ width: 8, height: 8, rgba: new Uint8Array(256) }); }, face: () => Promise.reject(), decode: () => Promise.reject(),
+    upload: (id) => ({ id }) as never, colors: { atlas: () => { colors += 1; } } as never,
+  }, () => {}, 40);
+  find.get(0);
+  await until(() => find.pending === 0, 'the first');
+  find.get(1);
+  await until(() => find.pending === 0, 'the second');
+  assert.equal(loads, 1);
+  await new Promise((done) => { setTimeout(done, 200); });
+  find.get(0);
+  assert.equal(loads, 1, 'nobody needs it for a face that is there');
+  find.get(2);
+  await until(() => find.pending === 0, 'the third');
+  assert.deepEqual([loads, colors], [2, 1], 'its colours stay known');
+});
+
+test('an atlas that was there is asked for again after one failure, and one that never came is not', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const names = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const loads = [0, 0];
+  let isOffline = false;
+  const find = new Art(names.map((name) => ({ name, size: 1, crc: 7 })), { ...NO_ART, atlases: [{ file: '0', width: 8, height: 8 }, { file: '1', width: 8, height: 8 }], faces: Object.fromEntries(names.map((name, at) => [name, [7, at < 4 ? 0 : 1, 0, 0, 1, 1]])) }, {
+    atlas: async (file) => {
+      loads[Number(file)]! += 1;
+      if (isOffline || file === '1') throw new Error('gone');
+      return () => ({ width: 8, height: 8, rgba: new Uint8Array(256) });
+    }, face: () => Promise.reject(new Error('nobody answers')), decode: () => Promise.reject(), upload: (id) => ({ id }) as never,
+  }, () => {}, 10);
+  const get = async (face: number) => {
+    find.get(face);
+    await until(() => find.pending === 0, 'an answer');
+    await new Promise((done) => { setTimeout(done, 60); });
+  };
+  await get(0);
+  isOffline = true;
+  await get(1);
+  isOffline = false;
+  for (const face of [2, 3, 4, 5]) await get(face);
+  assert.deepEqual(names.map((_, face) => find.get(face) !== undefined), [true, false, true, true, false, false]);
+  assert.deepEqual(loads, [4, 1]);
 });
 
 test('asks the server for faces that are missing or another file', async () => {
@@ -159,14 +268,14 @@ test('the older picture of an item stays if the file of the new one does not com
   const faces = [{ name: 'axe.101', size: 0, crc: 7, item: { full: file('full'), half: file('half') } }, { name: 'club.101', size: 0, crc: 8 }];
   const index = { ...NO_ART, atlases: [{ file: 'a.png', width: 64, height: 64 }], faces: { 'axe.101': [7, 0, 1, 2, 20, 21], 'club.101': [8, 0, 30, 2, 20, 21] } } as const;
   const find = new Art(faces, index, {
-    atlas: async () => ({ width: 64, height: 64, rgba: new Uint8Array() }), face: () => Promise.reject(), decode: () => Promise.reject(),
+    atlas: async () => () => ({ width: 64, height: 64, rgba: new Uint8Array() }), face: () => Promise.reject(), decode: () => Promise.reject(),
     item: () => Promise.reject(new Error('gone')), upload: (id) => ({ id }) as never,
   }, () => {});
   find.get(1);
   await settle();
   assert.equal(find.get(0), undefined, 'the older one does not show while the new one may come');
   await settle();
-  assert.deepEqual([find.get(0)?.frame, find.get(0)?.fine], [{ x: 1, y: 2, width: 20, height: 21 }, undefined]);
+  assert.deepEqual([find.get(0)?.frame, find.get(0)?.fine], [{ x: 0, y: 0, width: 20, height: 21 }, undefined]);
   const library = new Library({} as never, faces, [], index, async (url) => { if (url.startsWith('items/')) throw new Error('gone'); return `blob:${url}`; });
   for (const small of [false, true]) {
     for (let k = 0; k < 2; k += 1) { library.picture(0, small); await settle(); }
