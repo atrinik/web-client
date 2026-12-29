@@ -19,9 +19,9 @@ import { bodiesIn, copyFigures, creaturesIn } from './figure-files.mjs';
 import { archiveOf } from './release.mjs';
 
 /** The release to show. When you raise it, move the one that was here down to `BEFORE`. */
-const RELEASE = { version: '1.107.0', sha256: '91b1ce24bb4ca49d9a36763c9e2399bc4f0734adc0ccfadbe57093a85538f450' };
+const RELEASE = { version: '1.118.0', sha256: '757a06f4f6255b9dcf467d68811ac74a2a42f5e297ff2170702855192d734068' };
 /** The one that the site showed before. Pages that are still open ask for its files, and a deployment takes away what it does not have. */
-const BEFORE = { version: '1.96.0', sha256: 'b419f3b4e0d294670b620d95858f55f659c2a0e2f321ed9e5c1aaa0329650b6e' };
+const BEFORE = { version: '1.107.0', sha256: '91b1ce24bb4ca49d9a36763c9e2399bc4f0734adc0ccfadbe57093a85538f450' };
 const art = join(import.meta.dirname, '../public/art');
 const out = join(import.meta.dirname, '../public/figures');
 
