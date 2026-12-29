@@ -1,8 +1,9 @@
 import type { AnimationInput, World, WorldObjectInput } from '@seraphinastudios/tilewright-render';
 import { framesOf, type AnimationEntry } from '../assets/animations.ts';
-import type { Outline, Pieces, Sprite } from '../assets/art.ts';
+import type { Outline, Pieces, Pixels, Sprite } from '../assets/art.ts';
 import type { Figures } from '../assets/figures.ts';
 import type { Gear } from '../assets/looks.ts';
+import type { Soils } from '../assets/soils.ts';
 import { cornerOf, type Part } from '../assets/pieces.ts';
 import { EDGE } from '../assets/outline.ts';
 import { Buildings } from './buildings.ts';
@@ -31,6 +32,7 @@ import { heightOfRoof, isRoof, Roofer, roofOf, type Fall, type Roof } from './ro
 import { Quarry, rockOf, type Rock } from './rocks.ts';
 import { People } from './people.ts';
 import { pivotOf } from './pivot.ts';
+import { Turf } from './turf.ts';
 import { hang, heightOf, isDoor, isPlain, isShut, type Mason, type Piece } from './walls.ts';
 import { LayerKind, SUB_LAYERS, tileKey, tileX, tileY, type MapObject, type MapState, type MapUpdate, type Off, type Tile } from './map.ts';
 
@@ -91,7 +93,12 @@ export interface Sprites {
   name(face: number): string;
   /** A picture cut into one for each part of its tiles. */
   pieces(face: number, tiles: readonly [number, number], pivot: readonly [number, number], parts: readonly Part[]): Pieces | 'loading' | undefined;
+  /** The picture of a floor of one tile without gaps. */
+  whole?(face: number): Pixels | undefined;
 }
+
+/** The black floor where nobody can go. On the new ground there is nothing instead. */
+const BLOCKED = 'blocked.111';
 
 /** What a drawn object is, for clicking on it. */
 export interface Placed {
@@ -492,6 +499,24 @@ export class Scene implements Drawn {
   }
 
   set stage(stage: Stage) { this.#stage = stage; }
+  /** The new ground and what grows on it. Without it, floors are pictures. */
+  #turf: Turf | undefined;
+  set soils(soils: Soils) {
+    const scene = this;
+    this.#turf = new Turf(this.#world, soils, {
+      get state() { return scene.#state; }, get screen() { return scene.screen; },
+      next: () => this.#next++, name: (face) => this.#art.name(face), whole: (face) => this.#art.whole?.(face), shows: (level) => this.shows(level),
+      get up() { return scene.#state ? scene.#height(scene.#state.player.level, scene.#state.player.x, scene.#state.player.y) + scene.#state.player.level * STOREY : 0; },
+      isEmpty: (object) => this.#isEmpty(object), floor: (level, surface, key) => this.#floor(level, surface, key),
+    });
+  }
+  /** Makes what the new ground needs for the first picture, before anybody sees one. */
+  prepare(limit: number): void {
+    this.#turf?.frame(limit);
+    this.#turf?.drawn();
+  }
+  /** The world shows as it is now. */
+  drawn(): void { this.#turf?.drawn(); }
   /** What shows the weather, if the source has any. */
   set weather(weather: Weather) { this.#weather = weather; }
 
@@ -966,12 +991,14 @@ export class Scene implements Drawn {
     }
     if (others) this.#others(others, now);
     this.#fades.frame(now, this.#isBehind);
+    this.#turf?.frame();
     this.#world.setRoundFog(fogAround(center, state.width, state.whole));
     return center;
   }
 
   #clear(): void {
     this.#world.clear();
+    this.#turf?.clear();
     this.#stage?.clear();
     this.#shine.clear();
     this.#weather?.clear();
@@ -1031,7 +1058,9 @@ export class Scene implements Drawn {
   }
 
   /** Whether an object is a floor with an empty picture. */
-  #isEmpty({ layer, face }: MapObject): boolean { return layer % LAYER_KINDS === LayerKind.FLOOR && /^trans\./.test(this.#art.name(face)); }
+  #isEmpty({ layer, face }: MapObject): boolean {
+    return layer % LAYER_KINDS === LayerKind.FLOOR && (/^trans\./.test(this.#art.name(face)) || (this.#turf !== undefined && this.#art.name(face) === BLOCKED));
+  }
 
   /** Whatever the height of a tile's objects depends on besides themselves. */
   #footing(level: number, key: number): string | undefined {
@@ -1197,6 +1226,7 @@ export class Scene implements Drawn {
       if (this.#actors.get(who) === actor) this.#actors.delete(who);
     }
     this.#join(joins, floors);
+    if (this.#turf) for (const [level, keys] of dirty) this.#turf.mark(level, keys);
     for (const level of dirty.keys()) {
       if (state.levels.has(level)) continue;
       this.#tiles.delete(level);
@@ -1385,7 +1415,7 @@ export class Scene implements Drawn {
   #put(level: number, key: number, tile: Tile, object: MapObject, loose: Loose, lost: Lost[], now: number, atOnce: boolean): void {
     if (object.face === 0) return; // Another part carries the picture.
     // An empty picture that marks a floor nobody sees. What stands below would end at it.
-    if (this.#isEmpty(object)) return;
+    if (this.#isEmpty(object) || this.#turf?.takes(tile, object)) return;
     if (this.#spell(object)) return;
     if (this.#build(level, key, tile, object)) return;
     const frames = object.animated
@@ -1415,6 +1445,7 @@ export class Scene implements Drawn {
     if (known) loose.delete(who!);
     const id = known?.id ?? this.#next++;
     const input = ready && this.#input(level, surface, x, y, z, object, frames, shown, footprint, key, id, box, foot);
+    if (input && input.anchor === 'ground' && this.#art.loading(object.face)) this.#wait(level, key);
     const whole = input && living ? this.#dressed(input, object, who === 'self') : input;
     const pieces = whole && shape && this.#split(whole, object, first, shape);
     if (pieces === 'loading') {
@@ -1622,10 +1653,11 @@ export class Scene implements Drawn {
     };
     const shadow = { height: Math.min(60, Math.max(...shown.map(({ frame }) => frame.height)) * 0.9), radius: 0.22 * Math.max(...size) };
     if (living) this.#shadows.set(id, shadow);
+    const picture = flat ? this.#turf?.picture(object) : undefined;
     const least = Math.min(...shown.map(({ frame }) => Math.min(frame.width, frame.height)));
     return {
       id, level, surface, tile: [x, y], anchor: flat ? 'ground' : 'standing', rank: kind, subLayer: subLayer * 2,
-      ...(shown.length === 1 ? { texture: first.texture, frame: first.frame, pivot: pivot(first) } : {
+      ...(picture !== undefined ? { picture } : shown.length === 1 ? { texture: first.texture, frame: first.frame, pivot: pivot(first) } : {
         animation: {
           frames: shown.map((sprite) => ({ texture: sprite.texture, frame: sprite.frame, pivot: pivot(sprite), millis: Math.max(1, object.animated!.speed) * TICK_MS })),
           ...(!living && { phaseMillis: (key * 7919) % 10_000 }),
