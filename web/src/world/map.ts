@@ -32,6 +32,10 @@ export interface MapObject {
   readonly gear?: Gear;
   /** They have just shot, and still hold what they shoot with. */
   readonly shoots?: boolean;
+  /** They draw a bow, or an arrow has just left it. */
+  readonly aims?: 'draw' | 'shoot';
+  /** What they do is casting a spell, and no blow: each spell has another number. The own character has 0 if it knows any. */
+  readonly casts?: number;
   /** A creature that has just been hit, and one that has died and is only a picture. */
   readonly hurts?: boolean;
   readonly falls?: boolean;

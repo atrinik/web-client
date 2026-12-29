@@ -11,6 +11,7 @@ import type { SkyTime } from '../world/sky.ts';
 import type { Sight as Reach } from '../world/mist.ts';
 import type { Figure, Flash, Live, WorldSource } from '../world/source.ts';
 import { Atlas, showsFrom, type Cell } from './atlas.ts';
+import { aimOf, drawing, looses, REST, lowered } from './bow.ts';
 import { Climate } from './climate.ts';
 import { Flights } from './flights.ts';
 import { gearAfter, gearOf } from './gear.ts';
@@ -19,6 +20,7 @@ import { isSameLook, Others, SPEED, type Being, type Look, type Shown } from './
 import { AtrinikMagic, type Company } from './magic.ts';
 import type { Pack } from './pack.ts';
 import type { Pieces } from './pieces.ts';
+import { Standstill } from './standstill.ts';
 import { poseOf, type Sitting } from './rest.ts';
 import { clear, remembered, SIGHT } from './sight.ts';
 import { eighth, tileOf, Walk, type Direction, type Floor, type Spot } from './walk.ts';
@@ -61,6 +63,8 @@ const [BRIEF_MS, LONG_MS] = [250, 750];
 /** Whoever dies and leaves nothing lies there until so long after, if there are pictures of that. The longest fall, that of people, takes 2.7 seconds, and
  *  its pictures may come a little late. */
 const FALLEN_MS = 3500;
+/** The number of a spell that was cast then. */
+const spellAt = (now: number): number => Math.max(1, Math.round(now));
 /** Without pictures of one, whoever strikes jumps forward so far, in tiles. */
 const LUNGE = 0.3;
 const [CALM, STRIKING] = [{ striking: false, x: 0, y: 0 }, { striking: true, x: 0, y: 0 }];
@@ -140,7 +144,7 @@ export class World implements WorldSource, Outside {
   /** Whom the player's fights have hurt in this tick of the server. */
   #wounded: { readonly tick: number; readonly who: Set<number> } = { tick: 0, who: new Set() };
   /** Those who were drawn last, and how. */
-  #met: ReadonlyMap<number, { readonly look: Look; readonly direction: number; readonly flags: number; readonly shoots: boolean; readonly hurts: boolean; readonly object: MapObject }> = new Map();
+  #met: ReadonlyMap<number, { readonly look: Look; readonly direction: number; readonly flags: number; readonly shoots: boolean; readonly aims: MapObject['aims']; readonly casts: number; readonly hurts: boolean; readonly object: MapObject }> = new Map();
   /** Where the dead lie that can be opened, and as whom the scene knows them. */
   readonly #laid = new Map<number, Pick<Shown, 'key' | 'x' | 'y'>>();
   /** Those who have just died and leave nothing to open, as they were drawn last. */
@@ -151,10 +155,20 @@ export class World implements WorldSource, Outside {
   #talkers: number[] = [];
   /** What was said a moment ago, and until when it shows. */
   readonly #said = new Map<number, { readonly words: string; readonly until: number }>();
-  /** When the player's character struck last. */
+  /** When the player's character struck last, and whether that was a spell. */
   #struck = -Infinity;
+  #casts = false;
+  /** Whether it knows any spells. */
+  knowsSpells: () => boolean = () => false;
   /** And when it shot. */
   shot = -Infinity;
+  /** Whether it draws a bow, and what shows of that. */
+  #draws = REST;
+  /** Whoever draws, shoots or casts does not walk meanwhile. */
+  readonly still = new Standstill();
+  /** Where the player wanted to shoot or cast last. A bow is only drawn after that. */
+  #aimed: { readonly facing: number } | { readonly id: number } | undefined;
+  #aims: MapObject['aims'];
   /** Since when the player's character sits; missing while it stands. */
   #sitting: Sitting | undefined;
   /** The ticks in which it last stood up and was last hurt, until both are known. */
@@ -214,7 +228,7 @@ export class World implements WorldSource, Outside {
       open: (doors) => this.#atlas.open(doors.values()),
     };
     this.walk = new Walk({
-      floor, want: (at) => (this.#dark ? undefined : this.player?.want(at)), send: link.send,
+      floor, want: (at) => (this.#dark || this.still.holds(link.now()) ? undefined : this.player?.want(at)), send: link.send,
       locked: (level, { x, y }) => this.player?.locked(level, x, y),
       jumped: () => {
         this.#held ??= this.#drawn;
@@ -274,6 +288,8 @@ export class World implements WorldSource, Outside {
     this.#own = undefined;
     this.#bodies.clear();
     this.#others.clear();
+    this.#draws = REST;
+    this.still.ends();
     this.#sitting = undefined;
     this.#stood = this.#hurt = -1;
     this.#fallen = [];
@@ -500,6 +516,7 @@ export class World implements WorldSource, Outside {
   get sits(): boolean { return this.#sitting !== undefined; }
   #sits(tick: number, sitting: Sitting | undefined): void {
     if (this.#sitting && !sitting) this.#stood = tick;
+    if (sitting) this.lowers();
     this.#sitting = sitting;
     this.#knock();
   }
@@ -512,7 +529,29 @@ export class World implements WorldSource, Outside {
   }
 
   /** The character has died. It does not stand up at its safe place because of the hit, which was told of before. */
-  died(): void { this.#hurt = -1; }
+  died(): void {
+    this.#hurt = -1;
+    this.#draws = REST;
+    this.still.ends();
+  }
+
+  /** Nothing comes of drawing the bow. An arrow that has flown stays that. */
+  lowers(): void {
+    this.#draws = lowered(this.#draws);
+    this.still.lowers();
+  }
+
+  /** Where the player aimed last, as it is now. */
+  get #aim(): number | undefined { return this.#aimed && ('id' in this.#aimed ? this.#towards(this.#aimed.id) : this.#aimed.facing); }
+
+  /** Where that flies which the own character shot or cast just now, if anything does. The server does not say whose it is, but it begins where they are. */
+  #flies(acts: Fight['acts'], shots: Fight['shots']): number | undefined {
+    const far = (at: Omit<Spot, 'aboveGround'>, { level, x, y }: Spot) => (at.level === level ? Math.hypot(at.x - x, at.y - y) : Infinity);
+    const others = acts.flatMap(({ thing, kind }) => (thing !== this.#id && (kind === Act_Kind.SHOOT || kind === Act_Kind.CAST) ? this.#others.get(thing)?.at ?? [] : []));
+    const [own] = shots.flatMap(({ from, to }) => (from && to && (to.x !== from.x || to.y !== from.y) ? { from, to, far: far(from, this.walk.spot) } : []))
+      .filter(({ from, far: own }) => own <= UNITS_PER_TILE && others.every((other) => far(from, other) >= own)).sort((a, b) => a.far - b.far);
+    return own && facingOf(own.to.x - own.from.x, own.to.y - own.from.y);
+  }
 
   /** Shows what happened in a fight. Nothing else follows from it. */
   fight({ tick, hits, acts, shots }: Fight): void {
@@ -523,9 +562,28 @@ export class World implements WorldSource, Outside {
       this.#flights.add(shot, this.#missile(shot, facingOf(shot.to.x - shot.from.x, shot.to.y - shot.from.y)), now);
       this.magic.flies(shot, this.#pack?.animation(shot.animation) === undefined ? shot.image || shot.animation : shot.animation, now);
     }
-    for (const { thing, kind } of acts) {
+    for (const { thing, kind, ticks } of acts) {
+      // Whoever shoots looks where it goes, also on the way and however far that is. The server says so late, or not at all. It turns nobody for a spell that does not fly.
+      const facing = thing !== this.#id ? undefined : kind === Act_Kind.DRAW ? this.#aim : kind === Act_Kind.SHOOT || kind === Act_Kind.CAST ? this.#flies(acts, shots) : undefined;
+      if (facing !== undefined) this.#turn(facing, this.walk.moving);
+      // Whatever else somebody does, no arrow comes any more.
+      if (kind === Act_Kind.STRIKE || kind === Act_Kind.CAST) {
+        if (thing === this.#id) this.lowers();
+        else this.#others.lowers(thing);
+      }
+      if (kind === Act_Kind.DRAW) {
+        // Whoever draws a bow has it in the hand.
+        if (thing === this.#id) {
+          [this.shot, this.#draws] = [now, drawing(ticks, now)];
+          this.still.draws(this.#draws.until);
+        }
+        else this.#others.draws(thing, ticks, now);
+        continue;
+      }
+      if (thing === this.#id && kind === Act_Kind.SHOOT) this.still.shoots(now);
+      if (thing === this.#id && kind === Act_Kind.CAST) this.still.casts(now);
       if (kind === Act_Kind.SHOOT) {
-        if (thing === this.#id) this.shot = now;
+        if (thing === this.#id) [this.shot, this.#draws] = [now, looses(this.#draws, now)];
         else this.#others.shoots(thing, now);
       }
       if (kind === Act_Kind.CAST && this.look(thing)) this.magic.casts(this.#called(thing), now);
@@ -533,8 +591,9 @@ export class World implements WorldSource, Outside {
       const look = this.look(thing);
       const shows = kind === Act_Kind.STRIKE || ((kind === Act_Kind.SHOOT || kind === Act_Kind.CAST) && look !== undefined && (this.#pack?.strikes(this.#animationOf(look).animation) ?? 0) > 0);
       if (!shows) continue;
-      if (thing === this.#id) this.#struck = now;
-      else this.#others.strikes(thing, now);
+      const casts = kind === Act_Kind.CAST;
+      if (thing === this.#id) [this.#struck, this.#casts, this.#own, this.#dirty] = [now, casts, undefined, true];
+      else this.#others.strikes(thing, now, casts);
     }
     if (this.#wounded.tick !== tick) this.#wounded = { tick, who: new Set() };
     const shown = hits.flatMap(({ on, result, amount, damage }): Hit[] => {
@@ -587,10 +646,9 @@ export class World implements WorldSource, Outside {
   get facing(): number { return this.#facing; }
 
   /** Where the player's character looks to see whom it strikes. The server turns only one that stands. */
-  get #toFoe(): number | undefined {
-    return this.#towards(this.player?.foe, FACING);
-  }
+  get #toFoe(): number | undefined { return this.#towards(this.player?.foe, FACING); }
 
+  /** Where to look to see somebody, if they are no more than so many tiles away. */
   #towards(id: number | undefined, most = Infinity): number | undefined {
     const at = id === undefined ? undefined : this.#others.get(id)?.at;
     const { level, x, y } = this.walk.spot;
@@ -598,8 +656,9 @@ export class World implements WorldSource, Outside {
     return facingOf(at.x - x, at.y - y);
   }
 
-  /** The player shoots or casts in a direction, or at somebody. Whoever stands and strikes nobody turns there; the server does not say so. */
+  /** The player shoots or casts in a direction, or at somebody. Whoever stands and strikes nobody turns there at once, and all others when it begins; the server does not say so. */
   aims(at: { readonly facing: number } | { readonly id: number }): void {
+    this.#aimed = at;
     const facing = 'id' in at ? this.#towards(at.id) : at.facing;
     if (facing !== undefined && this.walk.idle && this.#toFoe === undefined) this.#turn(facing, false);
   }
@@ -609,7 +668,7 @@ export class World implements WorldSource, Outside {
     if (this.#stopped) return;
     this.walk.advance(now);
     const [x, y] = this.walk.direction;
-    this.#turn(this.#toFoe ?? (this.walk.idle || (x === 0 && y === 0) ? this.#facing : facingOf(x, y)), this.walk.moving);
+    this.#turn(this.still.acts(now) ? this.#facing : this.#toFoe ?? (this.walk.goes ? facingOf(x, y) : this.#facing), this.walk.moving);
   }
 
   /** What a search for a way needs to know. */
@@ -644,8 +703,9 @@ export class World implements WorldSource, Outside {
     this.#follow(now);
     this.#feel(now);
     const { striking, x: right, y: down } = this.#strike(this.#struck, now, this.#facing, this.#ownLook);
-    if (striking !== this.#striking) {
-      this.#striking = striking;
+    const aims = aimOf(this.#draws, now, striking ? this.#struck : undefined);
+    if (striking !== this.#striking || aims !== this.#aims) {
+      [this.#striking, this.#aims] = [striking, aims];
       this.#own = undefined;
       this.#dirty = true;
     }
@@ -678,15 +738,17 @@ export class World implements WorldSource, Outside {
     // Until the new place shows, nobody who is there may be seen in the old one.
     const shown = this.#others.shown(now).filter(({ key }) => (!this.#held && !this.#waiting) || this.#met.has(key));
     const strikes = new Map(shown.map(({ key, struck, facing, look }) => [key, this.#strike(struck, now, facing, look)]));
-    this.#met = new Map(shown.map(({ id, key, facing, moving, look, shot, hit }) => {
+    this.#met = new Map(shown.map(({ id, key, facing, moving, look, struck, casts: isSpell, shot, draws, hit }) => {
       const [direction, before, flags] = [eighth(facing), this.#met.get(key), strikes.get(key)!.striking ? ATTACKING : moving ? MOVING : 0];
       const shoots = now - shot < BOW_MS;
+      const aims = aimOf(draws, now, flags === ATTACKING ? struck : undefined);
+      const casts = isSpell && flags === ATTACKING ? spellAt(struck) : 0;
       const hurts = look.isCreature && now - hit < BRIEF_MS;
-      const isSame = before?.look === look && before.direction === direction && before.flags === flags && before.shoots === shoots && before.hurts === hurts;
+      const isSame = before?.look === look && before.direction === direction && before.flags === flags && before.shoots === shoots && before.aims === aims && before.casts === casts && before.hurts === hurts;
       if (isSame) return [key, before];
-      const object = this.#person(facing, flags, look, { ...(shoots && { shoots }), ...(hurts && { hurts }) });
+      const object = this.#person(facing, flags, look, { ...(shoots && { shoots }), ...(aims && { aims }), ...(casts && { casts }), ...(hurts && { hurts }) });
       this.#ids.set(object, id);
-      return [key, { look, direction, flags, shoots, hurts, object }];
+      return [key, { look, direction, flags, shoots, aims, casts, hurts, object }];
     }));
     const explored = this.#explored.get(this.#plane);
     this.#talkers = [];
@@ -952,7 +1014,7 @@ export class World implements WorldSource, Outside {
   }
 
   #withPlayer(under: Tile): Tile {
-    const own = this.#own ??= this.#person(this.#facing, this.#striking ? ATTACKING : this.#moving ? MOVING : 0, this.#ownLook);
+    const own = this.#own ??= this.#person(this.#facing, this.#striking ? ATTACKING : this.#moving ? MOVING : 0, this.#ownLook, { ...(this.#aims && { aims: this.#aims }), ...((this.#casts || this.knowsSpells()) && { casts: this.#striking && this.#casts ? spellAt(this.#struck) : 0 }) });
     if (this.#ownTile?.under !== under || this.#ownTile.own !== own) {
       this.#ownTile = { under, own, tile: { ...under, objects: new Map([...under.objects, [own.layer, own]]) } };
     }
@@ -968,7 +1030,7 @@ export class World implements WorldSource, Outside {
     };
   }
 
-  #person(facing: number, flags: number, { name, isCreature, gear, ...look }: Look, does: Pick<MapObject, 'shoots' | 'hurts' | 'falls'> = {}): MapObject {
+  #person(facing: number, flags: number, { name, isCreature, gear, ...look }: Look, does: Pick<MapObject, 'shoots' | 'aims' | 'casts' | 'hurts' | 'falls'> = {}): MapObject {
     const { image, animation: wanted } = isCreature || look.image || look.animation ? look : { image: STAND_IN, animation: STAND_IN };
     const animation = this.#pack!.animation(wanted);
     return {

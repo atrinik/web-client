@@ -192,9 +192,11 @@ export class Play implements AnyPlay {
           return { someone: id === undefined ? undefined : world.being(id), facing: to && facingOf(to.x, to.y) };
         },
         // Whoever fights somebody else goes on with that.
-        choose: (id) => { if (!fight.attacks) fight.choose(id); }, turn: (at) => world.aims(at), get facing() { return world.facing; }, get mana() { return state.mana.now; }, get skills() { return state.skills; },
+        choose: (id) => { if (!fight.attacks) fight.choose(id); }, turn: (at) => world.aims(at), lowers: () => world.lowers(), get facing() { return world.facing; }, get mana() { return state.mana.now; }, get skills() { return state.skills; },
         carried: (id) => things.get(id), worn: (slot) => things.worn(slot), face: (image) => this.#pack.value?.icon(image), refuse: (text) => things.refuse(text),
       });
+      world.still.wanted = () => this.hands?.wanted;
+      world.knowsSpells = () => this.hands?.knowsSpells ?? false;
       this.cooldown = this.hands.cooldown;
     }
     if (sit) {
